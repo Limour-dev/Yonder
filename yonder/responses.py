@@ -421,7 +421,6 @@ class MessageResult(Read, Message, total=False):
     public: bool
     room_kind: Literal['dm', 'group', 'public']
     body: Required[Text]
-    annotation: str
     after_message_id: ID
     space_id: ID
 
@@ -742,17 +741,8 @@ class MemoryReceipt(Receipt):
 class Relation(Projection):
     source_article_id: ID
     relation: Literal['revision']
-    source_status: Literal['published', 'withdrawn']
-    source_author_id: NotRequired[ID | None]
-    source_title: NotRequired[str | None]
-
-
-class SourceNote(Projection, total=False):
-    number: int
-    article_id: ID
-    paragraph: int
-    article_status: str
-    relation: Literal['revision']
+    source_author_id: NotRequired[ID]
+    source_title: NotRequired[str]
 
 
 class VisibleSource(Projection):
@@ -766,7 +756,6 @@ class Shelf(Projection, total=False):
     author: ID
     guest_readable: bool
     relations: list[Relation]
-    historical_notes: list[SourceNote]
     draft_sources: list[VisibleSource]
     excerpt: str
     seq: int
@@ -820,13 +809,15 @@ class SpaceResult(Read, Space):
     version: int
     joined_version: int
     member_ids: list[ID]
-    room_id: NotRequired[ID]
 
 
 class SpaceReceipt(Receipt):
     space_id: ID
-    version: NotRequired[int]
-    authority_id: NotRequired[ID]
+
+
+class CreatedSpace(SpaceReceipt):
+    version: int
+    authority_id: ID
 
 
 class Draft(Projection, total=False):
@@ -902,7 +893,6 @@ class Poll(PollPlan, total=False):
     room_title: str
     space_title: str
     space_version: int
-    cancelled_at: Time | None
     seq: int
 
 
@@ -919,8 +909,8 @@ class PollResult(Read, Poll):
     voter_ids: list[ID]
     votes: list[Vote]
     counts: NotRequired[dict[Literal['yes', 'no', 'abstain'], int]]
-    outcome: NotRequired[Literal['cancelled', 'survey', 'no_quorum', 'no_valid_votes', 'tie', 'passed', 'rejected']]
-    visibility: Literal['own_vote_only', 'named_in_space_after_close', 'named_in_group_after_close']
+    outcome: NotRequired[Literal['survey', 'no_quorum', 'no_valid_votes', 'tie', 'passed', 'rejected']]
+    visibility: Literal['named_in_space_after_close', 'named_in_group_after_close']
 
 
 class PersonalPolls(Read):
@@ -942,8 +932,7 @@ class MentionPlace(Projection):
     claim: NotRequired[str]  # Exact frame when the mention starts a declaration.
     at: str  # Reference frame for the source, including its paragraph when addressable.
     target: str
-    excerpt: NotRequired[str]
-    note_number: NotRequired[int]
+    excerpt: str
 
 
 class MentionSource(Projection):
@@ -1005,9 +994,7 @@ class Notice(Projection):
     author: ID
     space_id: ID | None
     title: str
-    revision_id: ID
     created_at: Time
-    updated_at: Time
     closed_at: Time | None
     has_promises: bool
 
@@ -1053,8 +1040,8 @@ class Totals(Projection):
 
 class Transfer(Projection, total=False):
     reference: ID | None
-    source_kind: Literal[*codes.ACCOUNT]
-    destination_kind: Literal[*codes.ACCOUNT]
+    source_kind: Literal[*codes.ACCOUNT.values()]
+    destination_kind: Literal[*codes.ACCOUNT.values()]
     available_delta_g: int
     escrow_delta_g: int
     seq: int

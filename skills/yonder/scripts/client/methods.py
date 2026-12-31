@@ -153,6 +153,8 @@ def browse(visits, output, ref, using, resume=False, place=None):
     status, result = work.read(visits, output, visit=place is None)
     if status != 200:
         return status, result
+    if result.get('body') == {'faded': True}:
+        raise InvalidRequest('faded', '原文已消逝，无法翻看里面的问法。')
     if 'body' not in result:
         raise InvalidRequest('unavailable', '当前读不到正文，无法翻看里面的问法。')
     kinds = 'KC' if place is not None else 'Q'

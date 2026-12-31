@@ -16,9 +16,8 @@ from .outages import validate
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
 ACCUSATIONS = ('accuse', 'support', 'clear-accusations')
-UNPROVEN = ('restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')
-ACTIONS = audit_interiors.ACTIONS + UNPROVEN + PROMISES + ACCUSATIONS + (
-    'seed-fund', 'join', 'claim-ubi', 'report', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
+ACTIONS = audit_interiors.ACTIONS + PROMISES + ACCUSATIONS + (
+    'seed-fund', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
     'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
     'make-eternal',
 )
@@ -164,13 +163,11 @@ class Replay:
         # In this schema successful writes append events under one writer lock.
         # Custody changes need append order even for clock ties and zero postings.
         parts = []
-        reports = self.db.execute('SELECT report_id,reporter_id,member_id,body_bytes FROM reports ORDER BY seq')
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id,e.request_hash,
                          e.request_key,e.credential_id,e.rowid
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) OR
-                      (e.action={codes.ACTION['send']} AND e.id IN
-                          (SELECT message_id FROM letter_details WHERE json_type(header,'$.parcel') IS NOT NULL))
+                      (e.action={codes.ACTION['send']} AND e.id IN (SELECT message_id FROM letter_details))
                   ORDER BY e.rowid'''
         params = tuple(codes.ACTION[name] for name in ACTIONS)
         for event, code, actor, obj, at, receipt, signer, fingerprint, key, credential, rowid in self.db.execute(sql, params):
@@ -193,26 +190,13 @@ class Replay:
                 require(not parts, 'interrupted joint acts')
             if action == 'claim-ubi':
                 require(fingerprint == store.request_digest(dict(amount_g=data['amount_g'])), 'income request')
-            # No founding grant exists. Never ignore a purported appointment in the ledger.
-            require(action != 'set-duty', 'unsupported appointment')
-            require(action not in UNPROVEN, 'unproven ruling authority')
-            if action == 'report':
-                # Reconcile sealed facts without replaying any administrative powers.
-                row = next(reports, None)
-                target = data['member_id']
-                require(obj == event == data['report_id'] and actor in self.members and target in self.members
-                        and target != actor and row is not None and row[:3] == (event, actor, target), 'report record')
-                request = dict(member_id=target, body=row['body_bytes'])
-                require(originals.stored_digest(self.db, event, request, 'body') == fingerprint, 'report request')
-            elif action in PROMISES:
+            if action in PROMISES:
                 self.event = event
                 self.as_of = max(self.as_of, at)
                 self.promises.apply(event, action, actor, obj, at, data, fingerprint)
             else:
                 yield event, action, actor, obj, at, data, fingerprint
         require(not parts, 'missing joint receipt')
-        require(next(reports, None) is None, 'unexpected reports')
-        require(not self.db.execute('SELECT 1 FROM rulings LIMIT 1').fetchone(), 'unproven ruling authority')
 
     def run(self):
         for event, action, actor, obj, at, data, fingerprint in self.receipts():
@@ -298,7 +282,7 @@ class Replay:
             # A later withdrawal may have closed the door the payer used. Check
             # immutable identity and the posting, not today's audience.
             use = data['use_id']
-            born = self.db.execute('SELECT created_at FROM events WHERE id=?', (obj,)).fetchone()
+            born = self.db.execute('SELECT born FROM original_lives WHERE root_id=?', (obj,)).fetchone()
             require(actor in self.members and obj <= use < event and obj not in self.eternal
                     and originals.root(self.db, use) == obj and born and born[0] <= at < originals.expiry(born[0])
                     and originals.complete(self.db, obj, data['compact_bytes']), 'eternal original')
@@ -329,29 +313,27 @@ class Replay:
                 require(self.objects[letter] == (actor, None), 'invitation custody')
                 self.relocate(letter, None, obj)
                 self.deposits[obj] = letter
-                # Receipts predating daily pricing recorded a flat 2 G admission charge.
-                if 'invite_days' in data:
-                    require(data['invite_days'] == store.INVITE_DAYS, 'invite rate')
-                    fee = self.income_policy[0] * store.INVITE_DAYS
-                else:
-                    fee = 2
-                require(data['cost_g'] == fee + (store.CREATE_G if letter == event else 0), 'invite cost')
+                days = data.get('invite_days')
+                require(type(days) is int and days == store.INVITE_DAYS, 'invite rate')
+                fee = self.income_policy[0] * store.INVITE_DAYS
+                cost = fee + (store.CREATE_G if letter == event else 0)
+                require(type(data['cost_g']) is int and data['cost_g'] == cost, 'invite cost')
                 self.move('invite', event, source, store.CONSUMED, fee)
             require(fingerprint == store.request_digest(request), 'invitation request')
         elif action == 'send':
-            row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header FROM main.letters m
-                JOIN rooms r ON r.id=m.room_id JOIN letter_details d USING(message_id)
+            row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header,l.state,l.parcel_proof
+                FROM main.letters m JOIN rooms r ON r.id=m.room_id JOIN letter_details d USING(message_id)
+                JOIN original_lives l ON l.root_id=m.message_id
                 WHERE m.message_id=? AND m.sender=? AND m.room_id=? AND r.kind=1''', (event, actor, obj)).fetchone()
             require(row and actor in row[:2] and set(row[:2]) <= self.members and data['retention'] == 'persistent'
                     and obj == data['room_id'] and event == data['message_id'] and data['object_ids'], 'mail audience')
             request = json.loads(row['header'])['parcel']
             recipient = row[1] if actor == row[0] else row[0]
-            life = self.db.execute('SELECT state,parcel_proof FROM original_lives WHERE root_id=?', (event,)).fetchone()
-            if life:
-                require(life[1] == originals.parcel_proof(event, fingerprint, request, row['body_bytes']), 'mail request')
+            require(row['parcel_proof'] == originals.parcel_proof(event, fingerprint, request, row['body_bytes']),
+                    'mail request')
             require(request.get('member_id', recipient) == recipient and request.get('room_id', obj) == obj
                     and request['object_ids'] == data['object_ids'], 'mail request')
-            if not life or life[0] not in ('clearing', 'gone'):
+            if row['state'] not in ('clearing', 'gone'):
                 require(fingerprint == originals.stored_digest(
                     self.db, event, request | dict(body=row['body_bytes']), 'body'), 'mail request')
             for item in data['object_ids']:
@@ -458,10 +440,14 @@ def check_credentials(db):
         'SELECT id,member_id,purpose,revoked_at,key_hash FROM credentials')}
     expected = {}
     current = {}
-    for actor, signer, action, obj, at, fingerprint, receipt in db.execute('''
-            SELECT actor,credential_id,action,object_id,created_at,request_hash,result FROM events
-            WHERE actor IS NOT NULL ORDER BY rowid'''):
-        action = codes.ACTIONS[action]
+    for actor, signer, code, obj, at, fingerprint, receipt in db.execute('''
+            SELECT actor,credential_id,action,object_id,created_at,request_hash,result FROM events ORDER BY rowid'''):
+        require(code in codes.ACTIONS, 'unknown event action')
+        action = codes.ACTIONS[code]
+        system = action in ('seed-fund', 'expire-promise', 'found-hall')
+        require((actor is None) == system and (signer is None) == system, 'event authority')
+        if actor is None:
+            continue
         login, offline = (actor, 'login'), (actor, 'recovery')
         if action in ('join', 'meet', 'decline-invite') and login not in current:
             current[login] = signer

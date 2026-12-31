@@ -19,7 +19,6 @@ class Membership:
     """One stay in a space. Roster changes advance version without changing membership_id."""
     membership_id: int
     space_id: int
-    room_id: int | None
     title: str
     version: int
     joined_version: int
@@ -55,7 +54,7 @@ class Membership:
 
 
 def current(db, actor, ref):
-    row = db.execute('''SELECT m.membership_id,s.space_id,s.room_id,s.title,s.version,m.joined_version
+    row = db.execute('''SELECT m.membership_id,s.space_id,s.title,s.version,m.joined_version
                         FROM spaces s JOIN space_members m USING(space_id)
                         WHERE s.space_id=? AND m.member_id=?''', (ref, actor)).fetchone()
     if not row:
@@ -199,13 +198,8 @@ def query(call):
     if action == 'space':
         ref = data['space_id']
         space = current(db, actor, ref)
-        result = dict(space_id=ref, room_id=space.room_id, title=space.title,
-                      version=space.version, joined_version=space.joined_version, member_ids=roster(db, ref))
-        result.update(interiors.describe(call, ref))
-        if not db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',
-                          (space.room_id, actor)).fetchone():
-            del result['room_id']
-        return result
+        return dict(space_id=ref, title=space.title, version=space.version, joined_version=space.joined_version,
+                    member_ids=roster(db, ref), **interiors.describe(call, ref))
 
     sql = '''SELECT space_id,title,membership_id,joined_at FROM space_members
              JOIN spaces USING(space_id) WHERE member_id=?'''

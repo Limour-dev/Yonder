@@ -1,5 +1,5 @@
 """A public account has the same ID as its seal. Only custody authorizes new spending."""
-from . import interiors, moderation, originals, profiles
+from . import interiors, originals, profiles
 from .codes import ACTION, ACTIONS, TRANSFER
 from .parameters import page_size
 from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, object_mark, transfer, uid
@@ -69,7 +69,6 @@ def release(call, obj, key, space):
     holder = actor
     recipient = data.get('recipient_id')
     if recipient is not None:
-        moderation.enforce(call, action='give-object')
         if 'release_id' in data:
             row = db.execute('''SELECT e.actor FROM key_offers o JOIN events e ON e.id=o.release_id
                                 WHERE release_id=? AND key_id=? AND peer_id=? AND recipient_id=?''',
@@ -77,7 +76,6 @@ def release(call, obj, key, space):
             if not row:
                 raise Problem(*FORBIDDEN)
             holder, = row
-            moderation.enforce(call, action='give-object', actor=holder)
         elif recipient == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (recipient,)).fetchone():
             raise Problem('invalid_recipient', 'choose another resident or take the object')
     if not db.execute('UPDATE objects SET holder=NULL,attached_to=? WHERE id=? AND holder=?',
@@ -254,11 +252,10 @@ def key_offers(call):
 def movements(call, subject):
     # Read only the resident's own receipts, never infer a route from present custody.
     if subject == call.actor:
-        # Being offered or acquiring a passage is not an arrival.
-        moved = f'''action={ACTION['leave-space']}
+        # Acquiring a passage alone does not begin a stay.
+        moved = f'''action IN ({ACTION['create-space']},{ACTION['leave-space']})
             OR (action={ACTION['enter-space']} AND NOT coalesce(result->>'acquire_only',0))
-            OR (action IN ({ACTION['join']},{ACTION['create-space']}) AND result->>'space_id' IS NOT NULL)
-            OR (action={ACTION['decide-space']} AND result->>'kind'='invite' AND result->>'response'='accept')'''
+            OR (action={ACTION['join']} AND result->>'space_id' IS NOT NULL)'''
     else:
         # A fastening can move just the key. Letters may move several subjects at once.
         moved = f'''(action IN ({ACTION['give-object']},{ACTION['place-object']},{ACTION['take-object']},

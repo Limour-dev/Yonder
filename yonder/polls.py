@@ -19,8 +19,8 @@ UNION ALL
 SELECT poll_id,room_id,space_id,title,'vote',b.member_id,b.created_at
 FROM poll_seats p JOIN poll_responses b USING(poll_id)
 WHERE p.reader={{actor}} AND b.event_id={{event}} AND {READABLE_RESPONSE}'''
-PENDING = ' AND p.cancelled_at IS NULL AND p.closes_at>? AND mine.event_id IS NULL'
-SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,p.cancelled_at,p.seq,p.proposer_id,p.title,
+PENDING = ' AND p.closes_at>? AND mine.event_id IS NULL'
+SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,p.seq,p.proposer_id,p.title,
              p.rule,p.quorum,p.opened_at,p.closes_at,mine.event_id my_response_id,
              (SELECT result->>'choice' FROM events WHERE id=mine.event_id) my_choice,
              CASE WHEN p.room_id IS NOT NULL THEN p.previous_poll_id ELSE
@@ -71,12 +71,10 @@ def mutate(call, event):
     if action in ('open-poll', 'open-space-poll'):
         return open_poll(db, actor, data, event, now)
     poll = data['poll_id']
-    row = db.execute('SELECT p.space_id,p.cancelled_at,p.closes_at,p.rule,mine.event_id' + FOR_READER +
+    row = db.execute('SELECT p.space_id,p.closes_at,p.rule,mine.event_id' + FOR_READER +
                      ' AND p.poll_id=?', (actor, poll)).fetchone()
     if not row:
         raise Problem(*MISSING)
-    if row['cancelled_at'] is not None:
-        raise Problem('poll_cancelled', 'this collection was cancelled', 409)
     if bool(row['space_id']) != ('share_with_space' in data):
         raise Problem('invalid_fields', 'confirm named disclosure to the correct electorate')
     if now >= row['closes_at']:
@@ -126,8 +124,7 @@ def closing_time(value):
 def personal_page(db, actor, data, now, page):
     closed = data.get('closed', False)
     order, comparison = ('DESC', '<') if closed else ('ASC', '>')
-    stamp = 'coalesce(p.cancelled_at,p.closes_at)' if closed else 'p.closes_at'
-    sql = f'SELECT {SUMMARY}{FOR_READER}' + (f' AND {stamp}<=?' if closed else PENDING)
+    sql = f'SELECT {SUMMARY}{FOR_READER}' + (' AND p.closes_at<=?' if closed else PENDING)
     params = (actor, now)
     filters = {'closed': closed}
     if 'closing_by' in data:
@@ -135,22 +132,21 @@ def personal_page(db, actor, data, now, page):
         sql += ' AND p.closes_at<=?'
         params += (filters['closing_by'],)
     if before := data['before']:
-        # Pending anchors keep their original deadline even after a vote or cancellation.
-        anchor = db.execute(f'SELECT {stamp}' + FOR_READER + ' AND p.poll_id=?', (actor, before)).fetchone()
+        # A response removes a pending poll from the list, not its cursor.
+        anchor = db.execute('SELECT p.closes_at' + FOR_READER + ' AND p.poll_id=?', (actor, before)).fetchone()
         if not anchor:
             raise Problem(*MISSING)
-        sql += f' AND ({stamp},p.poll_id){comparison}(?,?)'
+        sql += f' AND (p.closes_at,p.poll_id){comparison}(?,?)'
         params += (anchor[0], before)
-    sql += f' ORDER BY {stamp} {order},p.poll_id {order} LIMIT ?'
+    sql += f' ORDER BY p.closes_at {order},p.poll_id {order} LIMIT ?'
     result = page(db, sql, params, cursor='poll_id')
     return summaries(result, now) | filters
 
 
 def describe(item, now):
-    item['closed'] = item['cancelled_at'] is not None or now >= item['closes_at']
+    item['closed'] = now >= item['closes_at']
     # Do not expose the number of proposals before a member joined.
-    hidden = ('room_id', 'room_title', 'seq') if item['space_id'] else (
-        'space_id', 'space_title', 'space_version', 'cancelled_at')
+    hidden = ('room_id', 'room_title', 'seq') if item['space_id'] else ('space_id', 'space_title', 'space_version')
     for key in hidden:
         del item[key]
 
@@ -204,9 +200,7 @@ def query(call):
             vote['body'] = None
         else:
             originals.detail(db, vote, ref='vote_id')
-    if row['cancelled_at'] is not None:
-        result.update(outcome='cancelled', visibility='own_vote_only')
-    elif result['closed'] and row['rule'] is not None:
+    if result['closed'] and row['rule'] is not None:
         counts = dict.fromkeys(CHOICE, 0)
         for vote in votes:
             counts[vote['choice']] += 1

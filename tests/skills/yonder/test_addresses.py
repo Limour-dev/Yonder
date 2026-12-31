@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from skills.yonder.scripts import scene
 from skills.yonder.scripts.client import addresses as a
-from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, desk, letters, text_refs
+from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, desk, letters, mail, text_refs
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.common import hex_id
 from skills.yonder.scripts.client.encounter import Encounter
@@ -103,6 +103,18 @@ class Addresses(unittest.TestCase):
         self.assertIn(code, scene.render('messages', answer))
         self.assertEqual(cli_output.structured('messages', 200, answer)['items'], [dict(source=code, value=opened['sender'])])
 
+    def test_faded_text_keeps_its_address_but_is_not_a_readable_letter(self):
+        refs = brief.References(USER[:2])
+        item = dict(guild_id=hex_id(2), message_id=hex_id(4), sender=hex_id(3), public=True, body={'faded': True})
+        opened = refs.render('message', item, business=True)
+        text = scene.render('message', opened)
+        self.assertIn(opened['message_id'], text)
+        self.assertIn('原文已消逝', text)
+        self.assertEqual(cli_output.structured('message', 200, opened)['body'], item['body'])
+        self.assertFalse(mail.complete(opened))
+        life = dict(use_id='⟬E3⟭', born_at='2030-01-01', expires_at='2030-01-31', faded=True, eternal=False)
+        self.assertIn('不能恢复或复用', scene.render('original-life', life))
+
     def test_unread_parts_do_not_enter_the_address_book(self):
         refs = brief.References(USER[:2])
         hidden = a.Address(1, 2, 'D', 9)
@@ -132,11 +144,11 @@ class Addresses(unittest.TestCase):
     def test_only_the_record_can_identify_an_edition_or_a_person(self):
         key = '0000000000000003'
         refs = brief.References((1, 2))
-        rows = [dict(issue_id=key, revision_id=key), dict(clause_id=key, revision_id=key),
+        rows = [dict(restricted=True, revision_id=key), dict(clause_id=key, revision_id=key),
                 dict(article_id=key, revision_id=key)]
-        notice, clause, paper = refs.shorten(dict(items=rows))['items']
-        self.assertEqual(notice['revision_id'], clause['revision_id'])
-        self.assertTrue(notice['revision_id'].startswith('⟬E'))
+        quote, clause, paper = refs.shorten(dict(items=rows))['items']
+        self.assertEqual(quote['revision_id'], clause['revision_id'])
+        self.assertTrue(clause['revision_id'].startswith('⟬E'))
         self.assertEqual(paper['revision_id'], paper['article_id'])
         self.assertTrue(paper['revision_id'].startswith('⟬D'))
         name = '0000000000000007'
@@ -161,6 +173,16 @@ class Addresses(unittest.TestCase):
         self.assertEqual(result['projection'], result['answer_roles'][0])
         self.assertIn(':Writer⟭', scene.render('ask', result))
         self.assertNotIn('columns', cli_output.structured('ask', 200, result))
+
+    def test_unknown_frames_cannot_become_local_references(self):
+        unknown = USER._replace(tag='P')
+        with self.assertRaises(a.UnknownReference):
+            text_refs.local(unknown.frame())
+        with self.assertRaises(InvalidRequest):
+            text_refs.expand('⟬P1⟭', private=True)
+        prose = f'⟬P1⟭ {{{unknown.stable}}}'
+        self.assertEqual(text_refs.expand(text_refs.local(prose)), prose)
+        self.assertFalse(self.path.exists())
 
     def test_unavailable_book_never_makes_a_locator_or_literal_look_local(self):
         raw = dict(message_id='0000000000000004', paragraph=2, body='⟬D5⟭ ' + USER.frame())

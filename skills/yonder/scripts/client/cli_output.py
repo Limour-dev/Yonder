@@ -115,7 +115,7 @@ def structured(action, status, result):
     if write:
         out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
                      'newer_mail object_id authority_id key_id release_id recipient_id peer_id issuer cost_g draft_id clause_id article_id issue_id promise_id '
-                     'event_ids delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record keep_public ' + mail.ANNOTATIONS)
+                     'event_ids delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record keep_public expires_at')
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
                    durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')
@@ -215,8 +215,8 @@ def summary(action, result, *, business=False):
         result = mail.history(result)
     else:
         result = result.copy()
-    if business and action in ('article', 'draft', 'message', 'space-message'):
-        for address, _ in text_refs.openings(result.get('body') or ''):
+    if business and action in ('article', 'draft', 'message', 'space-message') and isinstance(result.get('body'), str):
+        for address, _ in text_refs.openings(result['body']):
             if address.kind in 'QC':
                 result['has_methods'] = True
             if address.kind in 'KC':

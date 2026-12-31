@@ -1,7 +1,6 @@
 """A notice can go quiet without settling anyone's affairs."""
 from .guild import GuildTest
 from yonder.common import deadline_after
-from yonder.domains import OPERATIONS
 from yonder.inspection import inspect_guild
 
 
@@ -16,18 +15,18 @@ class Commons(GuildTest):
         self.notice = dict(issue_id=self.issue)
 
     def test_board_without_a_contract(self):
-        self.assertFalse({'post', 'take', 'submit', 'delegate', 'jury', 'vote', 'post-bounty'} & OPERATIONS.keys())
         self.assertEqual(self.read(self.b, 'lobby')['issues']['items'][0]['issue_id'], self.issue)
-        self.reject('unknown_action', self.b, 'comment-issue', self.notice | dict(body='I can reproduce this.'))
         notice = self.read(self.a, 'issues')['items'][0]
-        self.assertNotIn('last_comment_at', notice)
+        life = self.read(self.b, 'original-life', use_id=self.issue)
+        self.assertEqual(life['born_at'], notice['created_at'])
         self.assertFalse(notice['has_promises'])
         self.reject('forbidden', self.b, 'close-issue', self.notice)
         self.call(self.a, 'close-issue', self.notice)
         self.assertFalse(self.read(self.b, 'issues')['items'])
-        self.assertNotIn('last_comment_at', self.read(self.b, 'issue', **self.notice))
+        closed = self.read(self.b, 'issue', **self.notice)
+        self.assertEqual((closed['body'], closed['created_at']), ('see draft', notice['created_at']))
+        self.assertEqual(self.read(self.b, 'original-life', use_id=self.issue), life)
         self.reject('state_changed', self.a, 'close-issue', self.notice, 'again')
-        self.reject('unknown_action', self.a, 'reopen-issue', self.notice)
         self.assertFalse(self.read(self.b, 'promises')['items'])
         self.assert_ledger(3000)
 

@@ -280,12 +280,13 @@ def mail(home, scope, member, send, options):
                         changed = True
                 item.pop('memory_id', None)
                 item['sealed'] = True
-            if term and not text_refs.contains(item.get('body', ''), term):
+            body = item.get('body')
+            if term and (not isinstance(body, str) or not text_refs.contains(body, term)):
                 continue
             if headers:
                 item.pop('body', None)
-            elif preview and 'body' in item:
-                body = item.pop('body')
+            elif preview and isinstance(body, str):
+                del item['body']
                 excerpt = text_refs.clip(body, 160)
                 item['body_preview'] = excerpt + ('…' if len(excerpt) < len(body) else '')
             matches.append(item)

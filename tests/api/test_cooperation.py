@@ -23,24 +23,14 @@ class Cooperation(GuildTest):
         self.assertEqual([m['message_id'] for m in items], ids)
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], unread)
 
-    def test_context_excludes_unrelated_text_and_preserves_old_annotations(self):
-        from yonder.store import connect
+    def test_unread_excludes_later_outgoing_text(self):
         peer = self.read(self.b, 'me')['member_id']
         sent = self.call(self.a, 'send', dict(member_id=peer, body='question'))
         mid, room = sent['message_id'], sent['room_id']
-        with connect(self.path) as db:
-            db.execute('INSERT INTO letter_details VALUES (?,?)',
-                       (int(mid, 16), '{"annotation":"old","follow_up":"question"}'))
         original = self.read(self.b, 'message', message_id=mid)
-        self.assertEqual(original['annotation'], 'old')
-        self.assertNotIn('follow_up', original)
         self.call(self.b, 'send', dict(room_id=room, body='x' * 100000))
         item, = self.read(self.b, 'unread', room_id=room)['items']
-        self.assertNotIn('sent_later', item)
         self.assertEqual(item['body'], 'question')
-        self.assertNotIn('follow_up', item)
-        for field in (dict(request={'goal': 'other'}), dict(follow_up='question'), dict(resolve=True)):
-            self.reject('invalid_fields', self.b, 'send', dict(room_id=room, body='new', **field), 'invalid')
         self.assertEqual(self.read(self.b, 'message', message_id=mid), original)
 
 

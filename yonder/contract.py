@@ -356,7 +356,7 @@ class ClauseId(Empty):
 
 UseId = Annotated[Identifier, Field(description=(
     'Exact readable edition: message_id, article_id, draft_id, description event_id (bio_id), '
-    'notice revision_id, promise_id for signed text, completion_id for a delivery, poll_id or vote_id. '
+    'issue_id for a notice, promise_id for signed text, completion_id for a delivery, poll_id or vote_id. '
     'Not a subject, paragraph or download handle.'))]
 
 
@@ -946,10 +946,8 @@ class PairPage(ReadOptions):
 
     @model_validator(mode='after')
     def cursor(self):
-        if 'before' in self:
-            left, sep, _ = str(position(self['before'])).partition(':')
-            if not sep or not left.isdigit():
-                raise ValueError('use next_before unchanged')
+        if 'before' in self and type(position(self['before'])) is not str:
+            raise ValueError('use next_before unchanged')
         return self
 
 

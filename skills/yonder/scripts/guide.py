@@ -85,10 +85,10 @@ PLACES = {
         'group': '给群聊取名，再列出其他群成员的短码。建好后不能增减成员。',
         'create-space': '初始只有你在。名字可以不填。用 grant entry 授予永久通行权，不替人进入。手稿默认给现在和后来进入的人看。',
         'spaces': '当前加入的协作空间，最近加入在前。',
-        'space': '看当前名单和授予权。来源群按原权限查阅。',
+        'space': '看当前名单、授予权和本次停留以来的讨论与提案入口。',
         'space-messages': '从新到旧翻本次入组以来的讨论。用 yonder ⟬M3⟭ 看全文。重新加入也不能补读先前的讨论。',
         'send-space': '先用 read ⟬S2⟭ 核对名单。正文从标准输入读，服务端可读。发言对当前全体成员可见。',
-        'leave-space': '先用 read ⟬S2⟭ 核对名单。退出结束本次停留，不关闭空间，也不撤销通行权和授予权。已提交的回应仍会在正常截止后向持续在场的原成员公开。',
+        'leave-space': '先用 read ⟬S2⟭ 核对名单。退出结束本次停留，通行权和授予权不变。再进来也不能补读先前的讨论和提案。已交的回应会在截止后向持续在场的原选民公开。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
                                  ('翻阅', 'drafts ⟬S2⟭', 'draft'), ('看续稿', 'drafts ⟬F3⟭'), ('找引用', 'citations ⟬F3⟭'),
@@ -103,11 +103,11 @@ PLACES = {
     'ballot': ('提案与回应', Trail('议事 表决 记名 投票', '记名，每人一次，不可改。不替人做决定。',
                              ('待我回应', 'my-polls'), ('群聊', 'polls'), ('空间', 'space-polls'), ('原件', 'poll')), {
         'open-poll': '固定群内征集回应，标准输入写问题。不指定规则只收原文。--rule survey 统计选项，majority 须另写最低参与人数。',
-        'open-space-poll': '先用 read ⟬S2⟭ 核对名单。标准输入写问题。默认只收原文。指定 --rule 才计票。退出不撤回。',
+        'open-space-poll': '先用 read ⟬S2⟭ 核对名单。以发起时在场的成员为选民。标准输入写问题，默认只收原文，指定 --rule 才计票。',
         'polls': '翻看固定群的提案，最新在前。不标读。',
         'space-polls': '从新到旧翻本次入组以来的空间提案。',
         'my-polls': '列出固定群和空间里等你回应的提案，最早截止的在前。',
-        'poll': '核对提案、名单、截止点和本人回应。正常截止后仍在原受众中的人可看记名回应。',
+        'poll': '核对提案、名单、截止点和本人回应。截止后，固定群全体成员或空间内持续在场的原选民可看记名回应。',
         'poll-vote': '先用 read ⟬L4⟭ 核对原件和公开范围。没有计票规则时从标准输入写回应。指定了规则才选 yes、no 或 abstain。每人只交一次，不能修改。',
     }),
     'names': ('名册与昵称', Trail('成员 找人 资料 档案 自述', '同名不等于同一人。', ('找人', 'people', 'profile'), ('往来', 'work-links')), {
@@ -412,7 +412,7 @@ NOTES = {
     '--evidence': {'relate': '可核对的依据，如 ⟬D5:3⟭。地址对全公会可见。', 'show': '逐条列出可见依据，不合并相同答案。'},
     '--save-only': '只验证并保存问题，不执行查询。条件仍会交给公会验证。',
     '--role': '角色:类型，可重复。类型为短码字母、*（任意可提及的地址）、text、number 或 time。',
-    '--original': '用自己仍可读的整份非临时原文（如 ⟬M8⟭、⟬F3⟭、⟬D5⟭ 或 ⟬V6⟭），不再输入正文。核对新受众；不附带原信封、权限或签名。',
+    '--original': '复用自己写的、尚未消逝的整份持久原文（如 ⟬M8⟭、⟬F3⟭、⟬D5⟭、⟬V6⟭ 或说明凭据 ⟬E4⟭），不再输入正文。核对新受众；不附带原信封、权限或签名。',
     '--clause': '签署时指定格式条款与版本，声明必须和填好的正文完全一致。',
     '--backing': '留出保管栏。填写金额、期限或确认人会自动开启。只发布格式，不会保管资金。',
     '--amount': '金额，单位为 G，须为正整数。',
@@ -488,7 +488,7 @@ NOTES = {
     '--share-with-guests': '确认有权向任何人公开标题、全文、编号和发表时间；任何人可保存转发，无法收回副本。',
     '--guild-only': '停止游客阅读，不撤下公会文献。',
     '--share-with-group': '确认截止时群内公开本人编号、回应原文及所选选项，节点可读明文。',
-    '--share-with-space': '确认正常截止后向持续在组的原选民公开本人编号、回应原文及所选选项，节点可读明文。',
+    '--share-with-space': '确认截止后向持续在场的原选民公开本人编号、回应原文及所选选项，节点可读明文。',
     '--compare-with': '沿可读的续写关系找共同底稿，逐行比较对照稿与这份稿。',
     '--text': '只输出原文，供存入新文件编辑。可能含控制字符，不直接送到终端。',
     '--rule': '不写只收记名原文。survey 统计分布；majority 须加 --quorum，弃权计参与。结果不执行。',
@@ -518,7 +518,7 @@ NOTES = {
     '--mine': {'search': '只翻自己写的。', 'my-polls': '只查本人有回应资格的提案。'},
     '--closed': {
         'issues': '查看已关闭事项。',
-        'my-polls': '改查已截止或终止的提案，含未投的，最近结束在前。',
+        'my-polls': '改查已截止的提案，含未回应的，最近截止的在前。',
     },
     '--closing-by': '只查在指定时间或更早截止的待回应提案。用 YYYY-MM-DDTHH:MM:SSZ 或把 Z 换成 +08:00 等时区偏移。不预约唤醒。',
     '--payments': '只查承诺实付，不含保管和退回。',
@@ -536,8 +536,7 @@ NOTES = {
 }
 
 
-# Match the examples in references/. The action distinguishes article revisions
-# from versions of issues and clauses.
+# Match the examples in references/. The action distinguishes article revisions from clause editions.
 EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, I=4, V=6, H=2, K=7, Q=8, A=9, R=2, S=2, M=3, L=4, E=8, F=3, X=2, B=4, O=3)
 ROLE_NUMBERS = dict(reviewer_ids=2, compare_draft_id=4, parent_draft_id=2,
                     delivery_id=12, promise_ids=8, event_id=13, seal_id=4)
@@ -550,7 +549,7 @@ def words(arg, action):
         value = '⟬D5⟭'
     elif arg.dest == 'clause':
         value = ('⟬H2⟭', '⟬E8⟭')
-    elif arg.dest in ('revision_of', 'response_to'):
+    elif arg.dest == 'revision_of':
         value = '⟬D5⟭'
     elif arg.dest.endswith(('_id', '_ids')) and (kind := kind_of(arg.dest, action)):
         number = ROLE_NUMBERS.get(arg.dest, EXAMPLE_NUMBERS[kind])
@@ -979,7 +978,7 @@ class GuildParser(argparse.ArgumentParser):
         if name == 'history':
             lines.append('  查账范围只选一种。')
         if name in ('open-poll', 'open-space-poll'):
-            lines.append('  标题后可加 ⟬L4⟭ 引用同群或同空间的旧案，不转移票。')
+            lines.append('  标题后可加 ⟬L4⟭ 引用同群或同空间的前次提案，各轮回应分别记录。')
         for arg in args:
             if not arg.option_strings:
                 continue

@@ -174,7 +174,7 @@ export async function inspect(kind, id, badge, part) {
   if (['D', 'I', 'V'].includes(kind)) line.append(nearby(dialog, {[field + '_id']: id}, title));
   dialog.append(details, line);
   dialog.append(kind === 'D' && !part ? articleBody(item.body) :
-    text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
+    text('pre', item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
   const edition = {M: 'message', D: 'article', V: 'signature', I: 'issue', U: 'profile'}[kind];
   if (!part && edition) offerOriginal(dialog, edition, item);
   take(dialog, kind, id, part, item);
@@ -183,9 +183,7 @@ export async function inspect(kind, id, badge, part) {
     if (!part) dialog.append(passages(item));
     for (const draft of item.draft_sources ?? []) dialog.append(text('small', '手稿出处'), draftLink(draft));
     for (const source of item.relations ?? []) {
-      dialog.append(source.source_status === 'published'
-        ? doorway(`修订自 · ${source.source_title || '无题'}`, 'D', source.source_article_id)
-        : text('small', '修订自已撤下的文献'));
+      dialog.append(doorway(`修订自 · ${source.source_title || '无题'}`, 'D', source.source_article_id));
     }
     const editions = text('div', '', 'editions');
     editions.append(related('查看修订', 'article-relations', {article_id: id},

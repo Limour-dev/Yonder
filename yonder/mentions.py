@@ -87,8 +87,7 @@ HALL = """SELECT CASE WHEN m.id IS NULL THEN 'z' ELSE 'U' END, d.subject_id,
           UNION ALL SELECT 'A', assertion_id, 'assertion', e.actor, e.created_at, NULL, statement
           FROM events e JOIN assertions ON assertion_id=e.id WHERE e.id={event}"""
 BOARD = """SELECT 'I', issue_id, 'issue', author, e.created_at, title, NULL
-           FROM events e JOIN issues ON issue_id=e.object_id
-           WHERE e.id={event} AND revision_id=e.id AND space_id IS {space}
+           FROM issues JOIN events e ON e.id=issue_id WHERE issue_id={event} AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, NULL
            FROM promises JOIN events e ON e.id=promise_id WHERE promise_id={event} AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'delivery', issuer, e.created_at, NULL, NULL
@@ -163,24 +162,22 @@ def candidates(db, target, ceiling, single):
 
 
 def positions(db, event, wanted):
-    rows = db.execute('''SELECT offset,note_number,kind,node_id,guild_id,object_id,
-                         CASE WHEN offset IS NOT NULL OR EXISTS (SELECT 1 FROM articles WHERE article_id=object_id)
-                              THEN coalesce(paragraph,selection) END
-                         FROM mentions WHERE event_id=? ORDER BY offset IS NULL,offset,note_number''', (event,))
-    for offset, note, kind, node, guild, obj, locator in rows:
+    rows = db.execute('''SELECT offset,kind,node_id,guild_id,object_id,coalesce(paragraph,selection)
+                         FROM mentions WHERE event_id=? ORDER BY offset''', (event,))
+    for offset, kind, node, guild, obj, locator in rows:
         ref = references.resolve(db, references.Reference((kind, node, guild, obj), locator))
         whole = references.Reference(ref.address, None)
         if wanted is None or ref in wanted or whole in wanted:
-            yield offset, note, ref, whole
+            yield offset, ref, whole
 
 
 def matches(db, event, wanted, skip, budget):
     # Keep memory bounded even when a book cites one address thousands of times.
     found, places = set(), []
-    for index, (offset, note, ref, whole) in enumerate(positions(db, event, wanted)):
+    for index, (offset, ref, whole) in enumerate(positions(db, event, wanted)):
         found.update((ref, whole))
         if index >= skip and len(places) <= budget:
-            places.append((offset, note, ref))
+            places.append((offset, ref))
         if len(places) > budget and wanted <= found:
             break
     return places if wanted <= found else []
@@ -205,17 +202,13 @@ def describe(db, origin, event, row, hits):
     source = frame(origin, code, ref)
     locate = location(db, event, code)
     places = []
-    for offset, note, target in hits:
-        place = dict(at=source, target=target.wire().decode())
-        if note is not None:
-            place['note_number'] = note
-        else:
-            paragraph = locate(offset)
-            place['at'] = frame(origin, code, ref, paragraph.number)
-            place['excerpt'] = paragraph.excerpt(db, event, offset, inline)
-            if target.kind == 'K' and db.execute(
-                    'SELECT 1 FROM text_claims WHERE event_id=? AND offset=?', (event, offset)).fetchone():
-                place['claim'] = references.Reference((code, *origin, ref), None).claim(event, offset).wire().decode()
+    for offset, target in hits:
+        paragraph = locate(offset)
+        place = dict(at=frame(origin, code, ref, paragraph.number), target=target.wire().decode(),
+                     excerpt=paragraph.excerpt(db, event, offset, inline))
+        if target.kind == 'K' and db.execute(
+                'SELECT 1 FROM text_claims WHERE event_id=? AND offset=?', (event, offset)).fetchone():
+            place['claim'] = references.Reference((code, *origin, ref), None).claim(event, offset).wire().decode()
         places.append(place)
     return item | dict(source=source, places=places)
 
@@ -248,12 +241,11 @@ def evidence(call):
         source = references.Reference((code, *origin, key), None)
         path = [source.wire().decode()]
         locate = location(db, event, code)
-        for offset, _, target, whole in positions(db, event, wanted):
+        for offset, target, whole in positions(db, event, wanted):
             if target not in missing and whole not in missing:
                 continue
             missing.difference_update((target, whole))
-            if offset is not None:
-                path.append(frame(origin, code, key, locate(offset).number))
+            path.append(frame(origin, code, key, locate(offset).number))
             if not missing:
                 yield source, tuple(dict.fromkeys(path))
                 break

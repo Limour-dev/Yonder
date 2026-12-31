@@ -14,7 +14,7 @@ DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
 INITIAL_FUND_G = 100
-SCHEMA_VERSION = 139
+SCHEMA_VERSION = 140
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
@@ -65,62 +65,15 @@ def check_rules(db):
         raise ValueError('unsupported guild rules; use matching code')
 
 
-def guard_publications(db):
-    # Connection-local guards also cover existing guilds without rewriting their schema.
-    # SQLite REPLACE must run the immutable records' DELETE guards too.
-    db.execute('PRAGMA recursive_triggers=ON')
-    db.execute('''CREATE TEMP TRIGGER immutable_signature BEFORE UPDATE OF promise_id,issuer,space_id,
-                  subject_issue_id,subject_promise_id,clause_revision_id,statement_bytes,form_input ON main.promises
-                  BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
-    db.execute('''CREATE TEMP TRIGGER retain_signature BEFORE DELETE ON main.promises
-                  BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
-    actions = ('fulfil-promise', 'send', 'send-space', 'publish-article', 'write-draft', 'make-promise', 'back-promise',
-               'post-issue', 'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote',
-               'report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')
-    immutable = ','.join(str(ACTION[name]) for name in actions)
-    for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
-        guard = f'id IN ({ids}) AND (action IN ({immutable}) OR id IN (SELECT event_id FROM description_changes))'
-        if op == 'DELETE':
-            guard += " AND NOT EXISTS (SELECT 1 FROM original_lives WHERE root_id=events.id AND state='clearing')"
-        db.execute(f'''CREATE TEMP TRIGGER immutable_publication_{op} BEFORE {op} ON main.originals
-                       WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
-                       BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
-        db.execute(f'''CREATE TEMP TRIGGER immutable_refs_{op} BEFORE {op} ON main.original_references
-                       WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
-                         OR EXISTS (SELECT 1 FROM promises WHERE promise_id IN ({ids}))
-                       BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
-
-
 # A description edition is private to its author unless current or explicitly archived.
 ARCHIVED = "coalesce(e.result->>'keep_public',0)"
 VISIBLE_DESCRIPTION = f'''FROM description_changes c JOIN events e ON e.id=c.event_id
     LEFT JOIN descriptions d ON d.bio_id=c.event_id
     WHERE (e.actor={{actor}} OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
 
-# A snapshot grants no access by itself. Even after close, a historical cancellation
-# keeps every response visible to its author alone (and only with a current seat).
-READABLE_RESPONSE = '(b.member_id=p.reader OR (p.cancelled_at IS NULL AND p.closes_at<={now}))'
+# poll_seats establishes current access. Until close, only the author can read a response.
+READABLE_RESPONSE = '(b.member_id=p.reader OR p.closes_at<={now})'
 
-def space_histories(db):
-    # A letter belongs to the roster at sending; a proposal to the roster at opening.
-    # Rejoining starts a new history even if the wall clock hasn't advanced.
-    # Connection-local views give existing guilds the same relations without a migration.
-    for view, table, version in (('discussion', 'space_messages', 'version'),
-                                 ('space_proposals', 'polls', 'space_version')):
-        db.execute(f'''CREATE TEMP VIEW {view} AS
-                       SELECT s.membership_id,s.member_id AS reader,item.* FROM main.{table} item
-                       JOIN main.space_members s USING(space_id) WHERE item.{version}>=s.joined_version''')
-    # A ballot remains readable only during the uninterrupted stay that opened it.
-    db.execute('''CREATE TEMP VIEW poll_seats AS
-                  SELECT v.member_id reader,p.*,e.actor proposer_id,e.created_at opened_at,
-                         e.result->>'rule' rule,e.result->>'quorum' quorum,c.cancelled_at
-                  FROM poll_voters v JOIN polls p USING(poll_id) JOIN events e ON e.id=p.poll_id
-                  LEFT JOIN poll_cancellations c USING(poll_id)
-                  WHERE EXISTS (SELECT 1 FROM participants m WHERE m.room_id=p.room_id AND m.member_id=v.member_id)
-                     OR EXISTS (SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id)''')
-    db.execute('''CREATE TEMP VIEW poll_responses AS
-                  SELECT v.*,e.created_at,e.result->>'choice' choice
-                  FROM poll_votes v JOIN events e ON e.id=v.event_id''')
 
 
 class Connection(sqlite3.Connection):
@@ -141,9 +94,8 @@ def connect(directory: Path, *, readonly=False):
         if actual != SCHEMA_VERSION:
             raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
         check_rules(db)
-        space_histories(db)
-        if not readonly:
-            guard_publications(db)
+        # REPLACE must run immutable records' DELETE guards too.
+        db.execute('PRAGMA recursive_triggers=ON')
         yield db  # close also rolls back any failed/uncommitted transaction
 
 
@@ -189,7 +141,7 @@ def transfer(db, event, kind, ref, source, destination, amount):
 
 
 def escrow_balance(db, actor):
-    accounts = db.execute('SELECT id FROM accounts WHERE owner=? AND kind!=0', (actor,))
+    accounts = db.execute('SELECT id FROM accounts WHERE owner=? AND kind=8', (actor,))
     return sum(balance(db, account) for account, in accounts)
 
 

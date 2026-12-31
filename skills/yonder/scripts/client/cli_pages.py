@@ -165,7 +165,7 @@ def pages(commands, *, skill=False):
             queue.add_argument('--closing-by', metavar='TIME', default=argparse.SUPPRESS,
                                help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
             queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
-                               help='instead list closed and cancelled polls, most recently ended first')
+                               help='instead list closed polls, most recent deadline first')
         if action in ('displays', 'space-messages', 'space-polls'):
             page.add_argument('space_id')
         if action in ('messages', 'drafts', 'citations'):
@@ -219,6 +219,6 @@ def pages(commands, *, skill=False):
             else:
                 object_arg(scope, 'event_id', skill=False, help='my transfers for one event')
             scope.add_argument('--payments', action='store_true', default=argparse.SUPPRESS,
-                               help='reward payments I sent or received, with my refund or deposit return shown separately')
+                               help='payments I sent or received under promises, excluding holds and refunds')
             scope.add_argument('--payments-with', dest='counterparty_id', metavar='MEMBER_ID', default=argparse.SUPPRESS,
-                               help='only reward payments between me and this member, in either direction')
+                               help='only promise payments between me and this member, in either direction')

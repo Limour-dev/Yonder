@@ -1,0 +1,40 @@
+"""A disk code means the same thing at the write boundary and during replay."""
+import sqlite3
+
+from yonder import codes, domains, store
+from .guild import GuildTest
+
+
+class Codes(GuildTest):
+    def test_writer_and_schema_agree_on_actions_and_authority(self):
+        system = {'found-hall', 'seed-fund', 'expire-promise'}
+        resident = {name for name, op in domains.OPERATIONS.items() if op.access.name == 'WRITE'}
+        self.assertEqual(set(codes.ACTION), resident | system)
+        with store.connect(self.path) as db:
+            db.execute('BEGIN')
+            (a, signer), (_, other) = db.execute('SELECT member_id,id FROM credentials')
+            for code in range(-1, max(codes.ACTIONS) + 2):
+                for actor, key in ((None, None), (a, signer), (a, other)):
+                    db.execute('SAVEPOINT probe')
+                    try:
+                        db.execute('''INSERT INTO events VALUES (10000,?,?,?,?,?,10000,1,'{}')''',
+                                   (actor, key, code, 'x' if key else None, bytes(32) if key else None))
+                    except sqlite3.IntegrityError:
+                        accepted = False
+                    else:
+                        accepted = True
+                    db.execute('ROLLBACK TO probe')
+                    db.execute('RELEASE probe')
+                    allowed = codes.ACTIONS.get(code) in (resident if actor else system) and key != other
+                    self.assertEqual(accepted, allowed, (code, actor, key))
+
+    def test_owner_is_not_an_optional_wallet_label(self):
+        with store.connect(self.path) as db:
+            db.execute('BEGIN')
+            member = db.execute('SELECT id FROM members LIMIT 1').fetchone()[0]
+            for kind in range(-1, 10):
+                for owner in (None, member):
+                    if kind == 8 or (owner is None and kind in (4, 5, 6)):
+                        continue
+                    with self.assertRaises(sqlite3.IntegrityError):
+                        db.execute('INSERT INTO accounts VALUES (10000,?,?)', (kind, owner))

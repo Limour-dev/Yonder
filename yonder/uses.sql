@@ -1,4 +1,4 @@
--- Only new roots enter this queue. No backfill from content, hashes or older events.
+-- One birth per persistent original, shared by all its uses.
 CREATE TABLE original_lives (
     root_id INTEGER PRIMARY KEY REFERENCES events(id),
     born INTEGER NOT NULL,
@@ -20,14 +20,14 @@ BEGIN SELECT RAISE(ABORT,'irreversible loss'); END;
 CREATE TABLE original_uses (
     event_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     source_id INTEGER NOT NULL REFERENCES events(id) CHECK(source_id < event_id),
-    root_id INTEGER NOT NULL REFERENCES events(id) CHECK(root_id <= source_id)
+    root_id INTEGER NOT NULL REFERENCES original_lives(root_id) CHECK(root_id <= source_id)
 ) STRICT;
 CREATE INDEX uses_by_root ON original_uses(root_id,event_id);
 CREATE TRIGGER new_use BEFORE INSERT ON original_uses WHEN EXISTS (
     SELECT 1 FROM events WHERE id=NEW.event_id
 ) OR NEW.root_id<>coalesce((SELECT root_id FROM original_uses WHERE event_id=NEW.source_id), NEW.source_id)
    OR NOT EXISTS (SELECT 1 FROM originals WHERE event_id=NEW.root_id AND offset=0)
-   OR EXISTS (SELECT 1 FROM original_lives WHERE root_id=NEW.root_id AND state IN ('clearing','gone'))
+   OR NOT EXISTS (SELECT 1 FROM original_lives WHERE root_id=NEW.root_id AND state IN ('waiting','held'))
 BEGIN SELECT RAISE(ABORT,'invalid original use'); END;
 CREATE TRIGGER fixed_use BEFORE UPDATE ON original_uses BEGIN SELECT RAISE(ABORT,'immutable original'); END;
 CREATE TRIGGER retain_use BEFORE DELETE ON original_uses BEGIN SELECT RAISE(ABORT,'immutable original'); END;
@@ -40,14 +40,10 @@ CREATE VIEW text_claims AS SELECT * FROM claims UNION ALL
 DROP VIEW mentions;
 CREATE VIEW mentions AS WITH positions AS (
     SELECT * FROM original_references UNION ALL
-    SELECT u.event_id,r.offset,r.address_id,r.paragraph,r.selection,r.note_number
-    FROM original_uses u JOIN original_references r ON r.event_id=u.root_id WHERE r.offset IS NOT NULL
-) SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,note_number,selection
+    SELECT u.event_id,r.offset,r.address_id,r.paragraph,r.selection
+    FROM original_uses u JOIN original_references r ON r.event_id=u.root_id
+) SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,selection
     FROM positions JOIN object_addresses ON id=address_id;
 -- The envelope remains a stable position for replies and offline readers.
 DROP VIEW IF EXISTS letters;
-CREATE VIEW letters AS SELECT * FROM messages m WHERE EXISTS (
-    SELECT 1 FROM originals WHERE event_id=m.message_id AND offset=0
-    UNION ALL SELECT 1 FROM original_uses WHERE event_id=m.message_id
-    UNION ALL SELECT 1 FROM original_lives WHERE root_id=m.message_id
-);
+CREATE VIEW letters AS SELECT * FROM messages;

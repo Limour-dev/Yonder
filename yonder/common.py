@@ -10,7 +10,6 @@ import unicodedata
 PORT = 8787
 RELAY_BLOCK = 32 * 1024
 RELAY_KEY = 'volatile'  # Signed controls and scoped relay streams, never a bearer session or durable receipt.
-OPPORTUNITY_REASONS = ('target', 'priority', 'preference', 'keyword')
 ARTICLE_RELATIONS = ('revision',)
 SEALED_PREFIX = 'yonder:hpke:v1:'
 MEMORY_PREFIX = 'ym2:'
@@ -29,15 +28,6 @@ def valid_id(value):
 
 def hex_id(value):
     return f'{value:016x}'
-
-
-
-def page_cursor(item, sort=None):
-    if sort == 'reward':
-        return f"{item['reward_g']}:{item['seq']}"
-    if sort in ('waiting', 'reopened'):
-        return f"{sort}:{item['seq']}"
-    return item['seq']
 
 
 EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)

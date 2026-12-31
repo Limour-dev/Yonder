@@ -2,7 +2,7 @@
 
 import re
 
-from . import members, moderation
+from . import members
 from .store import FORBIDDEN, HALL, PUBLIC_ROOM, Problem
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
@@ -53,12 +53,8 @@ def check_replay(call):
 
 
 def check_activity(call):
-    """New effects only, including each joint act, deferred dispatch and live speech.
-
-    Historical terms are independent; they are not evidence of an accusation.
-    """
+    """New effects only, including each joint act, deferred dispatch and live speech."""
     from .economy import restricted_by_accusations
-    moderation.enforce(call)
     enforce_activity(call, limited=restricted_by_accusations(call.db, call.actor))
 
 

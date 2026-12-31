@@ -10,7 +10,7 @@ const labels = {message: '信与留言', draft: '手稿', article: '文献', iss
   description: '说明', profile: '自述', delivery: '交付', poll: '投票', vote: '投票理由'};
 const editions = {
   message: ['sender', 'message_id', 'sent_at'], draft: ['author_id', 'draft_id', 'written_at'],
-  article: ['author', 'article_id', 'published_at'], issue: ['author', 'revision_id', 'created_at'],
+  article: ['author', 'article_id', 'published_at'], issue: ['author', 'issue_id', 'created_at'],
   signature: ['issuer', 'promise_id', 'issued_at', 'statement'],
   description: ['author_id', 'event_id', 'written_at'], profile: ['member_id', 'bio_id', 'bio_updated_at', 'bio'],
 };
@@ -26,8 +26,7 @@ export function offerOriginal(parent, kind, item) {
   const check = socialButton('原文寿命', async () => {
     if (!here() || !life.isConnected) return;
     const info = await api('original-life', {use_id: event_id});
-    const state = info.eternal ? '已永恒' : info.faded ? '普通原文已消逝' : info.expires_at
-      ? `${date(info.expires_at)} 消逝` : '沿用旧约保存';
+    const state = info.eternal ? '已永恒' : info.faded ? '普通原文已消逝' : `${date(info.expires_at)} 消逝`;
     life.replaceChildren(text('small', `诞生于 ${date(info.born_at)} · ${state}`));
     if (info.cost_g !== 1) return;
     life.append(socialButton('让它永恒 · 1 G', async () => {
@@ -200,7 +199,7 @@ function description(describe, object) {
     target: self ? '我的自述' : `唯一物 ${describe} · ⟬${object.mark}⟭`,
     previous: self && object?.bio ? {body: object.bio, author_id: member} : object?.description,
     effect: '以你的名义替换当前说明，全公会可读。不签承诺。本版被替换或撤下后，不再对全会公开。' + (self ?
-      '这次不附能力标签、回应条件，也不公开结案统计。' : '物件不转手。以后的持有人可以更换或撤下说明。')};
+      '这次不附能力标签。' : '物件不转手。以后的持有人可以更换或撤下说明。')};
 }
 
 function signature(scope = {}) {

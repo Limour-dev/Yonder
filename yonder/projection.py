@@ -18,9 +18,9 @@ def token(position):
 
 def position(value):
     raw = base64.urlsafe_b64decode(value[3:] + '===').decode('ascii')
-    if token(raw) != value or not re.fullmatch(r'(?:(?:waiting|reopened|[1-9][0-9]{0,18}):)?[1-9][0-9]{0,18}', raw):
+    if token(raw) != value or not re.fullmatch(r'(?:[1-9][0-9]{0,18}:)?[1-9][0-9]{0,18}', raw):
         raise ValueError('invalid cursor')
-    if any(int(part) >= 1 << 63 for part in raw.split(':') if part.isdigit()):
+    if any(int(part) >= 1 << 63 for part in raw.split(':')):
         raise ValueError('invalid cursor')
     return raw if ':' in raw else int(raw)
 

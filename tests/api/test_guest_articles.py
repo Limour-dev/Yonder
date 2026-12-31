@@ -58,7 +58,6 @@ class GuestAccess(GuildTest):
         self.assertFalse(guest.catalogue(self.path)['items'])
         self.call(self.b, 'article-access', self.ref | OPEN, 'reopen')
         self.assertIsNotNone(guest.article(self.path, self.article))
-        self.reject('unknown_action', self.b, 'withdraw-article', self.ref)
         self.call(self.b, 'article-access', self.ref | CLOSE, 'again')
         self.assertTrue(self.read(self.a, 'article', **self.ref)['body'])
         self.assertIsNone(guest.article(self.path, self.article))
@@ -97,7 +96,7 @@ class ArticleRelations(GuildTest):
         self.assertIsNone(guest.article(self.path, left))
         self.call(self.b, 'unwatch-article', dict(article_id=left))
         first, third = self.read(self.b, 'article-relations', article_id=essay)['relations']
-        self.assertEqual(first['source_status'], 'published')
+        self.assertEqual(first['source_article_id'], left)
         self.assertEqual(first['source_title'], 'left')
         self.assertEqual(third['relation'], 'revision')
         notice, = self.read(self.b, 'revision-updates')['items']

@@ -166,11 +166,9 @@ def lines(action, r):
         if r['eternal']:
             yield '已永恒，不改变受众或今后阅读资格。'
         elif r['faded']:
-            yield f"已于 {r['expires_at']} 消逝，不能恢复。签署依据另存。"
-        elif r.get('expires_at'):
-            yield f"将于 {r['expires_at']} 消逝。复用不续期。可消耗自己 1 G 赋予永恒，不可撤销。"
+            yield f"已于 {r['expires_at']} 消逝，不能恢复或复用。签署依据另存。"
         else:
-            yield '旧约保存，不设自然期限。'
+            yield f"将于 {r['expires_at']} 消逝。复用不续期。可消耗自己 1 G 赋予永恒，不可撤销。"
     elif action == 'accusation':
         label = {'accuse': '指控', 'support': '声援', 'clear-accusations': '消除指控'}[r['action']]
         yield f"{label} · {r['member_id']} · 消耗 {r['amount_g']} G · 本轮 {r['round_id']}"
@@ -372,12 +370,9 @@ def lines(action, r):
         for item in r['items']:
             title = ' · ' + inline(item['title']) if item.get('title') else ''
             yield f"\n{item['source']}  {labels[item['kind']]}{title}　{item['author_id']} · {when(item['written_at'])}"
-            for (at, note), group in groupby(item['places'], lambda p: (p['at'], p.get('note_number'))):
+            for at, group in groupby(item['places'], lambda p: p['at']):
                 hits = list(group)
                 targets = '、'.join(dict.fromkeys(p['target'] for p in hits))
-                if note is not None:
-                    yield f"  旧注{note or ''} → {targets}"
-                    continue
                 if at != item['source'] or len(hits) > 1:
                     count = f'（本页 {len(hits)} 处）' if len(hits) > 1 else ''
                     yield f'  {at} → {targets}{count}'

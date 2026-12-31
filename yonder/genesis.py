@@ -16,13 +16,38 @@ from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UN
 
 
 def install_guards(db):
-    for table in ('genesis', 'outages', 'invites', 'reports', 'rulings',
-                  'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
+    for table in ('genesis', 'outages', 'invites', 'polls', 'poll_voters', 'poll_votes',
                   'drafts', 'draft_paragraphs', 'draft_citations',
                   'accounts', 'transfers', 'events'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
+
+    # Bodies and references are assembled before the event seals them.
+    publications = ('fulfil-promise', 'send', 'publish-article', 'write-draft', 'make-promise',
+                    'back-promise', 'post-issue', 'open-poll', 'open-space-poll', 'poll-vote')
+    actions = ','.join(str(store.ACTION[name]) for name in publications)
+    for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
+        guard = f'id IN ({ids}) AND (action IN ({actions}) OR id IN (SELECT event_id FROM description_changes))'
+        if op == 'DELETE':
+            guard += " AND NOT EXISTS (SELECT 1 FROM original_lives WHERE root_id=events.id AND state='clearing')"
+        db.execute(f'''CREATE TRIGGER immutable_publication_{op} BEFORE {op} ON originals
+                       WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
+                       BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
+        db.execute(f'''CREATE TRIGGER immutable_refs_{op} BEFORE {op} ON original_references
+                       WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
+                         OR EXISTS (SELECT 1 FROM promises WHERE promise_id IN ({ids}))
+                       BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
+
+
+def create_schema(db):
+    from .references import schema
+    scripts = ''.join(Path(__file__).with_name(name).read_text(encoding='utf8')
+                      for name in ('schema.sql', 'question_aliases.sql', 'enclosures.sql'))
+    uses = Path(__file__).with_name('uses.sql').read_text(encoding='utf8')
+    db.executescript('BEGIN IMMEDIATE;\n' + scripts + schema('main') + uses)
+    install_guards(db)
+    db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
 
 
 def initialize(directory: Path, *, clock=utc_now, public_fund_g=store.INITIAL_FUND_G, daily_g=DAILY_G, unclaimed_cap_g=UNCLAIMED_CAP_G):
@@ -38,16 +63,10 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=store.INITIAL_FU
     with closing(sqlite3.connect(path, isolation_level=None)) as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA foreign_keys=ON')
-        from .references import schema
-        scripts = ''.join(Path(__file__).with_name(name).read_text(encoding='utf8')
-                          for name in ('schema.sql', 'question_aliases.sql', 'enclosures.sql'))
-        uses = Path(__file__).with_name('uses.sql').read_text(encoding='utf8')
-        db.executescript('BEGIN IMMEDIATE;\n' + scripts + schema('main') + uses)
+        create_schema(db)
         db.executemany('INSERT INTO relations VALUES (?,NULL,?,?)',
                        ((key, spec.title, json.dumps(spec.roles, ensure_ascii=False, separators=(',', ':')))
                         for key, spec in FOUNDING.items()))
-        db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
-        install_guards(db)
         now = epoch_ms(clock())
         db.execute('INSERT INTO genesis VALUES (1,?,?,0,?,?,?,?,?,?)',
                    (secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1,

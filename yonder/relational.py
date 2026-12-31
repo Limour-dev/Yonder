@@ -25,8 +25,6 @@ def witness(key, event, proof):
     source = proof['source']
     path = dict(sources=[source.wire().decode()])
     if key in statements.FOUNDING or key in statements.BUILTINS:
-        if 'note_number' in proof:
-            path['note_number'] = proof['note_number']
         if 'occurrence' in proof:
             path['occurrence'] = proof['occurrence']
     else:
@@ -75,9 +73,9 @@ class Source:
             for event, in walk.db.execute(sql, dict(single=walk.sources.single)):
                 doc = walk.local('D', event)
                 locate = mentions.location(walk.db, event, 'D')
-                for offset, _, target, whole in mentions.positions(walk.db, event, None):
+                for offset, target, whole in mentions.positions(walk.db, event, None):
                     if target.address[0] == 'D':
-                        source = references.Reference(doc.address, locate(offset).number if offset is not None else None)
+                        source = references.Reference(doc.address, locate(offset).number)
                         yield event, [doc, whole, target], dict(sources=[source.wire().decode()])
             return
         if self.key == 'bindings':
@@ -115,7 +113,7 @@ class Source:
         if self.key in (relations.PUBLISHED, relations.REVISED):
             return dict(sources=[self.walk.local('D', event).wire().decode()])
         row = self.walk.sources.visible(event)
-        proof = self.walk.proof(event, row, position, None)
+        proof = self.walk.proof(event, row, position)
         return witness(self.key, event, proof)
 
 
@@ -311,8 +309,6 @@ class Plan:
                 event, pos = row[len(head):len(head)+2]
                 info = walk.sources.visible(event)
                 answer.update(author_id=info['author_id'], written_at=info['written_at'], source_kind=info['kind'])
-                if isinstance(pos, str) and (note := json.loads(pos).get('note_number')) is not None:
-                    answer['note_number'] = note
                 answer['event'] = event
             yield answer
 

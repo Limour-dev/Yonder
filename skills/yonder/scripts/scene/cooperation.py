@@ -29,8 +29,6 @@ def spaces(action, r):
         yield f'  现在和以后加入的成员可见　告示 list issues {ref}　承诺 list promises {ref}'
         yield f'  可读手稿 list drafts {ref}'
         yield f"  这里提到过什么、可以做什么　yonder {ref} '?'"
-        if 'room_id' in r:
-            yield f"  原群（与空间独立） list messages {r['room_id']}　list polls {r['room_id']}"
     elif action == 'space-messages':
         ref = r['space_id']
         yield f"公会 {r['guild_id']} · 空间 {ref} · 本次加入以来的讨论"
@@ -72,8 +70,6 @@ def poll_summary(item):
         rule = '意向调查'
     status = '已截止' if item['closed'] else '截止于'
     end = f"{status} {when(item['closes_at'])}"
-    if item.get('cancelled_at'):
-        end = '选民退出，已终止 ' + when(item['cancelled_at'])
     yield f"  {rule}　已回应 {item['vote_count']}/{item['eligible_count']}　{end}"
     if 'votes' not in item and item.get('my_choice'):
         yield '  本人已投：' + CHOICES[item['my_choice']]
@@ -82,7 +78,7 @@ def poll_summary(item):
 def polls(action, r):
     if action in ('polls', 'space-polls', 'my-polls'):
         if action == 'my-polls':
-            yield '已截止或终止' if r['closed'] else '待我回应'
+            yield '已截止' if r['closed'] else '待我回应'
             if 'closing_by' in r:
                 yield f"  只列 {when(r['closing_by'])} 或更早截止的提案。"
         else:
@@ -95,19 +91,17 @@ def polls(action, r):
         yield from poll_summary(r)
         yield f"  提案人 {r['proposer_id']}　截止 {r['closes_at']}　公开范围 {r['visibility']}"
         if r.get('previous_poll_id'):
-            yield '  引用旧案 read ' + r['previous_poll_id']
+            yield '  引用前次提案 read ' + r['previous_poll_id']
         yield '  选民 ' + '、'.join(r['voter_ids'])
         yield passage(r, 'body')
-        if r.get('cancelled_at'):
-            yield '本案不计结果，不公开他人票。可核对新名单另提，不转票。'
-        elif r['closed'] and r.get('rule') is None:
+        if r['closed'] and r.get('rule') is None:
             yield '已截止。以下是各自的原文，不作表决。'
         elif r['closed']:
             yield '统计（不执行）：' + OUTCOMES[r['outcome']] + '　' + '、'.join(
                 f"{label} {r['counts'][key]}" for key, label in CHOICES.items())
         else:
             if 'space_id' in r:
-                yield '退出不撤回。截止后向持续在组的原成员记名公开。用 --share-with-space。'
+                yield '离开即失去本案阅读资格，已交的回应保留。截止后向持续在场的原选民记名公开。用 --share-with-space。'
             else:
                 yield '截止后群内记名公开。用 --share-with-group。'
             yield '每人一次，不可改。节点可读明文。'

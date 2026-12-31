@@ -107,8 +107,8 @@ READABLE = manuscripts.FOR_READER + f''',
         UNION ALL SELECT 'description',c.event_id,c.body_bytes,e.actor
             {VISIBLE_DESCRIPTION.format(actor='?1')} AND c.event_id=?2
         UNION ALL SELECT 'draft',draft_id,body_bytes,author_id FROM readable_drafts WHERE draft_id=?2
-        UNION ALL SELECT 'issue',issue_id,body_bytes,author FROM issues WHERE issue_id=(SELECT object_id FROM named)
-            AND revision_id=?2 AND (space_id IS NULL OR space_id IN boards)
+        UNION ALL SELECT 'issue',issue_id,body_bytes,author FROM issues WHERE issue_id=?2
+            AND (space_id IS NULL OR space_id IN boards)
         UNION ALL SELECT 'signature',promise_id,statement_bytes,issuer FROM promises WHERE promise_id=?2
             AND (space_id IS NULL OR space_id IN boards)
         UNION ALL SELECT 'delivery',promise_id,delivery_bytes,issuer FROM promises WHERE promise_id=(SELECT object_id FROM named)
@@ -156,15 +156,17 @@ def lifetime(call):
     if not edition:
         raise Problem(*missing)
     root = originals.root(db, use)
-    born, = db.execute('SELECT created_at FROM events WHERE id=?', (root,)).fetchone()
+    birth = db.execute('SELECT born FROM original_lives WHERE root_id=?', (root,)).fetchone()
+    if not birth:
+        raise Problem(*missing)
+    born, = birth
     eternal = originals.is_eternal(db, root)
-    tracked = db.execute('SELECT 1 FROM original_lives WHERE root_id=?', (root,)).fetchone()
-    expires = originals.expiry(born) if tracked and not eternal else None
+    expires = None if eternal else originals.expiry(born)
     faded = not originals.available(db, use, call.now)
     if call.now < born or not faded and not originals.complete(db, root, edition['size']):
         raise Problem(*missing)
     return root, dict(use_id=use, compact_bytes=edition['size'], born_at=born, eternal=eternal,
-                      faded=faded, expires_at=expires, cost_g=int(bool(expires) and not faded))
+                      faded=faded, expires_at=expires, cost_g=int(not eternal and not faded))
 
 
 def original_life(call):
@@ -363,9 +365,9 @@ OPERATIONS = {
     'open-poll': prose(polls, q.GroupSurvey | q.GroupMajority, r.PollReceipt, 'Collect one named original per group member until close. Omit rule for free responses. Explicit survey and majority ballots are advisory only.'),
     'open-space-poll': prose(polls, q.SpaceSurvey | q.SpaceMajority, r.PollReceipt, 'Collect one named original per opening seat. Omit rule for free responses. Departures end access, not prior expressions. No later arrivals or rejoining.'),
     'poll-vote': prose(polls, q.GroupVote | q.SpaceVote, r.PollReceipt, 'Respond once before close. Give an original alone, or for survey and majority a choice with optional text. Confirm named disclosure to the opening audience at close. No authority is granted.'),
-    'poll': read(polls, q.PollQuery, r.PollResult, 'Only your own response before close or after cancellation. Otherwise all responses are visible to remaining participants. An advisory outcome never authorizes action.', download=True),
+    'poll': read(polls, q.PollQuery, r.PollResult, 'Before close, read only your own response. At close, all responses become visible to remaining voters. An advisory outcome never authorizes action.', download=True),
     'my-polls': read(polls, q.PendingPolls | q.ClosedPolls, r.PersonalPolls, 'Pending polls by earliest deadline, optionally through closing_by. Use closed for past polls.'),
-    'create-space': write(interiors, q.NewSpace, r.SpaceReceipt, 'Start a place and enter it yourself. No cost or exterior object. You receive a passage and can transfer the ability to grant entry.'),
+    'create-space': write(interiors, q.NewSpace, r.CreatedSpace, 'Start a place and enter it yourself. No cost or exterior object. You receive a passage and can transfer the ability to grant entry.'),
     'leave-space': write(spaces, q.LeaveSpace, r.SpaceReceipt, 'End this stay, not your passages. Returning starts a new discussion history.'),
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the current roster and whether you can grant entry.'),
     'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your current stays. See passages for places you can enter.'),
@@ -380,9 +382,9 @@ OPERATIONS = {
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
     'original-life': Operation(Access.READ, original_life, q.OriginalLife, r.Lifetime,
-                               'Lifetime of this authorized edition, including after loss. 30 days from first ID; '
-                               'reuse never resets it. No expiry or charge for eternal or preserved historical texts. '
-                               'Signed evidence survives separately. Temporary and sealed mail excluded.'),
+                               'Ordinary originals fade 30 days after birth. Reuse never resets the clock. '
+                               'Only eternal originals have no expiry. Signed evidence survives separately '
+                               'without extending reuse rights. Temporary and sealed mail excluded.'),
     'make-eternal': Operation(Access.WRITE, make_eternal, q.MakeEternal, r.EternalReceipt,
                               'Irreversibly spend 1 available G for the original behind this exact readable use_id. '
                               'No publication, ownership or future reading rights. Already eternal: no charge.'),

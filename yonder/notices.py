@@ -4,9 +4,9 @@ from .store import FORBIDDEN, Problem
 
 MISSING = ('not_found', 'check the reference and its audience', 404)
 CHANGED = ('state_changed', 'read the current declaration or notice again', 409)
-BOARD = '''SELECT i.*,e.created_at,r.created_at updated_at,
+BOARD = '''SELECT i.*,e.created_at,
            EXISTS(SELECT 1 FROM promise_links WHERE issue_id=i.issue_id) has_promises
-           FROM issues i JOIN events e ON e.id=i.issue_id JOIN events r ON r.id=i.revision_id '''
+           FROM issues i JOIN events e ON e.id=i.issue_id '''
 
 
 def describe(row):
@@ -36,7 +36,7 @@ def query(call):
         return result
     ref = data['issue_id']
     row = visible(call, ref)
-    row['body'] = originals.Span(row['revision_id'], 0, row.pop('body_bytes'))
+    row['body'] = originals.Span(ref, 0, row.pop('body_bytes'))
     return row
 
 
@@ -44,8 +44,8 @@ def mutate(call, event):
     db, actor, data, action = call.db, call.actor, call.data, call.action
     if action == 'post-issue':
         space = spaces.board(call, data.get('space_id'))
-        db.execute('INSERT INTO issues VALUES (?,?,?,?,?,?,NULL)',
-                   (event, actor, space, data['title'], event, originals.save(db, event, data['body'])))
+        db.execute('INSERT INTO issues VALUES (?,?,?,?,?,NULL)',
+                   (event, actor, space, data['title'], originals.save(db, event, data['body'])))
         return event, dict(issue_id=event)
     ref = data['issue_id']
     row = visible(call, ref)

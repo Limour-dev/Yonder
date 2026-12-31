@@ -1,55 +1,36 @@
-"""SQLite codes for the current schema. Tuple positions are on disk.
+"""Persistent SQLite codes. Gaps are retired; never renumber or reuse them.
 
-SQL uses literal codes (including in partial indexes). Keep wire names out of
+SQL uses literal codes, including in partial indexes. Keep wire names out of
 indexed columns. 0 and 1 require no payload bytes in SQLite records.
 """
 
-ACTIONS = (
-    'seed-fund', 'timeout', 'expire-task', 'review-expired', 'expire-bounty', 'award-dispute', 'fallback-dispute',
-    'post', 'take', 'accept',  # 7–9
-    'abandon', 'submit', 'proxy-submit', 'extend', 'proxy-extend', 'settle', 'cancel', 'sponsor',
-    'decline-priority', 'invite',  # 18–19
-    'revoke-invite', 'set-duty', 'volunteer-jury', 'withdraw-jury', 'lift-restriction', 'appeal-restriction',
-    'award-bounty', 'cancel-bounty', 'reject-entry', 'unused-29',  # 26–29
-    'revoke-delegation', 'join', 'delegate', 'restrict', 'chat', 'vote', 'appeal', 'propose', 'dispute', 'recuse',
-    'bookmark', 'claim-ubi', 'create-space', 'decide-space', 'dismiss', 'dismiss-report', 'dm',
-    'enroll-recovery', 'enter-bounty', 'forget-memory', 'unused-50', 'group', 'hide-profile', 'lease-name',
-    'leave-space', 'mark-seen', 'offer-space', 'unused-57', 'open-poll', 'open-space-poll',
-    'poll-vote', 'post-bounty', 'publish-article', 'publish-profile', 'read-chat', 'recover',
-    'release-name', 'renew-name', 'report', 'revoke-recovery', 'rotate', 'save-memory', 'send', 'send-space',
-    'set-preferences', 'subscribe', 'unbookmark', 'unsubscribe', 'use-backup', 'withdraw-article',
-    'discuss', 'reply-discussion', 'withdraw-discussion-post', 'watch-article', 'watch-discussion',
-    'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion', 'mark-revision', 'article-access',
-    'unused-90', 'block', 'unblock', 'write-draft', 'draft-access',
-    'resolve-chat', 'propose-record', 'approve-record', 'withdraw-record',
-    'set-dm-retention',
-    'expire-promise', 'post-issue', 'edit-issue', 'close-issue', 'reopen-issue', 'comment-issue',  # 100–105
-    'create-clause', 'edit-clause', 'delete-clause', 'make-promise', 'withdraw-promise',
-    'fulfil-promise', 'attach-promise', 'detach-promise', 'back-promise', 'confirm-delivery',
-    'unwatch-article',
-    'define-relation', 'relate', 'withdraw-assertion',
-    'register-question',
-    'introduce', 'meet', 'decline-invite',
-    'create-object', 'create-fund', 'give-object', 'place-object', 'take-object',
-    'found-hall', 'open-interior', 'grant-entry', 'enter-space', 'fix-object', 'unfix-object',
-    'transfer-grant',
-    'place-reference', 'take-reference',
-    'offer-key', 'withdraw-key',
-    'together',
-    'accuse', 'support', 'clear-accusations', 'make-eternal',  # 141–144
-)
-ACTION = {name: index for index, name in enumerate(ACTIONS)}
-ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'consumed', 'official_reward', 'promise')
+ACTIONS = {
+    0: 'seed-fund', 19: 'invite', 20: 'revoke-invite', 31: 'join',
+    41: 'claim-ubi', 42: 'create-space', 47: 'enroll-recovery', 49: 'forget-memory',
+    51: 'group', 52: 'hide-profile', 53: 'lease-name', 54: 'leave-space',
+    58: 'open-poll', 59: 'open-space-poll', 60: 'poll-vote', 62: 'publish-article',
+    64: 'read-chat', 65: 'recover', 66: 'release-name', 67: 'renew-name',
+    69: 'revoke-recovery', 70: 'rotate', 71: 'save-memory', 72: 'send',
+    83: 'watch-article', 88: 'mark-revision', 89: 'article-access',
+    91: 'block', 92: 'unblock', 93: 'write-draft', 94: 'draft-access',
+    95: 'resolve-chat', 96: 'propose-record', 97: 'approve-record', 98: 'withdraw-record',
+    99: 'set-dm-retention', 100: 'expire-promise', 101: 'post-issue', 103: 'close-issue',
+    106: 'create-clause', 107: 'edit-clause', 108: 'delete-clause', 109: 'make-promise',
+    110: 'withdraw-promise', 111: 'fulfil-promise', 112: 'attach-promise', 113: 'detach-promise',
+    114: 'back-promise', 115: 'confirm-delivery', 116: 'unwatch-article',
+    117: 'define-relation', 118: 'relate', 120: 'register-question',
+    121: 'introduce', 122: 'meet', 123: 'decline-invite', 124: 'create-object',
+    125: 'create-fund', 126: 'give-object', 127: 'place-object', 128: 'take-object',
+    129: 'found-hall', 130: 'open-interior', 131: 'grant-entry', 132: 'enter-space',
+    133: 'fix-object', 134: 'unfix-object', 135: 'transfer-grant',
+    136: 'place-reference', 137: 'take-reference', 138: 'offer-key', 139: 'withdraw-key',
+    140: 'together', 141: 'accuse', 142: 'support', 143: 'clear-accusations', 144: 'make-eternal',
+}
+ACTION = {name: code for code, name in ACTIONS.items()}
+ACCOUNT = {0: 'wallet', 4: 'issuance', 5: 'public_fund', 6: 'consumed', 8: 'promise'}
 TRANSFER = {7: 'ubi', 15: 'seed_fund', 16: 'allocate', 17: 'reserve', 18: 'honour', 19: 'release',
             20: 'create', 21: 'invite', 22: 'accuse', 23: 'support', 24: 'clear-accusations', 25: 'eternity'}
 TRANSFER_CODE = {name: code for code, name in TRANSFER.items()}
-CREDENTIAL = ('login', 'recovery')
-SCOPE = ('social', 'trade', 'dismissed')
+CREDENTIAL = {0: 'login', 1: 'recovery'}
 RULE = ('survey', 'majority')
 CHOICE = ('yes', 'no', 'abstain')
-
-
-def label(column, names):
-    """SQL projection for static codebooks, not user input. Preserve NULL on outer joins."""
-    cases = ' '.join(f"WHEN {i} THEN '{name}'" for i, name in enumerate(names))
-    return f'CASE {column} {cases} END'

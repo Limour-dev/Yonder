@@ -16,7 +16,7 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   forbidden: '无权执行这项操作，请核对签署人、确认范围和可见性。',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
 
-export function explain(action, data, key, result, {sourceMissing}) {
+export function explain(action, data, result) {
   const {error, hint} = result;
   if ((action === 'uses' || data.original_id) && ['not_found', 'forbidden', 'invalid_fields'].includes(error))
     throw Error('无法使用这份原文。请重新核对作者、读取权限、正文中的引用和新的可见范围。');
@@ -35,10 +35,8 @@ export function explain(action, data, key, result, {sourceMissing}) {
     if (action === 'answers') throw Error('这份问题或它所依赖的条件尚不可用。');
     if (/issue|promise|delivery|clause/.test(action)) throw Error('找不到引用的内容，请核对编号与可见范围。');
     if (action === 'message') throw Error('本会话中找不到原消息，请核对会话和消息编号。');
-    if (['publish-article', 'article-access'].includes(action)) {
-      if (data.article_id) sourceMissing(data.article_id);
-      throw Error('文献不存在或已撤下，请重新搜索或检查引用 ID。');
-    }
+    if (['publish-article', 'article-access'].includes(action))
+      throw Error('文献不可用，请核对文献 ID 与阅读权限。');
   }
   throw Error(errors[error] || (hint ? `${error}: ${hint}` : error));
 }

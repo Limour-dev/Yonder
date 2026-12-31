@@ -1,6 +1,6 @@
 """Time passes without a scanner. Only synthetic guilds run the eraser."""
 import sqlite3
-from yonder import guest_library, originals, questions, service, store
+from yonder import audit, guest_library, originals, questions, service, store
 from yonder.common import DAY_MS, encode, epoch_ms, hex_id
 from .guild import GuildTest
 from .test_mentions import REMOTE, address
@@ -75,6 +75,21 @@ class Fading(GuildTest):
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
         self.assertIn('source', self.read(self.b, 'message', message_id=new)['body'])
 
+    def test_missing_birth_is_neither_a_publication_right_nor_custody_evidence(self):
+        letter = self.call(self.a, 'send', dict(member_id=self.peer, body='原文' + REMOTE, object_ids=[self.seed]))
+        mid = letter['message_id']
+        self.assert_ledger(1000)
+        with store.connect(self.path) as db:
+            db.execute('DROP TRIGGER retain_birth')
+            db.execute('DELETE FROM original_lives WHERE root_id=?', (int(mid, 16),))
+            db.commit()
+        self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
+        self.reject('not_found', self.a, 'original-life', dict(use_id=mid), '')
+        self.reject('not_found', self.a, 'make-eternal', dict(use_id=mid, cost_g=1))
+        self.reject('not_found', self.a, 'make-promise', dict(original_id=mid))
+        with self.assertRaisesRegex(audit.AuditError, 'mail'):
+            self.assert_ledger(1000)
+
     def test_interrupted_cleanup_rolls_back_the_whole_turn(self):
         mid = self.call(self.a, 'send', dict(public=True, body='一封信' + REMOTE))['message_id']
         self.now += 30 * DAY_MS
@@ -98,6 +113,9 @@ class Fading(GuildTest):
         sent = self.call(self.a, 'send', dict(member_id=self.peer, body='交给你' + target, object_ids=[self.seed],
                                               enclosures=[method]))
         self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
+        with store.connect(self.path, readonly=True) as db:
+            self.assertIn('private phrase', db.execute('SELECT header FROM letter_details').fetchone()[0])
+        self.assert_ledger(1000)
         envelope = dict(message_id=sent['message_id'])
         self.now += 31 * DAY_MS
         for _ in range(2):
@@ -107,6 +125,8 @@ class Fading(GuildTest):
             item = self.read(self.b, 'message', **envelope)
             self.assertEqual(item['body'], {'faded': True})
             self.assertEqual(item['attachments'][0]['object_id'], self.seed)
+            if self.step():
+                self.assert_ledger(1000)
             self.drain()
         with store.connect(self.path, readonly=True) as db:
             self.assertNotIn('private phrase', db.execute('SELECT header FROM letter_details').fetchone()[0])

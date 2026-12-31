@@ -36,7 +36,7 @@ class Transaction:
         return self._schema or 'main'
 
     def bind_mail(self, schema):
-        """A letter, its annotations and receipt must never change stores mid-write."""
+        """A letter, its references and receipt must never change stores mid-write."""
         if self._schema is not None and schema != self._schema:
             raise RuntimeError('inconsistent mail storage')
         self._schema = schema

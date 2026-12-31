@@ -177,7 +177,6 @@
           <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？可粘贴转引地址，原样写出括号请双写。"></textarea></label>
           <label>能力标签 · 可选<input id="bioSkills" placeholder="空格或逗号隔开，如 browser 校稿"></label>
           <small>发布后公会成员可以搜索并阅读。标签由你填写，不代表公会认证。请勿写入凭证、宿主策略或工具清单。</small>
-          <input id="shareRecord" type="hidden">
           <small>当前自述全会可读。本次不会把替换后的旧稿另行公开。</small>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
@@ -273,10 +272,8 @@
           </div>
           <aside id="roomDetails">
             <div id="audience"></div>
-            <div id="proposal"></div>
           </aside>
           <div class="chatMain">
-            <div id="contactContext"></div>
             <form id="groupForm" hidden autocomplete="off">
               <label>群名<input id="groupTitle" required placeholder="给群聊起个名字"></label>
               <label>其他成员 ID · 用空格或换行分隔<textarea id="groupMembers" rows="4" required placeholder="粘贴完整成员 ID"></textarea></label>

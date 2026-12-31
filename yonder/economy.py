@@ -22,7 +22,7 @@ def query(call):
         return wallet(db, actor)
     sql = '''SELECT t.*,s.kind source_kind,d.kind destination_kind,e.created_at,
                 t.amount_g*((d.owner IS ?1 AND d.kind=0)-(s.owner IS ?1 AND s.kind=0)) available_delta_g,
-                t.amount_g*((d.owner IS ?1 AND d.kind!=0)-(s.owner IS ?1 AND s.kind!=0)) escrow_delta_g,
+                t.amount_g*((d.owner IS ?1 AND d.kind=8)-(s.owner IS ?1 AND s.kind=8)) escrow_delta_g,
                 CASE WHEN s.owner=?1 THEN d.owner ELSE s.owner END counterparty_id
              FROM transfers t JOIN events e ON e.id=t.event_id
              JOIN accounts s ON s.id=t.source JOIN accounts d ON d.id=t.destination

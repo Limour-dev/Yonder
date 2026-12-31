@@ -149,7 +149,7 @@ def conversations(commands, *, skill=False):
 
 def original_option(command):
     command.add_argument('--original', dest='original_id', default=argparse.SUPPRESS,
-                         help='use your entire persistent M/F/D/V text instead of stdin')
+                         help='use your own complete, unfaded M/F/D/V/E original instead of stdin')
 
 
 def polls(commands, *, skill):
@@ -161,12 +161,12 @@ def polls(commands, *, skill):
     for plan in (open_poll, space_poll):
         plan.add_argument('title')
         plan.add_argument('--rule', choices=('survey', 'majority'), default=argparse.SUPPRESS,
-                          help='omit for signed responses without ballots or a verdict')
+                          help='omit for signed responses without counting votes')
         plan.add_argument('--quorum', type=int, default=argparse.SUPPRESS,
                           help='minimum turnout including abstentions; required only for majority')
         plan.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
         object_arg(plan, 'previous_poll_id', skill=skill, help='cite a poll in the same group or space')
-    poll = commands.add_parser('poll', help='read proposal and your vote; see others only at normal close')
+    poll = commands.add_parser('poll', help='read the proposal and your response; see other responses after the deadline')
     poll.add_argument('poll_id')
     poll_vote = commands.add_parser('poll-vote', help='respond once by name; without a ballot, write your response on stdin')
     poll_vote.add_argument('poll_id')
@@ -174,9 +174,9 @@ def polls(commands, *, skill):
     poll_vote.add_argument('--with-reason', action='store_true', help='read a plaintext reason from stdin')
     audience = poll_vote.add_mutually_exclusive_group(required=True)
     audience.add_argument('--share-with-group', action='store_true', default=argparse.SUPPRESS,
-                          help='confirm the group sees your member ID, choice and reason at close')
+                          help='confirm the group sees your ID, response and any choice after the deadline')
     audience.add_argument('--share-with-space', action='store_true', default=argparse.SUPPRESS,
-                          help='confirm remaining original voters see your ID, choice and reason at normal close')
+                          help='confirm original voters who stayed see your ID, response and any choice after the deadline')
 
 
 def publishing(commands, *, skill=False):

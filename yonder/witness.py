@@ -5,7 +5,7 @@ from typing import Annotated, Literal, NotRequired
 
 from pydantic import Field
 
-from . import access, clauses, economy, fund, members, moderation, notices, polls, profiles, promises, social
+from . import access, clauses, economy, fund, members, notices, polls, profiles, promises, social
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTION, ACTIONS, TRANSFER_CODE
 from .references import Reference
@@ -18,7 +18,7 @@ class Event(q.Page):
 
 
 class Entry(q.ReadOptions):
-    """A fund, issued invitation or private historical entry."""
+    """A fund or issued invitation."""
     entry_id: q.Identifier
 
 
@@ -61,18 +61,6 @@ class Issued(r.PageInfo):
     view: Literal['invites']
 
 
-class Sealed(r.Read):
-    """One private historical entry, never a grant to browse other evidence."""
-    view: Literal['sealed']
-    entry_id: r.ID
-    body: r.Text
-    scope: Literal['social', 'trade', 'dismissed'] | None
-    expires_at: r.Time | None
-    lifted_at: r.Time | None
-    reply: NotRequired[r.Text]
-    release: NotRequired[r.Text]
-
-
 class Letter(r.MessageResult):
     view: Literal['message']
 
@@ -90,7 +78,6 @@ PASSAGES = {
     'enter-space': ('object_id', 'acquired', 'acquire_only', 'version'),
     'leave-space': (),
     'create-space': ('version', 'authority_id'),
-    'decide-space': ('kind', 'response'),
 }
 MOVES = {
     'give-object': ('member_id',),
@@ -138,8 +125,6 @@ class Passage(Effect):
     acquired: NotRequired[bool]
     acquire_only: NotRequired[bool]
     version: NotRequired[int]
-    kind: NotRequired[str]
-    response: NotRequired[str]
 
 
 class Movement(Effect, r.Marked):
@@ -189,7 +174,7 @@ class FundTransfers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Sealed
+    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued
     | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
     Field(discriminator='view'),
 ]
@@ -244,8 +229,6 @@ def own_act(call, ref, action):
             raise Problem(*MISSING)
         return dict(act, view='parcel', message_id=ref, object_ids=data['object_ids'])
     if action in PASSAGES:
-        if action == 'decide-space' and (data['kind'], data['response']) != ('invite', 'accept'):
-            raise Problem(*MISSING)  # Only the arrival belongs to the resident's movements.
         return dict(act, view='passage', space_id=data['space_id'],
                     **{k: data[k] for k in PASSAGES[action] if k in data})
     return movement(call, act, data)
@@ -281,8 +264,8 @@ def event(call, ref, action, parent, actor):
         return result
     if action == 'offer-key':
         return read(call, fund.query, 'key-offers', release_id=ref)
-    if action in ('post-issue', 'edit-issue'):
-        item = read(call, notices.query, 'issue', issue_id=parent)
+    if action == 'post-issue':
+        return read(call, notices.query, 'issue', issue_id=ref)
     elif action in ('create-clause', 'edit-clause'):
         item = read(call, clauses.query, 'clause', clause_id=parent)
     elif action == 'make-promise':
@@ -292,7 +275,7 @@ def event(call, ref, action, parent, actor):
         if item['completion_id'] != ref:
             raise Problem(*MISSING)
         return item
-    elif action in ('send', 'send-space') and call.db.execute(
+    elif action == 'send' and call.db.execute(
             'SELECT 1 FROM space_messages WHERE message_id=?', (ref,)).fetchone():
         return read(call, social.query, 'message', message_id=ref)
     elif call.db.execute('SELECT 1 FROM description_changes WHERE event_id=?', (ref,)).fetchone():
@@ -317,8 +300,7 @@ def event(call, ref, action, parent, actor):
         # A beneficiary can see their own postings, not the reviewer's other decisions.
         return read(call, economy.query, 'history', **call.data)
     if item['revision_id'] != ref:
-        kind = 'I' if item['view'] == 'issue' else 'H'
-        original = Reference((kind, call.guild['node_id'], call.guild['guild_id'], parent), None)
+        original = Reference(('H', call.guild['node_id'], call.guild['guild_id'], parent), None)
         raise Problem('state_changed', 'this edition has been replaced; reopen the original', 409,
                       original=original.stable())
     return item
@@ -327,8 +309,6 @@ def event(call, ref, action, parent, actor):
 def entry(call, ref, action, parent):
     if action == 'create-fund':
         return read(call, fund.query, 'fund', seal_id=parent)
-    if action in ('report', 'restrict'):
-        return moderation.query(call, ref, action)
     if action is None:  # Invitation IDs are allocated separately from the issuing event.
         return read(call, members.query, 'invites', invite_id=ref)
     raise Problem(*MISSING)

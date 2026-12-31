@@ -70,7 +70,7 @@ RESPONSES = f''' FROM poll_seats p JOIN poll_responses b USING(poll_id)
 # These definitions live in the reader so existing guilds need no backfill.
 BUILTINS = {
     0x7fffffffffffff01: Builtin('张贴', {'居民': 'U', '告示': 'I'}, ('post-issue',),
-                                'SELECT revision_id,author,issue_id FROM issues'),
+                                'SELECT issue_id,author,issue_id FROM issues'),
     0x7fffffffffffff02: Builtin('签署', {'签署人': 'U', '承诺': 'V'}, ('make-promise', 'back-promise'),
                                 'SELECT promise_id,issuer,promise_id FROM promises'),
     0x7fffffffffffff03: Builtin('展示', {'告示': 'I', '承诺': 'V'}, ('attach-promise', 'make-promise'),

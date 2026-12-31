@@ -1,26 +1,26 @@
 """Time, possession and promises survive a change of hands."""
-from unittest.mock import patch
+import sqlite3
 
 from .guild import GuildTest
-from yonder import audit, fund, store
-from yonder.common import digest
+from yonder import audit, codes, store
+from yonder.common import DAY_MS, digest, epoch_ms
 from yonder.secret_files import invite_code
 
 
 class Accumulation(GuildTest):
     policy = dict(public_fund_g=store.MAX_G, daily_g=store.MAX_G, unclaimed_cap_g=store.MAX_G)
 
-    def setUp(self):
-        # Start with an admission paid before daily pricing took effect.
-        deposit = fund.deposit
+    def save_three_days(self):
+        for _ in range(3):
+            self.now = epoch_ms(self.now) + DAY_MS
+            self.call(self.a, 'claim-ubi', dict(amount_g=store.MAX_G), str(self.now))
 
-        def old_letter(*args):
-            result = deposit(*args)
-            del result['invite_days']
-            return result
-
-        with patch.object(fund, 'deposit', old_letter), patch.object(fund, 'invite_fee', return_value=2):
-            super().setUp()
+    def invitation(self):
+        self.save_three_days()
+        code = invite_code()
+        obj, = (item['object_id'] for item in self.read(self.a, 'objects')['items'] if not item['seal'])
+        self.call(self.a, 'invite', dict(invite_hash=digest(code), object_id=obj), 'first')
+        return dict(invite=code)
 
     def test_projection_remains_exact_past_sqlite_sum_range(self):
         with store.connect(self.path) as db:
@@ -28,32 +28,58 @@ class Accumulation(GuildTest):
             db.execute('BEGIN')
             actor, = db.execute('SELECT min(id) FROM members').fetchone()
             count = (1 << 63) // store.MAX_G + 1
+            start = store.uid(db)
             db.executemany('INSERT INTO transfers(event_id,kind,reference,source,destination,amount_g) VALUES (?,7,?,?,?,?)',
-                           ((n, n, store.ISSUANCE, actor, store.MAX_G) for n in range(1, count + 1)))
+                           ((n, n, store.ISSUANCE, actor, store.MAX_G) for n in range(start, start + count)))
             self.assertEqual(store.balance(db, actor), count * store.MAX_G)
-            self.assertEqual(store.balance(db, store.ISSUANCE), -(count + 1) * store.MAX_G)
+            self.assertEqual(store.balance(db, store.ISSUANCE), -(count + 4) * store.MAX_G)
             db.rollback()
 
     def test_the_past_cannot_spend_tomorrow(self):
-        for day in range(3, 6):
-            self.now = f'2030-01-{day:02}T03:04:05.000+00:00'
-            self.call(self.a, 'claim-ubi', dict(amount_g=store.MAX_G), str(day))
+        self.save_three_days()
         self.assert_assets(self.a, 3 * store.MAX_G)
         # A derived charge may exceed the maximum for a user-entered amount.
         request = dict(invite_hash=digest(invite_code()))
         self.reject('insufficient_funds', self.a, 'invite', request)
         self.assert_assets(self.a, 3 * store.MAX_G)
-        obj, = (item['object_id'] for item in self.read(self.a, 'objects')['items'] if not item['seal'])
-        letter = self.call(self.a, 'invite', request | dict(object_id=obj))
-        self.assertEqual(letter['cost_g'], 3 * store.MAX_G)
+        letter = self.call(self.a, 'invite', request | dict(object_id=self.seed))
+        self.assertEqual((letter['invite_days'], letter['cost_g']), (3, 3 * store.MAX_G))
+        self.reject('forbidden', self.a, 'create-object', dict(seal_id=self.seed))
         self.assert_assets(self.a, 0)
         self.call(self.b, 'claim-ubi', dict(amount_g=store.MAX_G))
         self.assert_assets(self.b, store.MAX_G)
-        self.assert_ledger(5 * store.MAX_G)
+        self.assert_ledger(8 * store.MAX_G)
 
 
 class Custody(GuildTest):
     policy = dict(public_fund_g=30000, daily_g=4000, unclaimed_cap_g=4000)
+
+    def test_invitation_requires_the_daily_rate_and_actual_creation_cost(self):
+        for change, error in (("json_remove(result,'$.invite_days')", 'invite rate'),
+                              ("json_set(result,'$.invite_days',1)", 'invite rate'),
+                              ("json_set(result,'$.cost_g',12000)", 'invite cost')):
+            with self.subTest(change=change), store.connect(self.path) as db:
+                db.execute('BEGIN')
+                db.execute('DROP TRIGGER immutable_events_update')
+                db.execute(f'UPDATE events SET result={change} WHERE action=?', (codes.ACTION['invite'],))
+                with self.assertRaisesRegex(audit.AuditError, error):
+                    audit.verify(db)
+                db.rollback()
+
+    def test_an_unknown_act_cannot_borrow_a_signature_or_system_authority(self):
+        for source, action in (('join', 21), ('found-hall', 1)):
+            with self.subTest(source=source), store.connect(self.path) as db:
+                db.execute('BEGIN')
+                insert = '''INSERT INTO events SELECT ?,actor,credential_id,?,request_key,request_hash,object_id,
+                            created_at,result FROM events WHERE action=? LIMIT 1'''
+                args = store.uid(db), action, codes.ACTION[source]
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute(insert, args)
+                db.execute('PRAGMA ignore_check_constraints=ON')
+                db.execute(insert, args)
+                with self.assertRaisesRegex(audit.AuditError, 'unknown event action'):
+                    audit.verify(db)
+                db.rollback()
 
     def test_a_letter_is_neither_the_hall_nor_a_second_copy(self):
         self.call(self.c, 'join', self.invitation())

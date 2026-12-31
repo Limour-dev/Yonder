@@ -22,6 +22,10 @@ class PromiseReplay:
     def apply(self, event, action, actor, obj, at, data, fingerprint):
         book = self.ledger
         clock = tick(book.db, at)
+        if action in ('make-promise', 'back-promise', 'fulfil-promise'):
+            root = originals.root(book.db, event)
+            require(book.db.execute("SELECT 1 FROM original_lives WHERE root_id=? AND state='held'",
+                                    (root,)).fetchone(), 'signed evidence')
         if action in ('make-promise', 'back-promise'):
             row = book.db.execute('SELECT * FROM promises WHERE promise_id=?', (obj,)).fetchone()
             require(row and obj == event == data['promise_id'] and row['issuer'] == actor in book.members, 'signature')

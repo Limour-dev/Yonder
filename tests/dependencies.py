@@ -19,7 +19,7 @@ GROUPS = {
     'client': '__main__ visits handoff doorstep wait_client relay_client turns',
     'storage': 'store mailbox transaction codes outages originals references statements parameters',
     'kernel': 'kernel',
-    'membership': 'members names moderation',
+    'membership': 'members names',
     'library': 'library guest_library',
     'memory': 'memory',
     'social': 'social correspondence rooms inbox post profiles',
@@ -46,12 +46,12 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
-    'witness': {name: 'query' for name in 'clauses economy fund members moderation notices polls promises social'.split()}
+    'witness': {name: 'query' for name in 'clauses economy fund members notices polls promises social'.split()}
                | {'profiles': 'edition'},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'relational': 'source CATALOG evaluate facts',
                   'library': 'query search', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},
-    'access': {'members': 'register', 'moderation': 'enforce', 'economy': 'restricted_by_accusations'},
+    'access': {'members': 'register', 'economy': 'restricted_by_accusations'},
     'service': {'dashboard': 'account'},
     'domains': {'social': 'send receipt_view', 'members': 'mutate_authenticated', 'fund': 'receipt_view', 'manuscripts': 'FOR_READER',
                 'wait_sources': 'signal transient', 'relay': 'transient validate'},
@@ -68,7 +68,6 @@ PORTS = {
         'polls': 'pending_count first_pending',
         'inbox': 'preview dm_context dm_summary',
     },
-    'relay': {'moderation': 'enforce'},
     'presence': {'rooms': 'membership reachable dm_peer', 'spaces': 'enter PLACES Participation Correspondent', 'manuscripts': 'require',
                  'mentions': 'parse native',
                  'notices': 'visible', 'promises': 'visible', 'correspondence': 'blocked', 'names': 'display'},
@@ -82,7 +81,7 @@ PORTS = {
     'social': {'spaces': 'message message_context send'},
     'profiles': {'interiors': 'require_held'},
     'members': {'fund': 'deposit collect', 'interiors': 'admit'},
-    'fund': {'moderation': 'enforce', 'profiles': 'story'},
+    'fund': {'profiles': 'story'},
     'pledges': {'fund': 'payer'},
     'transitions': {'names': 'due expire', 'delivery': 'pump', 'kernel': 'Call'},
     'delivery': {'social': 'check_pending send'},

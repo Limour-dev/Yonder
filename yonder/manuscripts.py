@@ -172,7 +172,6 @@ def mutate(call, event):
     share_in_space(db, event, permission, event)
     if guild:
         share(db, event, event)
-    originals.DRAFT.build(db, event)
     db.executemany('INSERT INTO draft_citations VALUES (?,?,?,?)', links)
     return space, dict(space_id=space, draft_id=event, parent_draft_id=parent, guild_readable=guild,
                        space_access=permission)

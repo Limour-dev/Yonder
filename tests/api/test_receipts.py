@@ -43,6 +43,7 @@ class Receipts(GuildTest):
         seen = self.read(self.b, 'receipt', event_id=redeemed['event_id'])
         self.assertTrue(seen['acquired'] and seen['acquire_only'])
         self.assertNotIn('version', seen)
+        self.assertNotIn(redeemed['event_id'], [m['event_id'] for m in self.read(self.b, 'movements', **who)['items']])
         self.assertFalse(self.read(self.b, 'passages', **card)['items'])
         self.assertTrue(self.read(self.a, 'receipt', event_id=invite['event_id'])['acquire'])
         self.assertEqual(self.read(self.a, 'receipt', event_id=handoff['event_id'])['action'], 'transfer-grant')
@@ -66,7 +67,7 @@ class Receipts(GuildTest):
         self.call(self.a, 'grant-entry', dict(scope, member_id=bob))
         posted = self.call(self.a, 'post-issue', dict(scope, title='First', body='private'))
         issue = dict(issue_id=posted['issue_id'])
-        self.reject('unknown_action', self.a, 'edit-issue', dict(issue, revision_id=posted['event_id'], title='Next', body='new'))
+        self.assertEqual(posted['event_id'], posted['issue_id'])
         signed = self.call(self.a, 'make-promise', dict(issue, statement='Review'))
         body = '燕子' * 15000
         delivered = self.call(self.a, 'fulfil-promise', dict(promise_id=signed['promise_id'], body=body))

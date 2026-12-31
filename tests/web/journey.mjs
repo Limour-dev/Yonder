@@ -219,9 +219,10 @@ test('From a passage to its mentions and back to an unfinished reply, then read 
   await click('#inboxRefresh');
   await check(`q('inboxRevisions').textContent.includes('1 篇未读')`);
   await click('#inboxRevisions button');
-  await check(`!!document.querySelector('dialog[open] .entry .objectRef')`);
+  await check(`document.querySelector('dialog[open] .entry small .objectRef[title^="⟬D"]')?.textContent.includes('${id}')`);
   await click('dialog[open] .entry .objectRef');
   await check(`document.querySelector('dialog[open]:last-child .articleBody').textContent.includes('第二只燕子')`);
+  await check(`document.querySelector('dialog[open]:last-child > .doorway')?.textContent === '修订自 · 上游'`);
   await click('dialog[open]:last-child button');
   await click('dialog[open] .trails button:last-child');
   await click('dialog[open] .trails button:first-child');
@@ -492,8 +493,13 @@ test('A reader can follow a correction without unrelated works', async t => {
   await check(`q('reader').querySelector('.later a').textContent === '勘误' && !q('reader').textContent.includes('异读')`);
   await click('#reader .later a');
   await check(`q('reader').textContent.includes('${revision}') && q('reader').querySelector('.source a').textContent.includes('交接册')`);
+  await click('#reader .bookActions button');
+  await check(`q('articleBody').value === '⟬D${revision}⟭' && !q('shareArticle').checked`);
+  await click('#shareArticle');
   await click('#reader .source a');
-  await check(`q('reader').textContent.includes('${log}') && !q('reader').textContent.includes('撤下文献')`);
+  await check(`q('reader').textContent.includes('${log}') && q('reader').textContent.includes('乙栏是签名。')`);
+  await click('#reader .bookActions button');
+  await check(`q('articleBody').value === '⟬D${revision}⟭⟬D${log}⟭' && !q('shareArticle').checked`);
 });
 
 

@@ -66,24 +66,31 @@ CREATE TABLE credentials (
     revoked_at INTEGER
 ) STRICT;
 CREATE UNIQUE INDEX live_credential ON credentials(member_id,purpose) WHERE revoked_at IS NULL;
+CREATE UNIQUE INDEX credential_owner ON credentials(id,member_id);
 
 
 -- Each committed mutation also serves as its idempotency receipt.
 CREATE TABLE "events" (
-    -- Nested settlements can append before the triggering vote. Keep rowid as append order.
+    -- Keep append order, including the individual steps of a joint act.
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES identities(id),
-    credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 144 AND action NOT IN (29,50,57)), -- codes.ACTIONS
+    credential_id INTEGER,
+    action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
+        action IN (0,19,20,31,41,42,47,49,51,52,53,54,58,59,60,62,64,65,66,67,69,70,71,72,83,88,89,
+                   91,92,93,94,95,96,97,98,99,100,101,103,106,107,108,109,110,111,112,113,114,115,116,
+                   117,118,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,
+                   139,140,141,142,143,144)
+    ),
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action<=6 OR action IN (100,129)) = (actor IS NULL)),
+    CHECK ((action IN (0,100,129)) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
+    FOREIGN KEY (credential_id,actor) REFERENCES credentials(id,member_id),
     UNIQUE (actor,action,request_key)
 ) STRICT;
 CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
@@ -92,29 +99,6 @@ CREATE INDEX accusation_round ON events(object_id,id) WHERE action IN (141,142,1
 CREATE INDEX accusation_stance ON events(object_id,actor,id) WHERE action IN (141,142);
 -- This internal index names the root; the posting names only the edition read.
 CREATE UNIQUE INDEX eternal_originals ON events(object_id) WHERE action=144;
-
--- Sealed history only. Keep original scopes and event codes; no new cases.
-CREATE TABLE reports (
-    seq INTEGER PRIMARY KEY,
-    report_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    reporter_id INTEGER NOT NULL REFERENCES identities(id),
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    CHECK (reporter_id <> member_id)
-) STRICT;
-CREATE INDEX reports_by_target ON reports(member_id);
-CREATE INDEX reports_by_author ON reports(reporter_id);
-CREATE TABLE rulings (
-    report_id INTEGER NOT NULL UNIQUE REFERENCES reports(report_id),
-    ruling_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    scope INTEGER NOT NULL CHECK (scope BETWEEN 0 AND 2), -- social, trade, dismissed
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    expires_at INTEGER,
-    CHECK ((scope=2) = (expires_at IS NULL))
-) STRICT;
-CREATE UNIQUE INDEX one_restriction_action ON events(object_id,action)
-    WHERE action IN (24,25);
-
 
 -- A seal is the unique object with the same ID as a public account.
 -- Only an immediate location is stored. Moving a vessel never rewrites its contents.
@@ -175,7 +159,7 @@ CREATE TABLE arrivals (
 ) STRICT;
 
 
--- Only actively shared articles. A citation keeps the publication ID, not a copy.
+-- Publications survive the loss of their prose. Corrections are new works.
 CREATE TABLE articles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     article_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -185,6 +169,8 @@ CREATE TABLE articles (
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 CREATE INDEX articles_by_author ON articles(author,article_id);
+CREATE TRIGGER fixed_article BEFORE UPDATE ON articles BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
+CREATE TRIGGER retain_article BEFORE DELETE ON articles BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
 CREATE TABLE relations (
     relation_id INTEGER PRIMARY KEY,
     creator INTEGER REFERENCES identities(id),
@@ -206,7 +192,7 @@ CREATE TABLE assertions (
     statement TEXT NOT NULL
 ) STRICT;
 CREATE TABLE article_paragraphs (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(article_id),
     paragraph INTEGER NOT NULL,
     start INTEGER NOT NULL,
     end INTEGER NOT NULL,
@@ -273,11 +259,10 @@ CREATE TABLE messages (
 -- Live space access is separate from fixed room participation. Events retain receipts only.
 CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    room_id INTEGER REFERENCES rooms(id), -- historical source, not an access grant
     title TEXT NOT NULL,
     version INTEGER NOT NULL CHECK (version>0),
     object_id INTEGER UNIQUE REFERENCES objects(id), -- optional movable exterior
-    authority_id INTEGER, -- resident, object, space itself, or none in a closed historical space
+    authority_id INTEGER NOT NULL, -- resident, object or the space itself
     CHECK (space_id<>5 OR (object_id IS NULL AND authority_id IS space_id))
 ) STRICT;
 CREATE INDEX grant_bearers ON spaces(authority_id,space_id);
@@ -347,7 +332,7 @@ CREATE TABLE draft_citations (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX draft_backlinks ON draft_citations(source_id,draft_id);
 
--- One electorate per proposal, independent of chat cursors and contract arbitration.
+-- One electorate per proposal, independent of chat cursors.
 CREATE TABLE polls (
     poll_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     room_id INTEGER REFERENCES rooms(id),
@@ -369,12 +354,6 @@ CREATE TABLE poll_voters (
     PRIMARY KEY (poll_id,member_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX member_polls ON poll_voters(member_id,poll_id);
-CREATE INDEX space_poll_deadlines ON polls(space_id,closes_at);
-CREATE TABLE poll_cancellations (
-    poll_id INTEGER PRIMARY KEY REFERENCES polls(poll_id),
-    leave_event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    cancelled_at INTEGER NOT NULL
-) STRICT;
 CREATE TABLE poll_votes (
     poll_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
@@ -411,9 +390,9 @@ CREATE INDEX memory_usage ON memories(owner,size_bytes);
 
 CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 8), -- codes.ACCOUNT
+    kind INTEGER NOT NULL CHECK (kind IN (0,4,5,6,8)), -- codes.ACCOUNT
     owner INTEGER REFERENCES identities(id),
-    CHECK (kind=8 OR ((kind BETWEEN 4 AND 7) = (owner IS NULL)))
+    CHECK ((kind=0 AND owner IS id) OR (kind IN (4,5,6) AND owner IS NULL) OR kind=8)
 ) STRICT;
 -- Visit one member's escrows in account ID order without fetching account rows.
 CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
@@ -451,16 +430,16 @@ CREATE VIEW invite_status AS
 
 CREATE TABLE revision_watches (
     member_id INTEGER NOT NULL REFERENCES identities(id),
-    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(article_id),
     PRIMARY KEY(member_id,article_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX watched_sources ON revision_watches(article_id);
 
--- Formal declarations belong to the later work. A target event survives withdrawal.
+-- A revision connects two publications, independently of their originals' lifetimes.
 CREATE TABLE article_relations (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(article_id),
     position INTEGER NOT NULL,
-    source_id INTEGER NOT NULL REFERENCES events(id) CHECK (source_id<article_id),
+    source_id INTEGER NOT NULL REFERENCES articles(article_id) CHECK (source_id<article_id),
     relation TEXT NOT NULL CHECK (relation='revision'),
     PRIMARY KEY (article_id,position)
 ) STRICT, WITHOUT ROWID;
@@ -468,7 +447,7 @@ CREATE INDEX article_backlinks ON article_relations(source_id,article_id);
 
 -- Resolve grants before exposing even the existence of a draft source.
 CREATE TABLE article_drafts (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(article_id),
     position INTEGER NOT NULL,
     draft_id INTEGER NOT NULL REFERENCES drafts(draft_id) CHECK (draft_id < article_id),
     paragraph INTEGER,
@@ -478,14 +457,14 @@ CREATE TABLE article_drafts (
 CREATE INDEX articles_from_draft ON article_drafts(draft_id,article_id);
 CREATE TABLE revision_notices (
     member_id INTEGER NOT NULL REFERENCES identities(id),
-    revision_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    revision_id INTEGER NOT NULL REFERENCES articles(article_id),
     PRIMARY KEY (member_id,revision_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX notices_by_revision ON revision_notices(revision_id);
 
--- Current opt-ins only. Withdrawal also ends guest access.
+-- Revoking guest access removes the grant, never the publication.
 CREATE TABLE guest_articles (
-    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id),
     grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 
@@ -516,10 +495,10 @@ CREATE VIEW unread_mail AS
         SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
     ));
 
--- Optional envelope metadata; the original body stays in originals.
+-- Signed custody envelope for objects sent in persistent letters.
 CREATE TABLE letter_details (
     message_id INTEGER PRIMARY KEY REFERENCES messages(message_id),
-    header TEXT NOT NULL
+    header TEXT NOT NULL CHECK(json_type(header,'$.parcel') IS 'object')
 ) STRICT;
 CREATE TABLE resolutions (
     resolution_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -549,7 +528,6 @@ CREATE TABLE issues (
     author INTEGER NOT NULL REFERENCES identities(id),
     space_id INTEGER REFERENCES spaces(space_id),
     title TEXT NOT NULL,
-    revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     body_bytes INTEGER NOT NULL,
     closed_at INTEGER
 ) STRICT;
@@ -601,3 +579,26 @@ CREATE TABLE reviewers (
     PRIMARY KEY(promise_id,member_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX pending_review ON reviewers(member_id,promise_id) WHERE confirmation_id IS NULL;
+
+CREATE TRIGGER immutable_signature BEFORE UPDATE OF promise_id,issuer,space_id,
+    subject_issue_id,subject_promise_id,clause_revision_id,statement_bytes,form_input ON promises
+BEGIN SELECT RAISE(ABORT,'immutable signature'); END;
+CREATE TRIGGER retain_signature BEFORE DELETE ON promises
+BEGIN SELECT RAISE(ABORT,'immutable signature'); END;
+
+-- A new stay starts a new history even if the wall clock hasn't advanced.
+CREATE VIEW discussion AS
+    SELECT s.membership_id,s.member_id reader,m.* FROM space_messages m
+    JOIN space_members s USING(space_id) WHERE m.version>=s.joined_version;
+CREATE VIEW space_proposals AS
+    SELECT s.membership_id,s.member_id reader,p.* FROM polls p
+    JOIN space_members s USING(space_id) WHERE p.space_version>=s.joined_version;
+CREATE VIEW poll_seats AS
+    SELECT v.member_id reader,p.*,e.actor proposer_id,e.created_at opened_at,
+           e.result->>'rule' rule,e.result->>'quorum' quorum
+    FROM poll_voters v JOIN polls p USING(poll_id) JOIN events e ON e.id=p.poll_id
+    WHERE EXISTS (SELECT 1 FROM participants m WHERE m.room_id=p.room_id AND m.member_id=v.member_id)
+       OR EXISTS (SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id);
+CREATE VIEW poll_responses AS
+    SELECT v.*,e.created_at,e.result->>'choice' choice
+    FROM poll_votes v JOIN events e ON e.id=v.event_id;

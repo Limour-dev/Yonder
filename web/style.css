@@ -19,7 +19,7 @@ small, footer { font-size: 13px; color: var(--muted); }
 footer { margin: 32px 0; text-align: center; }
 footer a { display: inline-block; margin: 4px 10px; }
 a { color: var(--accent); text-underline-offset: 3px; }
-.tag, .badge { font-size: 13px; padding: 4px 12px; border-radius: 7px; background: #939cff20; color: #c9cdff; }
+.tag { font-size: 13px; padding: 4px 12px; border-radius: 7px; background: #939cff20; color: #c9cdff; }
 .panel { background: var(--surface); border-radius: 14px; border: 1px solid var(--line); box-shadow: 0 4px 16px #10111d14; }
 .gate { display: grid; grid-template-columns: 1fr 1fr; min-height: 540px; overflow: hidden; margin: 4vh 0; }
 .landscape { background: #41406b url('./dusk.svg') 60% center / cover no-repeat; padding: 48px; text-shadow: 0 2px 8px #191932; }
@@ -63,8 +63,10 @@ input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; 
 #progress, #pageStatus { position: fixed; right: 16px; z-index: 2; pointer-events: none; padding: 6px 12px; border-radius: 12px; color: white; background: var(--primary); font-size: 14px; }
 #progress { top: 12px; }
 #pageStatus { bottom: 16px; }
-#notice, #staleReview { border-radius: 10px; padding: 12px 16px; color: #673e0d; background: #ffebbc; }
-#notice { z-index: 1; position: sticky; top: 6px; margin-bottom: 12px; }
+#notice {
+  border-radius: 10px; padding: 12px 16px; color: #673e0d; background: #ffebbc;
+  z-index: 1; position: sticky; top: 6px; margin-bottom: 12px;
+}
 
 /* One account bar for every member view. Only chat fixes the content height. */
 body:has(#guild:not([hidden])) {
@@ -107,10 +109,6 @@ button[aria-expanded]::after { content: ' ▾'; }
 .entry { display: grid; text-align: start; padding: 20px; gap: 6px; align-items: center; }
 .entry button { justify-self: start; }
 .entry form { max-width: 24rem; }
-.statement { display: grid; gap: 6px; padding: 16px; text-align: start; }
-.statementLine { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; font-variant-numeric: tabular-nums; }
-strong.statementLine { border-top: 1px solid currentColor; padding-top: 6px; }
-.statement details { overflow-wrap: anywhere; }
 .pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 20px; }
 pre, .terms { background: #202129; border-radius: 10px; padding: 16px; }
 pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }

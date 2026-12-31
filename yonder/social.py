@@ -62,7 +62,7 @@ def read_message(call):
             return item
         room_id = message_room(db, actor, mid)
     place = conversation(db, actor, room_id)
-    item = find_message(db, room_id, mid, call.now, where=where, args=args, details=True)
+    item = find_message(db, room_id, mid, call.now, where=where, args=args)
     return scope | place | {'public': room_id == PUBLIC_ROOM} | originals.message_detail(db, item, data)
 
 

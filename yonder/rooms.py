@@ -1,5 +1,4 @@
 """Conversation membership and message lookups shared by history, delivery and the inbox."""
-import json
 
 from . import mailbox
 from .store import PUBLIC_ROOM, Problem, uid
@@ -16,16 +15,11 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
             {ROOM_FROM}'''
 
 
-def message(db, row, *, details=False):
+def message(db, row):
     item = dict(row)
     mailbox.describe(db, item)
     if 'profile_published' in item:
         item['profile_published'] = bool(item['profile_published'])
-    if details:
-        # Only individual reads need annotations from historical letters.
-        row = db.execute('SELECT header FROM letter_details WHERE message_id=?', (item['message_id'],)).fetchone()
-        if row and 'annotation' in (fields := json.loads(row[0])):
-            item['annotation'] = fields['annotation']
     return item
 
 
@@ -72,12 +66,12 @@ def find_dm(db, actor, peer):
     return pair, row[0] if row else None
 
 
-def find_message(db, room_id, message_id, now, *, where='', args=(), details=False):
+def find_message(db, room_id, message_id, now, *, where='', args=()):
     sql = MESSAGES + ' AND m.message_id=?' + where
     row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
     if not row:
         raise Problem('not_found', 'check the message ID in this conversation', 404, recovery='refresh')
-    return message(db, row, details=details)
+    return message(db, row)
 
 
 def roster(db, room, now):

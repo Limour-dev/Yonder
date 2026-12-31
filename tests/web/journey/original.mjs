@@ -114,7 +114,7 @@ test('A notice can describe a held object; an edit starts a new expression', asy
   const ui = await trial(t);
   const {cli, guild, login, click, check, evaluate} = ui;
   cli(['join', 'Author', `${guild}/root.invite`], '', 'A');
-  cli(['post-issue', '雨'], '听见了。', 'A');
+  const {issue_id} = cli(['post-issue', '雨'], '听见了。', 'A');
   await login('A');
   const choose = await pens(ui);
   await click('#items article button');
@@ -124,7 +124,7 @@ test('A notice can describe a held object; an edit starts a new expression', asy
   await click('dialog[open] .stack:not(.useHistory) button');
   await check(`page().textContent.includes('替换当前说明') && !writes.length`);
   await choose('署名公开说明');
-  await check(`writes[0].data.describe && writes[0].data.original_id && page().querySelectorAll('.useHistory .byline').length === 2`);
+  await check(`writes[0].data.describe && writes[0].data.original_id === '${issue_id}' && page().querySelectorAll('.useHistory .byline').length === 2`);
   await choose('为谁写的？');
   await check(`page().querySelector('.objectRef')?.textContent.includes(writes[0].data.describe)`);
   await click('dialog[open] .sheetHead button');

@@ -41,30 +41,29 @@ def parcel_proof(event, fingerprint, envelope, size):
 
 
 def record(call, event, digest, receipt):
-    """In the event transaction. Never infer a birth from encountering old bytes."""
+    """Finish the original in the same transaction as its event and receipt."""
     db = call.db
-    if db.schema != 'main':
+    if db.schema != 'main' or receipt.get('sealed'):
         return
     signed = ACTION[call.action] in SIGNED
     if 'original_id' in call.data:
         if signed:
             db.execute("UPDATE original_lives SET state='held' WHERE root_id=? AND state='waiting'",
                        (root(db, event),))
-        return
-    # Memories (including sealed mail) and moderation evidence have their own rules.
-    if not signed and call.action not in INLINE:
-        if call.action not in ('send', 'send-space', 'write-draft', 'publish-article', 'post-issue',
-                               'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote') or receipt.get('sealed'):
-            return
-        if not db.execute('SELECT 1 FROM originals WHERE event_id=? AND offset=0', (event,)).fetchone():
-            return
-    proof = None
-    if receipt.get('object_ids'):
-        header, size = db.execute('''SELECT header,body_bytes FROM letter_details JOIN messages USING(message_id)
-                                     WHERE message_id=?''', (event,)).fetchone()
-        proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
-    db.execute('INSERT INTO original_lives VALUES (?,?,?,?)',
-               (event, call.now, 'held' if signed else 'waiting', proof))
+    elif signed or call.action in INLINE or 'body' in call.data:
+        proof = None
+        if receipt.get('object_ids'):
+            header, size = db.execute('''SELECT header,body_bytes FROM letter_details JOIN messages USING(message_id)
+                                         WHERE message_id=?''', (event,)).fetchone()
+            proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
+        db.execute('INSERT INTO original_lives VALUES (?,?,?,?)',
+                   (event, call.now, 'held' if signed else 'waiting', proof))
+
+    # Index through the ordinary text view only once the birth or use is visible.
+    if call.action == 'publish-article':
+        ARTICLE.build(db, event)
+    elif call.action == 'write-draft':
+        DRAFT.build(db, event)
 
 
 def available(db, event, now, *, evidence=False):
@@ -72,7 +71,12 @@ def available(db, event, now, *, evidence=False):
     original = root(db, event)
     row = db.execute('SELECT born,state FROM original_lives WHERE root_id=?', (original,)).fetchone()
     if not row:
-        return True  # Outside this lifecycle, including pre-policy commitments.
+        # Independent stores can serve their own readers, never supply reusable prose.
+        if not evidence or original != event:
+            return False
+        if db.mailbox and db.execute('SELECT 1 FROM live.receipts WHERE id=?', (event,)).fetchone():
+            return True
+        return bool(db.execute('SELECT 1 FROM memories WHERE event_id=?', (event,)).fetchone())
     born, state = row
     if state in ('clearing', 'gone'):
         return False
@@ -137,7 +141,7 @@ def reclaim(directory, *, clock=utc_now, budget=32):
         else:
             if state == 'waiting':
                 db.execute("UPDATE original_lives SET state='clearing' WHERE root_id=?", (event,))
-                # The replay envelope used to include a second copy of any private methods.
+                # A signed parcel duplicates private definitions. Retain only custody data.
                 db.execute("""UPDATE letter_details SET header=json_remove(header,'$.parcel.enclosures')
                               WHERE message_id=? AND json_type(header,'$.parcel.enclosures') IS NOT NULL""", (event,))
             # Delete positions (and their claims) before block zero: its normal
@@ -246,7 +250,8 @@ class Source:
         offset = self.span.start + position
         with connect(directory, readonly=True) as db:
             db.execute('BEGIN')
-            check_stream(db, self.span.event, self.clock)
+            if not self.mailbox:  # Temporary blocks disappear with their live receipt.
+                check_stream(db, self.span.event, self.clock)
             row = mailbox.original_block(db, self.mailbox, self.span.event, offset - offset % BLOCK)
         if row:
             length = min(self.size - position, parameters.STREAM_CHUNK_BYTES)

@@ -117,7 +117,28 @@ class Responses(GuildTest):
         for who in (self.b, self.c):
             self.assertEqual(self.ask(who, sql), [])
             self.reject('not_found', who, 'poll', key, '')
+            self.reject('not_found', who, 'receipt', dict(event_id=answer['event_id']), '')
         self.assertEqual(self.ask(self.a, sql), [(address('E', answer, 'event_id'),)])
+        self.assertEqual(self.read(self.a, 'receipt', event_id=answer['event_id'])['votes'][0]['body'], '旧信')
+
+    def test_departure_does_not_change_deadlines_or_other_voters_cursors(self):
+        scope = dict(space_id=self.call(self.a, 'create-space')['space_id'])
+        self.call(self.a, 'grant-entry', dict(scope, member_id=self.peer))
+        self.call(self.b, 'enter-space', scope)
+        plan = dict(scope, version=2, title='来信', body='写给明天', duration_seconds=30)
+        first, second = [self.call(self.a, 'open-space-poll', plan, key)['poll_id'] for key in ('a', 'b')]
+        page = self.read(self.a, 'my-polls', page_size=1, closing_by=CLOSE)
+        self.assertEqual(page['items'][0]['poll_id'], first)
+        self.call(self.b, 'leave-space', dict(scope, version=2))
+        self.call(self.a, 'poll-vote', dict(poll_id=first, share_with_space=True, body='回信'))
+        pending, = self.read(self.a, 'my-polls', before=page['next_before'])['items']
+        self.assertEqual((pending['poll_id'], pending['closes_at']), (second, CLOSE))
+        self.now = CLOSE
+        page = self.read(self.a, 'my-polls', closed=True, page_size=1)
+        self.assertEqual(page['items'][0]['poll_id'], second)
+        earlier, = self.read(self.a, 'my-polls', closed=True, before=page['next_before'])['items']
+        self.assertEqual(earlier['poll_id'], first)
+        self.assertFalse(self.read(self.b, 'my-polls', closed=True)['items'])
 
     def test_open_and_closed_terms_keep_their_own_rules(self):
         opened = self.call(self.a, 'open-poll', dict(self.plan, rule='majority', quorum=1))

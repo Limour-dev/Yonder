@@ -31,7 +31,7 @@ def shelf(call):
     def witness(event):
         first = {}
         rows = db.execute('''SELECT object_id,selection,offset FROM mentions WHERE event_id=?
-                             AND offset IS NOT NULL AND kind='Q' AND selection IS NOT NULL
+                             AND kind='Q' AND selection IS NOT NULL
                              AND node_id=? AND guild_id=? ORDER BY offset''', (event, *origin))
         for key, role, offset in rows:
             kind = openings(key).get(role)
