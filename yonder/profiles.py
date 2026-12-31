@@ -88,8 +88,7 @@ def story(call, subject=None):
                            (call.actor, event)).fetchone():
         raise Problem('not_found', 'choose a visible description', 404)
     root = originals.root(call.db, event)
-    return changes(call, '''c.event_id IN (
-        SELECT ? UNION ALL SELECT event_id FROM original_uses WHERE root_id=?)''', root, root)
+    return changes(call, f'c.event_id IN ({originals.USES})', root, root)
 
 
 def changes(call, predicate, *args):

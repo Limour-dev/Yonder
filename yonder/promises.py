@@ -1,7 +1,7 @@
 """A signature survives removal from the board. Only the signer can report delivery."""
 import json
 
-from . import clauses, notices, originals, references, spaces
+from . import clauses, notices, originals, spaces
 from .codes import ACTION
 from .notices import CHANGED, MISSING
 from .outages import tick
@@ -128,10 +128,14 @@ def page(call, where, args, *, select=f'SELECT {PUBLICATION} {SIGNATURES}'):
     return result
 
 
-def check_signature(call):
-    references.check(call, call.data['statement'])
-    for blank in call.data.get('fields', ()):
-        references.check(call, blank['value'])
+def evidence(db, source):
+    """The same wire bytes need hashing only once. Audit independently re-reads them."""
+    row = db.execute('''SELECT p.form_input->>'text_digest' FROM original_uses u
+                        JOIN promises p ON p.promise_id=u.event_id WHERE u.root_id=?1
+                        UNION ALL SELECT e.result->>'text_digest' FROM original_uses u
+                        JOIN events e ON e.id=u.event_id WHERE u.root_id=?1 AND e.action=?2 LIMIT 1''',
+                     (originals.root(db, source), ACTION['fulfil-promise'])).fetchone()
+    return row[0] if row else originals.text_digest(db, source)
 
 
 def sign(call, event, *, subject, space, revision):
@@ -140,7 +144,7 @@ def sign(call, event, *, subject, space, revision):
     form = {k: data[k] for k in ('clause', 'fields') if k in data}
     if 'original_id' in data:
         form['original_id'] = data['original_id']
-        form['text_digest'] = originals.text_digest(db, data['original_id'])
+        form['text_digest'] = evidence(db, data['original_id'])
     if space is not None and 'space_id' not in data:
         form['inherited_space'] = True  # Replay the exact signed input, not the resolved scope.
     db.execute('INSERT INTO promises VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
@@ -149,7 +153,6 @@ def sign(call, event, *, subject, space, revision):
 
 
 def declare(call, event):
-    check_signature(call)
     data = call.data
     revision = clauses.signed_revision(call.db, data)
     issue, subject = data.get('issue_id'), data.get('subject_promise_id')
@@ -196,4 +199,7 @@ def mutate(call, event):
         change_link(call, row)
     else:
         complete(call, event, row)
-    return ref, dict(promise_id=ref)
+    receipt = dict(promise_id=ref)
+    if 'original_id' in call.data:
+        receipt['text_digest'] = evidence(call.db, call.data['original_id'])
+    return ref, receipt

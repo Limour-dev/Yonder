@@ -12,7 +12,7 @@ from .store import Problem
 
 
 class Event(q.Page):
-    """An edition, completion, space letter, collaboration or personal transfer event."""
+    """An exact event, not a grant on another edition or its audience."""
     event_id: q.Identifier
 
 
@@ -80,6 +80,16 @@ type ReceiptView = Annotated[
 ]
 
 MISSING = ('not_found', 'check the receipt and its audience', 404)
+
+
+class Use(r.Projection):
+    """Use event_id for reuse or receipt. record_id is the containing promise for a delivery,
+    the poll for a vote, the issue for a notice, otherwise the edition's own ID.
+    """
+    event_id: r.ID
+    at: r.Time
+    kind: Literal['message', 'article', 'description', 'draft', 'issue', 'signature', 'delivery', 'poll', 'vote']
+    record_id: r.ID
 
 
 def read(call, reader, action, **filters):

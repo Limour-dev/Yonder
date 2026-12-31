@@ -10,12 +10,9 @@ from .store import Problem
 
 MISSING = ('not_found', 'check the poll ID and your current membership', 404)
 # A voter snapshot is not an access grant. Rejoining cannot revive an old seat.
-ELECTORATE = ''' FROM poll_voters v JOIN polls p USING(poll_id)
-                 LEFT JOIN poll_cancellations c USING(poll_id)
-                 LEFT JOIN poll_votes mine ON mine.poll_id=p.poll_id AND mine.member_id=v.member_id
-                 LEFT JOIN participants m ON m.room_id=p.room_id AND m.member_id=v.member_id
-                 WHERE v.member_id={actor} AND (m.member_id IS NOT NULL OR EXISTS (
-                     SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id))'''
+ELECTORATE = ''' FROM poll_seats p LEFT JOIN poll_cancellations c USING(poll_id)
+                 LEFT JOIN poll_votes mine ON mine.poll_id=p.poll_id AND mine.member_id=p.reader
+                 WHERE p.reader={actor}'''
 FOR_READER = ELECTORATE.format(actor='?')
 # Historical cancellations never open other ballots. Leaving now only ends access.
 DISCLOSED = '(c.cancelled_at IS NULL AND p.closes_at<={now})'
@@ -35,7 +32,7 @@ SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,c.cancelled_at,p.seq
              p.rule,p.quorum,p.opened_at,p.closes_at,mine.choice my_choice,
              CASE WHEN p.room_id IS NOT NULL THEN p.previous_poll_id ELSE
                (SELECT poll_id FROM space_proposals old WHERE old.poll_id=p.previous_poll_id
-                AND old.space_id=p.space_id AND old.reader=v.member_id) END previous_poll_id,
+                AND old.space_id=p.space_id AND old.reader=p.reader) END previous_poll_id,
              (SELECT title FROM rooms WHERE id=p.room_id) room_title,
              (SELECT title FROM spaces WHERE space_id=p.space_id) space_title,
              (SELECT count(*) FROM poll_voters WHERE poll_id=p.poll_id) eligible_count,
