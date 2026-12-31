@@ -6,7 +6,6 @@ from hashlib import sha256
 import secrets
 from time import monotonic
 
-from . import moderation
 from .common import RELAY_BLOCK, RELAY_KEY
 from .store import Problem
 TTL = 300_000
@@ -34,8 +33,6 @@ def credentials(call, sender, recipient):
     pair = tuple(row[0] for row in rows)
     if len(pair) != 2:
         raise Problem('not_found', 'choose another member by ID', 404)
-    for member in (sender, recipient):
-        moderation.enforce(call, action='send', actor=member)
     return pair
 
 

@@ -946,10 +946,8 @@ class PairPage(ReadOptions):
 
     @model_validator(mode='after')
     def cursor(self):
-        if 'before' in self:
-            left, sep, _ = str(position(self['before'])).partition(':')
-            if not sep or not left.isdigit():
-                raise ValueError('use next_before unchanged')
+        if 'before' in self and type(position(self['before'])) is not str:
+            raise ValueError('use next_before unchanged')
         return self
 
 

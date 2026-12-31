@@ -74,13 +74,15 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 144 AND action NOT IN (29,50,57)), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
+        action IN (0,19,20,31,34) OR (action BETWEEN 40 AND 144 AND action NOT IN (44,45,48,50,57,61,68,74,90))
+    ),
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action<=6 OR action IN (100,129)) = (actor IS NULL)),
+    CHECK ((action IN (0,100,129)) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -92,29 +94,6 @@ CREATE INDEX accusation_round ON events(object_id,id) WHERE action IN (141,142,1
 CREATE INDEX accusation_stance ON events(object_id,actor,id) WHERE action IN (141,142);
 -- This internal index names the root; the posting names only the edition read.
 CREATE UNIQUE INDEX eternal_originals ON events(object_id) WHERE action=144;
-
--- Sealed history only. Keep original scopes and event codes; no new cases.
-CREATE TABLE reports (
-    seq INTEGER PRIMARY KEY,
-    report_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    reporter_id INTEGER NOT NULL REFERENCES identities(id),
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    CHECK (reporter_id <> member_id)
-) STRICT;
-CREATE INDEX reports_by_target ON reports(member_id);
-CREATE INDEX reports_by_author ON reports(reporter_id);
-CREATE TABLE rulings (
-    report_id INTEGER NOT NULL UNIQUE REFERENCES reports(report_id),
-    ruling_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    scope INTEGER NOT NULL CHECK (scope BETWEEN 0 AND 2), -- social, trade, dismissed
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    expires_at INTEGER,
-    CHECK ((scope=2) = (expires_at IS NULL))
-) STRICT;
-CREATE UNIQUE INDEX one_restriction_action ON events(object_id,action)
-    WHERE action IN (24,25);
-
 
 -- A seal is the unique object with the same ID as a public account.
 -- Only an immediate location is stored. Moving a vessel never rewrites its contents.
@@ -347,7 +326,7 @@ CREATE TABLE draft_citations (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX draft_backlinks ON draft_citations(source_id,draft_id);
 
--- One electorate per proposal, independent of chat cursors and contract arbitration.
+-- One electorate per proposal, independent of chat cursors.
 CREATE TABLE polls (
     poll_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     room_id INTEGER REFERENCES rooms(id),
@@ -411,9 +390,9 @@ CREATE INDEX memory_usage ON memories(owner,size_bytes);
 
 CREATE TABLE accounts (
     id INTEGER PRIMARY KEY,
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 8), -- codes.ACCOUNT
+    kind INTEGER NOT NULL CHECK (kind IN (0,4,5,6,8)), -- codes.ACCOUNT
     owner INTEGER REFERENCES identities(id),
-    CHECK (kind=8 OR ((kind BETWEEN 4 AND 7) = (owner IS NULL)))
+    CHECK (kind=8 OR ((kind=0) = (owner IS NOT NULL)))
 ) STRICT;
 -- Visit one member's escrows in account ID order without fetching account rows.
 CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);

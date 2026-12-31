@@ -75,8 +75,7 @@ def guard_publications(db):
     db.execute('''CREATE TEMP TRIGGER retain_signature BEFORE DELETE ON main.promises
                   BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
     actions = ('fulfil-promise', 'send', 'send-space', 'publish-article', 'write-draft', 'make-promise', 'back-promise',
-               'post-issue', 'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote',
-               'report', 'restrict', 'dismiss-report', 'appeal-restriction', 'lift-restriction')
+               'post-issue', 'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote')
     immutable = ','.join(str(ACTION[name]) for name in actions)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
         guard = f'id IN ({ids}) AND (action IN ({immutable}) OR id IN (SELECT event_id FROM description_changes))'
@@ -189,7 +188,7 @@ def transfer(db, event, kind, ref, source, destination, amount):
 
 
 def escrow_balance(db, actor):
-    accounts = db.execute('SELECT id FROM accounts WHERE owner=? AND kind!=0', (actor,))
+    accounts = db.execute('SELECT id FROM accounts WHERE owner=? AND kind=8', (actor,))
     return sum(balance(db, account) for account, in accounts)
 
 

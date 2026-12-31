@@ -1053,8 +1053,8 @@ class Totals(Projection):
 
 class Transfer(Projection, total=False):
     reference: ID | None
-    source_kind: Literal[*codes.ACCOUNT]
-    destination_kind: Literal[*codes.ACCOUNT]
+    source_kind: Literal[*codes.ACCOUNT.values()]
+    destination_kind: Literal[*codes.ACCOUNT.values()]
     available_delta_g: int
     escrow_delta_g: int
     seq: int

@@ -5,7 +5,7 @@ from typing import Annotated, Literal, NotRequired
 
 from pydantic import Field
 
-from . import access, clauses, economy, fund, members, moderation, notices, polls, profiles, promises, social
+from . import access, clauses, economy, fund, members, notices, polls, profiles, promises, social
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTION, ACTIONS, TRANSFER_CODE
 from .references import Reference
@@ -18,7 +18,7 @@ class Event(q.Page):
 
 
 class Entry(q.ReadOptions):
-    """A fund, issued invitation or private historical entry."""
+    """A fund or issued invitation."""
     entry_id: q.Identifier
 
 
@@ -59,18 +59,6 @@ class Allocation(r.PageInfo):
 class Issued(r.PageInfo):
     items: list[r.Invitation]
     view: Literal['invites']
-
-
-class Sealed(r.Read):
-    """One private historical entry, never a grant to browse other evidence."""
-    view: Literal['sealed']
-    entry_id: r.ID
-    body: r.Text
-    scope: Literal['social', 'trade', 'dismissed'] | None
-    expires_at: r.Time | None
-    lifted_at: r.Time | None
-    reply: NotRequired[r.Text]
-    release: NotRequired[r.Text]
 
 
 class Letter(r.MessageResult):
@@ -189,7 +177,7 @@ class FundTransfers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Sealed
+    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued
     | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
     Field(discriminator='view'),
 ]
@@ -327,8 +315,6 @@ def event(call, ref, action, parent, actor):
 def entry(call, ref, action, parent):
     if action == 'create-fund':
         return read(call, fund.query, 'fund', seal_id=parent)
-    if action in ('report', 'restrict'):
-        return moderation.query(call, ref, action)
     if action is None:  # Invitation IDs are allocated separately from the issuing event.
         return read(call, members.query, 'invites', invite_id=ref)
     raise Problem(*MISSING)

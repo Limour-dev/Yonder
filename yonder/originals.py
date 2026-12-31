@@ -51,7 +51,7 @@ def record(call, event, digest, receipt):
             db.execute("UPDATE original_lives SET state='held' WHERE root_id=? AND state='waiting'",
                        (root(db, event),))
         return
-    # Memories (including sealed mail) and moderation evidence have their own rules.
+    # Memories (including sealed mail) have their own rules.
     if not signed and call.action not in INLINE:
         if call.action not in ('send', 'send-space', 'write-draft', 'publish-article', 'post-issue',
                                'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote') or receipt.get('sealed'):

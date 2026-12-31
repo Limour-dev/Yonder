@@ -1,7 +1,6 @@
 """A notice can go quiet without settling anyone's affairs."""
 from .guild import GuildTest
 from yonder.common import deadline_after
-from yonder.domains import OPERATIONS
 from yonder.inspection import inspect_guild
 
 
@@ -16,7 +15,6 @@ class Commons(GuildTest):
         self.notice = dict(issue_id=self.issue)
 
     def test_board_without_a_contract(self):
-        self.assertFalse({'post', 'take', 'submit', 'delegate', 'jury', 'vote', 'post-bounty'} & OPERATIONS.keys())
         self.assertEqual(self.read(self.b, 'lobby')['issues']['items'][0]['issue_id'], self.issue)
         self.reject('unknown_action', self.b, 'comment-issue', self.notice | dict(body='I can reproduce this.'))
         notice = self.read(self.a, 'issues')['items'][0]

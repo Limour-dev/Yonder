@@ -43,7 +43,7 @@ def record(db, start, end):
 
 # Internal receipts retain service deadlines, like the rows checked by replay.
 # Render a retry against its original event time, not the current outage list.
-DEADLINES = {'deadline_at', 'earliest_deadline_at', 'initial_until'}
+DEADLINES = {'deadline_at', 'earliest_deadline_at'}
 
 
 def project(db, result, as_of):

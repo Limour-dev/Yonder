@@ -16,7 +16,7 @@ from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UN
 
 
 def install_guards(db):
-    for table in ('genesis', 'outages', 'invites', 'reports', 'rulings',
+    for table in ('genesis', 'outages', 'invites',
                   'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
                   'drafts', 'draft_paragraphs', 'draft_citations',
                   'accounts', 'transfers', 'events'):
