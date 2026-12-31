@@ -8,7 +8,7 @@ from yonder.common import digest
 from yonder.store import connect
 from yonder.transitions import ExpiryBatch, expire_due
 
-from .guild import GuildTest, key_hash
+from .guild import GuildTest
 
 
 class Budgets(GuildTest):
@@ -79,18 +79,9 @@ class Budgets(GuildTest):
             self.assertEqual(b''.join(source.read(self.path, i) for i in range(0, len(raw), 5)), raw)
         self.assert_ledger(12000)
 
-    def test_leases_alone_can_keep_the_scanner_running(self):
-        self.call(self.b, 'lease-name', dict(name='second'))
-        self.now = '2030-02-02T03:04:05.000+00:00'
-        with patch.object(parameters, 'EXPIRY_BATCH_SIZE', 1):
-            self.assertEqual(self.scan(), ExpiryBatch(1, True))
-            self.assertEqual(self.scan(), ExpiryBatch(1, False))
-
-    def test_mixed_backlog_yields_the_writer_between_bounded_transactions(self):
+    def test_backlog_yields_the_writer_between_bounded_transactions(self):
         count = 12
-        for i in range(count):
-            if i:  # The founder already holds a lease.
-                self.call(key_hash(), 'join', self.invitation() | dict(name=f'name{i}'))
+        for i in range(count * 2):
             self.fund(str(i))
         self.now = '2030-02-02T03:04:05.000+00:00'
 
@@ -127,7 +118,6 @@ class Budgets(GuildTest):
             asyncio.run(exercise())
         self.assertEqual(self.scan(), ExpiryBatch(0, False))
         with connect(self.path, readonly=True) as db:
-            for table in ('name_leases', 'reservations'):
-                self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM reservations').fetchone()[0], 0)
             self.assertEqual(db.execute('SELECT count(*) FROM messages').fetchone()[0], count - 1)
         self.assert_ledger(12000)

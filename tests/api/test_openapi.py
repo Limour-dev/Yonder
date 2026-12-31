@@ -68,8 +68,7 @@ class Contract(unittest.TestCase):
             for extra in (dict(public=True), dict(member_id=identifier, mail_epoch='a' * 64), dict(temporary=True)):
                 with self.assertRaises(ValidationError):
                     send.validate_python(data | extra)
-        for target in (dict(space_id=identifier), dict(describe=identifier, skills=['A']),
-                       dict(describe='self', space_id=identifier, version=1)):
+        for target in (dict(space_id=identifier), dict(describe='self', space_id=identifier, version=1)):
             with self.assertRaises(ValidationError):
                 send.validate_python(dict(body='text', **target))
         with self.assertRaises(ValidationError):

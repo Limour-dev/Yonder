@@ -151,6 +151,8 @@ class Commons(GuildTest):
 
     def test_backing_delivered_work_still_requires_unanimous_review(self):
         reviewer = self.call(self.c, 'join', self.invitation())['member_id']
+        self.call(self.b, 'set-name', dict(name='same'))
+        self.call(self.c, 'set-name', dict(name='same'))
         work = self.call(self.b, 'make-promise', dict(statement='Draw a map'))['promise_id']
         original = dict(promise_id=work, body='the map')
         self.reject('forbidden', self.a, 'fulfil-promise', original)
@@ -172,6 +174,9 @@ class Commons(GuildTest):
         self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25)
         self.assert_assets(self.b, 1000)
 
+        # A new name does not move the approved beneficiary or the right to review.
+        self.call(self.b, 'set-name', dict(name='画师'), 'rename')
+        self.reject('forbidden', self.b, 'confirm-delivery', approval)
         last = self.call(self.c, 'confirm-delivery', approval)
         self.assertEqual(last['paid_ids'], [ref])
         self.assertEqual(self.call(self.a, 'confirm-delivery', approval), first)

@@ -62,16 +62,10 @@ CREATE TABLE live.resolutions (
     UNIQUE(room_id,seq),
     FOREIGN KEY(room_id,seq) REFERENCES messages(room_id,seq) ON DELETE CASCADE
 );
-CREATE TABLE live.collaborations (
-    seq INTEGER PRIMARY KEY, record_id INTEGER UNIQUE REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    resolution_id INTEGER UNIQUE REFERENCES resolutions(resolution_id) ON DELETE CASCADE,
-    proposer INTEGER, peer_id INTEGER, summary TEXT, skills TEXT, review TEXT, published INTEGER DEFAULT 0
-);
 '''
 
 VIEWS = '''
 CREATE TEMP VIEW resolutions AS SELECT * FROM main.resolutions UNION ALL SELECT * FROM live.resolutions;
-CREATE TEMP VIEW collaborations AS SELECT * FROM main.collaborations UNION ALL SELECT * FROM live.collaborations;
 CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
 CREATE TEMP VIEW text_blocks AS SELECT * FROM main.text_blocks WHERE text_available(event_id) UNION ALL SELECT * FROM live.originals;
 CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id) UNION ALL SELECT * FROM live.enclosures;
@@ -217,23 +211,6 @@ def close(db, event, room, last):
     if db.schema == 'live':
         retire(db, room, 'messages')
     db.changed(Source.ROOM, room)
-
-
-def propose(db, event, actor, peer, data):
-    inherit(db, data['resolution_id'])
-    return db.execute(f'''INSERT INTO {db.schema}.collaborations
-                           (seq,record_id,resolution_id,proposer,peer_id,summary,skills,review)
-                           VALUES (?,?,?,?,?,?,?,?) ON CONFLICT(resolution_id) DO NOTHING''',
-                      (event, event, data['resolution_id'], actor, peer, data['summary'],
-                       json.dumps(data.get('skills', [])), data.get('review'))).rowcount
-
-
-def decide(db, record, publish):
-    inherit(db, record)
-    if publish:
-        db.execute(f'UPDATE {db.schema}.collaborations SET published=1 WHERE record_id=?', (record,))
-    else:
-        db.execute(f'DELETE FROM {db.schema}.collaborations WHERE record_id=?', (record,))
 
 
 def acknowledge(db, actor, room, ids):

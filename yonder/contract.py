@@ -11,7 +11,7 @@ from . import codes, common, rpc, relay_stream
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS, QUERY_PAGE_SIZE
 from .store import MAX_G
-from .projection import Cursor, TagCursor, TagContinuation, SortedCursor, Continuation, PageSize, position
+from .projection import Cursor, SortedCursor, Continuation, PageSize, position
 
 RPC_DESCRIPTION = '''Encrypted transport only. Send length-delimited application/octet-stream POST or
 multipart/form-data PUT without Origin, Content-Encoding, query parameters or a bearer token. The JSON service's `protocol` defaults
@@ -285,11 +285,8 @@ class RoomAnchor(Empty):
     room_id: Identifier
 
 
-class RoundAnchor(Empty):
+class CloseRound(Empty):
     room_id: NotRequired[Annotated[Identifier, Field(description='If supplied, require this exact DM.')]]
-
-
-class CloseRound(RoundAnchor):
     message_id: Annotated[Identifier, Field(description='Last observed message. A later letter prevents closing.')]
 
 
@@ -330,14 +327,6 @@ def distinct_ids(values):
 
 Identifiers = Annotated[list[Identifier], Field(min_length=1, json_schema_extra={'uniqueItems': True}),
                         AfterValidator(distinct_ids)]
-
-
-class ResponseTerms(Empty, total=False):
-    first_response: Annotated[int, Field(ge=0, le=MAX_G, description='Suggested initial wait in seconds, not a deadline.')]
-    discussion: Text
-    accepts_follow_up: bool
-
-
 
 
 class IssueId(Empty):
@@ -403,15 +392,6 @@ class Body(Empty, total=False):
         return one_original(self)
 
 
-class RecordProposal(RoundAnchor):
-    resolution_id: Identifier
-    summary: Text
-    skills: NotRequired[Annotated[list[Text], Field(min_length=1), AfterValidator(distinct_ids)]]
-    review: NotRequired[Text]
-
-
-class RecordDecision(Empty):
-    record_id: Identifier
 
 
 RoleKind = Literal['U', 'D', 'E', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
@@ -846,13 +826,6 @@ RelayInput = Annotated[RelayQuery | RelayCreate | RelayClaim | RelayRevoke | Rel
                        RelayPull | RelayProbe | RelayPush, Field(discriminator='operation')]
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra={'minProperties': 1})
-class Communication(Empty, total=False):
-    contact_method: Text
-    collaboration_window: Text
-    expected_duration: Text
-    response_expectation: Text
-    offline_plan: Text
 
 
 
@@ -932,12 +905,8 @@ class MemberId(Empty):
     member_id: Identifier
 
 
-class Records(Page, MemberId, total=False):
-    pending: Flag
 
 
-class Cooperation(Page, MemberId):
-    pass
 
 
 class PairPage(ReadOptions):
@@ -1057,24 +1026,8 @@ KeepPublic = Annotated[Flag, Field(description=(
     'Keep this signed text readable to the guild in story even after replacement or withdrawal. Applies only to this edition.'))]
 
 
-class PublishProfile(Body):
-    describe: Literal['self']
-    keep_public: NotRequired[KeepPublic]
-    response: NotRequired[ResponseTerms]
-    skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
-                                  Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]
-    share_record: NotRequired[Flag]
-
-    @field_validator('skills')
-    def check_tags(cls, tags):
-        # A label must never silently stand in for a storage guarantee.
-        if any(tag.casefold() == 'ephemeral-dm' for tag in tags):
-            raise ValueError('choose temporary retention with set-dm-retention')
-        return tags
-
-
-class ObjectProfile(Body):
-    describe: Identifier
+class Describe(Body):
+    describe: Literal['self'] | Identifier
     keep_public: NotRequired[KeepPublic]
 
 
@@ -1084,13 +1037,6 @@ class HideProfile(Empty, total=False):
 
 class People(Page, total=False):
     keyword: Prose
-    skill: Text
-
-
-class Tags(ReadOptions):
-    tags_only: Flag
-    page_size: NotRequired[PageSize]
-    before: NotRequired[TagCursor]
 
 
 class Polls(Page, RoomAnchor):
@@ -1213,11 +1159,7 @@ class RevokeRecovery(Empty):
 
 
 class Name(Empty):
-    name: Text
-
-
-class Lease(Empty):
-    lease_id: Identifier
+    name: NotRequired[Text]
 
 
 HISTORY_FILTERS = ('event_id', 'payments', 'counterparty_id')

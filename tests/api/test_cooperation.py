@@ -117,12 +117,12 @@ class Cooperation(GuildTest):
         self.assertEqual(card, self.read(self.a, 'profile', **who))
         self.assertEqual(card, self.read(self.b, 'profile', **who))
 
-    def test_profile_is_a_declaration_and_tag_pages_follow_the_last_key(self):
+    def test_reusing_current_self_description_is_idempotent(self):
         account = self.read(self.a, 'me')
         self.assertNotIn('outstanding_promises', account)
         self.assertIn('outstanding_promises', self.read(self.a, 'me', with_queues=True))
         who = dict(member_id=account['member_id'])
-        profile = dict(describe='self', body='原文' * 16000, skills=['B', 'C'], response={'first_response': 0, 'accepts_follow_up': False})
+        profile = dict(describe='self', body='原文' * 16000)
         first = self.call(self.a, 'send', profile)
         before = self.read(self.b, 'profile', **who)
         reuse = dict(profile, original_id=first['event_id'])
@@ -130,14 +130,9 @@ class Cooperation(GuildTest):
         same = self.call(self.a, 'send', reuse, 'sync')
         self.assertTrue(same['unchanged'])
         self.assertEqual(before, self.read(self.b, 'profile', **who))
-        first = self.read(self.b, 'people', tags_only=True, page_size=1)
-        self.assertEqual(first['items'][0]['skill'], 'b')
-        self.call(self.a, 'send', profile | dict(skills=['A', 'B', 'C']), 'changed')
+        self.call(self.a, 'send', dict(describe='self', body='新稿'), 'changed')
         self.assertEqual(self.call(self.a, 'send', reuse, 'sync'), same)
-        self.assertEqual(self.read(self.b, 'profile', **who)['skills'], ['A', 'B', 'C'])
-        last = self.read(self.b, 'people', tags_only=True, before=first['next_before'])
-        self.assertEqual([tag['skill'] for tag in last['items']], ['c'])
-        self.assertIsNone(last['next_before'])
+        self.assertEqual(self.read(self.b, 'profile', **who)['bio'], '新稿')
 
     def test_incoming_relations_recheck_direction_on_both_page_and_letter(self):
         bob = self.read(self.b, 'me')['member_id']
@@ -184,7 +179,7 @@ class Cooperation(GuildTest):
         self.assertNotIn('thread_id', final)
         self.assertEqual(final['resolution_id'], final['message_id'])
 
-    def test_round_visibility_and_revocation(self):
+    def test_round_visibility_and_silent_closure(self):
         a, b, c = self.a, self.b, self.c
         bob = self.read(b, 'me')['member_id']
         carol = self.call(c, 'join', self.invitation())['member_id']
@@ -202,30 +197,6 @@ class Cooperation(GuildTest):
         ended = self.call(a, 'resolve-chat', close)
         self.assertEqual(self.call(a, 'resolve-chat', close), ended)
         self.assertEqual(self.read(a, 'unread', **room)['room']['unread'], 1)
-        proposal = dict(resolution_id=ended['resolution_id'], summary='public')
-        self.reject('not_found', c, 'propose-record', proposal)
-        for who, token in ((a, 'reconsider'), (b, 'decline')):
-            pending = self.call(a, 'propose-record', proposal, token)
-            removed = dict(record_id=pending['record_id'])
-            self.call(who, 'withdraw-record', removed, token + '-withdraw')
-            self.reject('not_found', b, 'approve-record', removed, token + '-approve')
-        offer = self.call(a, 'propose-record', proposal)
-        decision = dict(record_id=offer['record_id'])
-        ref = dict(event_id=offer['record_id'])
-        self.reject('not_found', c, 'receipt', ref, '')
-        self.assertFalse(self.read(b, 'receipt', **ref)['items'][0]['published'])
-        self.assertFalse(self.read(c, 'records', member_id=bob, pending=True)['items'])
-        self.assertEqual(self.read(a, 'records', member_id=bob, pending=True)['items'][0]['record_id'], offer['record_id'])
-        self.reject('state_changed', a, 'approve-record', decision)
-        self.reject('not_found', c, 'approve-record', decision)
-        self.reject('not_found', c, 'withdraw-record', decision)
-        self.assertFalse(self.read(c, 'records', member_id=bob)['items'])
-        self.call(b, 'approve-record', decision)
-        published, = self.read(c, 'records', member_id=bob)['items']
-        self.assertEqual(self.read(c, 'receipt', **ref)['items'], [published])
-        self.assertNotIn('room_id', published)
-        self.assertNotIn('private', str(published))
-        for who in (a, b):
-            self.reject('state_changed', who, 'withdraw-record', decision)
-        self.call(b, 'approve-record', decision)
-        self.assertEqual(self.read(c, 'records', member_id=bob)['items'], [published])
+        self.assertEqual(ended['message_count'], 2)
+        self.reject('not_found', c, 'receipt', dict(event_id=ended['event_id']), '')
+        self.reject('not_found', c, 'message', dict(message_id=mid), '')

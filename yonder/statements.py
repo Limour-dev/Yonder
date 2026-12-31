@@ -79,8 +79,6 @@ BUILTINS = {
                                 'SELECT promise_id,subject_promise_id,promise_id FROM promises WHERE subject_promise_id IS NOT NULL'),
     0x7fffffffffffff05: Builtin('指定确认', {'资金承诺': 'V', '确认人': 'U'}, ('back-promise',),
                                 'SELECT promise_id,promise_id,member_id FROM reviewers'),
-    0x7fffffffffffff06: Builtin('自述能力', {'居民': 'U', '能力': 'text'}, ('send',),
-                                'SELECT bio_id,member_id,s.value FROM profiles,json_each(skills) s'),
     0x7fffffffffffff07: Builtin('发言', {'发言人': 'U', '信件': 'M'}, ('send',),
                                 '''SELECT message_id,sender,message_id FROM letters WHERE room_id=:room
                                    UNION ALL SELECT message_id,sender,message_id FROM discussion

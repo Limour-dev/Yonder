@@ -3,11 +3,8 @@
 from . import mailbox
 from .store import PUBLIC_ROOM, Problem, uid
 
-MESSAGE_FIELDS = '''SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,
-                           EXISTS(SELECT 1 FROM profiles p WHERE p.member_id=m.sender) profile_published, m.body_bytes'''
-MESSAGE_FROM = ''' FROM letters m LEFT JOIN name_leases n ON n.member_id=m.sender AND n.expires_at>?
-                   WHERE m.room_id=?'''
-MESSAGES = MESSAGE_FIELDS + MESSAGE_FROM
+MESSAGE_FIELDS = 'SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.body_bytes'
+MESSAGES = MESSAGE_FIELDS + ' FROM letters m JOIN identities n ON n.id=m.sender WHERE m.room_id=?'
 ROOM_FIELDS = "p.seq,p.room_id,iif(r.kind=1,'dm','group') kind,r.title,p.read_seq"
 ROOM_FROM = 'FROM participants p JOIN rooms r ON r.id=p.room_id WHERE p.member_id=?1'
 ROOMS = f'''SELECT {ROOM_FIELDS},
@@ -18,8 +15,6 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
 def message(db, row):
     item = dict(row)
     mailbox.describe(db, item)
-    if 'profile_published' in item:
-        item['profile_published'] = bool(item['profile_published'])
     return item
 
 
@@ -66,18 +61,18 @@ def find_dm(db, actor, peer):
     return pair, row[0] if row else None
 
 
-def find_message(db, room_id, message_id, now, *, where='', args=()):
+def find_message(db, room_id, message_id, *, where='', args=()):
     sql = MESSAGES + ' AND m.message_id=?' + where
-    row = db.execute(sql, (now, room_id, message_id, *args)).fetchone()
+    row = db.execute(sql, (room_id, message_id, *args)).fetchone()
     if not row:
         raise Problem('not_found', 'check the message ID in this conversation', 404, recovery='refresh')
     return message(db, row)
 
 
-def roster(db, room, now):
+def roster(db, room):
     return [dict(row) for row in db.execute('''SELECT p.member_id,coalesce(n.name,p.member_id) name
-             FROM participants p LEFT JOIN name_leases n ON n.member_id=p.member_id AND n.expires_at>?
-             WHERE p.room_id=? ORDER BY p.member_id''', (now, room))]
+             FROM participants p JOIN identities n ON n.id=p.member_id
+             WHERE p.room_id=? ORDER BY p.member_id''', (room,))]
 
 
 def membership(db, actor, room, *, count_unread=False):

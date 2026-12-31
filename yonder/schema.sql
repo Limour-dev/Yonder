@@ -40,7 +40,7 @@ CREATE TABLE identities (
     id INTEGER PRIMARY KEY,
     invite_id INTEGER UNIQUE REFERENCES invites(id),
     joined_at INTEGER CHECK ((invite_id IS NULL) = (joined_at IS NULL)),
-    discovery_filters TEXT, -- private, NULL when not configured
+    name TEXT,
     dm_retention TEXT NOT NULL DEFAULT 'persistent' CHECK (dm_retention IN ('persistent','temporary'))
 ) STRICT;
 CREATE VIEW members AS SELECT * FROM identities WHERE invite_id IS NOT NULL;
@@ -76,10 +76,10 @@ CREATE TABLE "events" (
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER,
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
-        action IN (0,19,20,31,41,42,47,49,51,52,53,54,58,59,60,62,64,65,66,67,69,70,71,72,83,88,89,
-                   91,92,93,94,95,96,97,98,99,100,101,103,106,107,108,109,110,111,112,113,114,115,116,
+        action IN (0,19,20,31,41,42,47,49,51,52,54,58,59,60,62,64,65,69,70,71,72,83,88,89,
+                   91,92,93,94,95,99,100,101,103,106,107,108,109,110,111,112,113,114,115,116,
                    117,118,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,
-                   139,140,141,142,143,144)
+                   139,140,141,142,143,144,145)
     ),
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
@@ -205,22 +205,18 @@ CREATE TABLE description_changes (
     event_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     subject_id INTEGER NOT NULL,
     body_bytes INTEGER CHECK (body_bytes>=0),
-    skills TEXT NOT NULL DEFAULT '[]',
-    share_record INTEGER NOT NULL DEFAULT 0 CHECK (share_record IN (0,1)),
-    response TEXT,
     UNIQUE(subject_id,event_id)
 ) STRICT;
 CREATE TRIGGER fixed_description BEFORE UPDATE ON description_changes BEGIN SELECT RAISE(ABORT,'immutable description'); END;
 CREATE TRIGGER retain_description BEFORE DELETE ON description_changes BEGIN SELECT RAISE(ABORT,'immutable description'); END;
 
--- Only current descriptions participate in discovery. Preserve directory position on edits.
+-- One current edition per subject; earlier editions retain their own visibility.
 CREATE TABLE descriptions (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    subject_id INTEGER NOT NULL UNIQUE,
+    subject_id INTEGER PRIMARY KEY,
     bio_id INTEGER NOT NULL UNIQUE,
     FOREIGN KEY(subject_id,bio_id) REFERENCES description_changes(subject_id,event_id)
 ) STRICT;
-CREATE VIEW profiles AS SELECT seq,descriptions.subject_id member_id,bio_id,body_bytes,skills,share_record,response
+CREATE VIEW profiles AS SELECT descriptions.subject_id member_id,bio_id,body_bytes
     FROM descriptions JOIN description_changes ON event_id=bio_id JOIN members ON id=descriptions.subject_id;
 
 CREATE TABLE rooms (
@@ -362,16 +358,6 @@ CREATE TABLE poll_votes (
     PRIMARY KEY (poll_id,member_id),
     FOREIGN KEY (poll_id,member_id) REFERENCES poll_voters(poll_id,member_id)
 ) STRICT, WITHOUT ROWID;
--- Current projection only. Events retain the original leases.
-CREATE TABLE name_leases (
-    name_key TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    member_id INTEGER NOT NULL UNIQUE REFERENCES identities(id),
-    lease_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    renew_from INTEGER NOT NULL,
-    expires_at INTEGER NOT NULL CHECK (expires_at > renew_from)
-) STRICT;
-CREATE INDEX lease_expiry ON name_leases(expires_at);
 
 
 -- Only active ciphertext lives here. Receipts never retain the payload.
@@ -508,19 +494,6 @@ CREATE TABLE resolutions (
     FOREIGN KEY(room_id,seq) REFERENCES messages(room_id,seq),
     UNIQUE(room_id,seq)
 ) STRICT;
-CREATE TABLE collaborations (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    record_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    resolution_id INTEGER NOT NULL UNIQUE REFERENCES resolutions(resolution_id),
-    proposer INTEGER NOT NULL REFERENCES identities(id),
-    peer_id INTEGER NOT NULL REFERENCES identities(id),
-    summary TEXT NOT NULL,
-    skills TEXT NOT NULL,
-    review TEXT,
-    published INTEGER NOT NULL DEFAULT 0 CHECK (published IN (0,1))
-) STRICT;
-CREATE INDEX collaborations_by_author ON collaborations(proposer, published, seq);
-CREATE INDEX collaborations_by_peer ON collaborations(peer_id, published, seq);
 
 -- Notices and promises share visibility, not a lifecycle. IDs are publication events.
 CREATE TABLE issues (

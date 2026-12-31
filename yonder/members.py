@@ -32,9 +32,7 @@ def mutate_authenticated(call, event):
         return actor, data
     if action == 'join':
         admission = admit(call, event)
-        identity = (names.acquire(db, actor, data['name'], event, now) if data.get('name')
-                    else {'name': actor, 'name_lease': None})
-        return actor, admission | identity
+        return actor, admission | names.set_name(db, actor, data.get('name'))
     if action in ('meet', 'decline-invite'):
         row = find_invitation(db, actor, data)
         if action == 'decline-invite':

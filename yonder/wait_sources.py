@@ -102,7 +102,7 @@ def signal(call, live):
         text = data['text']
         if not text.strip() or len(references.search_pattern(text)[0]) > 280:
             raise Problem('invalid_fields', 'speak in 1–280 characters; use mail for longer texts')
-        result['name'] = names.display(db, actor, call.now)
+        result['name'] = names.display(db, actor)
         place = data.get('place')
         if 'room_id' in data:
             place = dict(room_id=data['room_id'])
@@ -141,10 +141,7 @@ def open_dm(db, actor, room):
 def resolution(call, source):
     room = source['room_id']
     if open_dm(call.db, call.actor, room):
-        peer = rooms.dm_peer(call.db, room, call.actor)
-        ref = social.round_state(call.db, room, peer).get('resolution_id')
-        if ref and ref != source['after']:
-            return dict(kind='resolution', room_id=room, resolution_id=ref, position=dict(after=ref))
+        return social.round_state(call.db, room, source['after'])
 
 
 def notice(call, source):

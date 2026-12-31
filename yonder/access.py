@@ -62,10 +62,8 @@ def check_activity(call):
 # conversations and individual grants do not. An introduction grants no admission.
 NEW = {'invite', 'group', 'create-space', 'open-interior', 'create-object', 'create-fund',
        'make-promise', 'back-promise'}
-# Both signatures on a public record matter. A private conversation does not
-# itself authorize either participant to initiate its publication.
 PUBLIC = {'publish-article', 'create-clause', 'edit-clause', 'define-relation', 'relate',
-          'register-question', 'propose-record', 'approve-record'}
+          'register-question'}
 
 
 def public_place(call, place):
