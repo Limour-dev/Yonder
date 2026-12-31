@@ -3,16 +3,13 @@ import {active, api, full, hold, mailEpoch, member, notice, pending, preview, pr
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
-import {transfer} from './cards.js';
-import {workLink} from './library.js';
-import {related, relatedPage} from './related.js';
-
+import {ID_PATTERN} from './api-generated.js';
 import {doorway, mentions} from './explore.js';
 import {offerOriginal} from './reuse.js';
 import {ask} from './questions.js';
 import {revisionInbox} from './revisions.js';
 import {nearby} from './presence.js';
-export {showUnread, chatLine, showProfile, inbox};
+export {showUnread, chatLine};
 
 let totalUnread = 0;
 function showUnread(count) {
@@ -36,7 +33,9 @@ function chatLine(item, room) {
   const time = text('time', `${day} ${messageTime.format(date)}`);
   time.dateTime = sent_at;
   time.title = date.toLocaleString(undefined, {timeZoneName: 'short'});
-  meta.append(author, time);
+  meta.append(author);
+  if (name !== sender) meta.append(text('small', sender));
+  meta.append(time);
   if (!profile_published && sender !== member) {
     const hint = '暂无公开档案 · 可按成员 ID 联系';
     author.title += `\n${hint}`;
@@ -126,13 +125,12 @@ function chatLine(item, room) {
 }
 
 function profileCard(item) {
-  const {member_id, name, bio, bio_preview, skills, bio_updated_at, object_id, mark} = item;
+  const {member_id, name, bio, bio_preview, bio_updated_at, object_id, mark} = item;
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
   if (mark) card.append(text('small', `唯一物 ${object_id} · 标记 ⟬${mark}⟭`));
   if (bio_updated_at) {
     card.append(text('small', `成员自述 · 更新于 ${new Date(bio_updated_at).toLocaleString()}，不代表认证或本次承诺`));
-    if (skills?.length) card.append(text('small', `能力：${skills.join('、')}`));
     if (bio_preview) {
       const open = text('button', '展开档案', 'quiet');
       open.onclick = () => run(async () => {
@@ -151,7 +149,6 @@ function profileCard(item) {
     actions.append(dm);
     card.append(actions);
     const records = text('div', '', 'stack');
-    actions.append(socialButton('回看往来', () => cooperation(records, member_id)));
     const here = readingHere();
     actions.append(socialButton('指控与声援', async () => {
       if (!here() || !card.isConnected) return;
@@ -181,27 +178,20 @@ function profileCard(item) {
   return card;
 }
 
-async function cooperation(panel, member_id) {
-  panel.replaceChildren(related('承诺付款', 'history', {counterparty_id: member_id}, transfer, '没有双方付款。'),
-    related('作品间的直接出处', 'work-links', {member_id}, workLink, '没有当前可读的直接出处。'));
-}
-
-$('findCooperation').onsubmit = event => {
+$('findMember').onsubmit = event => {
   event.preventDefault();
-  const id = $('partnerId').value;
-  run(() => showProfile(id, id, true));
+  run(() => showProfile($('partnerId').value));
 };
 
-async function showProfile(member_id, name, withRecords = false) {
-  const profile = withRecords ? await api('profile', {member_id, preview: true}) : await full('profile', {member_id});
+async function showProfile(member_id, name = member_id) {
+  const profile = await full('profile', {member_id});
   const card = profileCard(profile ?? {member_id, name});
   $('people').replaceChildren(card);
   $('morePeople').hidden = $('bioForm').hidden = true;
   view('community');
-  if (withRecords && member_id !== member) await cooperation(card.querySelector('.stack'), member_id);
 }
 
-async function findPeople(keyword = '', before, mode = 'keyword') {
+async function findPeople(keyword = '', before) {
   if (!before) {
     view('community');
     $('keyword').value = keyword;
@@ -210,19 +200,15 @@ async function findPeople(keyword = '', before, mode = 'keyword') {
     $('morePeople').hidden = true;
   }
   const query = {before};
-  if (mode === 'tags') query.tags_only = true;
-  else if (keyword) query[mode] = mode === 'keyword' ? proseInput(keyword) : keyword;
+  if (keyword) query.keyword = proseInput(keyword);
   const page = await api('people', query);
-  $('people').append(...page.items.map(item => mode === 'tags'
-    ? socialButton(`${item.skill} · ${item.members} 人`, () => findPeople(item.skill, undefined, 'skill'))
-    : profileCard(item)));
+  $('people').append(...page.items.map(profileCard));
   if (!$('people').childElementCount) $('people').append(text('p', '没有匹配的公开档案。可以先写下你的自述。'));
-  if (!before && mode !== 'tags') $('people').prepend(ask('people', query));
+  if (!before) $('people').prepend(ask('people', query));
   $('morePeople').hidden = !page.next_before;
-  $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before, mode));
+  $('morePeople').onclick = () => run(() => findPeople(keyword, page.next_before));
 }
 $('directory').onclick = () => run(() => findPeople());
-$('browseSkills').onclick = () => run(() => findPeople('', undefined, 'tags'));
 $('findPeople').onsubmit = event => {
   event.preventDefault();
   run(() => findPeople($('keyword').value.trim()));
@@ -232,7 +218,6 @@ $('editBio').onclick = () => run(async () => {
   const card = await full('profile', {member_id: member});
   const profile = card?.bio_updated_at ? card : null;
   $('bioForm').onsubmit = event => publishProfile(event, profile);
-  $('bioSkills').value = profile?.skills?.join(' ') ?? '';
   $('bio').value = editable(profile?.bio?.faded ? '' : profile?.bio ?? '');
   $('hideBio').hidden = !profile;
   view('community');
@@ -242,14 +227,10 @@ $('editBio').onclick = () => run(async () => {
 });
 function publishProfile(event, profile) {
   event.preventDefault();
-  // A change to tags alone must not rewrite a CLI author's line endings.
-  const data = {};
-  const tags = $('bioSkills').value.trim();
-  if (tags) data.skills = [...new Set(tags.split(/[\s,，]+/).filter(Boolean))];
   run(async () => {
     const value = proseInput($('bio').value);
-    data.body = profile?.bio?.replace?.(/\r\n?/g, '\n') === value ? profile.bio : value;
-    return write('send', {...data, describe: 'self'}, async receipt => {
+    const body = profile?.bio?.replace?.(/\r\n?/g, '\n') === value ? profile.bio : value;
+    return write('send', {body, describe: 'self'}, async receipt => {
       $('bioForm').reset();
       $('bioForm').onsubmit = null;
       await findPeople();
@@ -267,7 +248,8 @@ $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
 function roomTitle(room) {
   if (room.kind === 'public') return '公屏';
   if (room.kind === 'group') return `群聊 · ${room.title}`;
-  return `私聊 · ${room.members.find(m => m.member_id !== member).name}`;
+  const {member_id, name} = room.members.find(m => m.member_id !== member);
+  return `私聊 · ${member_id}${name && name !== member_id ? ` · ${name}` : ''}`;
 }
 
 $('showRooms').onclick = () => {
@@ -295,7 +277,12 @@ function roomHeading(kind, title, room) {
   current?.setAttribute('aria-current', 'true');
   const icon = {public: 'hash', dm: 'chat', group: 'people'}[kind];
   $('roomIcon').setAttribute('href', `./chat.svg#${icon}`);
-  $('roomName').textContent = $('roomName').title = title;
+  const heading = $('roomName');
+  heading.title = title;
+  if (kind === 'dm' && id) {
+    const peer = room.members.find(m => m.member_id !== member);
+    heading.replaceChildren(text('bdi', peer.name), text('small', peer.member_id));
+  } else heading.textContent = title;
   $('chatBody').placeholder = id ? `发送消息到 ${title}` : kind === 'public' ? '发送消息到 # 公屏' : '写下第一条私聊消息…';
   $('latest').hidden = !room;
   $('showMembers').hidden = !id;
@@ -325,7 +312,7 @@ function roomButton(button, room) {
   const info = text('span', '', 'roomInfo');
   const label = text('strong', name);
   label.dir = 'auto';
-  info.append(label, text('small', group ? `群聊 · ${room.members.length} 人` : '私聊'));
+  info.append(label, text('small', group ? `群聊 · ${room.members.length} 人` : peer.member_id));
   button.title = roomTitle(room);
   button.replaceChildren(avatar(group ? room.room_id : peer.member_id, name), info);
   if (room.unread) {
@@ -439,6 +426,8 @@ async function newConversation(kind, recipient = '') {
 $('groupForm').onsubmit = event => {
   event.preventDefault();
   const data = {title: $('groupTitle').value, member_ids: $('groupMembers').value.trim().split(/\s+/)};
+  const pattern = new RegExp(`^${ID_PATTERN}$`);
+  if (!data.member_ids.every(id => pattern.test(id))) return notice('请填写完整的成员 ID。');
   run(() => write('group', data, async receipt => {
     await Promise.all([thread(receipt.room_id), inbox()]);
   }));
@@ -493,7 +482,7 @@ function renderThread(page, {unread, before}) {
           faded: '这句话消逝了。'}[outcome] ?? '递达不确定，请勿重发。') +
           (seconds ? ` 剩余 ${seconds} 秒` : '');
       }, true);
-      audience.append(socialButton('回看往来', () => showProfile(peer, peer, true)));
+      audience.append(socialButton('查看身份卡', () => showProfile(peer)));
     }
   }
   const height = before ? messages.scrollHeight : 0;

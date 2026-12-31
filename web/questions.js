@@ -5,8 +5,7 @@ import {sheet} from './sheet.js';
 import {carry, pickMember, relatedPage} from './related.js';
 import {ID_PATTERN} from './api-generated.js';
 
-const names = {search: '文献', people: '居民', mentions: '同时提到', relations: '关系', find: '寻找',
-  'article-relations': '修订', issues: '告示', promises: '承诺', clauses: '条款', ask: '关联查询'};
+const names = {search: '文献', people: '居民', mentions: '同时提到', promises: '承诺', ask: '关联查询'};
 const frame = (kind, id, role) => `\0{${kind}:${localOrigin}:${id}${role ? ':' + role : ''}}`;
 
 // Only the filters from the submitted search, never the next cursor or the edited form.
@@ -23,11 +22,11 @@ async function questionId(definition) {
   return hex(digest.slice(0, 8));
 }
 
-async function preview(origin, action, filters, dependencies = []) {
+async function preview(origin, action, filters) {
   const definition = JSON.stringify([action, Object.fromEntries(Object.keys(filters).sort().map(key => [key, filters[key]]))]);
   const question_id = await questionId(definition);
   if (!origin.isConnected || origin.closest('dialog:not([open])')) return;
-  const query = {question_id, questions: [...dependencies, definition]};
+  const query = {question_id, questions: [definition]};
   const result = await api('answers', query);
   if (!origin.isConnected || origin.closest('dialog:not([open])')) return;
   const dialog = sheet('问题 · ' + names[action]);
@@ -38,18 +37,13 @@ function terms(definition) {
   const [action, args] = JSON.parse(definition);
   const parts = [names[action] || action];
   if (args.sql) parts.push(args.sql);
-  if (args.relation_id) parts.push(frame('K', args.relation_id));
-  for (const b of args.bindings ?? []) parts.push(`${b.name}=${b.value}`);
   if (args.targets) parts.push(...args.targets);
   if (args.focus) parts.push(args.focus);
   if (args.article_id) parts.push(frame('D', args.article_id));
-  if (args.issue_id) parts.push(frame('I', args.issue_id));
   if (args.subject_promise_id) parts.push(frame('V', args.subject_promise_id));
   if (args.scope?.article_id) parts.push(`范围 ${frame('D', args.scope.article_id)}`);
   if (args.keyword) parts.push(`关键词：${args.keyword}`);
-  if (args.skill) parts.push(`技能：${args.skill}`);
   if (args.mine) parts.push('只看答题人自己发表的');
-  if (args.closed) parts.push('已关闭');
   if (args.outstanding) parts.push('未结束');
   return parts.join('　');
 }
@@ -138,34 +132,16 @@ function addTarget(dialog, targets) {
     const keyword = input.value.trim();
     if (keyword.startsWith('⟬')) {
       const ref = proseInput(keyword);
-      if (!/^\0\{[DUIVHKAQZ]:[^{}]+\}$/.test(ref)) throw Error('请粘贴一个公开对象的引用。');
+      if (!/^\0\{[DUVQZ]:[^{}]+\}$/.test(ref)) throw Error('请粘贴一个公开对象的引用。');
       list.replaceChildren(candidate('同时提到 ' + keyword, ref));
     } else return relatedPage(list, 'search', {keyword: keyword || undefined},
       a => candidate(a.title || a.article_id, frame('D', a.article_id)), '没有找到文献。');
   }
   form.onsubmit = event => { event.preventDefault(); run(async () => { await search(); }); };
-  const issues = socialButton('选告示', async () => {
-    await relatedPage(list, 'issues', {}, a => candidate(a.title || a.issue_id, frame('I', a.issue_id)), '没有开放的告示。');
-  });
-  issues.type = 'button';
-  form.append(issues);
   pick.append(form, list);
   const more = socialButton('再加一个提及条件', async () => { pick.hidden = !pick.hidden; if (!pick.hidden) await search(); });
   pick.hidden = true;
   dialog.append(more, pick);
-}
-
-async function publications(button, id, role, dependencies) {
-  let before;
-  do {
-    const page = await api('relations', {before});
-    const relation = page.items.find(r => !r.creator_id && r.title === '发表');
-    if (relation) return preview(button, 'find', {
-      bindings: [{name: role !== '原件' ? '作者' : '文献', value: frame('Q', id, role)}], relation_id: relation.relation_id,
-    }, dependencies);
-    before = page.next_before;
-  } while (before);
-  return '没有找到公会的发表关系。';
 }
 
 // Received questions have no local preview. Recover only their private inputs,
@@ -175,11 +151,6 @@ async function privateConditions(result) {
   async function visit({definition}) {
     const [action, args] = JSON.parse(definition);
     const inputs = new Set();
-    // A binding consumes a column; a FROM/JOIN source consumes the whole question.
-    for (const {value} of args.bindings ?? []) {
-      const projection = /^\0\{Q:([^:]+:[^:]+):([^:]+):[^:}]+\}$/.exec(value);
-      if (projection?.[1] === localOrigin) inputs.add(projection[2]);
-    }
     if (action === 'ask') {
       const sources = /'(?:''|[^'])*'|\b(?:FROM|JOIN)\s+\0\{Q:([^:]+:[^:]+):([^:}]+)\}/giu;
       for (const [, origin, id] of args.sql.matchAll(sources)) {
@@ -259,14 +230,4 @@ export async function showQuestion(dialog, query, result, mentions, draft = lett
     append(page);
   }
   display(result, query);
-  for (const role of result.roles) {
-    const kind = result.columns?.find(column => column.name === role)?.kind;
-    const work = role === '原件' && (!kind || kind === '*' || kind === 'D');
-    const author = ['作者', '居民'].includes(role) && (!kind || kind === 'U');
-    if (!work && !author) continue;
-    const label = work ? '这些文献是谁写的？' : '他们还发表过什么？';
-    const follow = socialButton(label, () => publications(follow, result.question_id, role, definitions));
-    follow.classList.add('followQuestion');
-    dialog.insertBefore(follow, list);
-  }
 }

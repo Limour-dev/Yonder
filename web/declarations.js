@@ -1,8 +1,7 @@
-// Read the exact edition, signature and delivery. No client-side interpretation of a form.
 import {$, money, text} from './ui.js';
-import {api, full, member, socialButton, write} from './runtime.js';
+import {full, member, socialButton, write} from './runtime.js';
 import {refreshAccount, view} from './account.js';
-import {doorway} from './explore.js';
+import {ID_PATTERN} from './api-generated.js';
 
 // Refresh balances and open signatures only after a definite receipt, including on retry.
 export function recordPromise(action, data, done) {
@@ -19,25 +18,19 @@ function panel(title, back) {
   return box;
 }
 
-function field(parent, label, initial = '', area = false) {
+function field(parent, label, area = false) {
   const line = text('label', label);
   const input = document.createElement(area ? 'textarea' : 'input');
-  input.value = initial;
   input.autocomplete = 'off';
   line.append(input);
   parent.append(line);
   return input;
 }
 
-function edition(c) {
-  return {clause_id: c.clause_id, revision_id: c.revision_id};
-}
-
-function reservationFields(box, initial = {}, fixed = false) {
-  const amount = field(box, '金额（整 G）', initial.amount_g);
-  const duration = field(box, '服务期限（秒）', initial.duration_seconds);
-  const reviewers = field(box, `确认成员 ID（空格分隔；本人 ${member}）`, initial.reviewer_ids?.join(' '));
-  for (const input of [amount, duration, reviewers]) input.readOnly = fixed && !!input.value;
+function reservationFields(box) {
+  const amount = field(box, '金额（整 G）');
+  const duration = field(box, '服务期限（秒）');
+  const reviewers = field(box, `确认成员 ID（空格分隔；本人 ${member}）`);
   return () => {
     const terms = {};
     for (const [name, input] of [['amount_g', amount], ['duration_seconds', duration]]) {
@@ -48,110 +41,35 @@ function reservationFields(box, initial = {}, fixed = false) {
     }
     if (reviewers.value.trim()) {
       terms.reviewer_ids = reviewers.value.trim().split(/\s+/);
-      if (!terms.reviewer_ids.every(id => /^[0-9a-f]{16}$/.test(id))) throw Error('请填写完整的确认成员 ID。');
+      const idPattern = new RegExp(`^${ID_PATTERN}$`);
+      if (!terms.reviewer_ids.every(id => idPattern.test(id))) throw Error('请填写完整的确认成员 ID。');
     }
     return terms;
   };
 }
 
 function reservationText({amount_g, duration_seconds, reviewer_ids}) {
-  return `保管 ${amount_g ? money(amount_g) : '待填'} · ${duration_seconds ?? '待填'} 秒内须全部确认：${reviewer_ids?.join('、') ?? '待填'}`;
+  return `保管 ${money(amount_g)} · ${duration_seconds} 秒内须全部确认：${reviewer_ids.join('、')}`;
 }
 
 export const outcome = {fulfilled: '已声明履行', paid: '已付款', refunded: '已退回', withdrawn: '已撤回'};
 
-
-export function compose(back, original, copy) {
-  const editing = original && !copy;
-  const box = panel(editing ? '修改格式条款' : '发布格式条款', back);
-  box.append(text('p', '条款对全公会公开。用 {名称} 留白，每个名称只出现一次。已有签名和副本不变。'));
-  const title = field(box, '标题', original?.title);
-  const template = field(box, '声明格式', copy?.statement ?? original?.template, true);
-  const backing = (copy ?? original)?.backing;
-  const enabled = field(box, '加入资金保管栏（发布时不扣款）');
-  enabled.type = 'checkbox';
-  enabled.checked = !!backing;
-  const terms = text('fieldset', '填入的条件将固定；可留空让签署人填写。');
-  const read = reservationFields(terms, backing);
-  terms.hidden = !enabled.checked;
-  enabled.onchange = () => terms.hidden = !enabled.checked;
-  box.append(terms);
-  box.append(socialButton('发布条款', () => {
-    const data = {title: title.value, template: template.value};
-    if (enabled.checked) data.backing = read();
-    if (editing) return write('edit-clause', {...edition(original), ...data}, back);
-    if (original) data.source = edition(original);
-    return write('create-clause', data, back);
-  }));
-}
-
-async function fillForm(c, back, signed) {
-  const clause = edition(c);
-  const {blanks} = await api('fill-clause', {...clause, fields: []});
-  const box = panel(c.title, back);
-  box.append(text('pre', c.template));
-  const inputs = blanks.map(name => [name, field(box, name, '', true)]);
-  const read = c.backing && reservationFields(box, c.backing, true);
-  const preview = text('div', '', 'stack');
-  box.append(socialButton('预览', async () => {
-    const fields = inputs.filter(([, input]) => input.value.trim()).map(([name, input]) => ({name, value: input.value}));
-    const result = text('div', '', 'stack');
-    preview.replaceChildren(result);
-    const query = {...clause, fields};
-    if (read) query.backing = read();
-    const copy = await api('fill-clause', query);
-    result.append(text('pre', copy.statement));
-    if (copy.backing) result.append(text('p', reservationText(copy.backing)));
-    result.append(socialButton('另存为独立条款', () => compose(back, c, copy)));
-    if (copy.blanks.length) return result.append(text('small', '尚未填写：' + copy.blanks.join('、')));
-    const signature = {clause, fields, statement: copy.statement};
-    if (!copy.backing) {
-      result.append(socialButton('公开签署以上原文（不付款）', () => recordPromise('make-promise', signature, signed)));
-      return;
-    }
-    const id = field(result, '要资助的公开工作承诺 ID');
-    result.append(socialButton('核对工作与收款人', async () => {
-      const work = await full('promise', {promise_id: id.value.trim()});
-      if (work.space_id || work.guarantee || work.outcome === 'withdrawn' || work.issuer === member)
-        throw Error('请选择另一位居民尚未撤回的公开工作承诺。');
-      offer(work, back, signed, signature, copy.backing);
-    }));
-  }), preview);
-  for (const input of box.querySelectorAll('textarea, input')) input.oninput = () => preview.replaceChildren();
-}
-
-export function clauseCard(c, back, signed) {
-  const node = text('article', '', 'panel entry');
-  node.append(text('strong', c.title), text('small', `${c.author} · 条款 ${c.clause_id} · 版本 ${c.revision_id}`),
-    text('pre', c.template));
-  if (c.derived_from) node.append(text('small', `源自条款版本 ${c.derived_from}`));
-  if (c.backing) node.append(text('p', reservationText(c.backing)));
-  node.append(socialButton('填写或另存', () => fillForm(c, back, signed)));
-  if (member === c.author) node.append(socialButton('修改', () => compose(back, c)), socialButton('删除', () => {
-    if (confirm('删除这份公开表格？已有签名和副本不受影响。')) return write('delete-clause', edition(c), back);
-  }));
-  node.append(doorway('探索条款', 'H', c.clause_id));
-  return node;
-}
-
-
-export function offer(work, back, signed, signature, backing) {
+export function offer(work, back, signed) {
   const box = panel('为这份公开承诺提供资金保障', back);
   box.append(text('small', `收款人 ${work.issuer} · 工作 ${work.promise_id}`), text('pre', work.statement),
     text('p', '立即从可用余额保管，不可撤回。所有人须在期限内明确确认，否则退回。指定确认人不使其负有义务。'));
-  const read = reservationFields(box, backing, true);
-  const criteria = field(box, '公开确认标准', signature?.statement, true);
-  criteria.readOnly = !!signature;
-  const seal = field(box, '付款公印完整 ID（留空用钱包）', '');
+  const read = reservationFields(box);
+  const criteria = field(box, '公开确认标准', true);
+  const seal = field(box, '付款公印完整 ID（留空用钱包）');
   box.append(socialButton('核对并保管', () => {
     const terms = read();
-    const declaration = signature ?? {statement: criteria.value};
-    if (!terms.amount_g || !terms.duration_seconds || !terms.reviewer_ids || !declaration.statement.trim())
+    const statement = criteria.value;
+    if (!terms.amount_g || !terms.duration_seconds || !terms.reviewer_ids || !statement.trim())
       throw Error('请填写金额、期限、确认人和确认标准。');
     if (seal.value.trim()) terms.seal_id = seal.value.trim();
     const payer = terms.seal_id ? `公共基金 ${terms.seal_id}` : '个人钱包';
-    if (confirm(`从${payer}为工作 ${work.promise_id} 立即保管，收款人 ${work.issuer}，不可撤回。\n${reservationText(terms)}\n${declaration.statement}`))
-      return recordPromise('back-promise', {work_id: work.promise_id, recipient_id: work.issuer, ...terms, ...declaration}, signed);
+    if (confirm(`从${payer}为工作 ${work.promise_id} 立即保管，收款人 ${work.issuer}，不可撤回。\n${reservationText(terms)}\n${statement}`))
+      return recordPromise('back-promise', {work_id: work.promise_id, recipient_id: work.issuer, ...terms, statement}, signed);
   }));
 }
 

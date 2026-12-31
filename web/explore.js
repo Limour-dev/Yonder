@@ -39,8 +39,7 @@ function selectMessage(body, locator) {
 }
 
 const reads = {z: ['object','object'], D: ['article','article'], U: ['profile','member'], M: ['message','message'],
-  Q: ['answers','question'], K: ['relation','relation'], A: ['assertion','assertion'],
-  I: ['issue','issue'], V: ['promise','promise'], H: ['clause','clause']};
+  Q: ['answers','question'], V: ['promise','promise']};
 
 function address(kind, id, part) {
   return `⟬${kind}${id}${part ? ':' + part : ''}⟭`;
@@ -114,7 +113,6 @@ function timelines(dialog, object_id) {
     entry.append(text('small', `${new Date(item.written_at).toLocaleString()} · ${status} · ${item.author_id}`));
     if (item.published) entry.append(text('pre', item.body));
     if (item.published) offerOriginal(entry, 'description', item);
-    if (item.skills) entry.append(text('small', `当时的标签：${item.skills.join('、')}`));
     return entry;
   }, '没有可见的说明。'));
   dialog.append(related('迁移 · 只看自己经手的记录', 'movements', scope, item => {
@@ -153,8 +151,6 @@ export async function inspect(kind, id, badge, part) {
   if (kind === 'Q') return showQuestion(sheet('问题'), query, result, role => mentions(kind, id, role));
   const item = result?.items?.[0] ?? result ?? {body: '未发布公开档案'};
   if (selection && !item.body?.faded) item.body = selectMessage(item.body, part);
-  if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
-    item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
   const fallback = kind === 'U' ? `成员 · ${id}` : objects[kind];
   const title = kind === 'D' ? item.title || '无题' : kind === 'M' ? `${item.name || '成员'}的消息` :
     item.title || item.name || fallback;
@@ -164,18 +160,19 @@ export async function inspect(kind, id, badge, part) {
   const line = text('div', '', 'byline');
   const author = item.author || item.sender || item.issuer || item.author_id;
   if (author) {
-    const role = {M: '发信人', V: '承诺人', A: '声明者'}[kind] || '作者';
+    const role = {M: '发信人', V: '承诺人'}[kind] || '作者';
     line.append(doorway(`${role} · ${author}`, 'U', author));
   }
   const date = item.published_at || item.sent_at;
   if (date) line.append(text('small', new Date(date).toLocaleString()));
   if (kind === 'M') line.append(text('span', item.public ? '公屏' : item.space_id ? '空间留言' : '仅原会话', 'tag'));
   if (item.space_id) line.append(text('small', `空间 ${item.space_id}`));
-  if (['D', 'I', 'V'].includes(kind)) line.append(nearby(dialog, {[field + '_id']: id}, title));
+  if (kind === 'U') line.append(text('small', `成员 ID · ${id}`));
+  if (['D', 'V'].includes(kind)) line.append(nearby(dialog, {[field + '_id']: id}, title));
   dialog.append(details, line);
   dialog.append(kind === 'D' && !part ? articleBody(item.body) :
-    text('pre', item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
-  const edition = {M: 'message', D: 'article', V: 'signature', I: 'issue', U: 'profile'}[kind];
+    text('pre', item.body ?? item.statement ?? item.bio ?? ''));
+  const edition = {M: 'message', D: 'article', V: 'signature', U: 'profile'}[kind];
   if (!part && edition) offerOriginal(dialog, edition, item);
   take(dialog, kind, id, part, item);
   if (kind === 'U' && item.object_id) timelines(dialog, item.object_id);
@@ -185,15 +182,11 @@ export async function inspect(kind, id, badge, part) {
     for (const source of item.relations ?? []) {
       dialog.append(doorway(`修订自 · ${source.source_title || '无题'}`, 'D', source.source_article_id));
     }
-    const editions = text('div', '', 'editions');
-    editions.append(related('查看修订', 'article-relations', {article_id: id},
-      a => doorway(a.title || '无题', 'D', a.article_id), '暂无可见的直接修订。'), follow);
-    dialog.append(editions);
+    dialog.append(follow);
   }
-  if (item.subject_issue_id) dialog.append(doorway('原事项', 'I', item.subject_issue_id));
   if (item.subject_promise_id) dialog.append(doorway('所引承诺', 'V', item.subject_promise_id));
-  if (kind === 'I' || kind === 'V') {
-    const scope = kind === 'I' ? {issue_id: id} : {subject_promise_id: id};
+  if (kind === 'V') {
+    const scope = {subject_promise_id: id};
     if (item.space_id) scope.space_id = item.space_id;
     dialog.append(related('相关承诺', 'promises', scope, p => doorway(p.statement, 'V', p.promise_id), '暂无可见承诺。'));
     if (!item.space_id) dialog.append(ask('promises', scope, '把相关承诺变成问题'));

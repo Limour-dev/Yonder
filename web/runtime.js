@@ -5,7 +5,7 @@ import {memberSession} from './transport.js';
 import {expand, deliver} from './originals.js';
 import {explain} from './errors.js';
 
-export {active, api, finish, hold, member, notice, pageRead, pending, preview, remember, run, socialButton, write};
+export {active, api, finish, hold, member, notice, pending, preview, remember, run, socialButton, write};
 
 let closePreview;
 export function bindErrors(onUnauthorized) {
@@ -30,7 +30,7 @@ export function readingHere() {
 }
 export let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
-const object = /⟬⟬|⟭⟭|⟬([DUIVHMKAQZz])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
+const object = /⟬⟬|⟭⟭|⟬([DUVMQZz])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
 export function proseInput(value) {
   return value.replace(object, (raw, kind, origin, id, paragraph) => {
     if (raw.length === 2) return raw[0];
@@ -76,13 +76,7 @@ export async function loadLobby(inspect) {
     run(() => inspect(kind, id, badge, paragraph));
   });
   pages.clear();
-  remember('lobby', {issues: me.issues, chat: me.chat});
   return me;
-}
-
-export function unlockAfterReceipt() {
-  active.exclusive = main.inert = false;
-  $('progress').hidden = true;
 }
 
 let session, member, active, pending;
@@ -259,17 +253,6 @@ function preview(key) {
   $('pageStatus').textContent = snapshot ? '上次查看的内容 · 正在更新…' : '加载中…';
   $('pageStatus').hidden = false;
   return snapshot;
-}
-
-async function pageRead(action, data, paint) {
-  const key = action === 'lobby' ? action : JSON.stringify([action, data]);
-  if (!data.before) paint(preview(key), true);
-  const page = await api(action, data);
-  if (!data.before) {
-    remember(key, action === 'lobby' ? {issues: page.issues, chat: page.chat} : page);
-    $('pageStatus').hidden = true;
-  }
-  paint(page, false);
 }
 
 function socialButton(label, action) {

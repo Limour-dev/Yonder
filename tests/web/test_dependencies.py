@@ -17,6 +17,23 @@ class Dependencies(unittest.TestCase):
         self.assertIn('tests/web/smoke.mjs', shared)
         self.assertFalse(list(browser_checks(['yonder/server.py'])))
 
+    def test_page_targets(self):
+        web = ROOT / 'web'
+        for page in ('index', 'guest'):
+            markup = (web / f'{page}.html').read_text(encoding='utf-8')
+            ids = re.findall(r'\bid="([^"]+)"', markup)
+            self.assertEqual(len(ids), len(set(ids)), page)
+            for file in web.glob('*.js'):
+                if (file.stem == 'guest') != (page == 'guest'):
+                    continue
+                source = file.read_text(encoding='utf-8')
+                targets = set(re.findall(r"\$\('([\w-]+)'\)", source))
+                self.assertEqual(targets.difference(ids), set(), file.name)
+        for file in [*web.glob('*.html'), *web.glob('*.css')]:
+            source = file.read_text(encoding='utf-8')
+            for name in re.findall(r'''["']\./([\w.-]+)(?:#[\w-]+)?["']''', source):
+                self.assertTrue((web / name).is_file(), (file.name, name))
+
     def test_static_modules(self):
         web = ROOT / 'web'
         imports = re.compile(r'''^(?:import|export)\s+(?:[^;]*?\sfrom\s+)?['"]([^'"]+)['"]''', re.M)

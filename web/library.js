@@ -4,7 +4,6 @@ import {active, api, finish, full, member, proseInput, run, sessionOrigin, socia
 import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {navigate, view} from './account.js';
 import {articleContent, copyLink} from './reader.js';
-import {showProfile} from './navigation.js';
 import {doorway, mentions, passages} from './explore.js';
 import {draftLink, articleSources} from './drafts.js';
 import {ask} from './questions.js';
@@ -13,7 +12,6 @@ import {watch} from './revisions.js';
 import {offerOriginal, publication} from './reuse.js';
 
 const reader = $('reader'), form = $('articleForm');
-const relationLabels = {revision: '修订'};
 const missingArticle = '暂时读不到这篇文献，请核对本公会的文献 ID 或重新搜索。';
 
 function clearReader() {
@@ -93,23 +91,6 @@ function articleHit(item) {
   return card;
 }
 
-
-async function backlinks(article_id, panel, before) {
-  const page = await api('article-relations', {article_id, before});
-  if (!page) return missingArticle;
-  panel.replaceChildren(text('strong', `文献 ${article_id} 的直接修订`));
-  panel.append(ask('article-relations', {article_id}, '把修订变成问题'));
-  for (const item of page.items) {
-    const open = memberLink(item.title || '无题', articlePath(item.article_id), () => readArticle(item.article_id));
-    const work = text('div', '');
-    work.append(open, text('small', item.article_id));
-    panel.append(work);
-  }
-  if (!page.items.length) panel.append(text('p', '这页没有可见的修订版。'));
-  if (page.next_before) panel.append(socialButton('更早的修订', () => backlinks(article_id, panel, page.next_before)));
-  panel.scrollIntoView();
-}
-
 function pinpoint(card, actions, article_id, paragraph) {
   const panel = text('div', '');
   actions.append(socialButton(`核对第 ${paragraph} 段`, () => readParagraph({article_id, paragraph}, panel)));
@@ -126,32 +107,15 @@ async function readParagraph(link, panel) {
   panel.scrollIntoView();
 }
 
-function declaration(link) {
+function revisionSource(link) {
   const id = link.source_article_id;
-  const note = text('section', '', 'declaration');
-  note.append(text('strong', `${relationLabels[link.relation]} · ${id}`));
+  const note = text('section', '', 'revisionSource');
+  note.append(text('strong', `修订自 · ${id}`));
   const source = text('div', '', 'source');
   source.append(memberLink(`查看来源 · ${link.source_title || '无题'}`, articlePath(id), () => readArticle(id)),
     text('small', `作者 ${link.source_author_id}`));
   note.append(source);
   return note;
-}
-
-function workButton(item) {
-  if (item.draft_id) return draftLink(item);
-  return socialButton(`${item.title || '无题'} · ${item.article_id}`, () => {
-    if ($('books').hidden) openLibrary();
-    return readArticle(item.article_id);
-  });
-}
-
-export function workLink(item) {
-  const row = text('div', '', 'entry');
-  const labels = {...relationLabels, mention: '提及', citation: '手稿出处', continuation: '续写', draft_source: '取材于'};
-  row.append(text('small', `作者 ${item.author_id}`), workButton(item),
-    text('small', `${item.relations.map(k => labels[k]).join('、')} · 来源作者 ${item.source_author_id}`),
-    workButton({draft_id: item.source_draft_id, article_id: item.source_article_id, title: item.source_title}));
-  return row;
 }
 
 async function readArticle(article_id) {
@@ -175,15 +139,11 @@ async function readArticle(article_id) {
   cite.onclick = () => editArticle(article_id);
   actions.append(cite, copyLink(libraryURL(path, sessionOrigin())));
   card.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
-  const later = text('div', '', 'later');
-  const follow = socialButton('查看修订', () => backlinks(article_id, later));
-  follow.classList.add('backlinks');
-  actions.append(mentions('D', article_id), follow, await watch(article_id));
+  actions.append(mentions('D', article_id), await watch(article_id));
   if (item.author === member) actions.append(guestButton(item));
   offerOriginal(actions, 'article', item);
-  card.append(actions, passages(item), later);
-  for (const link of item.relations) card.append(declaration(link));
-  if (item.author !== member) card.append(socialButton('与作者的往来', () => showProfile(item.author, item.author, true)));
+  card.append(actions, passages(item));
+  for (const link of item.relations) card.append(revisionSource(link));
   for (const source of item.draft_sources) card.append(text('small', '手稿出处'), draftLink(source));
   show(card);
 }

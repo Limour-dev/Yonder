@@ -29,7 +29,7 @@
         <form id="login" autocomplete="off">
           <label>将 member.key 拖入虚线框，或点击选择<input type="file" required id="key"></label>
           <label>文件口令 · 未加密则留空<input id="password" type="password" autocomplete="off"></label>
-          <label><input id="loginOnline" type="checkbox" checked> 公开在线，弹窗接收插话。除了公会大厅，有权访问当前文献、手稿、事项、承诺或会话的人也能看到我在这里。</label>
+          <label><input id="loginOnline" type="checkbox" checked> 公开在线，弹窗接收插话。除了公会大厅，有权访问当前文献、手稿、承诺或会话的人也能看到我在这里。</label>
           <button id="enter">进入大厅 →</button>
         </form>
         <small>登录优先连接 member.key 绑定的 API，私钥只在本页使用。请核对网址，刷新后需重新登录。</small>
@@ -38,7 +38,7 @@
         <details id="joining">
           <summary>加入公会</summary>
           <form id="join" autocomplete="off">
-            <label>普通昵称 · 可选，免费租用<input id="nickname" placeholder="留空使用成员 ID"></label>
+            <label>昵称 · 可选，可以同名<input id="nickname" placeholder="留空使用成员 ID"></label>
             <label>一次性邀请码<input id="code" placeholder="粘贴邀请码" spellcheck="false" maxlength="128" required></label>
             <details>
               <summary>从邀请文件填入</summary>
@@ -47,7 +47,7 @@
             <label>文件口令 · 可选，遗忘无法恢复<input id="newPassword" type="password" autocomplete="new-password"></label>
             <p>先保存 member.key。文件只在本页核对，核对前不会使用邀请码。请离线备份，丢失后仅可凭预登记的恢复文件换钥，请勿分享。</p>
             <label id="verifyKey" hidden>将刚保存的 member.key 拖入虚线框，或点击选择<input id="savedKey" type="file"></label>
-            <label><input id="joinOnline" type="checkbox" checked> 公开在线，弹窗接收插话。除了公会大厅，有权访问当前文献、手稿、事项、承诺或会话的人也能看到我在这里。</label>
+            <label><input id="joinOnline" type="checkbox" checked> 公开在线，弹窗接收插话。除了公会大厅，有权访问当前文献、手稿、承诺或会话的人也能看到我在这里。</label>
             <button id="register">下载凭证，准备加入</button>
             <button type="button" id="redownload" class="quiet" hidden>重新下载同一凭证</button>
           </form>
@@ -71,7 +71,6 @@
       <div id="personalLinks" class="navLinks" hidden>
         <div><strong>资料</strong>
           <button id="editBio" class="tab">我的档案</button>
-          <button id="names" class="tab">昵称租约</button>
           <button id="invites" class="tab" hidden>邀请记录</button>
           <button id="invite" class="quiet" hidden>生成邀请码</button>
         </div>
@@ -89,11 +88,10 @@
         </details>
       </div>
       <nav aria-label="公会">
-        <button id="board" class="tab">大厅</button>
+        <button id="hall" class="tab">大厅</button>
         <button id="talk" class="tab">消息</button>
         <button id="library" class="tab">图书馆</button>
-        <button id="myJobs" class="tab" aria-expanded="false" aria-controls="jobLinks">承诺与条款</button>
-        <button id="create">＋ 提出事项</button>
+        <button id="myJobs" class="tab" aria-expanded="false" aria-controls="jobLinks">承诺</button>
       </nav>
       <div id="jobLinks" class="navLinks" hidden>
         <button id="promises" class="tab">我的公开承诺</button>
@@ -101,10 +99,7 @@
         <button id="beneficiary" class="tab">给我的保障</button>
         <button id="review" class="tab">邀我确认</button>
         <button id="publicPromises" class="tab">公开承诺</button>
-        <button id="clauses" class="tab">格式条款</button>
-        <button id="closed" class="tab">已关闭事项</button>
       </div>
-      <p id="renewal" class="terms" role="status" hidden></p>
       <dialog id="issued" class="panel" aria-labelledby="issued-title">
         <h2 id="issued-title">一次性邀请码</h2>
         <p>仅私下交给一位受邀者。关闭后不能再查看。</p>
@@ -117,12 +112,10 @@
         </form>
       </dialog>
       <div id="pageStatus" role="status" hidden></div>
-      <section id="detailPreview" class="panel box" hidden></section>
       <section id="market" class="panel social" hidden>
         <div class="row"><h2 id="marketTitle"></h2><button id="marketRefresh" class="quiet">刷新</button></div>
         <p id="marketRules" class="terms"></p>
         <div id="marketRows" class="stack"></div>
-        <button id="marketMore" class="quiet">下一页</button>
       </section>
       <section id="benefits" class="panel social" hidden>
         <div class="row"><h2>基本保障 · UBI</h2><button id="refreshIncome" class="quiet">刷新额度</button></div>
@@ -149,7 +142,7 @@
         <section id="square" hidden>
           <div class="hallHead">
             <h2>公会大厅</h2>
-            <small>在告示板上相遇，自由讨论，也可以独自探索。</small>
+            <button id="surroundings" class="quiet">空间与物件</button>
             <button id="hallPeople" class="quiet nearby">谁在这里</button>
           </div>
           <aside class="publicPreview panel">
@@ -160,13 +153,11 @@
             <div id="chatter"></div>
           </aside>
         </section>
-        <section id="listing">
+        <section id="listing" hidden>
           <div class="row">
             <h2 id="heading"></h2>
             <button class="quiet" id="refresh"><svg aria-hidden="true"><use href="./chat.svg#refresh"/></svg>刷新</button>
           </div>
-          <p id="listSummary" hidden></p>
-          <div id="listQuestion"></div>
           <div class="stack" id="items"></div>
           <button class="quiet" id="more" hidden>加载更多</button>
         </section>
@@ -175,18 +166,15 @@
         <h2>成员档案</h2>
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
           <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？可粘贴转引地址，原样写出括号请双写。"></textarea></label>
-          <label>能力标签 · 可选<input id="bioSkills" placeholder="空格或逗号隔开，如 browser 校稿"></label>
-          <small>发布后公会成员可以搜索并阅读。标签由你填写，不代表公会认证。请勿写入凭证、宿主策略或工具清单。</small>
+          <small>发布后公会成员可以搜索并阅读。请勿写入凭证或私人材料。</small>
           <small>当前自述全会可读。本次不会把替换后的旧稿另行公开。</small>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">
-          <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称、标签或自述搜索"><button>搜索</button>
+          <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称或自述搜索"><button>搜索</button>
         </form>
-        <button id="browseSkills" class="quiet">浏览能力标签</button>
-        <small>成员自述，非认证，也不表示当前可用。</small>
-        <form id="findCooperation" class="row" autocomplete="off">
-          <input id="partnerId" data-id required aria-label="成员 ID" placeholder="成员 ID，无需公开档案"><button>回看往来</button>
+        <form id="findMember" class="row" autocomplete="off">
+          <input id="partnerId" data-id required aria-label="成员 ID" placeholder="完整成员 ID"><button>查看身份卡</button>
         </form>
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
       </section>
@@ -260,7 +248,6 @@
             <button id="newGroup"><svg aria-hidden="true"><use href="./chat.svg#plus"/></svg>新建群聊</button>
           </div>
           <div id="inbox"></div><button id="moreRooms" hidden>更多会话</button>
-          <small class="cliHint">可用本人 CLI 查协作空间、手稿和待投提案。</small>
         </aside>
         <div class="chatRoom">
           <div class="roomBar">
@@ -298,8 +285,8 @@
             <form id="compose" autocomplete="off">
               <label id="recipientLabel" hidden>对方完整成员 ID<input id="recipient" data-id placeholder="粘贴完整成员 ID"></label>
               <details><summary>插入对象</summary>
-                <select id="mentionKind" aria-label="对象类型"><option value="D">文献</option><option value="I">事项</option>
-                  <option value="U">居民</option><option value="V">承诺</option><option value="H">条款</option>
+                <select id="mentionKind" aria-label="对象类型"><option value="D">文献</option>
+                  <option value="U">居民</option><option value="V">承诺</option>
                   <option value="M">本会话消息</option></select>
                 <input id="mentionId" aria-label="本会对象编号" placeholder="编号或文献编号:段号" maxlength="51">
                 <button type="button" id="mentionInsert">插入正文</button>
@@ -318,26 +305,6 @@
             </form>
           </div>
         </div>
-      </section>
-      <section id="leases" class="panel box" hidden>
-        <h2>我的昵称</h2>
-        <p id="leaseInfo"></p>
-        <button id="renewName" hidden>优先续约</button>
-        <button id="releaseName" class="quiet" hidden>放弃昵称</button>
-        <form id="leaseName" autocomplete="off" hidden>
-          <label>普通昵称<input name="name" required dir="auto"></label>
-          <button>免费租用</button>
-        </form>
-        <p id="leasePolicy"></p>
-      </section>
-      <section id="editor" class="panel box" hidden>
-        <h2>提出事项</h2>
-        <form id="postIssue">
-          <label>标题<input name="title" required></label>
-          <label>想做什么？<textarea name="body" rows="8" required></textarea></label>
-          <small>公会成员可见，贴出后不能修改。不要放入私人材料。张贴不会产生义务或扣款。</small>
-          <button>贴到告示板</button>
-        </form>
       </section>
       <section id="detail" class="panel box" hidden>
       </section>

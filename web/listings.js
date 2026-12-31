@@ -1,5 +1,5 @@
 import {$, text, money} from './ui.js';
-import {api, full, member, run, socialButton, write} from './runtime.js';
+import {api, full, member, run, socialButton} from './runtime.js';
 import {view, renderAccount, invitation} from './account.js';
 import {transfer} from './cards.js';
 import {disclosure, related} from './related.js';
@@ -7,24 +7,20 @@ import {showUnread, chatLine} from './chat.js';
 import {doorway} from './explore.js';
 import {ask} from './questions.js';
 import {newPromise, offerOriginal} from './reuse.js';
-import {nearby} from './presence.js';
 import {revisionInbox} from './revisions.js';
+import {offer, outcome, recordPromise, review} from './declarations.js';
 
-import {clauseCard, compose, offer, outcome, recordPromise, review} from './declarations.js';
-
-const relations = {
+const promiseFilters = {
   promises: {personal: 'issued'}, outstanding: {personal: 'issued', include_spaces: true, outstanding: true},
   beneficiary: {personal: 'beneficiary'}, review: {personal: 'review'}, publicPromises: {},
 };
-const titles = {issues: '告示板', closed: '已关闭事项', promises: '我的公开承诺', clauses: '格式条款',
-  beneficiary: '给我的保障', review: '邀我确认', publicPromises: '公开承诺',
-  outstanding: '我的未结束承诺（含当前空间）',
-  invites: '邀请记录', history: '账本'};
+const titles = {promises: '我的公开承诺', beneficiary: '给我的保障', review: '邀我确认', publicPromises: '公开承诺',
+  outstanding: '我的未结束承诺（含当前空间）', invites: '邀请记录', history: '账本'};
 export let listing;
 
 export function renderLobby(snapshot) {
   renderAccount(snapshot, snapshot.wallet);
-  paint('issues', snapshot.issues);
+  view('square');
   const {public: lines, unread} = snapshot.chat;
   showUnread(unread.dm + unread.group);
   revisionInbox(snapshot.chat.revision_unread);
@@ -32,31 +28,22 @@ export function renderLobby(snapshot) {
   if (!lines.length) $('chatter').append(text('p', '暂无公屏摘录。来打个招呼吧。'));
 }
 
-function promiseCard(p, back, linked) {
+export async function openHall() {
+  renderLobby(await api('lobby'));
+}
+$('hall').onclick = () => run(openHall);
+
+function promiseCard(p, back) {
   const card = text('article', '', 'panel entry');
   if (p.space_id) card.append(text('strong', `空间 ${p.space_id} · 当前及以后加入的成员可见`));
   card.append(text('small', `${p.issuer} · ${outcome[p.outcome] ?? '未结束'} · ${p.promise_id}`), text('pre', p.statement));
-  if (p.clause_revision_id) card.append(text('small', `签署所用条款版本 ${p.clause_revision_id}`));
   if (p.completion_id) card.append(text('small', `${p.completed_at} · 凭据 ${p.completion_id}`));
   const g = p.guarantee;
   if (g) card.append(text('p', `${money(g.amount_g)} → ${g.recipient_id} · ${g.deadline_at} 前须全部确认`),
-    text('small', `确认人：${g.reviewer_ids.join('、')} · 已确认 ${g.confirmations.length} 人`));
-  if (g) card.append(socialButton('核对工作与交付', () => review(p.promise_id, back)));
+    text('small', `确认人：${g.reviewer_ids.join('、')} · 已确认 ${g.confirmations.length} 人`),
+    socialButton('核对工作与交付', () => review(p.promise_id, back)));
   else if (!p.space_id && p.issuer !== member && p.outcome !== 'withdrawn')
     card.append(socialButton('提供资金保障', () => offer(p, back, () => list('promises'))));
-  if (p.issuer === member) {
-    const {promise_id} = p;
-    if (linked) card.append(socialButton('从事项摘下', () => write('detach-promise', {promise_id, issue_id: linked}, back)));
-    else card.append(socialButton('展示在事项上', async () => {
-      const issue_id = prompt(p.space_id ? '同一空间内的事项 ID' : '公开事项的完整 ID')?.trim();
-      if (!issue_id) return;
-      const issue = await full('issue', {issue_id});
-      if (issue.space_id !== p.space_id) throw Error('只能展示在同一范围的事项上。');
-      if (confirm(`在「${issue.title}」上展示这份承诺？不会改变签名。`))
-        return write('attach-promise', {promise_id, issue_id}, () => showIssue(issue_id, p.space_id));
-    }));
-  }
-  if (p.subject_issue_id) card.append(socialButton('查看原事项', () => showIssue(p.subject_issue_id, p.space_id)));
   if (p.outcome === 'fulfilled') card.append(disclosure('阅读交付', async panel => {
     const data = await full('promise', {promise_id: p.promise_id});
     panel.append(text('pre', data.delivery));
@@ -69,7 +56,7 @@ function promiseCard(p, back, linked) {
       const body = prompt(`写下交付内容。${audience}，提交后不可修改，不代表已经验收。`);
       if (body?.trim()) return recordPromise('fulfil-promise', {promise_id: p.promise_id, body}, back);
     }), socialButton('撤回', () => {
-      if (confirm('撤回自己的声明？已签署的原文仍然保留。'))
+      if (confirm('撤回自己的承诺？已签署的原文仍然保留。'))
         return recordPromise('withdraw-promise', {promise_id: p.promise_id}, back);
     }));
   }
@@ -78,94 +65,28 @@ function promiseCard(p, back, linked) {
   return card;
 }
 
-function row(action, item) {
-  if (action === 'history') return transfer(item);
-  if (action === 'invites') return invitation(item);
-  const back = () => list(action);
-  if (action in relations) return promiseCard(item, back);
-  if (action === 'clauses') return clauseCard(item, back, () => list('promises'));
-  const node = text('article', '', 'panel entry');
-  const activity = `发布于 ${new Date(item.created_at).toLocaleString()}`;
-  node.append(text('strong', item.title), text('small', item.author),
-    text('small', activity + (item.has_promises ? ' · 有相关承诺' : '')),
-    socialButton('打开事项 →', () => showIssue(item.issue_id)));
-  return node;
-}
-
-function paint(action, page, append = false) {
+export async function list(action, before) {
+  const filters = promiseFilters[action];
+  const page = filters ? await full('promises', {...filters, before}) : await api(action, {before});
   listing = action;
   view('listing', action);
   $('heading').textContent = titles[action];
-  const questions = {issues: ['issues', {}], closed: ['issues', {closed: true}], publicPromises: ['promises', {}], clauses: ['clauses', {}]};
-  $('listQuestion').replaceChildren(...(questions[action] ? [ask(...questions[action])] : []));
   const items = $('items');
-  if (!append) items.replaceChildren();
-  if (!append && action === 'clauses') items.append(socialButton('新建条款', () => compose(() => list(action))));
-  if (!append && action === 'promises') items.append(socialButton('作出独立公开承诺', () => newPromise({}, () => list(action))));
-  items.append(...page.items.map(item => row(action, item)));
-  if (!items.children.length) items.append(text('p', action === 'issues' ? '还没有开放的事项。' : '暂无记录。'));
-
-  $('refresh').onclick = () => run(() => list(action));
+  const reload = () => list(action);
+  if (!before) {
+    items.replaceChildren();
+    if (action === 'publicPromises') items.append(ask('promises', {}));
+    if (action === 'promises') items.append(socialButton('作出独立公开承诺', () => newPromise({}, reload)));
+  }
+  const render = action === 'history' ? transfer : action === 'invites' ? invitation : promiseCard;
+  items.append(...page.items.map(item => render(item, reload)));
+  if (!items.children.length) items.append(text('p', '暂无记录。'));
+  $('refresh').onclick = () => run(reload);
   $('more').hidden = !page.next_before;
   $('more').onclick = () => run(() => list(action, page.next_before));
 }
 
-export async function list(action, before) {
-  if (action === 'issues' && !before) return renderLobby(await api('lobby'));
-  const filters = action === 'closed' ? {closed: true} : relations[action];
-  const operation = action in relations ? 'promises' : action === 'closed' ? 'issues' : action;
-  const page = await (operation === 'promises' ? full : api)(operation, {...filters, before});
-  paint(action, page, !!before);
-}
-
-function threadPage(action, query, result, render) {
-  const section = text('div', '', 'stack');
-  function append(page) {
-    section.append(...page.items.map(render));
-    if (page.next_before) {
-      const more = socialButton('加载更多', async () => {
-        const next = await full(action, {...query, before: page.next_before});
-        more.remove();
-        append(next);
-      });
-      section.append(more);
-    }
-  }
-  append(result);
-  return section;
-}
-
-async function showIssue(issue_id, space_id) {
-  const query = {issue_id};
-  const scope = space_id ? {issue_id, space_id} : query;
-  const [issue, promises] = await Promise.all([full('issue', query), full('promises', scope)]);
-  const box = $('detail');
-  view('detail');
-  box.replaceChildren(socialButton('← 告示板', () => list('issues')), text('h2', issue.title),
-    text('small', `${issue.author} · ${issue.closed_at ? '已关闭' : '开放'} · ${issue_id}`), text('pre', issue.body));
-  if (space_id) box.append(text('strong', `空间 ${space_id} · 当前及以后加入的成员可见`));
-  const reload = () => showIssue(issue_id, space_id);
-  if (issue.author === member && !issue.closed_at) box.append(socialButton('关闭事项', () => {
-    if (confirm('关闭后不能重开。原文和承诺仍保留。')) return write('close-issue', query, reload);
-  }));
-  const trails = text('div', '', 'trails');
-  trails.append(doorway('探索事项', 'I', issue_id), nearby(box, {issue_id}, issue.title));
-  offerOriginal(trails, 'issue', issue);
-  box.append(trails);
-  box.append(text('h3', '相关承诺'), threadPage('promises', scope, promises, p => promiseCard(p, reload, issue_id)),
-    socialButton(space_id ? '在空间内作出承诺' : '作出公开承诺', () => newPromise(scope, reload)));
-}
-
 for (const id of Object.keys(titles)) {
-  const tab = {issues: 'board', history: 'ledger'}[id] ?? id;
+  const tab = id === 'history' ? 'ledger' : id;
   $(tab).onclick = () => run(() => list(id));
 }
-$('create').onclick = () => run(() => view('editor'));
-$('postIssue').onsubmit = event => {
-  event.preventDefault();
-  const data = Object.fromEntries(new FormData(event.target));
-  run(() => write('post-issue', data, receipt => {
-    $('postIssue').reset();
-    return showIssue(receipt.issue_id);
-  }));
-};

@@ -86,8 +86,8 @@ export function pickMember(target) {
     const dialog = sheet('从公开档案选择成员');
     const form = text('form', '', 'trails');
     const keyword = text('input', '');
-    keyword.setAttribute('aria-label', '昵称、标签或自述');
-    keyword.placeholder = '昵称、标签或自述';
+    keyword.setAttribute('aria-label', '昵称或自述');
+    keyword.placeholder = '昵称或自述';
     form.append(keyword, text('button', '查找'));
     const list = text('div', '', 'stack');
     dialog.append(form, list);

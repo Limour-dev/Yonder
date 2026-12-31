@@ -90,7 +90,7 @@ function visit(spot, automatic = false) {
   receipt.setAttribute('role', 'status');
   form.append(target, input, send, receipt);
   state.setAttribute('role', 'status');
-  const help = text('small', hall ? '在线时，除了大厅，你也会自动在当前文献、手稿、事项、承诺或会话中公开在场。大厅隐身或离线可停止自动在场。关窗后仍会弹窗接收插话。' :
+  const help = text('small', hall ? '在线时，除了大厅，你也会自动在当前文献、手稿、承诺或会话中公开在场。大厅隐身或离线可停止自动在场。关窗后仍会弹窗接收插话。' :
     automatic ? '有权访问这里的人能看见在场名单。关窗后仍在这里听，切换内容才离开。这里的隐身不影响大厅。' :
     '加入后，有权来这里的人能看见你。关闭窗口即离开。');
   form.append(text('small', '隐身发言仍会署名。说话不留信、不唤醒。服务端可读，听者可能留存。'));
@@ -157,19 +157,12 @@ function visit(spot, automatic = false) {
   async function list() {
     const {present = []} = await call('presence', joined ? {place, route} : {place});
     const others = present.filter(p => p.member_id !== member);
-    people.replaceChildren(...others.map(p => text('span', p.name, 'tag')));
+    const label = p => p.name === p.member_id ? p.member_id : `${p.name} · ${p.member_id}`;
+    people.replaceChildren(...others.map(p => text('span', label(p), 'tag')));
     if (!others.length) people.append(text('small', '还没看见其他人。'));
     const previous = target.value;
     target.length = 1;
-    const names = new Set(), repeated = new Set();
-    for (const {name} of others) {
-      if (names.has(name)) repeated.add(name);
-      names.add(name);
-    }
-    for (const p of others) {
-      const label = repeated.has(p.name) ? `${p.name} · ${p.presence_id}` : p.name;
-      target.add(new Option(`只说给 ${label}`, p.presence_id));
-    }
+    for (const p of others) target.add(new Option(`只说给 ${label(p)} · ${p.presence_id}`, p.presence_id));
     // Never fall back to broadcasting private words when someone leaves.
     if (previous && !others.some(p => p.presence_id === previous)) {
       target.add(new Option('对方已离开，请重选', previous));

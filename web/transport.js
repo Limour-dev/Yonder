@@ -73,24 +73,24 @@ export function memberSession({origin, sign}) {
     }
     // Parallel reads can sign independently, but only one asks for a new session.
     const start = performance.now();
-    const issue = !note && !key && !download && !acquiring && (!token || start >= expires);
-    if (issue) acquiring = true;
+    const acquireSession = !note && !key && !download && !acquiring && (!token || start >= expires);
+    if (acquireSession) acquiring = true;
     try {
-      const input = issue ? {...data, read_session: true} : data;
+      const input = acquireSession ? {...data, read_session: true} : data;
       const operation = upload ? 'upload-' + action : action;
       const proof = await authorize(origin, sign, operation, input, key, signal);
       const response = await post(origin, operation, input, proof, key, signal, false, upload);
       if (download && response.ok) return original(response, signal);
       const {access_token, expires_in, ...result} = await reply(response);
       signal.throwIfAborted();
-      if (issue && response.ok && typeof access_token === 'string' && new RegExp(TOKEN_PATTERN).test(access_token)
+      if (acquireSession && response.ok && typeof access_token === 'string' && new RegExp(TOKEN_PATTERN).test(access_token)
           && Number.isInteger(expires_in) && expires_in > 0 && expires_in <= SESSION_TTL) {
         token = access_token;
         expires = start + expires_in * 1000;
       }
       return {response, result};
     } finally {
-      if (issue) acquiring = false;
+      if (acquireSession) acquiring = false;
     }
   }
   function close() {
