@@ -70,6 +70,7 @@ SEARCHES = {
 }
 INVALID = ('invalid_question', 'use a canonical repeatable search and existing roles')
 PRIVATE = ('private_question', 'this search or one of its conditions is not guild-wide')
+DEPENDENCY_BYTES = 4 * 1024 * 1024  # Optional combined read only. Single definitions remain addressable.
 
 
 def tables():
@@ -113,24 +114,81 @@ def canonical(db, key, text=None):
 
 # An enclosure follows a surviving letter or a discussion since the reader joined.
 # A delivery record alone cannot keep its private definition readable.
-ENCLOSED = '''SELECT definition,roles FROM enclosures e WHERE question_id=:key AND (
+ENCLOSED = '''SELECT definition,roles,message_id FROM enclosures e WHERE question_id=:key AND (
     EXISTS (SELECT 1 FROM letters m JOIN participants p USING(room_id)
             WHERE m.message_id=e.message_id AND p.member_id=:reader)
     OR EXISTS (SELECT 1 FROM discussion WHERE message_id=e.message_id AND reader=:reader))
     LIMIT 1'''
 
 
-def load(db, key, reader=None):
+def load(db, key, reader=None, *, dependencies=False):
     key = canonical(db, key)
-    row = db.execute('SELECT definition,roles FROM questions WHERE question_id=?', (key,)).fetchone()
+    row = db.execute('SELECT definition,roles,NULL FROM questions WHERE question_id=?', (key,)).fetchone()
     if not row and reader is not None:
-        # A private definition is never a public dependency or a candidate for a merge.
         row = db.execute(ENCLOSED, dict(key=key, reader=reader)).fetchone()
-        if row:
-            return dict(question_id=key, definition=row[0], roles=json.loads(row[1]), enclosed=True)
     if not row:
-        raise Problem('not_found', 'check the question address or supply its definition', 404)
-    return dict(question_id=key, definition=row[0], roles=json.loads(row[1]))
+        raise Problem('not_found', 'check the method address or supply its definition', 404)
+    if identity(row[0]) != key:
+        raise Problem(*INVALID)
+    item = dict(question_id=key, definition=row[0], roles=json.loads(row[1]))
+    if row[2] is not None:
+        item['enclosed'] = True
+    if dependencies:
+        item['dependencies'] = dependencies_of(db, row[0], row[2])
+    return item
+
+
+def method_refs(value):
+    # Frames are inside JSON strings, not the escaped definition text. Never
+    # interpret a quoted JSON document as another method or a program.
+    if isinstance(value, str):
+        for ref in references.addresses(value, 65536):
+            if ref.kind in ('Q', 'C'):
+                yield ref
+    elif isinstance(value, (list, dict)):
+        for child in value.values() if isinstance(value, dict) else value:
+            yield from method_refs(child)
+
+
+def dependencies_of(db, text, message):
+    """Exact local preimages, once each, in a single authorized snapshot."""
+    origin = tuple(db.execute('SELECT node_id,guild_id FROM genesis').fetchone())
+    budget = DEPENDENCY_BYTES
+    done, active = {}, set()
+
+    def visit(definition, packet):
+        nonlocal budget
+        budget -= len(definition.encode())
+        if budget < 0:
+            raise Problem('resource_unavailable', 'read definitions separately; dependency packet too large', 503)
+        tag, data = json.loads(definition)
+        for ref in method_refs(data['values'] if tag == 'command' else data):
+            if ref.address[1:3] != origin:
+                continue
+            key = ref.address[3]
+            if key in active:
+                raise Problem(*INVALID)
+            if key not in done:
+                # Use the spelling cited, even if an equivalent Q now answers it.
+                # A public dependency never borrows a surrounding private packet.
+                row = db.execute('''SELECT definition,NULL FROM questions WHERE question_id=?1
+                    UNION ALL SELECT definition,NULL FROM question_aliases WHERE alias_id=?1
+                    UNION ALL SELECT definition,message_id FROM enclosures WHERE question_id=?1 AND message_id=?2''',
+                                 (key, packet)).fetchone()
+                if not row or identity(row[0]) != key:
+                    raise Problem(*INVALID)
+                active.add(key)
+                visit(*row)
+                active.remove(key)
+                done[key] = row[0]
+            if (ref.kind == 'C') != done[key].startswith('["command",'):
+                raise Problem(*INVALID)
+
+    try:
+        visit(text, message)
+    except RecursionError:
+        raise Problem(*cq.LIMIT) from None
+    return list(done.values())
 
 
 def split(data):
@@ -153,6 +211,8 @@ def split(data):
 def merge(call, proof):
     db = call.db
     left, right = (load(db, side['question_id']) for side in proof)
+    if any(item['definition'].startswith('["command",') for item in (left, right)):
+        raise Problem(*INVALID)
     if left == right:
         return left['question_id']
 
@@ -195,47 +255,73 @@ def mutate(call, event):
     return key, dict(question_id=key)
 
 
+def check_command(call, key, text):
+    """Validate the preimage and its references, never interpret an operation."""
+    try:
+        tag, spec = json.loads(text)
+        if (tag != 'command' or not key or identity(text) != key or not isinstance(spec, dict)
+                or set(spec) != {'type', 'values'} or not isinstance(spec['type'], str)
+                or '\0' in spec['type'] or not isinstance(spec['values'], dict) or encode([tag, spec]).decode() != text):
+            raise Problem(*INVALID)
+        for role, value in spec['values'].items():
+            if not role.isidentifier() or not isinstance(value, str):
+                raise Problem(*INVALID)
+            references.check(call, value)
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        raise Problem(*INVALID) from None
+    canonical(call.db, key, text)
+
+
+def require_mentions(call, commands):
+    missing = set(commands)
+    origin = call.guild['node_id'], call.guild['guild_id']
+    body = call.data['body']
+    refs = (references.stored_addresses(call.db, body.event) if isinstance(body, references.Stored)
+            else references.addresses(body, 65536))
+    for ref in refs:
+        if ref.address[:3] == ('C', *origin):
+            missing.discard(ref.address[3])
+    if missing:
+        raise Problem(*references.INVALID)
+
+
+def publish_commands(call):
+    # The named original and its root must both be authored and readable. Never
+    # look up a private definition by address alone, even for its recipient.
+    db, body = call.db, call.data['body']
+    require_mentions(call, call.data['publish_commands'])
+    for key in call.data['publish_commands']:
+        row = db.execute('SELECT definition FROM main.enclosures WHERE message_id=? AND question_id=?',
+                         (body.root, key)).fetchone()
+        if not row:
+            raise Problem(*references.INVALID)
+        # No enclosing scope here. Even a Q sent in this very letter must already
+        # have a public definition before it can appear in the published form.
+        check_command(call, key, row[0])
+        db.execute("INSERT OR IGNORE INTO questions VALUES (?,?,'[]')", (key, row[0]))
+
+
 def prepare_letter(call):
     if 'enclosures' not in call.data:
         return call
     texts, commands = [], {}
-    command_values = []
     for text in call.data['enclosures']:
-        # A command is inert correspondence, never a query, an action or a grant.
         if text.startswith('["command",'):
-            try:
-                tag, spec = json.loads(text)
-                key = identity(text)
-                if (tag != 'command' or not key or key in commands or not isinstance(spec, dict)
-                        or set(spec) != {'type', 'values'} or not isinstance(spec['type'], str)
-                        or not isinstance(spec['values'], dict) or encode([tag, spec]).decode() != text):
-                    raise Problem(*INVALID)
-                for role, value in spec['values'].items():
-                    if not role.isidentifier() or not isinstance(value, str):
-                        raise Problem(*INVALID)
-                    command_values.append(value)
-                commands[key] = []
-            except (ValueError, TypeError, RecursionError, OverflowError):
-                raise Problem(*INVALID) from None
+            key = identity(text)
+            if key in commands:
+                raise Problem(*INVALID)
+            commands[key] = text
         else:
             texts.append(text)
     if commands:
-        if call.data.get('public'):
-            raise Problem(*PRIVATE)
-        origin = call.guild['node_id'], call.guild['guild_id']
-        mentioned = {ref.address[3] for ref in references.addresses(call.data['body'], 65536)
-                     if ref.address[:3] == ('C', *origin)}
-        if commands.keys() != mentioned:
-            raise Problem(*INVALID)
+        require_mentions(call, commands)
     roles = {key: names for key, _, names in definitions(call, texts, private=True)}
     if roles.keys() & commands.keys():
         raise Problem(*INVALID)
-    # An inert command may refer to a question enclosed in this same letter.
-    # Validate all definitions first; commands still cannot grant access to one another.
     reader = replace(call, data=call.data | {'_enclosed': roles})
-    for value in command_values:
-        references.check(reader, value)
-    return replace(call, data=call.data | {'_enclosed': roles, '_commands': commands})
+    for key, text in commands.items():
+        check_command(reader, key, text)
+    return replace(reader, data=reader.data | {'_commands': {key: [] for key in commands}})
 
 
 def with_enclosures(write):
@@ -500,7 +586,7 @@ class Snapshot:
 
 def query(call):
     if call.action == 'question':
-        return load(call.db, call.data['question_id'], call.actor)
+        return load(call.db, call.data['question_id'], call.actor, dependencies=call.data.get('with_dependencies'))
     try:
         if call.action == 'search':
             return shelf(call)

@@ -354,7 +354,8 @@ class ClauseId(Empty):
 OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, give the event_id of your own still-readable persistent message, draft, article, '
     'description, notice, signature, delivery, poll or vote reason. Only the complete text travels; '
-    'no envelope, attachments, links, consent or permissions. References must fit the new audience.'))]
+    'no envelope, attachments, links, consent or permissions. References must fit the new audience. '
+    'Private Q/C definitions stay readable in the same conversation, not by later arrivals.'))]
 
 
 LETTER_ONLY = {'memory_id', 'temporary', 'object_ids', 'enclosures', 'after_seconds',
@@ -861,11 +862,23 @@ class AccountPage(AccountRead, Page):
 
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body') | {
+    'dependentRequired': {'publish_commands': ['original_id']}})
 class PublishArticle(Work):
     title: NotRequired[Text]
     share_with_guild: Flag
+    publish_commands: NotRequired[Annotated[Identifiers, Field(description=(
+        'With original_id only. Declare that you authored these C definitions in this persistent original and '
+        'publish them permanently for guild members to read and cite. Verify all values. Q dependencies must already be registered. '
+        'No other enclosures, authority or results travel. Omit to cite only already public methods.'))]]
     relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
     draft_sources: NotRequired[Annotated[list[DraftSource], Field(min_length=1)]]
+
+    @model_validator(mode='after')
+    def command_source(self):
+        if 'publish_commands' in self and 'original_id' not in self:
+            raise ValueError('publish commands from a persistent original')
+        return self
 
 
 class Article(ArticleQuery, ReadOptions):
@@ -1111,8 +1124,13 @@ class LeaveSpace(SpaceAnchor):
     version: Version
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', {'enclosures'}))
 class SendSpace(LeaveSpace, Work):
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
+
+    @model_validator(mode='after')
+    def one_text(self):
+        return one_original(self, incompatible={'enclosures'})
 
 
 class WriteDraft(SpaceAnchor, Body):

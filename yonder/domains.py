@@ -122,7 +122,7 @@ def authored(call, event_id):
     row = call.db.execute(AUTHORED, (call.actor, event_id)).fetchone()
     if not row:
         raise Problem('not_found', 'choose your own readable persistent original', 404)
-    return references.Stored(event_id, row['size'])
+    return references.Stored(event_id, row['size'], originals.root(call.db, event_id))
 
 
 def resolve_text(call, field):
@@ -164,6 +164,11 @@ def write(owner, model, result, description, *, upload=None, check=None):
 def prose(owner, model, result, description, *, field='body'):
     def check(call):
         resolve_text(call, field)
+        if 'publish_commands' in call.data:
+            body = call.data[field]
+            if body.root != body.event:
+                authored(call, body.root)
+            questions.publish_commands(call)
         if field in call.data:  # A vote need not give a reason.
             references.check(call, call.data[field])
         for blank in call.data.get('fields', ()):
@@ -259,7 +264,7 @@ OPERATIONS = {
     'relations': read(relations, k.Discover, k.Discoveries, 'List definitions or discover roles occupied by a focus frame in visible facts.'),
     'find': read(questions, k.Find, k.Facts, 'Use the defining article, message or K ID as relation_id, with the original conversation scope for letters. Bind literal frames or Q:role projections. Roles from one question must match the same row. Optional questions supplies canonical definitions for this snapshot only. Use describe_only for a typed dependency outline before submitting reductions. Single-leaf reads include their outline directly. For a resident declaration, claims[].at identifies that occurrence in the visible use; quote it like its source. To inspect its roles, ask SELECT * FROM bindings WHERE 出处=<frame>.'),
     'register-question': write(questions, k.Register, k.Registered, 'Intern public definitions, or submit a proof unifying two registered CQs. Only the canonical ID is returned; existing addresses keep working. Never stores results.'),
-    'question': read(questions, k.QuestionQuery, k.Question, 'Read the immutable search and its roles. Repeat the named read as yourself for current answers.'),
+    'question': read(questions, k.QuestionQuery, k.Question, 'Read a Q or inert C by its numeric ID. Private definitions require a readable letter. Only Q can have answers, as yourself.'),
     'answers': read(questions, k.AnswersQuery, k.Answers, (
         'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with D/M/K/Q frames via questions. '
         'SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. '

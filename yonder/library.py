@@ -240,7 +240,10 @@ def publish(call, event):
         announce_revision(db, actor, event)
 
     # A replayable receipt must not expose draft links after the writer loses access.
-    return event, dict(article_id=event, published=True, relations=relations) | statements.receipt(data)
+    receipt = dict(article_id=event, published=True, relations=relations) | statements.receipt(data)
+    if 'publish_commands' in data:
+        receipt['published_commands'] = data['publish_commands']
+    return event, receipt
 
 
 def revision_links(db, actor, event, relations):
