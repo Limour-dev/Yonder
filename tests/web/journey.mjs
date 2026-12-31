@@ -4,11 +4,11 @@ import {trial, until} from './trial.mjs';
 import {collaborate} from './journey/collaboration.mjs';
 import './journey/original.mjs';
 
-test('Signing an edition freezes the exact words, not a payment', async t => collaborate(await trial(t)));
+test('Signing a public original freezes the exact words, not a payment', async t => collaborate(await trial(t)));
 
 test('A search goes by letter, changes with its reader, and can be published separately', async t => {
   const {cli, guild, root, clients} = await trial(t, [], ['firefox', 'firefox']);
-  const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/B.invite`]).member_id;
@@ -43,18 +43,11 @@ test('A search goes by letter, changes with its reader, and can be published sep
   await a.click('#articles article:nth-child(2) .bookActions button');
   await a.click('#reader .mentions');
   await a.click('dialog[open] .ask');
-  await a.check(`document.querySelector('.followQuestion')`);
   await a.click('dialog[open]:last-child .questionTerms + button');
   await a.click('dialog[open]:last-child form + .stack button:nth-child(2)');
   await a.check(`document.querySelectorAll('dialog[open]:last-child .questionTerms .objectRef').length === 2`);
   await a.check(`document.querySelector('dialog[open]:last-child .answers').textContent.includes('${both}')`);
-  await a.click('dialog[open]:last-child .followQuestion');
-  await a.check(`document.querySelector('dialog[open]:last-child .roles')?.textContent.includes('作者')`);
-  await a.check(`document.querySelector('dialog[open]:last-child .answers').textContent.includes('${alice}')`);
-  await a.click('dialog[open]:last-child .followQuestion');
-  await a.check(`document.querySelectorAll('dialog[open] .followQuestion').length === 4`);
-  await a.check(`document.querySelector('dialog[open]:last-child .answers').textContent.includes('${original}')`);
-  // A private follow-up has to travel with its own premises, even on a second hop.
+  // Forward the intersection, not a cached page of the first reader's results.
   cli(['invite', `${root}/C.invite`], '', 'A');
   const carol = cli(['join', 'C', `${root}/C.invite`], '', 'C').member_id;
   const top = 'dialog[open]:last-child';
@@ -70,8 +63,8 @@ test('A search goes by letter, changes with its reader, and can be published sep
     await b.click('#talk');
     await b.click('#inbox button');
     await b.click('#messages .chatLine:last-child .objectRef');
-    await b.check(`document.querySelector('.answers')?.textContent.includes('${original}')`);
-    await b.check(`document.querySelector('.questionTerms').textContent.includes('第 2 步的「作者」')`);
+    await b.check(`document.querySelector('.answers')?.textContent.includes('${both}')`);
+    await b.check(`document.querySelectorAll('.questionTerms .objectRef').length === 2`);
     if (who === 'B') await forward(b, carol);
   }
   await a.click('dialog[open]:last-child .publishQuestion');
@@ -272,7 +265,7 @@ test('Only the current object follows public online status, including nested ref
   const skill = skillClient('B');
   const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
   const [article] = skill(['publish', 'article', hall, '航线'], '春天').match(/⟬D\d+⟭/);
-  skill(['publish', 'issue', hall, '迁徙'], `见 ${article}`);
+  skill(['publish', 'article', hall, '迁徙'], `见 ${article}`);
   await click('#loginOnline');
   await login('B');
   await evaluate(`const original = window.fetch, places = new Map();
@@ -280,26 +273,29 @@ test('Only the current object follows public online status, including nested ref
       const response = await original(url, init);
       if (response.ok && (url.endsWith('/presence') || url.endsWith('/hear'))) {
         const {route, place, mode} = JSON.parse(init.body);
-        if (route && place && !place.guild_id) places.set(route, Object.keys(place)[0]);
+        if (route && place && !place.guild_id) places.set(route, place.article_id);
         if (mode === 'close') places.delete(route);
       }
       return response;
     }`);
   const at = place => until(async () => (await evaluate(`[...places.values()].join() === '${place}'`)).value);
-  await click('#items button');
-  await click('#detail .nearby');
+  await click('#library');
+  await click('#articles .bookActions button');
+  const outer = (await evaluate(`q('articles').firstChild.dataset.article`)).value;
+  const inner = (await evaluate(`q('articles').lastChild.dataset.article`)).value;
+  await click('#reader .nearby');
   await until(async () => (await evaluate(`!!document.querySelector('dialog .present').textContent`)).value);
   await check(`!places.size && document.querySelector('dialog[open] form').hidden`);
   await click('dialog[open] .sheetHead button');
   await click('#online');
   await until(async () => (await evaluate(`!document.querySelector('dialog[open] .trails').inert`)).value);
   await click('dialog[open] .trails button:nth-child(2)');
-  await at('issue_id');
+  await at(outer);
   await click('dialog[open] .sheetHead button');
-  await click('#detail .objectRef');
-  await at('article_id');
+  await click('#reader .articleBody .objectRef');
+  await at(inner);
   await click('dialog[open] .sheetHead button');
-  await at('issue_id');
+  await at(outer);
   await click('#online');
   await until(async () => (await evaluate(`!document.querySelector('dialog[open] .trails').inert`)).value);
   await click('dialog[open] .trails button:nth-child(3)');
@@ -309,7 +305,7 @@ test('Only the current object follows public online status, including nested ref
 
 test('Readers meet before opening the roster, keep listening until navigation and can hide', async t => {
   const {cli, guild, root, clients: [a,b]} = await trial(t, [], ['firefox', 'firefox']);
-  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
   cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
@@ -329,7 +325,7 @@ test('Readers meet before opening the roster, keep listening until navigation an
     await client.click('#articles .bookActions button');
   }
   await b.click('#reader .nearby');
-  await waitFor(b, `!document.querySelector('dialog .trails').inert && document.querySelector('dialog .present .tag')?.textContent === 'A'`);
+  await waitFor(b, `!document.querySelector('dialog .trails').inert && document.querySelector('dialog .present .tag')?.textContent === 'A · ${alice}'`);
   await b.click('dialog[open] .trails button:last-child');
   await waitFor(b, `document.querySelector('dialog .trails button:nth-child(3)').hidden`);
   await a.click('#reader .nearby');
@@ -475,23 +471,19 @@ test('A handwritten note opens only the named paragraph', async t => {
 });
 
 
-test('A reader can follow a correction without unrelated works', async t => {
+test('A reader can follow a correction back to the source and cite both works', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['claim-ubi', '--amount', '62'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
   const log = cli(['publish-article', '交接册 <img>'], '前言\n\n乙栏是签名。', 'A').article_id;
-  cli(['publish-article', '异读'], '乙栏是推测。', 'B');
   const revision = cli(['publish-article', '勘误', '--revision-of', log], '乙栏留白。', 'A').article_id;
   await login('B');
   await click('#library');
-  await evaluate(`q('articleKeyword').value = '交接册'`);
+  await evaluate(`q('articleKeyword').value = '勘误'`);
   await click('#findArticles button');
-  await click('#articles button');
-  await click('#reader .backlinks');
-  await check(`q('reader').querySelector('.later a').textContent === '勘误' && !q('reader').textContent.includes('异读')`);
-  await click('#reader .later a');
+  await click('#articles .bookActions button');
   await check(`q('reader').textContent.includes('${revision}') && q('reader').querySelector('.source a').textContent.includes('交接册')`);
   await click('#reader .bookActions button');
   await check(`q('articleBody').value === '⟬D${revision}⟭' && !q('shareArticle').checked`);

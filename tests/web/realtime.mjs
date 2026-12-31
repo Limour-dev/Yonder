@@ -106,16 +106,10 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
   cli(['join', 'Worker', `${root}/worker.invite`], '', 'C');
   const skill = skillClient('C');
   const worker = (args, input) => JSON.parse(skill(['--full', ...args], input));
-  cli(['post-issue', '联调'], '留言后提交' + '波'.repeat(12000) + '约定末尾');
   const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
-  const [original] = skill(['list', 'issues', hall]).match(/⟬I\d+⟭/);
-  const preview = skill([original]);
-  assert.match(preview, /留言后提交/);
-  assert.match(preview, /约定末尾/);
   const peer = JSON.parse(skillClient('B')(['me', hall, '--format', 'json'])).member_id;
   const {room_id} = worker(['send', peer, '--retry', 'hello'], 'private-hello');
   const [room] = skill(['list', 'chats', hall]).match(/⟬R\d+⟭/);
-  const [issue] = preview.match(/⟬I\d+⟭/);
   const host = subscribe(root, `${cli(['me']).guild_id}:${member_id}`, room_id, resident);
   let attempt;
   const report = 'private-pong\n## Sources\n| rank | value |\n| --- | --- |\n| 1 | data |';
@@ -143,7 +137,7 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
       q('myNote').value = 'uncertain'`);
     await click('#shareNote');
     await check(`q('message').textContent.includes('勿重发') && q('retry').hidden`);
-    attempt = worker(['sign', '研究索引', issue]).promise_id;
+    attempt = cli(['make-promise', '研究索引'], '', 'C').promise_id;
     assert.match(skill(['wait', '--events-only', room, '--timeout', '0']), /这次没有新通知。未读位置不变。/);
     await evaluate(`q('chatBody').value = 'private-ping'`);
     await click('#sendMessage');
@@ -167,8 +161,7 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     const wait = ['wait', '--events-only', '--room', room_id, '--timeout', '0'];
     assert.equal(cli(wait).status, 'timeout');
     const sent = worker(['send', room, '--retry', 'offline'], 'private-offline');
-    const work = JSON.parse(skill(['--brief', 'list', 'promises', issue])).items[0].promise_id;
-    worker(['fulfil', work], 'public-delivery');
+    cli(['fulfil-promise', attempt], 'public-delivery', 'C');
     host.checkWake(attempt);
     assert.deepEqual(cli(wait).events, [
       {kind: 'dm', room_id, message_id: sent.message_id, seq: sent.seq, sent_at: sent.at, incoming_count: 1, position: {after: sent.message_id}},
@@ -183,8 +176,8 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
   await start();
   assert.deepEqual(cli(['unread', room_id]).items.map(m => m.body), ['private-hello', report, 'private-offline']);
   await login('B');
-  await click('#items button');
-  await check(`q('detail').textContent.includes('${attempt}')`);
+  await click('#publicPromises');
+  await check(`q('items').textContent.includes('${attempt}')`);
   assert.equal(cli(['promise', attempt]).delivery, 'public-delivery');
   assert.equal(cli(['wallet'], '', 'C').available_g, 0);
   assert.equal(cli(['wallet']).available_g, 0);

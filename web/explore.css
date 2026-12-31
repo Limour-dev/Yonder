@@ -25,9 +25,6 @@ dialog.objectReader {
 .objectReader button.quiet.bringBack:hover, .trails button[aria-pressed=true]:hover { background: #4652c7; }
 .objectReader .watchRow { display: flex; flex-wrap: wrap; justify-content: space-between; margin: 0; }
 .mentionPlace { border-left: 2px solid var(--line); margin-top: 6px; padding-left: 12px; }
-.editions { display: flex; gap: 8px; align-items: flex-start; flex-wrap: wrap; margin-top: 12px; }
-.editions > .stack { margin: 0; max-width: 100%; }
-.editions > .stack > button { justify-self: start; }
 .objectReader button:not(.objectRef), button.quiet:is(.doorway, .nearby), .passages button { padding: 6px 12px; font-size: 14px; }
 .objectReader .doorway { margin: 2px; text-align: start; }
 .trails, .present { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0; }

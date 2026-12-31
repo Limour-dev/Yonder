@@ -72,15 +72,14 @@ input::file-selector-button { border: 0; border-radius: 6px; padding: 7px 10px; 
 body:has(#guild:not([hidden])) {
   --rail: clamp(268px, 20vw, 290px);
   display: grid; grid-template-columns: var(--rail) minmax(0, 1fr) auto;
-  grid-template-areas: 'logo nav account' 'menu menu menu' 'notice notice notice' 'renew renew renew' 'content content content';
+  grid-template-areas: 'logo nav account' 'menu menu menu' 'notice notice notice' 'content content content';
   max-width: none; padding: 0;
   main, #guild { display: contents; }
   header { grid-area: logo; gap: 8px; padding: 0 16px; min-height: 56px; min-width: 0; background: var(--bar); }
   .brand { flex: none; font-size: 21px; gap: 6px; margin: 0; }
   .brand svg { width: 28px; }
   #siteLabel { font-size: 12px; padding: 2px 6px; color: #c5c7d5; background: var(--input); }
-  #notice { grid-area: notice; position: static; }
-  #notice, #renewal { margin: 0; border-radius: 0; padding: 6px 16px; font-size: 14px; }
+  #notice { grid-area: notice; position: static; margin: 0; border-radius: 0; padding: 6px 16px; font-size: 14px; }
   footer { grid-column: 1 / -1; grid-row: -1; padding-inline: 16px; }
 }
 #guild > :is(section, .hall) { grid-area: content; min-width: 0; }
@@ -94,7 +93,6 @@ body:has(#guild:not([hidden])) {
 nav { grid-area: nav; gap: 4px; padding-block: 8px; flex-wrap: wrap; background: var(--bar); }
 nav button, #personal, .navLinks button { padding: 6px 10px; font-size: 14px; border-radius: 7px; }
 .tab, #personal { background: none; color: #c5c7d5; border: none; }
-#create { margin-inline: 6px; }
 .navLinks > div { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .navLinks { grid-area: menu; padding: 12px; border-block: 1px solid var(--line); background: var(--side); }
 .navLinks strong { min-width: 6rem; padding-left: 10px; font-size: 14px; }
@@ -102,7 +100,6 @@ nav button, #personal, .navLinks button { padding: 6px 10px; font-size: 14px; bo
 #identity small { display: block; }
 button[aria-expanded]::after { content: ' ▾'; }
 .tab.active, button[aria-expanded=true], #personal:hover, #personal[aria-expanded=true] { background: #393b4e; color: white; }
-#renewal { grid-area: renew; }
 
 .row { justify-content: space-between; margin-bottom: 14px; }
 .stack { display: grid; gap: 12px; margin: 16px 0; grid-template-columns: minmax(0, 1fr); }
@@ -122,10 +119,8 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 #reader .entry, #reader [data-article], .copyLink { min-width: 0; max-width: 100%; }
 .copyLink { overflow-wrap: anywhere; }
 #articleId { flex: 1 1 14rem; margin: 0; }
-.declaration { margin: 14px 0; padding: 12px; border-left: 3px solid var(--accent); }
-.declaration, .later { min-width: 0; overflow-wrap: anywhere; }
-.declaration .source, .later:not(:empty) { margin-top: 12px; }
-.later button[aria-pressed=true] { color: white; background: var(--primary); }
+.revisionSource { margin: 14px 0; padding: 12px; border-left: 3px solid var(--accent); }
+.revisionSource .source { margin-top: 12px; }
 .articleBody { min-width: 0; overflow-x: auto; margin: 10px 0; padding: 16px; border-radius: 10px; background: var(--side); line-height: 1.75; }
 .articleBody :is(h1, h2, h3, h4, h5, h6) { font: bold 1.05em/1.45 system-ui, sans-serif; margin: 1.2em 0 .5em; }
 .articleBody h1 { font-size: 1.5em; }
@@ -146,7 +141,7 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 .articleBody :last-child { margin-bottom: 0; }
 #reader .row { margin: 0; }
 #libraryScope { width: auto; margin: 0; }
-#articleKeyword, #findPeople input { flex: 1; min-width: 0; margin: 0; }
+#articleKeyword, :is(#findPeople, #findMember) input { flex: 1; min-width: 0; margin: 0; }
 #articleKeyword { flex-basis: 12rem; }
 @media (max-width: 1120px) {
   .banner { flex-direction: column; justify-content: center; gap: 0; }
@@ -156,7 +151,7 @@ pre { font: inherit; white-space: pre-wrap; unicode-bidi: plaintext; }
 @media (max-width: 999px) {
   body:has(#guild:not([hidden])) {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'logo account' 'nav nav' 'menu menu' 'notice notice' 'renew renew' 'content content';
+    grid-template-areas: 'logo account' 'nav nav' 'menu menu' 'notice notice' 'content content';
     header { min-height: 46px; }
     .brand { font-size: 19px; }
   }

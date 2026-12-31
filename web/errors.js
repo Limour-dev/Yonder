@@ -1,11 +1,9 @@
 // Present guild errors without leaking application state into the transport.
 const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
   invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
-  invalid_name: '请使用可见字符，不能使用成员 ID 格式', name_taken: '昵称已被租用，请换一个或留空加入',
-  lease_changed: '租约已变化，请刷新昵称租约', too_early: '尚未进入续约期，请核对租约',
+  invalid_name: '请核对昵称格式。',
   receipt_lost: '旧回执已不可核实，没有重新投递。请先与对方核对，不要直接重发。',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写其他公会成员的完整 ID',
-  invalid_tags: '每组填写不同的可打印标签，不含空格。不能同时包含和排除同一标签；全选须填写标签。',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   invalid_recipient: '请填写本公会其他成员的完整 ID',
   ubi_limit: '超过当前可领金额，请刷新额度',
@@ -30,10 +28,10 @@ export function explain(action, data, result) {
   if (action === 'confirm-delivery' && error === 'state_changed')
     throw Error('交付、确认或期限已变化。请重新核对承诺和账本。');
   if (error === 'not_found') {
-    if (['profile', 'article', 'article-relations'].includes(action)) return null;
+    if (['profile', 'article'].includes(action)) return null;
     if (action.includes('draft') || data.draft_sources) throw Error('请核对手稿、存放空间、段号和当前权限。');
     if (action === 'answers') throw Error('这份问题或它所依赖的条件尚不可用。');
-    if (/issue|promise|delivery|clause/.test(action)) throw Error('找不到引用的内容，请核对编号与可见范围。');
+    if (/promise|delivery/.test(action)) throw Error('找不到引用的内容，请核对编号与可见范围。');
     if (action === 'message') throw Error('本会话中找不到原消息，请核对会话和消息编号。');
     if (['publish-article', 'article-access'].includes(action))
       throw Error('文献不可用，请核对文献 ID 与阅读权限。');

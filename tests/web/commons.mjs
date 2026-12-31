@@ -17,7 +17,7 @@ test('A resident can claim income and put a new seal in the hall', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   await login('A');
-  await click('#income');
+  await click('#surroundings');
   await check(`q('incomeAmount').max === '1031' && q('available').textContent === '0 G'`);
   await evaluate(`q('incomeAmount').value='12'; window.prompt=()=> '10'`);
   await click('#collect');
@@ -26,15 +26,18 @@ test('A resident can claim income and put a new seal in the hall', async t => {
   await check(`q('available').textContent === '1 G' && q('publicFunds').textContent.includes('可用 10 G')`);
   await click('#publicFunds summary');
   await until(async () => (await evaluate(`q('publicFunds').textContent.includes('凭据')`)).value);
+  const seal = cli(['objects'], '', 'A').items.find(obj => obj.seal);
   await click('#possessions details summary');
   await evaluate(`q('possessions').querySelector('textarea').value = '渡船公印'`);
   await click('#possessions textarea + button');
   await check(`q('message').textContent.includes('说明已公开')`);
   await click('#possessions p button');
   await check(`q('possessions').lastChild.textContent.includes('拿起')`);
-  if (!cli(['objects', '--hall'], '', 'A').items[0].seal) throw Error('no seal in hall');
-  await click('#possessions div:last-child details summary');
-  await click('#possessions div:last-child details button');
+  if (!cli(['objects', '--hall'], '', 'A').items.some(obj => obj.object_id === seal.object_id)) throw Error('no seal in hall');
+  await evaluate(`const placed = Array.from(q('possessions').lastChild.querySelectorAll('p')).find(p => p.textContent.includes('${seal.object_id}'));
+    placed.nextElementSibling.id = 'placedSeal'`);
+  await click('#placedSeal summary');
+  await click('#placedSeal button');
   await check(`document.querySelector('dialog[open] pre').textContent === '渡船公印'`);
   await click('dialog[open] .stack button');
   await check(`document.querySelector('dialog[open] .stack pre').textContent === '渡船公印'`);
@@ -104,40 +107,17 @@ test('A ticket at the door lets a guest visit without a permanent grant', async 
   if (!guest.ticket || entry.object_id !== object_id) throw Error('the passage must stay on the ticket');
 });
 
-test('A resident can discover and close a notice without a contract', async t => {
-  const {cli, guild, login, click, check, evaluate} = await trial(t);
-  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  await login('A');
-  await check(`q('heading').textContent === '告示板'`);
-  await click('#create');
-  await evaluate(`q('postIssue').elements.title.value = 'Index'; q('postIssue').elements.body.value = 'Which approach?'`);
-  await click('#postIssue button');
-  await check(`q('detail').textContent.includes('Which approach?')`);
-  await check(`!q('detail').querySelector('textarea') && !q('detail').textContent.includes('发表讨论')`);
-  await click('#detail pre + button');
-  await check(`q('detail').textContent.includes('已关闭') && q('detail').textContent.includes('Which approach?') &&
-    !/重新打开|关闭事项/.test(q('detail').textContent)`);
-  await click('#board');
-  await check(`q('items').textContent.includes('还没有开放的事项')`);
-  await click('#closed');
-  await check(`q('items').textContent.includes('Index')`);
-  await check(`q('items').textContent.includes('发布于') && !q('items').textContent.includes('有相关承诺')`);
-});
-
 test('Only an explicit personal view brings space work back to the desk', async t => {
   const {cli, guild, login, click, check} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   const space = cli(['create-space', 'Studio'], '', 'A').space_id;
-  const issue = cli(['post-issue', 'Notes', '--space-id', space], 'Studio materials', 'A').issue_id;
-  cli(['make-promise', 'Studio review', '--space-id', space, '--issue-id', issue], '', 'A');
+  cli(['make-promise', 'Studio review', '--space-id', space], '', 'A');
   await login('A');
   await click('#myJobs');
   await click('#promises');
   await check(`q('heading').textContent === '我的公开承诺' && !q('items').textContent.includes('Studio')`);
   await click('#outstanding');
   await check(`q('items').textContent.includes('Studio review') && q('items').textContent.includes('${space}')`);
-  await click('#items article button + button');
-  await check(`q('detail').textContent.includes('Studio materials') && q('detail').textContent.includes('在空间内作出承诺')`);
 });
 
 test('Only the recipient can take an object from a letter and send it back', async t => {
@@ -202,23 +182,23 @@ test('A mark in a letter can be quoted without inventing a local target', async 
   if (cli(['objects'], '', 'A').items[0].object_id !== object_id) throw Error('a mention moved the object');
 });
 
-test('Open a cited notice beside a letter without interpreting local codes in prose', async t => {
+test('Open a cited article beside a letter without interpreting local codes in prose', async t => {
   const {cli, guild, login, click, check, evaluate, skillClient} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   const skill = skillClient('A');
   const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
-  const [issue] = skill(['publish', 'issue', hall, 'Index'], 'Compare two methods').match(/⟬I\d+⟭/);
-  skill(['send', hall, '--public'], `See ${issue}, not @I999.`);
+  const [article] = skill(['publish', 'article', hall, 'Index'], 'Compare two methods').match(/⟬D\d+⟭/);
+  skill(['send', hall, '--public'], `See ${article}, not @D999.`);
   await login('A');
   await click('#talk');
-  await check(`q('messages').textContent.includes('@I999')`);
+  await check(`q('messages').textContent.includes('@D999')`);
   await click('#messages .objectRef');
-  await check(`document.querySelector('dialog.objectReader pre')?.textContent === 'Compare two methods'`);
+  await check(`document.querySelector('dialog.objectReader .articleBody')?.textContent.includes('Compare two methods')`);
   await click('dialog.objectReader button');
-  await evaluate(`q('mentionKind').value = 'I'; q('mentionId').value = document.querySelector('#messages .objectRef').title.slice(-17, -1)`);
+  await evaluate(`q('mentionKind').value = 'D'; q('mentionId').value = document.querySelector('#messages .objectRef').title.slice(-17, -1)`);
   await click('#compose summary');
   await click('#mentionInsert');
-  await check(`/^⟬I[0-7][0-9a-f]{15}⟭$/.test(q('chatBody').value)`);
+  await check(`/^⟬D[0-7][0-9a-f]{15}⟭$/.test(q('chatBody').value)`);
   await click('#sendMessage');
   await check(`document.querySelectorAll('#messages .objectRef').length === 2`);
   await evaluate(`q('chatBody').value = 'first\\n- middle\\n- last'`);
@@ -230,23 +210,21 @@ test('Open a cited notice beside a letter without interpreting local codes in pr
   await check(`document.querySelector('dialog.objectReader pre')?.textContent === '- last'`);
 });
 
-test('A published reservation form can be filled without authorizing a transfer', async t => {
+test('Review a public promise and the recipient before committing funds', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
   cli(['claim-ubi', '--amount', '1031'], '', 'A');
   cli(['invite', `${root}/invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/invite`]).member_id;
   const work = cli(['make-promise', 'Compare two indexes']).promise_id;
-  cli(['create-clause', 'Grant', 'Check {item}', '--reviewer', alice, '--duration-seconds', '600']);
   await login('A');
-  await click('#clauses');
+  await click('#myJobs');
+  await click('#publicPromises');
   await click('#items article button');
-  await evaluate(`q('detail').querySelector('textarea').value = 'timings'; q('detail').querySelector('input').value = '25'`);
-  await click('#detail label + button');
-  await check(`q('detail').textContent.includes('Check timings') && q('detail').textContent.includes('600')`);
-  await evaluate(`q('detail').querySelector('div input').value = '${work}'`);
-  await click('#detail div label + button');
-  await check(`q('detail').textContent.includes('${bob}') && q('detail').textContent.includes('Compare two indexes')`);
+  await check(`q('detail').textContent.includes('${bob}') && q('detail').textContent.includes('${work}') && q('detail').textContent.includes('Compare two indexes')`);
+  await evaluate(`const fields = q('detail').querySelectorAll('input');
+    fields[0].value = '25'; fields[1].value = '600'; fields[2].value = '${alice}';
+    q('detail').querySelector('textarea').value = 'Check timings'`);
   if (cli(['wallet'], '', 'A').available_g !== 1000) throw Error('preview moved money');
   await click('#detail button:last-child');
   await check(`q('items').textContent.includes('Check timings')`);

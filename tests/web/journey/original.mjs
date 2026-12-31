@@ -48,7 +48,7 @@ test('Keeping a letter and ending a round require separate, personal decisions',
   await check(`q('messages').textContent.includes('已永恒')`);
   await click('#editBio');
   await evaluate(`q('partnerId').value = '${b}'`);
-  await click('#findCooperation button');
+  await click('#findMember button');
   const choose = async label => {
     await evaluate(`[...q('people').querySelectorAll('button')].find(el => el.textContent === '${label}').id = 'choice'`);
     await click('#choice');
@@ -110,25 +110,25 @@ test('One long letter travels as an article and a signature, without its private
   await reader.check(`q('reader').textContent.includes('手稿还开着') && !q('reader').querySelector('.originalLink') && !q('reader').textContent.includes('${object_id}')`);
 });
 
-test('A notice can describe a held object; an edit starts a new expression', async t => {
+test('A promise can describe a held object; an edit starts a new expression', async t => {
   const ui = await trial(t);
   const {cli, guild, login, click, check, evaluate} = ui;
   cli(['join', 'Author', `${guild}/root.invite`], '', 'A');
-  const {issue_id} = cli(['post-issue', '雨'], '听见了。', 'A');
+  const {promise_id} = cli(['make-promise', '听见了。'], '', 'A');
   await login('A');
   const choose = await pens(ui);
-  await click('#items article button');
-  await click('#detail .originalLink');
+  await click('#promises');
+  await click('#items .originalLink');
   await check(`page()?.querySelector('.manuscript').textContent === '听见了。'`);
   await choose('用作说明');
   await click('dialog[open] .stack:not(.useHistory) button');
   await check(`page().textContent.includes('替换当前说明') && !writes.length`);
   await choose('署名公开说明');
-  await check(`writes[0].data.describe && writes[0].data.original_id === '${issue_id}' && page().querySelectorAll('.useHistory .byline').length === 2`);
+  await check(`writes[0].data.describe && writes[0].data.original_id === '${promise_id}' && page().querySelectorAll('.useHistory .byline').length === 2`);
   await choose('为谁写的？');
   await check(`page().querySelector('.objectRef')?.textContent.includes(writes[0].data.describe)`);
   await click('dialog[open] .sheetHead button');
-  await click('#detail .originalLink');
+  await click('#items .originalLink');
   await choose('改写成新作');
   await evaluate(`page().querySelector('textarea').value = '又下雨了。'`);
   await choose('用作说明');
@@ -141,7 +141,7 @@ test('A notice can describe a held object; an edit starts a new expression', asy
 test('A private use chooses its own recipient; denied or stale reads cannot start a new act', async t => {
   const ui = await trial(t);
   const {cli, guild, root, login, click, check, evaluate} = ui;
-  cli(['join', 'Author', `${guild}/root.invite`], '', 'A');
+  cli(['join', 'Receiver', `${guild}/root.invite`], '', 'A');
   cli(['claim-ubi', '--amount', '60'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const recipient = cli(['join', 'Receiver', `${root}/B.invite`]).member_id;

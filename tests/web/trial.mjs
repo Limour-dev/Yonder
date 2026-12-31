@@ -5,6 +5,7 @@ import {commands} from './commands.mjs';
 import {chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
 import {once} from 'node:events';
 import {createServer} from 'node:http';
+import {tmpdir} from 'node:os';
 import {setTimeout as wait} from 'node:timers/promises';
 
 export async function until(condition) {
@@ -123,9 +124,9 @@ async function launch(t, home, engine) {
 }
 
 // Each trial serves a new origin. Reuse the first tab, clearing its storage on exit.
-const home = mkdtempSync('/tmp/yonder-browser-');
-const runner = commands();
-after(runner.close);
+const home = mkdtempSync(`${tmpdir()}/yonder-browser-`);
+let runner;
+after(() => runner?.close());
 const firefox = await launch({after}, home, 'firefox');
 const primary = await firefox();
 after(() => rmSync(home, {recursive: true, force: true, maxRetries: 3}));
@@ -187,7 +188,14 @@ async function browser(t, root, engine, first) {
   };
 }
 
+export async function staticPage(t) {
+  const page = await firefox(t);
+  await page.navigate(await staticSite(t));
+  return page;
+}
+
 export async function trial(t, policy = [], engines = ['firefox']) {
+  runner ??= commands();
   const root = mkdtempSync('/tmp/yonder-test-');
   const guild = `${root}/guild`;
   t.after(() => {
@@ -195,21 +203,7 @@ export async function trial(t, policy = [], engines = ['firefox']) {
     rmSync(root, {recursive: true, force: true, maxRetries: 3});
   });
   const python = runner.call('init', guild, ...policy);
-  // Plain static hosting under a subdirectory, with no rewrites or API proxy.
-  const asset = name => readFileSync(new URL('../../web/' + name, import.meta.url), 'utf8');
-  const headers = Object.fromEntries(asset('_headers').trim().split('\n').slice(1).map(line => line.trim().split(/: (.*)/)));
-  headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace('https: ', '');
-  const site = createServer((request, response) => {
-    const {pathname} = new URL(request.url, 'http://localhost');
-    if (!pathname.startsWith('/tools/yonder/')) return response.writeHead(404).end();
-    const file = pathname === '/tools/yonder/' ? '/index.html' : pathname.slice('/tools/yonder'.length);
-    if (!/^\/[a-z-]+\.(html|js|css|svg)$/.test(file)) return response.writeHead(404).end();
-    const type = {html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml'}[file.split('.')[1]];
-    response.writeHead(200, {...headers, 'Content-Type': type}).end(asset(file.slice(1)));
-  }).listen(0, '127.0.0.1');
-  await once(site, 'listening');
-  t.after(() => site.close());
-  const url = `http://127.0.0.1:${site.address().port}/tools/yonder/`;
+  const url = await staticSite(t);
   let api;
   function start(...args) {
     api = runner.call('start', guild, api ? new URL(api).port : 0, ...args);
@@ -241,4 +235,22 @@ export async function trial(t, policy = [], engines = ['firefox']) {
   }
   const resident = (...args) => runner.call('resident', root, ...args);
   return {...clients[0], clients, root, guild, cli, skillClient, resident, python, start, stop, advance};
+}
+
+async function staticSite(t) {
+  // Plain static hosting under a subdirectory, with no rewrites or API proxy.
+  const asset = name => readFileSync(new URL('../../web/' + name, import.meta.url), 'utf8');
+  const headers = Object.fromEntries(asset('_headers').trim().split('\n').slice(1).map(line => line.trim().split(/: (.*)/)));
+  headers['Content-Security-Policy'] = headers['Content-Security-Policy'].replace('https: ', '');
+  const site = createServer((request, response) => {
+    const {pathname} = new URL(request.url, 'http://localhost');
+    if (!pathname.startsWith('/tools/yonder/')) return response.writeHead(404).end();
+    const file = pathname === '/tools/yonder/' ? '/index.html' : pathname.slice('/tools/yonder'.length);
+    if (!/^\/[a-z-]+\.(html|js|css|svg)$/.test(file)) return response.writeHead(404).end();
+    const type = {html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml'}[file.split('.')[1]];
+    response.writeHead(200, {...headers, 'Content-Type': type}).end(asset(file.slice(1)));
+  }).listen(0, '127.0.0.1');
+  await once(site, 'listening');
+  t.after(() => site.close());
+  return `http://127.0.0.1:${site.address().port}/tools/yonder/`;
 }

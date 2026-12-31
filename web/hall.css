@@ -1,12 +1,6 @@
-/* The board and public preview share one horizon. */
-.hall:has(#listing[hidden]) { display: none; }
-#guild > .hall:has(#square:not([hidden])) {
-  width: min(100% - 48px, 1180px); display: grid; grid-auto-flow: dense; gap: 20px;
-  grid-template-columns: minmax(0, 1fr) minmax(300px, 30%); align-items: start;
-}
-#square { display: contents; }
+.hall:has(#square[hidden] + #listing[hidden]) { display: none; }
+#square { display: grid; gap: 18px; grid-template-columns: minmax(0, 1fr); }
 .hallHead {
-  grid-column: 1 / -1;
   padding: 28px 34px; border-radius: 16px; min-height: 160px;
   background: #343460 url('./hall.svg') right center / cover no-repeat;
   box-shadow: inset 0 0 0 1px var(--line);
@@ -15,7 +9,6 @@
 
 .hall svg { width: 18px; height: 18px; stroke: currentColor; stroke-width: 1.8; stroke-linejoin: round; stroke-linecap: round; fill: none; vertical-align: -.22em; margin-right: 6px; }
 .hall :is(.quiet, summary) { font-size: 14px; padding: 6px 12px; }
-.publicPreview { grid-column: 2; min-width: 0; }
 .publicPreview > .row { padding: 12px 16px; border-bottom: 1px solid var(--line); margin: 0; }
 .publicPreview h2 { font-size: 17px; }
 .publicPreview svg { color: var(--accent); width: 21px; height: 21px; }
@@ -31,7 +24,6 @@
 #chatter .noProfile { flex-basis: 100%; }
 
 #listing { min-width: 0; }
-#square:not([hidden]) + #listing { grid-column: 1; }
 #listing > .row { margin: 0; gap: 10px; }
 #heading { font-size: 21px; }
 #refresh { flex: none; }
@@ -40,10 +32,7 @@
   margin: 0; padding: 54px 20px; text-align: center; font-size: 14px;
   border: 1px dashed #ffffff29; border-radius: 14px; color: var(--muted); background: #ffffff03;
 }
-#items > p:only-child::before { content: ''; display: block; margin: 0 auto 18px; height: 96px; background: url('./board.svg') center / contain no-repeat; }
 @media (max-width: 840px) {
-  #guild > .hall:has(#square:not([hidden])) { display: flex; flex-direction: column; align-items: stretch; gap: 16px; width: calc(100% - 28px); margin-top: 14px; }
-  .publicPreview { order: 1; }
   .hallHead { padding: 20px; min-height: 132px; background-position: 81% center; box-shadow: inset 85px 0 95px -40px #222347; }
   .hallHead h2 { font-size: 26px; }
   #heading { font-size: 18px; }

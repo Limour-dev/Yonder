@@ -3,19 +3,16 @@ import {createMember} from './identity.js';
 import {GENESIS, LIBRARY, articlePath, choose, libraryURL, preferred} from './guild.js';
 import {ID_PATTERN, INVITE_ALPHABET, INVITE_PATTERN, MAX_G} from './api-generated.js';
 import {active, api, pending, bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
-import {list, listing, renderLobby} from './listings.js';
+import {list, listing, openHall, renderLobby} from './listings.js';
 import {restoreLibrary} from './library.js';
 import {keepLocation, view} from './account.js';
 import {stopChat} from './live-chat.js';
 import {enterHall, leaveHall} from './presence.js';
-import {bindNavigation} from './navigation.js';
-import {showProfile} from './chat.js';
 import {inspect} from './explore.js';
 import './market.js';
 
 for (const input of document.querySelectorAll('input[data-id]')) input.pattern = ID_PATTERN;
 for (const input of document.querySelectorAll('input[data-amount]')) input.max = MAX_G;
-bindNavigation({list, showProfile});
 bindErrors(() => view(null));
 
 function displayGuild(origin) {
@@ -46,7 +43,7 @@ if (login === 'library' || (login && new RegExp(`^${ID_PATTERN}$`).test(login)))
 window.addEventListener('popstate', () => {
   if (!member) return;
   if (active?.exclusive || pending) return keepLocation();
-  run(() => location.pathname === LIBRARY ? restoreLibrary() : list('issues'));
+  run(() => location.pathname === LIBRARY ? restoreLibrary() : openHall());
 });
 
 function inviteCode() {
@@ -143,7 +140,6 @@ async function enter(joined = false) {
   const online = $(joined ? 'joinOnline' : 'loginOnline').checked;
   if (joined) $('join').reset();
   const me = await loadLobby(inspect);
-  $('leasePolicy').textContent = `一人一名，免费租用 ${me.rules.lease_days} 天，最后 ${me.rules.renewal_days} 天可免费续约。离线和停机照常计时，到期未续即收回，改用成员 ID。`;
   $('guildId').textContent = me.guild_id;
   $('memberId').textContent = `成员 ${member} · 节点 ${me.node_id}`;
   $('login').reset();

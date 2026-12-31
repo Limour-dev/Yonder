@@ -6,11 +6,11 @@ import {api, full, localOrigin, mailEpoch, member, pending, proseInput, readingH
 import {pickMember, relatedPage} from './related.js';
 import {sheet} from './sheet.js';
 
-const labels = {message: '信与留言', draft: '手稿', article: '文献', issue: '告示', signature: '签署',
-  description: '说明', profile: '自述', delivery: '交付', poll: '投票', vote: '投票理由'};
+const labels = {message: '信与留言', draft: '手稿', article: '文献', signature: '签署',
+  description: '说明', profile: '自述', delivery: '交付'};
 const editions = {
   message: ['sender', 'message_id', 'sent_at'], draft: ['author_id', 'draft_id', 'written_at'],
-  article: ['author', 'article_id', 'published_at'], issue: ['author', 'issue_id', 'created_at'],
+  article: ['author', 'article_id', 'published_at'],
   signature: ['issuer', 'promise_id', 'issued_at', 'statement'],
   description: ['author_id', 'event_id', 'written_at'], profile: ['member_id', 'bio_id', 'bio_updated_at', 'bio'],
 };
@@ -67,7 +67,7 @@ export function offerOriginal(parent, kind, item) {
 async function uses(panel, event_id) {
   const page = await relatedPage(panel, 'uses', {event_id}, item => {
     const row = text('div', '', 'byline');
-    const kind = {message: 'M', article: 'D', issue: 'I', signature: 'V', delivery: 'V'}[item.kind];
+    const kind = {message: 'M', article: 'D', signature: 'V', delivery: 'V'}[item.kind];
     row.append(text('small', date(item.at)), text('span', labels[item.kind]),
       text('small', kind ? proseInput(`⟬${kind}${item.record_id}⟭`) : item.event_id));
     if (item.kind === 'description') {
@@ -199,13 +199,13 @@ function description(describe, object) {
     target: self ? '我的自述' : `唯一物 ${describe} · ⟬${object.mark}⟭`,
     previous: self && object?.bio ? {body: object.bio, author_id: member} : object?.description,
     effect: '以你的名义替换当前说明，全公会可读。不签承诺。本版被替换或撤下后，不再对全会公开。' + (self ?
-      '这次不附能力标签。' : '物件不转手。以后的持有人可以更换或撤下说明。')};
+      '' : '物件不转手。以后的持有人可以更换或撤下说明。')};
 }
 
 function signature(scope = {}) {
   const audience = scope.space_id ? `空间 ${scope.space_id} 现在和未来的成员` : '全公会现在和未来的成员';
   return {action: 'make-promise', data: scope, commit: scope.space_id ? '在空间签署承诺' : '公开签署承诺',
-    target: scope.issue_id ? `就事项 ${scope.issue_id} 作出承诺` : '独立承诺',
+    target: '独立承诺',
     effect: `以你的名义签署，${audience}可读。撤回仍保留签署记录。不付款，不设担保。`};
 }
 

@@ -1,6 +1,8 @@
 import {$, text, money, editable} from './ui.js';
-import {api, full, proseInput, socialButton, hold, readingHere, run, write} from './runtime.js';
-import {view, renderAccount} from './account.js';
+import {api, notice, proseInput, socialButton, hold, readingHere, run, write} from './runtime.js';
+import {view, renderAccount, refreshAccount} from './account.js';
+import {ID_PATTERN} from './api-generated.js';
+import {newPromise} from './reuse.js';
 import {doorway} from './explore.js';
 
 $('freedom').onclick = () => run(freedom);
@@ -15,7 +17,6 @@ async function freedom() {
     ? '公共发言、发表、邀请、新造物和开辟空间等暂停。你仍可私信、领取 UBI、履约、指控、声援或保存原文。声援可能降低消除成本或结束本轮。你也可以等待，不会自动扣款。'
     : '这里只显示你在本公会的情况。没有公开名单。';
   $('marketRefresh').onclick = () => run(freedom);
-  $('marketMore').hidden = true;
   const rows = $('marketRows');
   rows.replaceChildren();
   if (!info.restricted) return;
@@ -57,7 +58,7 @@ async function loadIncome(preferred) {
     return entry;
   });
 }
-$('income').onclick = $('refreshIncome').onclick = () => run(loadIncome);
+$('surroundings').onclick = $('income').onclick = $('refreshIncome').onclick = () => run(loadIncome);
 function moveFunds(action, data, message) {
   if (!confirm(message)) return;
   run(() => write(action, data, async receipt => {
@@ -74,6 +75,8 @@ $('claimIncome').onsubmit = event => {
 };
 
 function objectWrite(action, data, message) {
+  if (data.member_id !== undefined && !new RegExp(`^${ID_PATTERN}$`).test(data.member_id))
+    return notice('请填写完整成员 ID，不要使用昵称。');
   if (confirm(message)) run(() => write(action, data, async receipt => {
     await loadIncome(action === 'enter-space' ? data.space_id : undefined);
     if (action === 'take-reference') return `已取下 ${editable(receipt.reference)} · 收据 ${receipt.event_id}`;
@@ -124,6 +127,7 @@ async function loadObjects(preferred) {
     const via = object_id ? `凭物 ${object_id}` : '本人';
     const label = `${title || '无名空间'} · ${space_id}`;
     const line = text('p', `${label} · ${via}${acquire ? '（使用后取得个人资格）' : ''}`);
+    line.dataset.space = space_id;
     if (!inside.has(space_id)) {
       const enter = text('button', '进入');
       enter.onclick = () => objectWrite('enter-space', {space_id, object_id: object_id || undefined},
@@ -238,6 +242,7 @@ async function showObjects() {
       `离开 ${place}？将无法回看本次停留的讨论，再次进入仍需资格。`);
     exterior.append(leave);
     if (space.can_grant) grantControls(exterior, space_id);
+    exterior.append(socialButton('在这里签署承诺', () => newPromise({space_id}, refreshAccount)));
     box.append(exterior);
   }
   for (const held of space_id ? [true, false] : [true]) {
@@ -247,7 +252,21 @@ async function showObjects() {
       const {object_id, seal, mark, fixed, key_id, grant_count} = obj;
       const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
       const line = text('p', `${label}　标记 ⟬${mark}⟭`);
-      if (obj.space_id) line.append(text('small', `内部空间 ${obj.space_id}`));
+      if (obj.space_id) {
+        const inside = Array.from(select.options).find(option => option.value === obj.space_id);
+        line.append(text('small', `内部空间 ${inside?.text ?? obj.space_id}`));
+        if (inside && obj.space_id !== space_id) button('查看里面', () => {
+          select.value = obj.space_id;
+          run(showObjects);
+        });
+        if (!inside) button('查看进入资格', () => {
+          const passages = $('passages');
+          passages.parentElement.open = true;
+          const route = Array.from(passages.children).find(row => row.dataset.space === obj.space_id);
+          (route ?? passages).scrollIntoView({block: 'center'});
+          route?.querySelector('button')?.focus();
+        });
+      }
       if (obj.unlocks_id) line.append(text('small', `可解除 ${obj.unlocks_id} 的固定`));
       if (grant_count) line.append(text('small', `持有者可为 ${grant_count} 处空间邀请别人`));
       if (key_id) line.append(text('small', `${fixed ? '已固定，钥匙' : '附着钥匙'} ${key_id}`));
