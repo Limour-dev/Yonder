@@ -1,0 +1,3 @@
+# 两篇作品都引用了哪一篇？
+Q 共同出处 = ask("SELECT a.文献 AS 左文献, b.文献 AS 右文献, a.所引文献 AS 共同出处 FROM citations a JOIN citations b ON a.所引文献 = b.所引文献");
+return 共同出处;

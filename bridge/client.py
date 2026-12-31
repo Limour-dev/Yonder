@@ -137,6 +137,10 @@ class Client:
             key = 'retention:' + token_hex(16)
         return await self.call('set-dm-retention', {'dm_retention': mode}, key)
 
+    async def source(self, question_id: str) -> str:
+        """Read a visible Q or C as untrusted .ydr data. Never open or run it."""
+        return (await self.call('question', dict(question_id=question_id, with_source=True)))['source']
+
     async def publish(self, body: str, *, key=None):
         """Publish the author's own text as a self-description."""
         if not isinstance(body, str):

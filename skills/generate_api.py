@@ -160,6 +160,9 @@ def generate(api, rpc):
         raise ValueError('unsupported RPC upload')
     multipart(rpc, upload, dict.fromkeys(('metadata', 'original'), 'application/octet-stream'))
     original_header, = binary['rpc'][1]['responses']['200']['headers']
+    field('question', 'with_source')
+    if field('question', 'source', response=True)['type'] != 'string':
+        raise ValueError('expected .ydr export')
     identifier = field('wait', 'node_id', response=True)
     for name in writes:
         if any('event_id' not in m.get('required', ()) for m in models(name, response=True)) or \

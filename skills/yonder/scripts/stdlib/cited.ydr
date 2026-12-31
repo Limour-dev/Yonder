@@ -1,0 +1,5 @@
+# 已发表且被引用过的文献。
+Q 书架 = ask("SELECT 文献 FROM 发表");
+Q 出处 = ask("SELECT 所引文献 FROM citations");
+Q 对读(甲: Q, 乙: Q) = intersect(甲.文献, 乙.所引文献);
+return 对读(书架, 出处);

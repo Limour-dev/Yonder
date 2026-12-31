@@ -15,6 +15,7 @@ PATHS = {
     'read-chat': '/v1/read-chat',
     'mail-window': '/v1/mail-window',
     'wait': '/v1/wait',
+    'question': '/v1/question',
     'message': '/v1/message',
     'download-message': '/v1/message/original',
 }

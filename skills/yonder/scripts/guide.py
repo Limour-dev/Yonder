@@ -190,6 +190,7 @@ PLACES = {
         'methods': '用 list methods --for ⟬D8⟭ ⟬D9⟭ 按类型找书。指定文献、手稿或信后，用 --for 试填问法，见 references/methods.md。\n'
                    '用 --in ⟬S2⟭ 试用随信行动，不在原件旁报到，见 references/team.md。都不查答案、不实施行动。',
         'ask': '从标准输入读取 SELECT，用原文里的角色创作问法，或接着别人的问题 Q 改作。输出角色都能填写。SQL 和条件会交给公会。见 references/ask.md。',
+        'ydr': '从标准输入读取 .ydr：fmt 排版，check 公会 核对，import 公会 保存 Q 或 C；export 短码 导出源码。见 references/ydr.md。',
         'intersect': '找同一公会几道问题里都有的答案，留下一个 Q。整题按原角色名逐项核对，类型须一致。\n'
                      '也可各选一列，如 intersect ⟬Q8:作者⟭ ⟬Q9:读者⟭，结果叫「共同」。条件会交给公会。见 references/questions.md。',
         'union': '合并同一公会几道问题的答案，留下一个 Q。任一题找到就算，整行只列一次。原角色名和类型须一致。\n'

@@ -395,6 +395,8 @@ class Snapshot:
         return self.compile(action, data, key)
 
     def compile(self, action, data, key):
+        if len(self.program) >= 1024 or len(self.active) > 96:
+            raise Problem(*cq.LIMIT)
         try:
             graph = self.expand(cq.Query(self.origin, key), action, data)
         except RecursionError:
@@ -591,7 +593,22 @@ class Snapshot:
 
 def query(call):
     if call.action == 'question':
-        return load(call.db, call.data['question_id'], call.actor, dependencies=call.data.get('with_dependencies'))
+        export = call.data.get('with_source')
+        result = load(call.db, call.data['question_id'], call.actor,
+                      dependencies=export or call.data.get('with_dependencies'))
+        if export:
+            lines = []
+            for text in (*result['dependencies'], result['definition']):
+                kind = 'C' if text.startswith('["command",') else 'Q'
+                name = kind.lower() + format(identity(text), 'x')
+                lines.append(f'{kind} {name} = {text};')
+            source = '\n'.join([*lines, 'return ' + name + ';', ''])
+            if len(source.encode()) > 512 * 1024:
+                raise Problem(*cq.LIMIT)
+            result['source'] = source
+            if not call.data.get('with_dependencies'):
+                del result['dependencies']
+        return result
     try:
         if call.action == 'search':
             return shelf(call)

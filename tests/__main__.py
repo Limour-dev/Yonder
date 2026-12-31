@@ -87,6 +87,8 @@ def selection(root, origin, reverse):
         return {'tests.skills.yonder.test_cli.Restart': origin + ' (container)'}
     if root == 'skills/yonder/yonder':
         return {'tests.skills.habitat.test_resident.InstalledResident': origin}
+    if root.startswith(SCRIPTS + '/stdlib/') and root.endswith('.ydr'):
+        return {'tests.skills.yonder.test_business': origin + ' (resident source)'}
     if root == 'skills/generate_api.py':
         return {GENERATED: origin, 'tests.skills.yonder.test_dependencies': origin}
     if root not in LAUNCHERS and (root.endswith('.md') or root.startswith('docs/') or root == '.gitignore'):

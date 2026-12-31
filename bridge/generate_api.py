@@ -17,6 +17,7 @@ INPUTS = {
     'read-chat': {'room_id', 'message_ids'},
     'mail-window': set(),
     'wait': {'sources', 'timeout_seconds'},
+    'question': {'question_id', 'with_source'},
     'message': {'message_id'},
     'download-message': {'query', 'source'},
 }
@@ -76,6 +77,7 @@ def check_responses(spec, responses):
                 any({'source', 'size', 'owner'} <= v.get('properties', {}).keys() for v in variants)):
             raise ValueError(f'unsupported original for {name}')
 
+    require('question', responses['question'], 'source')
     require('challenge', responses['challenge'], 'challenge')
     require('me', responses['me'], 'member_id', 'guild_id', 'dm_retention')
     require('pending-mail', responses['pending-mail'], 'next_before')

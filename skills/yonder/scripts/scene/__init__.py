@@ -484,6 +484,8 @@ def form_text(result):
             else:
                 rows.append('写成的' + step['destination'] + '　' + quoted(step['written']))
         rows.append('尚未实施。' + step['effect'])
+        if step.get('relation'):
+            rows.append('在原件定义关系：' + '、'.join(f'{k}:{v}' for k, v in step['relation'].items()))
         for output in step.get('results', ()):
             label = output.get('output', output['name'])
             rows.append(f"可接着用　{label}:{output['kind']}（{output['name']}）")

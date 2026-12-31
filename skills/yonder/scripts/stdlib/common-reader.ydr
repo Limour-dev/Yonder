@@ -1,0 +1,3 @@
+# 哪篇后作同时引用了两边？
+Q 后作 = ask("SELECT a.所引文献 AS 左文献, b.所引文献 AS 右文献, a.文献 AS 后作 FROM citations a JOIN citations b ON a.文献 = b.文献");
+return 后作;

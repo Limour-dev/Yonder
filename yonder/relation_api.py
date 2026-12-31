@@ -94,6 +94,9 @@ class Registered(r.Receipt):
 
 class QuestionQuery(q.ReadOptions):
     question_id: q.Identifier
+    with_source: NotRequired[Annotated[q.Flag, Field(description=(
+        'Export editable .ydr source with the same authorized dependency closure. '
+        'Includes private conditions, never answers, credentials or consent.'))]]
     with_dependencies: NotRequired[Annotated[q.Flag, Field(description=(
         'Also return the exact definitions of all locally referenced Q and C, dependencies first, once per ID. '
         'No answers or authority. Foreign addresses remain unverified.'))]]
@@ -105,6 +108,7 @@ class Question(r.Read):
     roles: list[str]
     enclosed: NotRequired[bool]
     dependencies: NotRequired[list[str]]
+    source: NotRequired[str]
 
 
 class AnswersQuery(q.Page, Planning):

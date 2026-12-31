@@ -128,7 +128,7 @@ class Wording:
                 parts.append((prefix + token[0], ''))
                 continue
             name, colon, annotation = token[1:-1].partition(':')
-            if (not name.isidentifier() or name.startswith('取_')
+            if (not name.isidentifier() or name == '定义' or name.startswith('取_')
                     or name in ('确认', '复用', '写入', '原文', '正文', '声明')):
                 raise InvalidRequest(*INVALID_WORDING)
             kind, _ = roles.setdefault(name, (annotation if colon else 'text', 'mention'))
@@ -189,6 +189,8 @@ def validate(origin, cmd, values):
             if field == 'cost_g' and int(value) != 1:
                 raise InvalidRequest(*INVALID)
         else:
+            if kind == 'U' and value == 'self':
+                continue  # A late-bound actor, never the member who saved this original.
             items = value.split(',') if multiple(field) else [value]
             if len(set(items)) != len(items):
                 raise InvalidRequest(*INVALID)
@@ -227,6 +229,7 @@ class CommandForm(Original):
     sources: dict = field(default_factory=dict)  # A column to choose from, never a value or a grant.
     reuse: bool = False
     writing: str = ''
+    relation: tuple[tuple[str, str], ...] = ()
     wording: Wording | None = field(init=False, compare=False)
     definition: Command = field(init=False, compare=False)
 
@@ -234,6 +237,13 @@ class CommandForm(Original):
         values = dict(self.fixed)
         cmd, wording = signature(self.operation, self.reuse, self.writing)
         validate(self.origin, cmd, values)
+        if self.relation:
+            if (self.operation not in {'dm', 'send', 'send-space', 'chat', 'publish-article', 'revise'}
+                    or len({k for k, _ in self.relation if isinstance(k, str)}) != len(self.relation)
+                    or any(not isinstance(name, str) or not name.isidentifier() or kind not in (*'UDEVMQZ*', 'text', 'time', 'number')
+                           for name, kind in self.relation)):
+                raise InvalidRequest(*INVALID)
+            cmd = replace(cmd, advance=None)
         object.__setattr__(self, 'definition', cmd)
         object.__setattr__(self, 'wording', wording)
         object.__setattr__(self, 'fixed', MappingProxyType(values))
@@ -253,6 +263,8 @@ class CommandForm(Original):
         # The guild is already named by the command's origin, not a prose attachment.
         if self.operation == 'make-promise' and values.get('对象') == Address(*self.origin, 'G', self.origin[1]).frame():
             values['对象'] = '公会'
+        if self.relation:
+            values['定义'] = encode(self.relation).decode()
         if self.writing:
             values['写入'] = self.writing
         return values | {'复用': '原文'} if self.reuse else values
@@ -265,7 +277,11 @@ class CommandForm(Original):
         sources = {k[2:]: fixed.pop(k) for k in values if k.startswith('取_')}
         reuse = fixed.pop('复用', None) == '原文'
         writing = fixed.pop('写入', '')
-        return cls(origin, operation, fixed, sources, reuse, writing)
+        try:
+            roles = tuple((k, v) for k, v in json.loads(fixed.pop('定义', '[]')))
+        except (ValueError, TypeError, RecursionError):
+            raise InvalidRequest(*INVALID) from None
+        return cls(origin, operation, fixed, sources, reuse, writing, roles)
 
     def enclosed_questions(self):
         # A column is an explicit dependency. A Q buried in prose is not.
@@ -873,12 +889,16 @@ def describe_step(form):
         if name in form.fixed:
             value = form.local(name)
         role = dict(name=name, kind=kind, value=value)
+        if kind == 'U' and value == 'self':
+            role['actor'] = True
         if multiple(cmd.roles[name][1]):
             role['many'] = True
         if name in form.sources:
             role['choose_from'] = text_refs.local(form.sources[name])
         roles.append(role)
     result = dict(title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
+    if form.relation:
+        result['relation'] = dict(form.relation)
     if form.wording:
         result.update(writing=text_refs.local(form.writing), written=form.written(),
                       destination='声明' if form.wording.field == 'statement' else '正文')
@@ -950,6 +970,24 @@ def choices(reader, action, args):
     yield 200, dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=items)
 
 
+def command_original(origin, text):
+    """One decoder for the notebook, a letter and a .ydr exact literal."""
+    try:
+        tag, spec = json.loads(text)
+    except (TypeError, ValueError, RecursionError):
+        raise InvalidRequest(*INVALID) from None
+    if (tag != 'command' or not isinstance(spec, dict) or spec.keys() != {'type', 'values'}
+            or not isinstance(spec['type'], str) or not isinstance(spec['values'], dict)
+            or not all(isinstance(v, str) for v in spec['values'].values())):
+        raise InvalidRequest(*INVALID)
+    operation, values = spec['type'], spec['values']
+    form = Recipe.unpack(origin, values) if operation == 'arrange' else method(origin, operation, values)
+    # No ignored fields, hidden confirmation or unshown step.
+    if form.text() != text:
+        raise InvalidRequest(*INVALID)
+    return form
+
+
 class Reader(cli_questions.QuestionReader):
     """Local-only leaves share the regular projection and pagination lifecycle."""
     def command(self, address):
@@ -965,24 +1003,7 @@ class Reader(cli_questions.QuestionReader):
             text = item['definition']
         if question.identity(text) != key:
             raise InvalidRequest(*INVALID)
-        try:
-            tag, spec = json.loads(text)
-        except (TypeError, ValueError):
-            raise InvalidRequest(*INVALID) from None
-        if (tag != 'command' or not isinstance(spec, dict) or spec.keys() != {'type', 'values'}
-                or not isinstance(spec['type'], str) or not isinstance(spec['values'], dict)
-                or not all(isinstance(v, str) for v in spec['values'].values())):
-            raise InvalidRequest(*INVALID)
-        operation, values = spec['type'], spec['values']
-        if operation == 'arrange':
-            form = Recipe.unpack(self.origin, values)
-        else:
-            form = method(self.origin, operation, values)
-        # One canonical spelling. In particular, a letter cannot hide ignored
-        # fields, substitute a confirmation or smuggle in an unshown step.
-        if form.text() != text:
-            raise InvalidRequest(*INVALID)
-        return form
+        return command_original(self.origin, text)
 
     def pages(self, action, data):
         if action == 'common':

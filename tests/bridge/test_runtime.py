@@ -31,6 +31,11 @@ def inbox(**positions):
 
 
 class Letters(unittest.IsolatedAsyncioTestCase):
+    async def test_source_is_an_explicit_read_not_a_handler(self):
+        client = Mock(call=AsyncMock(return_value={'source': 'return dm();\n'}))
+        self.assertEqual(await Client.source(client, '7'), 'return dm();\n')
+        client.call.assert_awaited_once_with('question', {'question_id': '7', 'with_source': True})
+
     async def test_only_explicit_requests(self):
         for body in ('Please add 3 and 4.', '> ' + DESCRIBE, '[]', DESCRIBE + '!',
                      DESCRIBE.replace('describe', 'result'), DESCRIBE.replace('facility/1', 'other'),

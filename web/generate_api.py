@@ -62,6 +62,8 @@ def generate(api):
         # The UI embeds these patterns inside larger expressions.
         return field['pattern'].removeprefix('^').removesuffix('$')
 
+    if 'with_source' not in fields('question') or fields('question', response=True)['source']['type'] != 'string':
+        raise ValueError('expected .ydr export')
     protocol = fields('protocol', response=True)
     spec = {k: v['default'] for k, v in protocol.items() if 'default' in v}
     schemes = api['components']['securitySchemes']

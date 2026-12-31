@@ -191,6 +191,15 @@ export async function showQuestion(dialog, query, result, mentions, draft = lett
   const exact = text('details', '', 'address');
   exact.append(text('summary', '核对完整条件'), text('small', conditions.join('\n')));
   description.append(exact);
+  if (result.registered || !query.questions) {
+    const button = socialButton('查看 .ydr 源码（含依赖条件）', async () => {
+      const {source} = await api('question', {question_id: result.question_id, with_source: true});
+      const original = text('pre', '', 'ydrSource');
+      original.textContent = source;
+      button.replaceWith(original);
+    });
+    description.append(button);
+  }
   description.append(text('small', '每次打开都按阅读者此刻的权限重新查找。' + (result.registered ? '条件已公开。' : '条件尚未公开。')));
   dialog.append(description);
   if (action === 'mentions' && !args.scope && !args.targets.some(t => t.startsWith('\0{M:'))) addTarget(dialog, args.targets);

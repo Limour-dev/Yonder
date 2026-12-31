@@ -1,5 +1,5 @@
 """Two ways to authorize a member request. Neither is part of a C."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from types import MappingProxyType
 
@@ -10,7 +10,18 @@ from .cli_request import InvalidRequest
 ANSWER = re.compile(r'\{这次\.([^{}]+)\}')
 
 
-def prepare(form, pairs):
+def bind_actor(part, visit):
+    """Apply self to the current request only, never the remaining original."""
+    slots = {k for k, v in part.fixed.items() if v == 'self' and part.definition.roles[k][0] == 'U'}
+    if not slots:
+        return part
+    if visit is None or visit.current_origin() != part.origin:
+        raise WrongOrigin
+    actor = Address(*part.origin, 'U', int(visit.membership[1]['member_id'], 16))
+    return replace(part, fixed=part.fixed | dict.fromkeys(slots, actor.frame()))
+
+
+def prepare(form, pairs, visit=None):
     """A last-minute shared input belongs to the rest as well, unlike a confirmation."""
     first = form.forms[0] if isinstance(form, Steps) else form
     if first.wording and any(not p.startswith('确认=') for p in pairs):
@@ -21,10 +32,10 @@ def prepare(form, pairs):
             raise InvalidRequest(*INVALID)
         form = revise(form, fields, None)
         pairs = [p for p in pairs if p.startswith('确认=')]
-    return form, now(form, pairs)
+    return form, now(form, pairs, visit)
 
 
-def now(form, pairs):
+def now(form, pairs, visit=None):
     """Called only for a terminal !. Consume confirmation here, never as a role."""
     if isinstance(form, Steps) and form.first_end > 1:
         if pairs != ['确认=' + form.consent]:
@@ -33,7 +44,7 @@ def now(form, pairs):
         for part in form.forms[:form.first_end]:
             if part.vacant or part.sources:
                 raise InvalidRequest('incomplete_command', '请先填写或选定每一项，核对新 C 后再实施。')
-            step = _member_request(part)
+            step = _member_request(bind_actor(part, visit))
             del step['key']
             steps.append(step)
         return dict(action='together', key=None, steps=steps)
@@ -59,7 +70,7 @@ def now(form, pairs):
         raise InvalidRequest('incomplete_command', '尚未填写：' + '、'.join(sorted(missing)))
     if cmd.consent and not confirmed:
         raise InvalidRequest('confirmation_required', f"{cmd.effect} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
-    return _member_request(filled)
+    return _member_request(bind_actor(filled, visit))
 
 
 @dataclass(frozen=True)
@@ -122,6 +133,10 @@ def _member_request(form):
     # The reader may have renamed a role since filling this form. Keep the original wording.
     operation = form.operation
     request = dict(action=operation, key=None)
+    if form.relation:
+        request['roles'] = [dict(name=k, kind=v) for k, v in form.relation]
+    if any(v == 'self' and form.definition.roles[k][0] == 'U' for k, v in form.fixed.items()):
+        raise InvalidRequest(*INVALID)
     if form.wording:
         request[form.wording.field] = form.written()
     for name, value in form.fixed.items():

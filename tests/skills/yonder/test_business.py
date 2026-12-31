@@ -37,6 +37,51 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_source_is_an_original_not_a_decision(self):
+        from pathlib import Path
+        library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'
+        guild = self.guild_code
+        self.assertTrue({'common-source', 'common-reader', 'cited', 'review', 'handover', 'two-banks'}
+                        <= {file.stem for file in library.glob('*.ydr')})
+        for file in sorted(library.glob('*.ydr')):
+            with self.subTest(file=file.name):
+                source = file.read_bytes()
+                self.assertEqual(self.view('ydr', 'fmt', body=source), source.decode())
+                check = json.loads(self.view('ydr', 'check', guild, body=source))
+                self.assertFalse(check['saved'])
+                stored = json.loads(self.view('ydr', 'import', guild, body=source))
+                self.assertEqual(check['export'], stored['export'])
+                work = stored['export']
+                code = work.get('question_id') or work['command_id']
+                exported = self.view('ydr', 'export', code)
+                self.home = self.root / 'B'
+                copy = json.loads(self.view('ydr', 'import', guild, body=exported.encode()))
+                self.assertEqual(copy['export'], work)
+                self.view(code, '?')
+                if stored['kind'] == 'Q':
+                    self.view(code)
+                self.home = self.root / 'A'
+
+        source = 'C 写信 = dm(收件人=self, 正文="我的笔记"); return 写信;'.encode()
+        work = json.loads(self.view('ydr', 'import', guild, body=source))['export']
+        self.assertTrue(work['roles'][0]['actor'])
+        exported = self.view('ydr', 'export', work['command_id'])
+        self.home = self.root / 'B'
+        code = json.loads(self.view('ydr', 'import', guild, body=exported.encode()))['export']['command_id']
+        self.assertIn('memory_not_enabled', self.view(code, '!', failed=True))
+        self.view('create', 'memory-key', guild)
+        self.view(code, '!')
+        catalog = json.loads(self.view('ydr', 'catalog'))
+        self.assertIn('citations', catalog['relations'])
+        self.assertEqual(catalog['commands']['create-object']['results'], {'物品': 'O'})
+        relation = 'return define(publish-article(公会=guild, 标题="读过", 正文="读者读过一本书"), 读者="U", 书="D");'
+        form = json.loads(self.view('ydr', 'import', guild, body=relation.encode()))['export']
+        self.assertIn('读者:U', self.view(form['command_id'], '?'))
+        self.view(form['command_id'], '!', failed=True)
+        self.view(form['command_id'], '确认=公开', '!')
+        invalid = 'Q 坏 = ask("SELECT * FROM events"); return 坏;'.encode()
+        self.assertIn('stdin.ydr:1:', self.view('ydr', 'check', guild, body=invalid, failed=True))
+
     def test_a_passage_is_not_a_stay(self):
         guild = self.guild_code
         space = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild, '灯塔'))[0]
@@ -394,6 +439,13 @@ class Business(SkillCase):
         give = next(p['ref'] for p in inspect(bob)['paths'] if p['title'].startswith('交付唯一物'))
         books = [re.search(r'⟬O\d+⟭', self.view('create', 'object', self.guild_code))[0] for _ in range(2)]
         pair = inspect(give, '--together', give)['command_id']
+        # A source composition and an interactive edit must denote the same original.
+        exported = self.view('ydr', 'export', give)
+        prefix, _, tail = exported.rpartition('return ')
+        name = tail.strip().removesuffix(';')
+        program = prefix + f'return together({name}, {name});'
+        source_pair = json.loads(self.view('ydr', 'import', self.guild_code, body=program.encode()))
+        self.assertEqual(source_pair['export']['command_id'], pair)
         self.view(give, '--together', give, '!', failed=True)
         self.view(pair, '确认=交付物品+交付物品', '!', failed=True)
         draft = inspect(pair, '1.物品,2.物品=' + books[0])['command_id']

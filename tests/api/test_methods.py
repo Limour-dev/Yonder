@@ -47,6 +47,15 @@ class Methods(GuildTest):
         self.assertFalse(self.read(self.b, 'answers', question_id=key(self.query))['registered'])
         result = self.read(self.b, 'question', question_id=key(self.form), with_dependencies=True)
         self.assertEqual(result['dependencies'], [self.leaf, self.query])
+        query = dict(question_id=key(self.form), with_source=True)
+        self.reject('not_found', self.c, 'question', query, '')
+        packet = self.read(self.b, 'question', **query)
+        self.assertNotIn('dependencies', packet)
+        source = packet['source']
+        self.assertLess(source.index(self.leaf), source.index(self.query))
+        self.assertLess(source.index(self.query), source.index(self.form))
+        self.assertNotIn(self.extra, source)
+        self.assertTrue(source.endswith('return c' + format(int(key(self.form), 16), 'x') + ';\n'))
         with store.connect(self.path, readonly=True) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM enclosures').fetchone()[0], 4)
             self.assertFalse(db.execute('SELECT 1 FROM questions').fetchone())

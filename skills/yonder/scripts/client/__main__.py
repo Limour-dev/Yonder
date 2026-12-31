@@ -84,6 +84,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['join'].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
         commands.choices['lobby'].add_argument('guild_id')
     desk.commands(commands)
+    from . import cli_ydr
+    cli_ydr.register(commands)
     formats = ('me', 'object', 'wake', 'wait', 'dm', 'send', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
                'ask', 'intersect', 'union', 'show', 'name', 'pin', 'pins', 'methods', 'mark', 'read', 'search', 'mentions',
                'chat', 'unread', 'read-chat', 'mark-revision', 'people', 'profile', 'resolve-chat')
@@ -185,7 +187,7 @@ def prepare_expression(expr, data, visits):
     address, suffix = original.address, original.suffix
     origin = address.subject.origin
     if refs := expr.get('alongside'):
-        from .crossings import meet
+        from .meetings import meet
         originals = [original, *map(reading.Original.resolve, refs)]
         origin = next((o.address.subject.origin for o in originals if o.address.subject.origin), None)
         if not origin:
@@ -248,7 +250,7 @@ def prepare_expression(expr, data, visits):
             if form.address != address:
                 cli_forms.keep(reader.notes, form)
             return explore.command(form) if expr['mode'] == '?' else cli_forms.preview(form)
-        form, request = decisions.prepare(form, expr['pairs'])
+        form, request = decisions.prepare(form, expr['pairs'], visit)
         if isinstance(form, cli_forms.Steps) and form.first_end < len(form.forms):
             expr['continuation'] = form
         expr['action'] = request['action']
@@ -350,6 +352,9 @@ def execute(data, output, roll, first_reply):
         check_layout(paths.home, resident=False)
     port, url = data.pop('port', None), data.pop('url', None)
     visits = Visits(roll, paths, port, url)
+    if data['action'] == 'ydr':
+        from . import cli_ydr
+        return cli_ydr.edit(visits, data, sys.stdin.buffer, output)
     if data['action'] == 'methods':
         from . import methods
         return methods.browse(visits, output, data['work'], data['focus'], data['continue_page'], data['place'])
@@ -679,6 +684,9 @@ def command(scene, parser_class, resources, binding):
         data.setdefault('chat_limit', 2)
     streaming = action == 'relay' and data.get('stream')
     text = action in ('draft', 'message', 'sheet') and data.pop('text')
+    if action == 'ydr':
+        text = data['operation'] in ('fmt', 'export')
+        view = 'json'
     if text and structured:
         parser.error('choose --format json or --text')
     try:

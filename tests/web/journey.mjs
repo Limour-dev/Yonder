@@ -462,6 +462,8 @@ test('A private union carries both methods through the reader, not their old ans
   await click('#messages .objectRef');
   await check(`document.querySelector('.questionTerms')?.textContent.includes('任一题找到') && document.querySelectorAll('.questionTerms pre').length === 3`);
   await check(`document.querySelector('.answers').textContent.includes('${book.article_id}') && document.querySelectorAll('.answers .entry').length === 1`);
+  await click('.questionTerms > button');
+  await check(`document.querySelector('.questionTerms .ydrSource')?.textContent.includes('return q')`);
   await click('.publishQuestion');
   await check(`document.querySelectorAll('.questionTerms pre').length === 1 && document.querySelector('.roles + div .objectRef')`);
 });
