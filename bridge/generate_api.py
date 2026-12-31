@@ -34,13 +34,13 @@ def resolve(spec, schema):
     return schema
 
 
-def request_fields(spec, name, post, sent, optional=()):
+def request_fields(spec, name, post, sent):
     schema = resolve(spec, post['requestBody']['content']['application/json']['schema'])
     variants = [schema] if 'properties' in schema else schema['anyOf']
     for variant in variants:
         model = resolve(spec, variant)
         fields = model['properties']
-        if set(model.get('required', ())) <= sent and (sent | OPTIONAL.get(name, set()) | set(optional)) <= fields.keys():
+        if set(model.get('required', ())) <= sent and (sent | OPTIONAL.get(name, set())) <= fields.keys():
             return fields
     raise ValueError(f'unsupported request for {name}')
 
@@ -59,7 +59,7 @@ def response_fields(spec, name, post):
     return {k: field for k, field in models[0].items() if all(k in m for m in models)}
 
 
-def check_responses(spec, responses, publish):
+def check_responses(spec, responses):
     def require(name, fields, *names):
         missing = set(names) - fields.keys()
         if missing:
@@ -81,7 +81,7 @@ def check_responses(spec, responses, publish):
     require('pending-mail', responses['pending-mail'], 'next_before')
     require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'last_unread_id')
     require('unread', responses['unread'], 'next_after_id')
-    require('send', responses['send'], 'retention', 'expires_at')
+    require('send', responses['send'], 'retention', 'expires_at', 'unchanged', 'published')
     message = items('unread')
     require('unread', message, 'sender', 'message_id', 'retention', 'expires_at')
     original('unread', message, 'body')
@@ -92,8 +92,6 @@ def check_responses(spec, responses, publish):
     require('wait', resolve(spec, batch['position'])['properties'], 'after')
     require('mail-window', responses['mail-window'], 'mail_epoch')
     require('wait', resolve(spec, batch['items']['items'])['properties'], 'kind', 'room_id', 'message_id')
-    require('send', responses['send'], 'unchanged', 'published')
-    require('response', resolve(spec, publish['response'])['properties'], 'first_response', 'accepts_follow_up', 'discussion')
 
 
 def generate(spec):
@@ -119,6 +117,7 @@ def generate(spec):
         fields[name] = request_fields(spec, name, post, INPUTS[name])
         if name == 'send':
             request_fields(spec, name, post, {'mail_epoch', 'member_id', 'body'})
+            request_fields(spec, name, post, {'body', 'describe'})
         responses[name] = response_fields(spec, name, post)
     error = resolve(spec, routes['send'][1]['responses']['400']['content']['application/json']['schema'])
     if not {'outcome', 'recovery'} <= set(error['required']):
@@ -131,8 +130,7 @@ def generate(spec):
             if ('event_id' not in model.get('required', ()) or
                     model['properties']['event_id'].get('pattern') != identifier):
                 raise ValueError(f'expected a required event_id on {name}')
-    publish = request_fields(spec, 'send', routes['send'][1], {'body', 'describe'}, {'skills', 'share_record', 'response'})
-    check_responses(spec, responses, publish)
+    check_responses(spec, responses)
     sources = fields['wait']['sources']['items']['discriminator']['mapping']
     dm = resolve(spec, {'$ref': sources['dms']})
     sent = {'kind', 'after'}

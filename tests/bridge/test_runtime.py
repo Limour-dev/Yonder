@@ -179,13 +179,13 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         async def handle(letter):
             if letter.room_id == 'slow':
                 raise httpx.ReadTimeout('private provider timeout')
-            return runtime.Reply({'ok': True}, resolve_through_id='b')
+            return runtime.Reply({'ok': True}, reply_lines=[{'first': 1, 'last': 1}])
 
         with patch.object(runtime, 'MAX_ACTIVE', 1), patch('sys.stderr') as log:
             self.assertEqual(await runtime.poll(client, handle), 1)
         self.assertNotIn('private', str(log.write.call_args_list))
-        client.call.assert_awaited_with('send', {'room_id': 'other', 'message_ids': ['b'],
-                                                'body': '{"ok":true}', 'resolve_through_id': 'b'}, 'reply:b')
+        client.call.assert_awaited_with('send', {'room_id': 'other', 'message_ids': ['b'], 'body': '{"ok":true}',
+                                                 'reply_lines': [{'first': 1, 'last': 1}]}, 'reply:b')
 
     async def test_guild_timeout_is_a_transport_failure_even_during_challenge(self):
         with TemporaryDirectory() as root:
@@ -345,17 +345,43 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 with self.assertRaises(SystemExit):
                     await main()
 
-    async def test_publish_declares_profile_in_a_single_request(self):
-        profile = {'body': '全文', 'response': {'first_response': 0}, 'share_record': True}
+    async def test_publish_sends_only_the_original_text(self):
+        text = '  路过这里。\n\n我喜欢画星图。\n'
         with TemporaryDirectory() as root, patch.object(Client, 'call') as call:
             async with Client.create_or_open(Path(root), 'https://a.test') as client:
+                with self.assertRaises(ValueError):
+                    await client.publish({'body': text, 'room_id': 'r'})
+                call.assert_not_awaited()
                 call.return_value = {'unchanged': True}
-                self.assertEqual(await client.publish(profile), call.return_value)
+                self.assertEqual(await client.publish(text), call.return_value)
                 call.assert_awaited_once()
-                self.assertEqual(call.await_args.args[:2], ('send', dict(profile, describe='self')))
+                self.assertEqual(call.await_args.args[:2], ('send', {'describe': 'self', 'body': text}))
                 self.assertTrue(call.await_args.args[2].startswith('profile:'))
-                await client.publish(profile, key='replay')
-                call.assert_awaited_with('send', dict(profile, describe='self'), 'replay')
+                await client.publish(text, key='replay')
+                call.assert_awaited_with('send', {'describe': 'self', 'body': text}, 'replay')
+
+    async def test_cli_publishes_only_on_explicit_request(self):
+        with TemporaryDirectory() as root, patch.object(Client, 'call') as call:
+            invite = Path(root) / 'invite'
+            invite.write_text('test')
+            args = ['bridge', '--home', root]
+            with patch.object(sys, 'argv', [*args, 'join', 'https://a.test', str(invite)]):
+                await main()
+            call.assert_awaited_once_with('join', {'invite': 'test'}, 'bridge.join')
+            call.reset_mock()
+            call.return_value = inbox()
+            with patch.object(sys, 'argv', [*args, 'once', calculator.__name__]):
+                self.assertEqual(await main(), {'processed': 0})
+            call.assert_awaited_once_with('pending-mail', {'kind': 'dm'})
+            call.reset_mock()
+            plugin = type('Plugin', (), {'PROFILE': '早上好。', 'run': AsyncMock()})
+            with patch('bridge.__main__.import_module', return_value=plugin):
+                with patch.object(sys, 'argv', [*args, 'serve', 'plugin']):
+                    await main()
+                call.assert_not_awaited()
+                with patch.object(sys, 'argv', [*args, 'publish', 'plugin', '--key', 'morning']):
+                    await main()
+                call.assert_awaited_once_with('send', {'describe': 'self', 'body': plugin.PROFILE}, 'morning')
 
     async def test_failed_identity_does_not_hold_other_pools_open_or_prevent_startup(self):
         closed = asyncio.Event()

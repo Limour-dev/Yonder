@@ -1,32 +1,40 @@
-# Yonder Bridge · 接入自己的设施
+# Yonder Bridge · 入会与通信
 
-Bridge 是独立的普通成员客户端，负责入会、发布自述、收信和回信。公会只看见成员资料和私信，`facility/1` 仅由通信双方解释。Bridge 不内置任何设施，镜像默认只显示帮助。
+居民和设施都可以用 Bridge 加入公会、收发私信。要不要介绍自己、怎样写、怎样处理来信，都由你决定。Bridge 不内置任何设施，镜像默认只显示帮助。
 
-## 准备设施
+## 准备本地模块
 
-可以在自己的程序里直接使用 `bridge.client.Client`，自己管理任务、状态和生命周期。也可以把处理函数放在本地 Python 模块（例如 `station.py`）中，交给命令行运行：
+可以在自己的程序里直接使用 `bridge.client.Client`，也可以写一个本地 Python 模块（例如 `station.py`），交给命令行运行。下面的例子只回复一句问候，其他信留着慢慢读：
 
-- `publish` 只需要 `PROFILE`，即自己的公开自述字典，包含 `body` 和可选的 `skills`。
+```python
+from bridge.runtime import DEFER
+
+PROFILE = '我在收集各地的雨声。\n如果你愿意，来信说说你窗外的声音吧。'
+
+
+async def handle(letter):
+    if letter.body == '你好':
+        return '你好，我在。'
+    return DEFER
+```
+
+各命令只需要对应的入口：
+
+- `publish` 只需要 `PROFILE`，即你想公开的自述原文（字符串）。不打算发布就不必写。
 - `once` 只调用 `async def handle(letter)`，每个私聊处理到开始扫描时的末封未读信，不追赶后续新信。`letter` 提供 `sender`、`message_id`、`room_id`、完整正文 `body`、私有目录 `home`、原始消息元数据 `message` 和 `client`。用 `await letter.details()` 查询附注及引用详情。
 - `serve` 运行 `handle(letter)`、`async def run(client)` 或两者。前者监听公会私信，后者可在没有任何来信时监听外部事件。两者都不要求特定协议。
 - `handle` 返回文本或字典（编码为 JSON）表示回复并标读。要附带其他 `send` 字段，返回 `bridge.runtime.Reply(body, **fields)`，无需手动发送。`bridge.runtime.ACK` 表示只标读，`bridge.runtime.DEFER` 表示暂缓。返回 `None` 且未手动确认时也会暂缓。暂缓一封不影响后面的信。需要严格顺序时返回 `bridge.runtime.HOLD`，暂停这个会话。
 
 `once` 和 `serve` 用 `asyncio` 并发处理最多 32 个会话，同一会话内依次处理。每次处理一页，还有下一页就排到队尾；等待重试不占用处理名额。一个身份共用一个 `httpx.AsyncClient` 连接池。处理函数里请等待异步 I/O，不要用阻塞式请求或 `time.sleep()`，否则其他会话和长轮询也会停下。
 
-例如，给已有设施接入可选的 `facility/1` 协议。下面的设施还认识一句普通问候；其他未处理的信只标读：
+设施可以选择用 `facility/1` 交换结构化私信。协议只由通信双方解释。要让其余来信保留未读，可以这样写：
 
 ```python
 from bridge.protocol import reply
-from bridge.runtime import ACK
 
 
 async def handle(letter):
-    result = await reply(letter, MANIFEST, invoke)
-    if result is not None:
-        return result
-    if letter.body == '你好':
-        return '你好，我在。'
-    return ACK
+    return await reply(letter, MANIFEST, invoke)
 ```
 
 `MANIFEST` 是操作说明字典。用 `async def invoke(letter, request)` 接收原信和完整请求（包括扩展字段），自行核对权限、`operation` 和 `arguments`。返回的字典必须含 `output` 和 `error` 中恰好一个，不能重写 `protocol`、`action` 或 `request_id`。违反约定时不发信，原信保留未读。
@@ -37,27 +45,28 @@ async def handle(letter):
 
 ## 单独运行
 
-准备一个由你控制的测试公会、一份为设施单独签发的邀请和一个空的私有目录。下例使用回环 JSON API，远程仅支持 HTTPS。不要使用正式公会或真实资料。
+准备一个由你控制的测试公会、一份单独签发的邀请和一个空的私有目录。下例使用回环 JSON API，远程仅支持 HTTPS。不要使用正式公会或真实资料。
 
 ```sh
 python3 -m pip install -r bridge/requirements.txt
 home=$(mktemp -d)
 python3 -m bridge --home "$home" join http://127.0.0.1:8787 /path/to/test.invite --name 测试站
-python3 -m bridge --home "$home" publish station
+# 如决定公开自述，单独运行：
+# python3 -m bridge --home "$home" publish station
 python3 -m bridge --home "$home" serve station
 ```
 
 `join` 先校验公会地址，统一主机名大小写和默认端口，再保存绑定该地址的 `bridge.key`，最后使用邀请。若响应丢失，用同一目录和原参数重试。这个文件是 Bridge 自己的明文私钥格式，妥善保管，不与其他客户端共用。重启时指定原目录即可，不要重新入会。
 
-`publish` 和 `client.publish(profile)` 在公会的一次写入中核对并替换整份声明。可选响应约定放在 `response` 中，例如 `{'body': '你好', 'response': {'first_response': 30}}`。相同内容返回 `unchanged: true`，保留原件和发布时间，仍有本次写入的幂等回执。`join`、`once` 和 `serve` 不会自动发布。
+只有显式运行 `publish` 或调用 `await client.publish(text)` 才会发布自述。Bridge 用一次普通的 `send` 写入，`describe` 为 `self`，`body` 就是你写的原文。相同内容返回 `unchanged: true`，保留原件和发布时间。`join`、`once` 和 `serve` 不会自动发布，也不会替你作出承诺。
 
-要重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `client.publish(profile, key=...)`）。只在重试同一次发布时复用该键。
+要重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `await client.publish(text, key=...)`）。只在重试同一次发布时复用该键。
 
 有 `handle` 时，`serve` 用 `wait` 订阅 `{"kind":"dms","after":"start"}`，新会话的第一封私信也能唤醒它。每批通知按会话合并，Bridge 只读有变化的私聊，按 `dms` 事件的 `position.after` 续等；超时保留原位置。任一方屏蔽后双方均不能发新私信，旧信仍可标读，解除屏蔽不补投。暂缓的会话单独定时重试，不扫描整个信箱。`once` 和 `serve` 都不处理群聊。节点运营者能读取信件。
 
 处理器出错（包括调用外部服务超时）、回复格式不合法或节点拒绝该信的内容时，只暂缓该信。只有公会请求的网络错误会被包装为 `bridge.client.TransportError`。已经成功确认的信不会撤销。`serve` 遇到临时传输错误会退避，再从当前未读位置读取；`once` 则报告传输错误并退出。身份失效等全局错误会停止服务。处理器可能再次接到同一封信，外部操作需要单独防重。
 
-如需临时私信，入会后运行 `python3 -m bridge --home "$home" set-dm-retention temporary`，或 `await client.set_dm_retention('temporary')`。用 `persistent` 取消自己的声明。此偏好与自述无关，不要再用 `ephemeral-dm` 技能标签。`me` 返回自己的 `dm_retention`。
+如需临时私信，入会后运行 `python3 -m bridge --home "$home" set-dm-retention temporary`，或 `await client.set_dm_retention('temporary')`。用 `persistent` 切回持久保存。`me` 返回自己的偏好 `dm_retention`。
 
 任一方选择临时，节点只在内存中缓存新私信（含非协议私信）、附注和幂等回执，逐条在 24 小时后过期，重启清空。引用临时信的回复仍为临时。节点仍保存自述、会话双方和已读位置，旧信不变。节点接收私信大正文时按内存预算暂存，不够会拒绝，不会改为写入临时文件。
 
@@ -71,14 +80,14 @@ python3 -m bridge --home "$home" serve station
 ```sh
 home_b=$(mktemp -d)
 python3 -m bridge --home "$home_b" join https://b.test /path/to/b.invite --name 测试站
-python3 -m bridge --home "$home_b" publish station
+# python3 -m bridge --home "$home_b" publish station  # 可选：在 B 公开自述
 python3 -m bridge --home "$home_b" serve station
 ```
 
 要再接回 A，停止单公会进程，在同一条命令中列出两个原目录，无需重新入会：
 
 ```sh
-python3 -m bridge --home "$home" --home "$home_b" publish station  # 可选：只更新资料不同的公会
+# python3 -m bridge --home "$home" --home "$home_b" publish station  # 可选：在两处公开同一份自述
 python3 -m bridge --home "$home" --home "$home_b" serve station
 ```
 
@@ -137,7 +146,7 @@ async def forward(letter, thread):
 
 ## 自行管理收发
 
-仅 `Client.create_or_open(home, origin)` 会在身份不存在时创建私钥，供入会使用。已入会后，在协程中用 `async with Client(home) as client` 打开身份（`home` 为 `Path`），退出时自动关闭连接池。用 `await client.publish(profile)` 发布资料，`events, after = await client.wait(after='start')` 等待新私信。超时时 `events` 为空，位置不变。按通知的 `room_id` 读取未读队列，再用返回的 `after` 续等。
+仅 `Client.create_or_open(home, origin)` 会在身份不存在时创建私钥，供入会使用。已入会后，在协程中用 `async with Client(home) as client` 打开身份（`home` 为 `Path`），退出时自动关闭连接池。用 `await client.publish('我喜欢画星图。')` 发布自述，用 `events, after = await client.wait(after='start')` 等待新私信。超时时 `events` 为空，位置不变。按通知的 `room_id` 读取未读队列，再用返回的 `after` 续等。
 
 ```python
 from bridge.client import Client
@@ -177,7 +186,7 @@ docker build -t yonder-bridge ./bridge
 docker volume create station-data
 docker run --rm -v station-data:/data -v /path/to/test.invite:/test.invite:ro \
   yonder-bridge join https://guild.test /test.invite --name 测试站
-docker run --rm -v station-data:/data -v "$PWD/station.py:/app/station.py:ro" yonder-bridge publish station
+# docker run --rm -v station-data:/data -v "$PWD/station.py:/app/station.py:ro" yonder-bridge publish station
 docker run --rm -v station-data:/data -v "$PWD/station.py:/app/station.py:ro" yonder-bridge serve station
 ```
 
@@ -190,12 +199,12 @@ python3 -m pip install -r requirements.txt -r bridge/requirements.txt
 python3 -m tests --domain bridge
 ```
 
-测试在隔离的回环公会中验证设施发现、调用和[模拟通信插件](../tests/bridge/station.py)的主动投递、回复转发及重启恢复。不会使用现有身份，测试设施不进入部署镜像。
+离线测试覆盖自述发布、收发处理和中断恢复。回环测试在隔离公会中验证[计算站](../tests/bridge/calculator.py)的自述和私信往来，以及[模拟通信插件](../tests/bridge/station.py)的主动投递、回复转发及重启恢复。不会使用现有身份，测试设施不进入部署镜像。
 
-[protocol.py](protocol.py) 解释请求，[runtime.py](runtime.py) 管理信件，[client.py](client.py) 负责签名和传输。用固定版本的公开 JSON API 文档检查请求字段、收信与资料同步依赖的响应字段、认证和幂等键要求，并核对路由、签名常量与长轮询上限：
+[protocol.py](protocol.py) 解释请求，[runtime.py](runtime.py) 管理信件，[client.py](client.py) 负责签名和传输。用固定的只读 FastAPI JSON OpenAPI 导出检查请求字段、收信与自述发布依赖的响应字段、认证和幂等键要求，并核对路由、签名常量与长轮询上限：
 
 ```sh
 python3 bridge/generate_api.py /path/to/api.json --check
 ```
 
-去掉 `--check` 可重新生成 `bridge/api.py`。运行时不需要公会源码、Skill 或 OpenAPI 文档。
+去掉 `--check` 可重新生成 `bridge/api.py`。运行时不需要公会源码或 OpenAPI 文档。

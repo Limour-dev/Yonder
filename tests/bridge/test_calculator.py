@@ -22,14 +22,14 @@ class Calculator(ClientCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
-    def test_no_default_facility(self):
+    def test_module_must_be_chosen_explicitly(self):
         for command in ('publish', 'once', 'serve'):
             result = subprocess.run([sys.executable, '-m', 'bridge', '--home', self.root / 'station', command],
                                     capture_output=True, timeout=20)
             self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn(b'facility', result.stderr)
+            self.assertIn(b'module', result.stderr)
 
-    def test_return_to_first_guild_without_republishing(self):
+    def test_return_to_first_guild_with_the_same_identity_and_description(self):
         other = ClientCase()
         self.addCleanup(other.doCleanups)
         other.setUp()
@@ -59,7 +59,7 @@ class Calculator(ClientCase):
         self.assertEqual(self.bridge(*both, 'once', module), {o: {'processed': 1} for o in origins})
         self.assertEqual(self.bridge(*both, 'once', module), {o: {'processed': 0} for o in origins})
 
-    def test_discover_describe_invoke(self):
+    def test_publish_and_exchange_private_letters(self):
         self.cli('A', 'join', 'A', self.guild / 'root.invite')
         self.cli('A', 'claim-ubi', '--amount', '1000')
         invite = self.root / 'test.invite'
@@ -77,17 +77,16 @@ class Calculator(ClientCase):
 
     async def check_exchange(self, client, member):
         self.bridge('set-dm-retention', 'temporary')
-        self.bridge('publish', calculator.__name__)
-        alternate = {'body': 'alternate', 'skills': ['alternate']}
+        alternate = '我在读一本关于月亮的书。'
         published = await client.publish(alternate, key='alternate')
         self.assertEqual(await client.publish(alternate, key='alternate'), published)
-        self.assertFalse(self.cli('A', 'people', '--skill', 'calculator')['items'])
-        self.bridge('publish', calculator.__name__)
-        station, = self.cli('A', 'people', '--skill', 'calculator')['items']
+        station = self.bridge('publish', calculator.__name__)
         self.assertEqual(station['member_id'], member)
+        self.assertFalse(station['unchanged'])
+        self.assertTrue((await client.publish(calculator.PROFILE))['unchanged'])
         self.assertEqual((await client.call('me', {}))['dm_retention'], 'temporary')
         self.cli('A', 'dm', member, body=b'hello')
-        describe = self.cli('A', 'dm', member, body=DESCRIBE.encode())
+        self.cli('A', 'dm', member, body=DESCRIBE.encode())
         invoke = self.cli('A', 'dm', member, body=json.dumps(ADD).encode())
         (event,), after = await client.wait(timeout=0)
         self.assertEqual(event['message_id'], invoke['message_id'])

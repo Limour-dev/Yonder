@@ -1,1 +1,1 @@
-"""An independent Yonder member that answers structured letters."""
+"""An independent Yonder client for residents and facilities."""
