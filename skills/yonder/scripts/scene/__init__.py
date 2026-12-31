@@ -473,20 +473,29 @@ def record_lines(record, indent='  '):
 def form_text(result):
     title = result.get('title', '')
     rows = [result.get('command_id', result.get('subject', '')) + '　' + inline(title)]
+    if 'steps' in result and result['roles']:
+        rows.append('整体角色　' + '　'.join(r['name'] + ':' + r['kind'] for r in result['roles']))
     for i, step in enumerate(result.get('steps', [result] if 'command_id' in result else []), 1):
+        if group := step.get('group'):
+            rows.append('一起办　' + group + ' 步，全部生效或全部不办')
         if 'steps' in result:
-            rows.append(f"第 {i} 步　{inline(step['title'])}")
+            rows.append(f"第 {i} 步　{inline(step['title'])}" + ('（一起办）' if step.get('joint') else ''))
         for role in step['roles']:
             value = inline(role['value']) if role['value'] is not None else '____'
-            if role['name'] == step.get('into'):
-                value = '← 上一步的结果'
+            name = role['name']
+            target = role.get('input', name)
+            if source := role.get('from_result'):
+                value = '← 回执 ' + source
             elif column := role.get('choose_from'):
-                target = f"{i}." if 'steps' in result else ''
-                value = f"← 从 {column} 选一件　--pick {target}{role['name']}=短码"
-            rows.append(f"  {role['name']}:{role['kind']}　{value}")
+                value = f"← 从 {column} 选一件　--pick {target}=短码"
+            if target not in (name, f'{i}.{name}'):
+                name += f'（{target}）'
+            many = '（可用逗号分隔）' if role.get('many') else ''
+            rows.append(f"  {name}:{role['kind']}{many}　{value}")
         rows.append('尚未实施。' + step['effect'])
-        if step.get('produces'):
-            rows.append('可接着用　' + step['produces'])
+        for output in step.get('results', ()):
+            label = output.get('output', output['name'])
+            rows.append(f"可接着用　{label}:{output['kind']}（{output['name']}）")
         if step.get('consent'):
             rows.append('仅在实施当次填写 确认=' + step['consent'])
     if result.get('expression'):

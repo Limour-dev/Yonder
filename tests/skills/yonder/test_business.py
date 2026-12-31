@@ -112,6 +112,144 @@ class Business(SkillCase):
         self.assertNotIn(seal, self.view('list', 'objects', guild))
         self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
 
+    def test_a_strangers_return_address_becomes_a_way_to_pass_seeds(self):
+        def inspect(ref, *args, mode='?'):
+            return json.loads(self.view(ref, *args, '--format', 'json', mode))
+
+        def make(*args):
+            return inspect(*args)['command_id']
+
+        def path(ref, title):
+            return next(p['ref'] for p in inspect(ref)['paths'] if p['title'].startswith(title))
+
+        def send(person, method):
+            return json.loads(self.view('send', person, '--format', 'json', body=method.encode()))['message']
+
+        guild = self.guild_code
+        alice = self.cli('A', '--brief', 'me')['member_id']
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        self.cli('A', 'invite', self.root / 'third')
+        self.cli('C', 'join', 'Clover', self.root / 'third')
+        clover = self.cli('C', '--brief', 'me')['member_id']
+        before = self.cli('C', 'objects')['items']
+        old = make(path(alice, '交付唯一物'), '--role', '原出借人=接收人')
+        first = send(bob, old)
+        self.home = self.root / 'B'
+        self.assertIn(old, self.view('list', 'methods', first))
+        self.assertIn('原出借人', self.view(old, '?'))
+        give = make(old, '原出借人=', '--role', '书=物品', '--role', '下一位读者=原出借人')
+        note = make(make(path(alice, '寄信'), '收件人='), '正文=请把春天传下去')
+        share = make(give, '--then', note, '--role', '下一位读者=下一位读者,2.收件人')
+        self.assertEqual([r['name'] for r in inspect(share)['roles']], ['书', '下一位读者'])
+        trial = make(share, '下一位读者=' + alice)
+        self.assertEqual(make(trial, '下一位读者='), share)
+        self.view(share, '--role', '确认=书', '?', failed=True)
+        self.view(share, '--role', '人=书,下一位读者', '?', failed=True)
+        self.view(share, '2.收件人=' + clover, '?', failed=True)
+        second = send(clover, share)
+        self.home = self.root / 'C'
+        self.assertIn(share, self.view(second))
+        self.assertIn('下一位读者', self.view(share))
+        seeds = make(share, '--role', '种子=书', '--role', '园丁=下一位读者')
+        mint = path(guild, '创造唯一物')
+        plan = make(mint, '--then', seeds, '--into', '种子')
+        self.assertEqual(make(plan, '--step', '2:3'), seeds)
+        self.assertEqual(self.cli('C', 'objects')['items'], before)
+        self.cli('C', 'claim-ubi', '--amount', '10')
+        made = inspect(plan, '确认=创造', mode='!')
+        offer, seed = made['next_command'], made['object_id']
+        self.assertIn(seed, self.view(offer))
+        self.view(offer, '园丁=' + bob, '!', failed=True)
+        self.assertIn(seed, self.view('list', 'objects', guild))
+        receipt = inspect(offer, '园丁=' + bob, '确认=交付物品', mode='!')
+        last = receipt['next_command']
+        self.assertIn(bob, self.view(last))
+        self.home = self.root / 'B'
+        self.assertIn(seed, self.view('list', 'objects', guild))
+        self.assertNotIn('请把春天传下去', self.view('list', 'mail', guild, '--unread'))
+        self.home = self.root / 'C'
+        sent = inspect(last, mode='!')
+        self.home = self.root / 'B'
+        self.assertIn('请把春天传下去', self.view(sent['message']))
+
+    def test_choose_one_visible_row_then_cite_or_reuse_the_work(self):
+        def read(*args, end=(), body=b''):
+            return json.loads(self.view(*args, '--format', 'json', *end, body=body))
+
+        def make(*args):
+            return read(*args, end=('?',))['command_id']
+
+        guild = self.guild_code
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        alice = self.cli('A', '--brief', 'me')['member_id']
+        letter = next(p['ref'] for p in read(bob, end=('?',))['paths'] if p['title'].startswith('寄信'))
+        blank = make(letter, '收件人=')
+        self.home = self.root / 'B'
+        other = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '初春', body=b'Ice'))[0]
+        self.home = self.root / 'A'
+        mine = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '暮春', body=b'Snow'))[0]
+        papers, authors = read('list', 'articles', guild, '--keyword', '春')['answer_roles']
+        pair = make(blank, '--then', blank, '--role', '作者=收件人,2.收件人')
+        addressed = make(authors, '--then', pair, '--into', '作者')
+        choices = make(papers, '--then', addressed, '--into', '正文')
+        self.view(choices, '--pick', '作者=' + bob, '正文=' + mine, failed=True)
+        chosen = read(choices, '--pick', '作者=' + bob, '正文=' + other)
+        self.assertEqual(self.view(chosen['command_id']).count(bob), 2)
+        self.assertNotIn(authors, self.view(chosen['command_id']))
+        self.assertIn(other, self.view(chosen['command_id']))
+        self.assertNotIn(alice, self.view(chosen['command_id']))
+
+        original = make(letter, '--original')
+        self.view(original, '原文=' + mine, '!', failed=True)
+        self.view(original, '原文=' + other, '确认=复用原文', '!', failed=True)
+        copied = read(original, '原文=' + mine, '确认=复用原文', end=('!',))['message']
+        cited = read(letter, '正文=' + mine, end=('!',))['message']
+        self.home = self.root / 'B'
+        self.assertIn('Snow', self.view(copied))
+        self.assertNotIn('Snow', self.view(cited))
+        self.assertIn(mine, self.view(cited))
+
+    def test_failure_to_keep_the_tail_is_not_a_failed_creation(self):
+        def path(ref, title):
+            page = json.loads(self.view(ref, '--format', 'json', '?'))
+            return next(p['ref'] for p in page['paths'] if p['title'].startswith(title))
+
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        mint = path(self.guild_code, '创造唯一物')
+        plan = json.loads(self.view(mint, '--then', path(bob, '交付唯一物'), '--into', '物品', '--format', 'json'))
+        with patch('skills.yonder.scripts.client.cli_forms.keep', side_effect=OSError):
+            made = json.loads(self.view(plan['command_id'], '确认=创造', '--format', 'json', '!'))
+        self.assertIn('不要重做', made['continuation_error'])
+        self.assertIn(made['object_id'], self.view('list', 'objects', self.guild_code))
+
+    def test_a_book_and_its_interior_are_different_results(self):
+        def inspect(ref, *args, mode='?'):
+            return json.loads(self.view(ref, *args, '--format', 'json', mode))
+
+        def path(ref, title):
+            return next(p['ref'] for p in inspect(ref)['paths'] if p['title'].startswith(title))
+
+        guild = self.guild_code
+        mint = path(guild, '创造唯一物')
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        give = path(bob, '交付唯一物')
+        sample = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
+        room = inspect(path(sample, '开辟内部空间'), '物品=')['command_id']
+        pair = inspect(mint, '--then', room, '--into', '物品', '--result', '新书=1.物品')['command_id']
+        opened = inspect(pair, '2.名称=湖边', '--then', give, '--from', '新书', '--into', '物品')['command_id']
+        plan = inspect(opened, '--then', path(bob, '赋予进入资格'), '--from', '2.空间', '--into', '空间')['command_id']
+        plan = inspect(plan, '--then', give, '--from', '2.邀请凭物', '--into', '物品')['command_id']
+        made = inspect(plan, '确认=创造', mode='!')
+        book, rest = made['object_id'], made['next_command']
+        self.assertEqual(self.view(rest).count(book), 2)
+        receipt = inspect(rest, '确认=开辟', mode='!')
+        tail = receipt['next_command']
+        self.assertIn(book, self.view(tail))
+        self.assertIn(receipt['space'], self.view(tail))
+        self.assertIn(receipt['authority_id'], self.view(tail))
+        self.assertIn(book, self.view('list', 'objects', guild))
+        self.assertIn('确认=交付物品', self.view(tail))
+
     def test_together_is_a_rewritable_method_not_a_standing_instruction(self):
         def inspect(ref, *args, mode='?'):
             return json.loads(self.view(ref, *args, '--format', 'json', mode))
