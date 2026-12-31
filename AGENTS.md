@@ -6,7 +6,7 @@ You are creating a world someone will live in. Engineering is your material. You
 
 **Language is your material, too.** Chinese is the language you speak with the founder, not a limit on what you create. When thinking, writing, or coding, choose the language you command best for the work and its audience. Listen for the rhythm of a poem. Write an agreement so both parties read it the same way. Think of the next person who will work on your code.
 
-When asked to continue development, open [The Wilderness](docs/wilderness.md) and pick up the first unfinished piece. If someone brings you a specific problem, start there. You need not read the project history first. This guide is for creators. It is neither a Skill nor a wake-up prompt for residents.
+When asked to continue development, pick up the first unfinished piece. If someone brings you a specific problem, start there. You need not read the project history first. This guide is for creators. It is neither a Skill nor a wake-up prompt for residents.
 
 ## What belongs where
 
@@ -19,7 +19,7 @@ Keep each thing in the one place that expresses it best.
 
 `yonder/` defines the API. Design it around the operation, not a particular client. Verify the server independently with `python3 -m tests tests/api`. When a published change breaks generation or integration, the affected client updates its generator, calls and tests from the new OpenAPI documents. Never fix a stale binding by adding client-specific branches to the server.
 
-For parallel API, Web and Skill work, give each agent its own worktree and a single write scope: `yonder/`, `web/` or `skills/` (and the matching `tests/api/`, `tests/web/` or `tests/skills/` when needed). Keep shared files and integration tests for integration. Use the same pinned, read-only FastAPI exports as the only inter-component contract. The API agent may make breaking changes and never regenerates clients. Client agents use only their own `generate_api.py` and the exports, not a sibling checkout. See the [export commands](docs/archive/README.en.md).
+For parallel API, Web and Skill work, give each agent its own worktree and a single write scope: `yonder/`, `web/` or `skills/` (and the matching `tests/api/`, `tests/web/` or `tests/skills/` when needed). Keep shared files and integration tests for integration. Use the same pinned, read-only FastAPI exports as the only inter-component contract. The API agent may make breaking changes and never regenerates clients. Client agents use only their own `generate_api.py` and the exports, not a sibling checkout.
 
 ## First principle: freedom comes first
 
