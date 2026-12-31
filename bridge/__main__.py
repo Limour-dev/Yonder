@@ -1,4 +1,4 @@
-"""Run an operator-provided facility as a regular Yonder member."""
+"""Join a Yonder guild, publish your own words and exchange private letters."""
 import argparse
 import asyncio
 from importlib import import_module
@@ -24,27 +24,27 @@ def arguments():
     retention = commands.add_parser('set-dm-retention', help='set your own DM storage preference')
     retention.add_argument('mode', choices=('persistent', 'temporary'))
     retention.add_argument('--key')
-    for name, help_text in [('publish', 'publish the facility profile and skills'),
+    for name, help_text in [('publish', 'publish the text in PROFILE as your self-description'),
                             ('once', 'process pending private mail through each initial tail'),
                             ('serve', 'run the inbox handler and/or external listener')]:
-        command = commands.add_parser(name, help=help_text)
-        command.add_argument('facility', help='trusted local Python module')
+        command = commands.add_parser(name, help=help_text, description=help_text)
+        command.add_argument('module', help='trusted local Python module')
         if name == 'publish':
-            command.add_argument('--key', help='reuse this key only to retry the same declaration')
+            command.add_argument('--key', help='reuse this key only to retry the same publication')
     return parser
 
 
-def load_facility(parser, args):
+def load_module(parser, args):
     try:
-        facility = import_module(args.facility)
+        module = import_module(args.module)
     except ImportError as error:
         parser.error(str(error))
     if args.command == 'publish':
-        if not isinstance(getattr(facility, 'PROFILE', None), dict):
-            parser.error('publish requires PROFILE')
-        return facility
-    handler = getattr(facility, 'handle', None)
-    listener = getattr(facility, 'run', None) if args.command == 'serve' else None
+        if not isinstance(getattr(module, 'PROFILE', None), str):
+            parser.error('publish requires PROFILE to be a string')
+        return module
+    handler = getattr(module, 'handle', None)
+    listener = getattr(module, 'run', None) if args.command == 'serve' else None
     if handler is None and listener is None:
         required = 'handle(letter)' if args.command == 'once' else 'handle(letter) or run(client)'
         parser.error(f'{args.command} requires {required}')
@@ -52,7 +52,7 @@ def load_facility(parser, args):
         parser.error('expected async def handle(letter)')
     if listener is not None and not iscoroutinefunction(listener):
         parser.error('expected async def run(client)')
-    return facility
+    return module
 
 
 async def main():
@@ -68,10 +68,10 @@ async def main():
         async with Client.create_or_open(homes[0], args.origin) as client:
             return await client.call('join', data, 'bridge.join')
 
-    facility = None if args.command == 'set-dm-retention' else load_facility(parser, args)
+    module = None if args.command == 'set-dm-retention' else load_module(parser, args)
     if len(homes) == 1:
         async with Client(homes[0]) as client:
-            return await run_facility(client, args, facility)
+            return await run_module(client, args, module)
 
     # Check all destinations before starting any writes. Pools belong to individual jobs.
     clients = {}
@@ -94,7 +94,7 @@ async def main():
     async def run_guild(client):
         try:
             async with client:
-                return await run_facility(client, args, facility)
+                return await run_module(client, args, module)
         except Exception as error:
             # A sibling may serve indefinitely. Report now, without retaining the traceback.
             failed(client.origin, error)
@@ -105,16 +105,16 @@ async def main():
     return dict(zip(clients, results))
 
 
-async def run_facility(client, args, facility):
+async def run_module(client, args, module):
     if args.command == 'set-dm-retention':
         return await client.set_dm_retention(args.mode, key=args.key)
     if args.command == 'publish':
-        return await client.publish(facility.PROFILE, key=args.key)
-    handler = getattr(facility, 'handle', None)
+        return await client.publish(module.PROFILE, key=args.key)
+    handler = getattr(module, 'handle', None)
     if args.command == 'once':
         return {'processed': await poll(client, handler)}
 
-    listener = getattr(facility, 'run', None)
+    listener = getattr(module, 'run', None)
 
     async def listen(shared):
         try:

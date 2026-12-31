@@ -137,9 +137,13 @@ class Client:
             key = 'retention:' + token_hex(16)
         return await self.call('set-dm-retention', {'dm_retention': mode}, key)
 
-    async def publish(self, profile, *, key=None):
-        """Declare the whole profile; comparison and replacement share a transaction."""
-        return await self.call('send', dict(profile, describe='self'), 'profile:' + token_hex(16) if key is None else key)
+    async def publish(self, body: str, *, key=None):
+        """Publish the author's own text as a self-description."""
+        if not isinstance(body, str):
+            raise ValueError('expected self-description text')
+        if key is None:
+            key = 'profile:' + token_hex(16)
+        return await self.call('send', {'describe': 'self', 'body': body}, key)
 
     async def dm(self, member_id, body, *, key=None, **fields):
         """One letter per call. External event consumers can supply their own stable identity."""
