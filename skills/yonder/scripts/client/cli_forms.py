@@ -6,7 +6,6 @@ from enum import Enum
 from types import MappingProxyType
 
 from . import brief, cli_questions, question, text_refs
-from .relation import BUILTINS, REVISED, bound_address, remember
 from .addresses import Address, AddressBook, ORIGINAL_KINDS, address_in
 from .answers import Answer, common
 from .cli_request import InvalidRequest
@@ -54,14 +53,10 @@ COMMANDS = {
     'mark-revision': Command('标读修订', {'新文献': ('D', 'revision_id')}, '只标读这一篇修订。'),
     'write-draft': Command('写手稿', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '提交不可改写的一版，含后来加入的成员。', '空间分享', results=dict(手稿='draft_id')),
     'continue-draft': Command('续写手稿', {'空间': ('S', 'space_id'), '原稿': ('F', 'parent_draft_id'), '正文': ('text', 'body')}, '在指定空间另写一版，不复制原文与授权。', '空间分享', results=dict(手稿='draft_id')),
-    'publish-profile': Command('自述能力', {'公会': ('G', 'guild_id'), '能力': ('text', 'skills'), '正文': ('text', 'body')}, '替换自己的公开自述，不展示履历。', '公开', results=dict(版本='event_id')),
+    'publish-profile': Command('写自述', {'公会': ('G', 'guild_id'), '正文': ('text', 'body')}, '替换自己的公开自述。', '公开', results=dict(版本='event_id')),
     'describe-object': Command('给物件写说明', {'物件': ('O', 'object_id'), '正文': ('text', 'body')}, '替换直接持有物的公开说明，署名随物保留。', '公开', results=dict(版本='event_id')),
     'ask': Command('留下问题', {'公会': ('G', 'place'), '查询': ('text', 'sql')}, '把 SELECT 和条件交给公会检查；保存问题，不执行查询。'),
-    'post-issue': Command('张贴告示', {'地点': ('GS', 'destination'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '向所选公会或空间张贴，不能改写。', '张贴', results=dict(告示='issue_id')),
-    'close-issue': Command('关闭告示', {'告示': ('I', 'issue_id')}, '关闭后不能重开，不代表验收。'),
-    'make-promise': Command('签署承诺', {'对象': ('GISV', 'target'), '声明': ('text', 'statement')}, '以本人身份签署；与对象同范围可见。告示上会展示，引据承诺会留下出处。', results=dict(承诺='promise_id')),
-    'attach-promise': Command('展示承诺', {'告示': ('I', 'issue_id'), '承诺': ('V', 'promise_id')}, '只改变展示，不改变受众。'),
-    'detach-promise': Command('撤下展示', {'告示': ('I', 'issue_id'), '承诺': ('V', 'promise_id')}, '不撤回原承诺。'),
+    'make-promise': Command('签署承诺', {'对象': ('GSV', 'target'), '声明': ('text', 'statement')}, '以本人身份签署；与对象同范围可见，引据承诺会留下出处。', results=dict(承诺='promise_id')),
     'withdraw-promise': Command('撤回承诺', {'承诺': ('V', 'promise_id')}, '原签名仍可查阅。'),
     'fulfil-promise': Command('交付', {'承诺': ('V', 'promise_id'), '正文': ('text', 'body')}, '一次性交付，不可修改。', '交付', results=dict(交付凭据='event_id')),
     'confirm-delivery': Command('确认交付', {'交付凭据': ('E', 'delivery_id'), '资金承诺': ('V', 'promise_ids')}, '不可撤销；最后一份确认会立即付款。', '确认交付'),
@@ -72,38 +67,13 @@ COMMANDS = {
     'grant-entry': Command('赋予进入资格', {'空间': ('S', 'space_id'), '居民': ('U', 'member_id')}, '给对方本人进入资格，不替对方进入。', '赋予'),
     'create-fund': Command('建立基金', {'公会': ('G', 'guild_id'), '金额': ('number', 'amount_g')}, '公开收支，另付 1 G 创造公印。', '出资', results=dict(物品='object_id')),
     'back-promise': Command('出资保障', {'工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '全公会可见。立即从自己的钱包划出资金保管；期限内全体确认后付款，否则退回。', '出资', results=dict(承诺='promise_id')),
-    'poll-vote': Command('群内表决', {'提案': ('L', 'poll_id'), '选择': ('vote', 'choice')}, '实名投票 yes、no 或 abstain，截止后群内可见。', '群内公开'),
-    'space-vote': Command('空间表决', {'提案': ('L', 'poll_id'), '选择': ('vote', 'choice')}, '实名投票 yes、no 或 abstain，截止后持续在场的原选民可见。', '空间表决'),
     'read-chat': Command('标为已读', {'信件': ('M', 'message_ids')}, '只标读所列信件。'),
-    'define-relation': Command('定义关系', {'公会': ('G', 'guild_id'), '名称': ('text', 'title'), '角色': ('text', 'role')}, '角色写成 作者:U,文献:D。定义永久公开。', '公开', results=dict(关系='relation_id')),
-    'relate': Command('发表声明', {'关系': ('K', 'relation_id'), '填写': ('text', 'pairs')}, '按角色=值逐行填写。仅供居民定义的关系，全公会可见，不能撤回。', '公开', results=dict(声明='assertion_id')),
 }
 
 JOINT = frozenset({'give-object', 'unfix-object', 'grant-entry', 'confirm-delivery'})
 INVALID = ('invalid_form', '请核对命令定义、角色、值的类型和所属公会；不可重复填写。')
 
 
-def effects(operation):
-    """A form can specialize an API operation, never promise its result."""
-    action = {'revise': 'publish-article', 'continue-draft': 'write-draft', 'describe-object': 'publish-profile'}.get(operation, operation)
-    if action in SEND_FORMS:
-        action = 'send'
-    for relation in BUILTINS.values():
-        if action not in relation.established_by:
-            continue
-        if action == 'send':
-            if 'M' in relation.roles.values() and 'message_id' not in COMMANDS[operation].results.values():
-                continue
-            if 'text' in relation.roles.values() and operation != 'publish-profile':
-                continue  # Only the self-description supplies skills.
-        if relation is REVISED and operation != 'revise':
-            continue  # Only this form supplies a source article.
-        if operation == 'poll-vote':
-            continue  # The installed ballots carry no prose.
-        yield relation
-
-
-ESTABLISHES = {op: links for op in COMMANDS if (links := tuple(effects(op)))}
 
 
 def roles_for(kind=None):
@@ -218,9 +188,6 @@ def validate(origin, cmd, values):
                 raise InvalidRequest(*INVALID)
             if field == 'cost_g' and int(value) != 1:
                 raise InvalidRequest(*INVALID)
-        elif kind == 'vote':
-            if value not in ('yes', 'no', 'abstain'):
-                raise InvalidRequest(*INVALID)
         else:
             items = value.split(',') if multiple(field) else [value]
             if len(set(items)) != len(items):
@@ -297,7 +264,7 @@ class CommandForm(Original):
 
     def enclosed_questions(self):
         # A column is an explicit dependency. A Q buried in prose is not.
-        if any(m[1][0] not in 'UDIVHKAZz' for v in (*self.fixed.values(), self.writing) for m in text_refs.FRAME.finditer(v)):
+        if any(m[1][0] not in 'UDVZz' for v in (*self.fixed.values(), self.writing) for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return set(question.frames(dict(self.sources)))
 
@@ -327,20 +294,10 @@ class CommandForm(Original):
 
     def place_role(self, kind):
         """Only an open destination, never an article, beneficiary or subject of a promise."""
-        for role, (accepted, field) in self.definition.roles.items():
-            if role in self.vacant and kind in accepted and field in ('space_id', 'room_id', 'guild_id', 'destination'):
+        for role, (accepted, target) in self.definition.roles.items():
+            if role in self.vacant and kind in accepted and target in ('space_id', 'room_id', 'guild_id'):
                 return role
 
-    def effect(self, here=None):
-        """A guide can suggest a destination, but cannot describe its audience for us."""
-        if self.operation == 'post-issue':
-            if target := self.fixed.get('地点'):
-                here = Address.parse(text_refs.FRAME.fullmatch(target)[1]).kind
-            if here == 'G':
-                return '全公会可见，包括后来加入的居民。'
-            if here == 'S':
-                return '仅该空间的成员可见，包括后来加入的人。'
-        return self.definition.effect
 
     def filled(self, fields):
         roles = self.definition.roles
@@ -353,14 +310,12 @@ class CommandForm(Original):
                 values[name] = text_refs.expand_sql(raw)
             elif kind == 'text':
                 values[name] = text_refs.expand(raw)
-            elif kind in ('number', 'vote'):
+            elif kind == 'number':
                 values[name] = raw
             else:
                 codes = raw.split(',') if multiple(field) else [raw]
                 addresses = AddressBook().lookup(codes)
                 values[name] = ','.join(addresses[code].frame() for code in codes)
-        if self.operation == 'relate' and '填写' in values and '填写' not in self.fixed:
-            values['填写'] = statement(self.origin, values, local=False)
         return replace(self, fixed=values) if len(values) != len(self.fixed) else self
 
 
@@ -390,7 +345,7 @@ class Recipe(Original):
             if not isinstance(value, str) or not value.strip() or text_refs.SPECIAL.search(value):
                 raise InvalidRequest(*INVALID)
             text_refs.collect(value, frames)
-        if any(a.origin not in (None, self.origin) or a.kind not in 'UDIVHKAQZ' for a in frames.values()):
+        if any(a.origin not in (None, self.origin) or a.kind not in 'UDVQZ' for a in frames.values()):
             raise InvalidRequest(*LOCAL)
         object.__setattr__(self, 'fields', MappingProxyType(self.fields.copy()))
 
@@ -856,27 +811,14 @@ def fill(form, pairs):
     fields = []
     for pair in pairs:
         name, _, raw = pair.partition('=')
-        if name not in form.definition.roles and form.operation == 'make-promise' and name in ('告示', '引据', '公会', '空间'):
-            if raw[1:2] != {'告示': 'I', '引据': 'V', '公会': 'G', '空间': 'S'}[name]:
+        if name not in form.definition.roles and form.operation == 'make-promise' and name in ('引据', '公会', '空间'):
+            if raw[1:2] != {'引据': 'V', '公会': 'G', '空间': 'S'}[name]:
                 raise InvalidRequest(*INVALID)
             name = '对象'
         fields.append((name, raw))
     return form.filled(fields)
 
 
-def statement(origin, values, *, local):
-    """Only headings belong to the relation. Keep every value and line ending intact."""
-    text = values['填写']
-    if '关系' not in values:
-        return text
-    names = AddressBook().names(bound_address(origin, values['关系'], 'K'))
-    translate = names.label if local else names.role
-
-    def line(text):
-        key, sep, rest = text.partition('=')
-        return translate(key) + sep + rest
-
-    return ''.join(map(line, text.splitlines(keepends=True)))
 
 
 def preview(form):
@@ -923,15 +865,14 @@ def describe_step(form):
     for name, (kind, _) in cmd.roles.items():
         value = None
         if name in form.fixed:
-            value = (text_refs.local(statement(form.origin, form.fixed, local=True))
-                     if cmd.roles[name][1] == 'pairs' else form.local(name))
+            value = form.local(name)
         role = dict(name=name, kind=kind, value=value)
         if multiple(cmd.roles[name][1]):
             role['many'] = True
         if name in form.sources:
             role['choose_from'] = text_refs.local(form.sources[name])
         roles.append(role)
-    result = dict(title=cmd.title, roles=roles, effect=form.effect(), consent=cmd.consent)
+    result = dict(title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
     if form.wording:
         result.update(writing=text_refs.local(form.writing), written=form.written(),
                       destination='声明' if form.wording.field == 'statement' else '正文')
@@ -960,21 +901,7 @@ def applications(origin, focus=None, *, kind=None, reuse=False):
             yield CommandForm(origin, op, fixed, sources, reuse=True), '原文'
 
 
-def catalogue(reader, action, args, selected):
-    if action == 'effects':
-        # Filling a command does not change its operation. Keep the actual C in the answer.
-        operations = ESTABLISHES
-        if selected:
-            address = bound_address(reader.origin, selected, 'C')
-            form = reader.command(address)
-            if not isinstance(form, CommandForm):
-                return  # No single effect describes a plan.
-            operations = [form.operation]
-        for op in operations:
-            code = selected or text_refs.expand(command_code(reader.notes, op, {}))
-            for relation in ESTABLISHES.get(op, ()):
-                yield {'命令': code, '关系': relation.address(reader.origin).frame()}
-        return
+def catalogue(reader, args):
     forms = applications(reader.origin, args.get('focus'), kind=args.get('kind'), reuse=args.get('reuse'))
     for form, name in forms:
         title = ('复用原文 · ' if form.reuse else '') + form.definition.title
@@ -1002,26 +929,6 @@ def reviews(reader):
                    '交付凭据': values['交付凭据'], '确认此项': text_refs.expand(code)}
 
 
-def directions(reader, args):
-    """Only request definitions. The guild need not know which column we have in mind."""
-    for status, page in reader.pages('relations', {}):
-        if status != 200:
-            raise InvalidRequest(page.get('error', 'unavailable'), '未能读到关系目录。')
-        for info in page['items']:
-            relation = BUILTINS.get(int(info['relation_id'], 16)) or remember(reader.notes, info)
-            address = relation.address(reader.origin)
-            scope = args.get('scope')
-            base = {'关系': address.frame(), '名称': "'" + relation.title.replace("'", "''") + "'"}
-            for role in relation.accepting(args['kind'], scope):
-                if 'other' not in args:
-                    query = relation.along(role, args['focus'], scope)
-                    yield base | {'作为': f"'{role}'", '接着问': reader.notes.keep(query).frame()}
-                    continue
-                for other in relation.accepting(args['other_kind'], scope):
-                    if role != other:
-                        query = relation.search([dict(name=role, value=args['focus']),
-                                                 dict(name=other, value=args['other'])], scope)
-                        yield base | {'左角色': f"'{role}'", '右角色': f"'{other}'", '接着问': reader.notes.keep(query).frame()}
 
 
 def choices(reader, action, args):
@@ -1030,12 +937,7 @@ def choices(reader, action, args):
     filters = {p['name']: p['value'] for p in args.get('bindings', ())}
     if not filters.keys() <= fields.keys():
         raise InvalidRequest(*INVALID)
-    if action in ('directions', 'bridges'):
-        rows = directions(reader, args)
-    elif action == 'reviews':
-        rows = reviews(reader)
-    else:
-        rows = catalogue(reader, action, args, filters.get('命令'))
+    rows = reviews(reader) if action == 'reviews' else catalogue(reader, args)
     source = next(iter(fields))
     items = (Answer(row, row[source]).record()
              for row in rows if all(row[k] == v for k, v in filters.items()))
@@ -1076,9 +978,9 @@ class Reader(cli_questions.QuestionReader):
             raise InvalidRequest(*INVALID)
         return form
 
-    def pages(self, action, data, deps=None):
+    def pages(self, action, data):
         if action == 'common':
             return common(self, data)
         if action in question.TABLES:
             return choices(self, action, data)
-        return super().pages(action, data, deps)
+        return super().pages(action, data)

@@ -3,7 +3,7 @@ from functools import cached_property
 import json
 import sqlite3
 
-from . import answers, brief, cli_cq, memory_client, question_exchange, relation
+from . import answers, brief, cli_cq, memory_client, question_exchange
 from .addresses import origin_of
 from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
@@ -29,8 +29,7 @@ class QuestionReader:
     def planned(self, action, query, *, retry=True):
         # Definitions can now resolve to a smaller program. Cache work by graph,
         # never a program by its spelling or a reader's answers.
-        simple = action == 'find' and not any(role for _, role in frames(query.get('bindings', [])))
-        immediate = simple or query.get('describe_only') or query.get('evidence')
+        immediate = query.get('describe_only') or query.get('evidence')
         request = query if immediate else query | dict(describe_only=True)
         status, result = self.send(self.member, action, request, '')
         if status != 200:
@@ -89,13 +88,12 @@ class QuestionReader:
 
     def name(self, subject, labels):
         key = hex_id(subject.object_id)
-        if subject.kind == 'K':
-            status, result = self.send(self.member, 'relation', dict(relation_id=key), '')
-        else:
-            status, result = self.show(dict(question_id=key))
+        if subject.kind != 'Q':
+            raise InvalidRequest(*INVALID)
+        status, result = self.show(dict(question_id=key))
         if status != 200:
             return status, result
-        columns = result.get('columns', result.get('roles'))
+        columns = result.get('columns')
         if not columns:
             raise InvalidRequest(*INVALID)
         names = {col['name'] for col in columns}
@@ -115,21 +113,15 @@ class QuestionReader:
             return status, reading
         key, action, args = reading.key, reading.action, reading.filters
         evidence = bool(data.get('evidence'))
-        if evidence and action not in ('ask', 'find'):
+        if evidence and action != 'ask':
             raise InvalidRequest(*INVALID)
-        private_find = action == 'find' and not evidence and not reading.can_project_remotely()
-        if action in ('ask', 'find') and not private_find:
+        if action == 'ask':
             opts = {k: v for k, v in data.items() if k != 'question_id'} if evidence else dict(describe_only=True)
             status, result = reading.relational(opts)
             if status != 200:
                 return status, result
         else:
             result = dict(question_id=key, node_id=hex_id(self.origin[0]), guild_id=hex_id(self.origin[1]))
-            if private_find:
-                status, info = self.send(self.member, 'relation', dict(relation_id=args['relation_id']), '')
-                if status != 200:
-                    return status, info
-                result['columns'] = info['roles']
         if result['question_id'] != key:
             return self.show(data | dict(question_id=result['question_id']))
         result.update(expression=action, filters=args, evidence=evidence)
@@ -137,35 +129,24 @@ class QuestionReader:
             answers.AnswerPage(self.origin, action, args, result).label(key)
         return 200, result
 
-    def pages(self, action, data, deps=None):
+    def pages(self, action, data):
         """Source pages are internal: their cursors never count locally selected answers."""
-        if action == 'find':
-            if deps is None:
-                deps = question_exchange.dependencies(self, frames(data.get('bindings', [])))
-            if not question_exchange.public_sources(deps):
-                return answers.intersect(self, data, deps)
-            if deps:
-                data = data | dict(questions=[q.text for q in deps.values()])
 
         def request(query):
             if action == 'ask':
                 return self.ask(query)
             if action == 'messages' and query.get('mailbox'):
                 return memory_client.mail(self.home, self.scope, self.member, self.send, query)
-            if action == 'find':
-                return self.planned(action, query)
             return self.send(self.member, action, query, '')
 
         return answers.pages(self.origin, request, data)
 
-    def fetch(self, action, data, *, role='', all_pages=False, deps=None):
-        if action == 'find' and deps is None:
-            deps = question_exchange.dependencies(self, frames(data.get('bindings', [])))
-        if role or action in TABLES or deps and not question_exchange.public_sources(deps):
+    def fetch(self, action, data, *, role='', all_pages=False):
+        if role or action in TABLES:
             query = data | dict(page_size=PAGE_LIMIT)
             query.pop('before', None)
-            return answers.select(self.pages(action, query, deps), self.origin, action, data, role, all_pages)
-        return answers.collect(self.pages(action, data, deps), all_pages)
+            return answers.select(self.pages(action, query), self.origin, action, data, role, all_pages)
+        return answers.collect(self.pages(action, data), all_pages)
 
     def annotate(self, action, data, result, open_page):
         """A fresh search gives the reader a Q to return to."""
@@ -176,25 +157,10 @@ class QuestionReader:
         bookmark = open_page('question', dict(key=key, role=''))
         self.record(answers.AnswerPage(self.origin, action, data, result), key, '', options, bookmark)
 
-    def follow_role(self, page, relation_id, name):
-        """Keep the actual audience and original role, never the answer or a local label."""
-        binding = dict(name=name, value=page['focus'])
-        query = describe('find', dict(relation_id=relation_id, bindings=[binding]), page)
-        self.notes.keep(query)
-        return dict(name=name, question_id=query.key)
 
     def record(self, page, key, role, options, bookmark):
         action, result = page.action, page.result
-        if action in ('find', 'relations'):
-            definitions = result['items'] if action == 'relations' and not role else [result.get('relation')]
-            for info in definitions:
-                if not info or 'roles' not in info:
-                    continue
-                if info.get('creator_id'):
-                    relation.remember(self.notes, info)
-                if action == 'relations' and info.get('occupied'):
-                    info['paths'] = [self.follow_role(result, info['relation_id'], name) for name in info['occupied']]
-        if result.get('columns') and action in ('ask', 'find'):
+        if result.get('columns') and action == 'ask':
             self.notes.store('columns:' + key, encode(result['columns']).decode(), {})
         page.label(key, role)
         cursor = result.get('next_before')
@@ -215,21 +181,14 @@ class Reading:
     @cached_property
     def sources(self):
         # Resolve prerequisite definitions once for this reading, never their answers.
-        if self.action not in ('ask', 'find'):
+        if self.action != 'ask':
             return {}
-        return question_exchange.dependencies(self.reader, frames(self.filters), tables=self.action == 'ask')
-
-    @cached_property
-    def relation(self):
-        if self.action == 'find':
-            return relation.known(self.reader.notes, int(self.filters['relation_id'], 16))
+        return question_exchange.dependencies(self.reader, frames(self.filters), tables=True)
 
     def columns(self):
         """Inspect the whole signature without evaluating the question or moving its cursor."""
-        if self.action not in ('ask', 'find'):
+        if self.action != 'ask':
             return answers.domain_columns(self.action, self.filters)
-        if self.relation and self.relation.roles:
-            return self.relation.roles
         if cached := self.reader.notes.stored('columns:' + self.key):
             columns = json.loads(cached[0])
         elif self.remote:
@@ -246,12 +205,9 @@ class Reading:
 
     def removable(self):
         """An implicit audience may depend on an original. Never widen it by omission."""
-        if self.action not in ('ask', 'find'):
+        if self.action != 'ask':
             return set()
-        bound = self.filters.get('bindings', [])
-        if self.action == 'find' and 'scope' not in self.filters and any(frames(bound, 'MFLIV')):
-            return set()
-        return {p['name'] for p in bound}
+        return {p['name'] for p in self.filters.get('bindings', [])}
 
     def without(self, roles):
         removed = set(roles)
@@ -272,8 +228,7 @@ class Reading:
         return not local_only(self.action, self.filters) and question_exchange.public_sources(self.sources)
 
     def offers_evidence(self):
-        # Private intersections have local witnesses, not a guild proof to request.
-        return self.action in ('ask', 'find') and (self.remote or question_exchange.public_sources(self.sources))
+        return self.action == 'ask' and (self.remote or question_exchange.public_sources(self.sources))
 
     def relational(self, options):
         query = dict(question_id=self.key, **options)
@@ -303,7 +258,7 @@ class Reading:
             query = self.filters | options
             if before is not None:
                 query['before'] = before
-            status, result = self.reader.fetch(self.action, query, role=role, all_pages=all_pages, deps=self.sources)
+            status, result = self.reader.fetch(self.action, query, role=role, all_pages=all_pages)
         if status != 200:
             return status, result
         return 200, answers.AnswerPage(self.reader.origin, self.action, self.filters, result)
@@ -321,7 +276,7 @@ class Reading:
             query = self.filters | dict(page_size=PAGE_LIMIT)
             if self.action in ('messages', 'space-messages'):
                 query['preview'] = True
-            pages = self.reader.pages(self.action, query, self.sources)
+            pages = self.reader.pages(self.action, query)
         seen = set()
         for status, page in pages:
             if status != 200:
@@ -339,8 +294,6 @@ class Reading:
 
     def read(self, role, resume, open_page, *, all_pages=False, limit=None):
         key = self.key
-        if self.action == 'find' and not role and self.can_project_remotely():
-            key = self.reader.revisit(key) or key
         bookmark = open_page('question', dict(key=key, role=role), resume)
         cursor = bookmark.cursor
         before, defaults = cursor, self.defaults
@@ -355,8 +308,6 @@ class Reading:
         if status != 200:
             return status, page
         result = page.result
-        if self.action == 'issues' and 'space_id' in self.filters:
-            result['space_id'] = self.filters['space_id']
         canonical = result.get('question_id', key)
         self.reader.notes.remember_alias(self.key, canonical)
         self.reader.record(page, canonical, role, options, bookmark)

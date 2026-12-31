@@ -32,7 +32,7 @@ def dependencies(reader, targets, *, sharing=False, tables=False, enclosing=Fals
         if sharing and local_only(action, data):
             raise InvalidRequest(*PRIVATE)
         for dep, role in frames(data):
-            if dep[:2] == reader.origin and (sharing or action == 'ask' or role and action == 'find'):
+            if dep[:2] == reader.origin and (sharing or action == 'ask'):
                 visit(dep)
         ordered[key] = question
 
@@ -81,7 +81,7 @@ def share(reader, definitions):
             raise InvalidRequest(reply.get('error', 'question_unavailable'), '问题未能登记，未传递正文。请核对条件是否可公开。')
 
     for question in definitions:
-        if question.unpack()[0] in ('ask', 'find'):
+        if question.unpack()[0] == 'ask':
             reader.revisit(question.key)
 
 

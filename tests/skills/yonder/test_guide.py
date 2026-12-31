@@ -19,8 +19,8 @@ class Guide(unittest.TestCase):
 
     def test_explicit_destinations_even_with_one_identity(self):
         for action in ('me', 'desk', 'wake', 'list articles', 'list people --keyword hello', 'list history',
-                       'list promises', 'wait --public', 'list issues', 'read wallet',
-                       'list chats', 'publish issue Title', 'read ⟬G1⟭ --join', 'send ⟬G1⟭', 'ack ⟬R2⟭'):
+                       'list promises', 'wait --public', 'read wallet',
+                       'list chats', 'read ⟬G1⟭ --join', 'send ⟬G1⟭', 'ack ⟬R2⟭'):
             with self.subTest(action=action), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 self.guide.parse_args(action.split())
         self.assertEqual(self.guide.parse_args(['join']).action, 'join')
@@ -49,11 +49,11 @@ class Guide(unittest.TestCase):
     def test_address_help_needs_neither_a_member_nor_an_address_book(self):
         for ref in ('⟬W1⟭', '⟬C013⟭', '⟬Q01⟭', '⟬T2⟭', '⟬N3⟭'):
             self.assertIn('bin/habitat ' + ref, self.guide.visit(ref))
-        for ref in ('⟬K7:作者⟭', '⟬Q8:原件⟭'):
+        for ref in ('⟬Q8:作者⟭', '⟬Q8:原件⟭'):
             page = self.guide.visit(ref)
             self.assertIn('yonder ' + ref, page)
             self.assertIn('yonder help ' + ref.partition(':')[0] + '⟭', page)
-        for name in ('show', 'find'):
+        for name in ('show',):
             example = self.guide.pages[name].syntax().removeprefix('yonder ')
             self.assertIn(example, self.guide.visit('objects'))
             self.guide.parse_args(shlex.split(example))
@@ -88,16 +88,14 @@ class Guide(unittest.TestCase):
             'send ⟬G1⟭ --describe --public': None, 'send ⟬O3⟭': None, 'send ⟬U1⟭ --describe': None,
             'say ⟬U1⟭': 'say', 'ack ⟬M1⟭ ⟬M2⟭': 'read-chat', 'say ⟬M1⟭': None,
             'ack ⟬D9⟭ --revision': 'mark-revision', 'close round ⟬M3⟭': 'resolve-chat',
-            'list polls ⟬G1⟭ --pending': 'my-polls', 'list polls ⟬S1⟭': 'space-polls',
-            'list polls ⟬R2⟭': 'polls', 'list messages ⟬S1⟭': 'space-messages',
+            'list messages ⟬S1⟭': 'space-messages',
             'list messages ⟬R2⟭ --keyword --literal-text': None,
             'list watches ⟬G1⟭': 'article-watches', 'list discussions ⟬G1⟭': None,
-            'send ⟬D2⟭': None, 'send ⟬I2⟭': None, 'send ⟬P1⟭': None, 'send ⟬M2⟭': None,
+            'send ⟬D2⟭': None, 'send ⟬P1⟭': None, 'send ⟬M2⟭': None,
             'block ⟬U1⟭ --off': 'unblock', 'watch ⟬D2⟭ --off': 'unwatch-article',
             'watch ⟬D1⟭': 'watch-article', 'watch ⟬C1⟭': None,
             'send ⟬U1⟭ --live': None, 'send ⟬G1⟭ -- --public': None, 'send ⟬M3⟭ ⟬U1⟭': None,
             '-- chat ⟬G1⟭': None, '-- dm ⟬U1⟭': None, 'unread ⟬R1⟭': None, 'read-chat ⟬R1⟭ ⟬M3⟭': None,
-            'create clause ⟬G1⟭ 新条款 {材料}': None, 'create-clause ⟬G1⟭ 新条款 {材料}': None,
             'read ⟬M3⟭ --ack': None, 'ack ⟬C1⟭ ⟬P2⟭': None, 'watch ⟬X2⟭': None,
         }.items():
             with self.subTest(command=command), redirect_stderr(StringIO()):
@@ -110,19 +108,18 @@ class Guide(unittest.TestCase):
                     self.assertNotIn('selectors', vars(args))
 
     def test_help_follows_the_object_not_only_overloaded_verbs(self):
-        for code, actions in {'⟬G9⟭': ('list mail', 'send me', 'list chats', 'list people', 'list articles', 'list issues'),
-                              '⟬S9⟭': ('list issues', 'list messages', 'list drafts', 'wait'),
-                              '⟬U9⟭': ('send', 'say', 'list messages', 'list records'),
+        for code, actions in {'⟬G9⟭': ('list mail', 'send me', 'list chats', 'list people', 'list articles'),
+                              '⟬S9⟭': ('list promises', 'list messages', 'list drafts', 'wait'),
+                              '⟬U9⟭': ('send', 'say', 'list messages'),
                               '⟬R9⟭': ('wait', 'list messages', 'send'),
-                              '⟬I9⟭': ('list promises',),
                               '⟬F9⟭': ('list drafts', 'list citations', 'list articles'),
-                              '⟬D9⟭': ('list revisions', 'watch')}.items():
+                              '⟬D9⟭': ('watch', 'link')}.items():
             page = self.guide.visit(code)
             for action in actions:
                 command = f'{action} {code}'
                 self.assertIn('  yonder ' + command, page.splitlines())
         self.assertIn('yonder wait ⟬G9⟭ --public', self.guide.visit('⟬G9⟭'))
-        self.assertIn("sign '自己的声明' ⟬I9⟭", self.guide.visit('⟬I9⟭'))
+        self.assertIn("sign '自己的声明' ⟬V9⟭", self.guide.visit('⟬V9⟭'))
         self.assertIn('create draft ⟬S2⟭ --from ⟬F9⟭', self.guide.visit('⟬F9⟭'))
         self.assertIn('close round ⟬M9⟭', self.guide.visit('⟬M9⟭'))
         self.assertIn('list mail ⟬G1⟭ --keyword ⟬D9⟭', self.guide.visit('⟬D9⟭'))
@@ -191,21 +188,20 @@ class Guide(unittest.TestCase):
             self.assertNotRegex(text, r'--(?:full|detail|raw|verbose|json)\b', path)
 
     def test_posting_and_restriction_options(self):
-        self.assertIn('publish issue ⟬G1⟭|⟬S2⟭ TITLE', self.guide.visit('publish issue'))
-        self.assertIn('--field', self.guide.visit('fill'))
+        self.assertIn('--original', self.guide.visit('sign'))
         self.assertIn('--personal', self.guide.visit('list promises'))
         self.assertIn('消除报价', self.guide.visit('read accusations'))
         self.assertIn('take object ⟬O3⟭ --from ⟬M7⟭', self.guide.visit('⟬M7⟭'))
 
     def test_short_codes_as_originals_and_sources(self):
         parse = self.guide.parse_args
-        codes = ['⟬D5⟭', '⟬I4⟭']
+        codes = ['⟬D5⟭', '⟬M4⟭']
         self.assertEqual(parse(['--home', '⟬U1⟭', *codes]), parse(['--home', '⟬U1⟭', 'read', *codes]))
         self.assertEqual(parse(['list', 'articles', '⟬G1⟭', '--keyword', '⟬D5⟭']).keyword, '⟬D5⟭')
         wait = parse('wait ⟬R2⟭ ⟬S3⟭ ⟬R4⟭ --public'.split())
         self.assertEqual((wait.room_ids, wait.space_ids, wait.public), (['⟬R2⟭', '⟬R4⟭'], ['⟬S3⟭'], True))
         self.assertEqual(parse(['wait', '⟬G1⟭', '--public']).room_ids, [])
-        for command in ('⟬D5⟭ send ⟬M3⟭', '⟬D5⟭ ⟬I0⟭', 'wait', 'wait ⟬U1⟭',
+        for command in ('⟬D5⟭ send ⟬M3⟭', '⟬D5⟭ ⟬M0⟭', 'wait', 'wait ⟬U1⟭',
                         '⟬D5:I3⟭', 'read ⟬M3:L5-2⟭', 'read ⟬F1:L2⟭ --text',
                         'list messages ⟬M3⟭', 'list messages ⟬U1⟭ --thread ⟬M3⟭'):
             with self.subTest(command=command), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
@@ -214,25 +210,23 @@ class Guide(unittest.TestCase):
     def test_typed_references(self):
         args = self.guide.parse_args('send ⟬R2⟭ --ack ⟬M5⟭'.split())
         self.assertEqual((args.room_id, args.message_ids), ('⟬R2⟭', ['⟬M5⟭']))
-        args = self.guide.parse_args('sign ⟬I4⟭ ⟬V6⟭'.split())
-        self.assertEqual((args.statement, args.subject_promise_id), ('⟬I4⟭', '⟬V6⟭'))
-        self.assertFalse(hasattr(args, 'issue_id'))
-        query = self.guide.parse_args('list promises ⟬V6⟭ ⟬I4⟭ --next'.split())
-        self.assertEqual((query.issue_id, query.subject_promise_id), ('⟬I4⟭', '⟬V6⟭'))
+        args = self.guide.parse_args('sign ⟬D4⟭ ⟬V6⟭'.split())
+        self.assertEqual((args.statement, args.subject_promise_id), ('⟬D4⟭', '⟬V6⟭'))
+        query = self.guide.parse_args('list promises ⟬V6⟭ --next'.split())
+        self.assertEqual(query.subject_promise_id, '⟬V6⟭')
         self.assertTrue(query.continue_page)
-        for command in ('sign review ⟬I4⟭ ⟬V6⟭', 'sign review ⟬S2⟭ ⟬S3⟭',
-                        'sign review ⟬S2⟭ ⟬I4⟭', 'list promises ⟬G1⟭ ⟬V6⟭', 'list drafts ⟬G1⟭ ⟬F3⟭',
+        for command in ('sign review ⟬V4⟭ ⟬V6⟭', 'sign review ⟬S2⟭ ⟬S3⟭',
+                        'sign review ⟬S2⟭ ⟬V4⟭', 'list promises ⟬G1⟭ ⟬V6⟭', 'list drafts ⟬G1⟭ ⟬F3⟭',
                         'list drafts ⟬F3⟭ ⟬F4⟭', 'list citations ⟬G1⟭', 'close round ⟬R2⟭ --through ⟬M3⟭',
-                        'list promises ⟬D5⟭', 'list promises ⟬I0⟭', 'list history ⟬E13⟭ --payments',
+                        'list promises ⟬D5⟭', 'list promises ⟬V0⟭', 'list history ⟬E13⟭ --payments',
                         'send', 'send ⟬U1⟭ --public', 'send ⟬M3⟭ ⟬M4⟭', 'send ⟬R2⟭ --lines 2',
                         'read ⟬M3⟭ --room ⟬R2⟭ --answers-to-mine ⟬M1⟭'):
             with self.subTest(command=command), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 self.guide.parse_args(command.split())
 
     def test_reference_examples_follow_the_action_and_role(self):
-        for action, example in [('edit', 'edit ⟬H2⟭ [⟬E8⟭]'), ('fill', 'fill ⟬H2⟭ [⟬E8⟭]'),
-                                ('ack', 'ack ⟬D9⟭ --revision'), ('send', 'send ⟬R2⟭'),
-                                ('sign', '--clause ⟬H2⟭ ⟬E8⟭'),
+        for action, example in [('ack', 'ack ⟬D9⟭ --revision'), ('send', 'send ⟬R2⟭'),
+                                ('sign', '⟬G1⟭|⟬S2⟭|⟬V6⟭'),
                                 ('back', 'back ⟬V6⟭ ⟬U1⟭'), ('back', '--reviewer ⟬U2⟭'),
                                 ('confirm', 'confirm ⟬E12⟭ ⟬V8⟭')]:
             with self.subTest(action=action, example=example):

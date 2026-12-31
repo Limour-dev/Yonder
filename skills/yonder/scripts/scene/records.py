@@ -56,7 +56,6 @@ LABELS = {'event': '凭据', 'member': '成员', 'credential': '凭证', 'invite
           'published': '已公开', 'tags': '标签', 'language': '语言', 'read_seq': '已读至', 'amount': '金额',
           'available': '可用', 'escrow': '托管', 'version': '版本', 'duration': '期限',
           'deadline_at': '截止', 'expires_at': '到期', 'effective_at': '生效时间', 'seal_id': '公印', 'object_id': '唯一物',
-          'lease': '租约', 'can_renew': '可续租', 'renew_from': '可续租起点',
           'state': '状态', 'counts': '统计', 'total': '合计'}
 HEADINGS = {'chat': '你的话留在了大厅公屏', 'dm': '私信已寄出', 'send': '留言已送出',
             'group': '群聊已建立', 'read-chat': '指定来信已标读',
@@ -127,7 +126,7 @@ def entries(record, indent='  '):
                 text = inline(value) + ' … 节选'
             elif key.endswith('_seconds'):
                 text = duration(value)
-            elif key.endswith(('_at', '_until')) or key in ('renew_from', 'as_of'):
+            elif key.endswith(('_at', '_until')) or key == 'as_of':
                 text = when(value)
             elif isinstance(value, bool):
                 text = '是' if value else '否'

@@ -9,7 +9,7 @@ from .addresses import (Address, AddressBook, BookUnavailable, ORIGINAL_KINDS, S
                         WrongOrigin, WrongType, address_in, origin_of)
 from .cli_output import summary
 from .cli_request import InvalidRequest
-from .common import ID_ROLES, hex_id
+from .common import ID_ROLES, hex_id, valid_id
 from .secret_files import private_file
 
 
@@ -18,7 +18,7 @@ WARNING = 'address book unavailable; using full IDs'
 
 def kind_of(key, action=None):
     """Expected kind for a command argument, before its destination is known."""
-    if key == 'revision_id' and action in ('clear-accusations', 'edit-clause', 'delete-clause', 'fill-clause', 'clause'):
+    if key == 'revision_id' and action == 'clear-accusations':
         return 'E'
     return TYPE.get(key)
 
@@ -58,6 +58,8 @@ class Target:
 
         def expand(key, value):
             if not isinstance(value, str) or not (value.startswith('⟬') or ':' in value):
+                if value is not None and kind_of(key, action) == 'U' and not valid_id(value):
+                    raise InvalidRequest('invalid_reference', '请用居民短码或稳定身份，不能按昵称选择。')
                 return value
             address = resolved[value] if value.startswith('⟬') else Address.parse(value)
             if key != 'object_id' or action != 'name':
@@ -155,7 +157,7 @@ class LocalView:
                 value = text_refs.with_parcels(value, record['attachments'], self.origin)
             text_refs.collect(value, self.frames)
         # SQL literals already carry their own quoting. They must round-trip.
-        if self.action in ('ask', 'show', 'find') and (key == 'sql' or key == 'value' and value.startswith("'")):
+        if self.action in ('ask', 'show') and (key == 'sql' or key == 'value' and value.startswith("'")):
             return value
         return text_refs.literal(value)
 
@@ -163,7 +165,7 @@ class LocalView:
         record = self.read(record)
         book = AddressBook()
         codes = book.intern([*self.frames.values(), *self.objects])
-        if self.action in ('ask', 'show', 'find', 'relation', 'relations'):
+        if self.action in ('ask', 'show'):
             name_roles(book, record)
 
         def local(value):
@@ -182,21 +184,11 @@ class LocalView:
 
 
 def name_roles(book, page):
-    """A K names its definition. A Q names its answers, including their conditions."""
+    """A Q names its answers, including their conditions."""
     def rename(fields, names):
         for field in fields:
             field['name'] = names.label(field['name'])
 
-    for item in page.get('items', ()):
-        if item.get('paths') and isinstance(source := item.get('relation_id'), Address):
-            names = book.names(source)
-            rename(item['roles'], names)
-            rename(item['paths'], names)
-            item['occupied'] = [p['name'] for p in item['paths']]
-
-    relation = page.get('relation', page)
-    if isinstance(source := relation.get('relation_id'), Address):
-        rename(relation.get('roles', ()), book.names(source))
     if not isinstance(question := page.get('question_id'), Address):
         return
     names = book.names(question)

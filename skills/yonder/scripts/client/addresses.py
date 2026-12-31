@@ -36,21 +36,18 @@ class WrongOrigin(ValueError):
 ROLES = {
     'G': 'guild_id context_guild_id',
     'U': 'member_id member_ids sender sender_id author author_id actor recipient recipient_id invited_by '
-         'reviewer_id reviewer_ids issuer proposer proposer_id counterparty_id '
-         'creator_id peer_id voter_ids source_author_id on_sender_id unless_sender_id '
+         'reviewer_id reviewer_ids issuer counterparty_id creator_id peer_id source_author_id on_sender_id unless_sender_id '
          'context_member_id continue_member_id read_member_id revoke_member_id',
     'D': 'article_id source_article_id on_article_id first_revision_id revision_id',
-    'I': 'issue_id subject_issue_id', 'V': 'promise_id promise_ids subject_promise_id work_id paid_ids',
-    'H': 'clause_id', 'R': 'room_id room_ids dm_room_id context_room_id sheet_room_ids',
-    'S': 'space_id space_ids', 'K': 'relation_id', 'A': 'assertion_id', 'Q': 'question_id',
+    'V': 'promise_id promise_ids subject_promise_id work_id paid_ids',
+    'R': 'room_id room_ids dm_room_id context_room_id sheet_room_ids',
+    'S': 'space_id space_ids', 'Q': 'question_id',
     'M': 'message_id message_ids after after_id after_message_id first_message_id last_unread_id '
          'next_after_id through_id resolve_through_id room_tail_id notification_message_id',
-    'L': 'poll_id previous_poll_id',
-    'E': 'event_id event_ids use_id round_id closing_event_id seed_event_id resolution_id record_id delivery_id completion_id '
-         'clause_revision_id derived_from release_id vote_id my_response_id',
+    'E': 'event_id event_ids use_id round_id closing_event_id seed_event_id resolution_id delivery_id completion_id release_id',
     'F': 'draft_id draft_ids cited_draft_id common_draft_id compare_draft_id compare_path_draft_ids '
          'parent_draft_id path_draft_ids source_draft_id',
-    'X': 'lease_id credential_id revoked_credential_id recovery_id invite invite_id watch_id',
+    'X': 'credential_id revoked_credential_id recovery_id invite invite_id watch_id',
     'O': 'object_id object_ids seal_id authority_id key_id unlocks_id',
     'B': 'parcel_id', 'C': 'command_id', 'Y': 'presence_id',
 }
@@ -63,7 +60,7 @@ STABLE = re.compile(r'([' + TAGS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3
 PARAGRAPH = r'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rf'(?:{PARAGRAPH}|I{PARAGRAPH}|L{PARAGRAPH}(?:-{PARAGRAPH})?)'
 SUFFIX = r'(?:' + LOCATOR + r'|[^:{}⟬⟭\x00]+)'
-LOCATED = re.compile(r'⟬([DFMKQLUZIHV])([1-9][0-9]{0,18}):(' + SUFFIX + r')⟭')
+LOCATED = re.compile(r'⟬([DFMQUZV])([1-9][0-9]{0,18}):(' + SUFFIX + r')⟭')
 STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + SUFFIX + ')')
 
 
@@ -75,9 +72,9 @@ def parse_location(value):
         base, location = value.rsplit(':', 1)
     else:
         return value, ''
-    if match[1] in 'KQ' and location.isidentifier():
+    if match[1] == 'Q' and location.isidentifier():
         return base, ':' + location
-    if match[1] in 'DMFLUZIHzV' and re.fullmatch(r'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}', location):
+    if match[1] in 'DMFUZzV' and re.fullmatch(r'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}', location):
         return base, ':' + location
     if not re.fullmatch(LOCATOR, location):
         raise UnknownReference
@@ -91,7 +88,7 @@ def parse_location(value):
 
 
 class Vocabulary:
-    """Two directions for a single K or Q. Original roles always name themselves."""
+    """Two directions for a single Q. Original roles always name themselves."""
     def __init__(self, labels):
         self.labels = MappingProxyType(labels)
         self.roles = MappingProxyType({label: role for role, label in labels.items()})
@@ -159,14 +156,13 @@ class Address(NamedTuple):
 
 
 def record_kind(record, field):
-    # Clause editions and accusation quotes are receipts. A revised paper is another paper.
-    if field == 'revision_id' and ('restricted' in record or 'clause_id' in record):
+    if field == 'revision_id' and 'restricted' in record:
         return 'E'
     if field == 'authority_id' and 'version' in record and 'space_id' in record:
         # The opening stay of a free space names a resident, not a minted object.
         return 'U'
     if field == 'name':
-        # An unleased name repeats the speaker's own ID. A nickname, column
+        # A default name repeats the speaker's own ID. A nickname, column
         # or blank that happens to look like someone else's ID is still text.
         return 'U' if record[field] in (record.get('sender'), record.get('member_id')) else None
     return TYPE.get(field)
@@ -274,21 +270,6 @@ def begin(db, *, writing=False):
         raise OSError('mismatched or rolled-back address book')
 
 
-def upgrade_kinds(db):
-    """Expand the original CHECK in the same guarded transaction, keeping every local number."""
-    original, = db.execute("SELECT sql FROM sqlite_schema WHERE name='refs'").fetchone()
-    if TAGS in original:
-        return
-    bases = (KINDS, KINDS.removesuffix('Z'), KINDS.removesuffix('YZ'), KINDS.removesuffix('CYZ'))
-    if not any(base.replace(extra, '') in original for base in bases
-               for extra in ('', 'Q', 'KA', 'KAQ', 'B', 'QB', 'KAB', 'KAQB')):
-        raise OSError('unrecognized address book')
-    db.execute('ALTER TABLE refs RENAME TO previous_refs')
-    db.execute(REFS)
-    db.execute('INSERT INTO refs SELECT * FROM previous_refs')
-    db.execute('DROP TABLE previous_refs')
-    for trigger in GUARDS:
-        db.execute(trigger)
 
 
 class AddressBook:
@@ -338,7 +319,7 @@ class AddressBook:
                 resolved.append((Address.parse(base), suffix))
                 continue
             address = addresses[base]
-            if suffix and address.kind in 'KQ':
+            if suffix and address.kind == 'Q':
                 suffix = ':' + self.names(address).role(suffix[1:])
             resolved.append((address, suffix))
         return resolved
@@ -347,7 +328,7 @@ class AddressBook:
         return self.resolve_many([parse_location(ref)])[0]
 
     def display_suffix(self, address, suffix):
-        if suffix and address.kind in 'KQ':
+        if suffix and address.kind == 'Q':
             return ':' + self.names(address).label(suffix[1:])
         return suffix
 
@@ -381,8 +362,8 @@ class AddressBook:
                 if writing:
                     db.commit()
                     begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
-                    if any(a.kind in 'KAQBCYZ' for a in missing):
-                        upgrade_kinds(db)
+                    if any(a.kind not in TAGS for a in missing):
+                        raise WrongType
                 for address in list(missing):
                     if address.kind == 'G' and address.guild != address.object_id:
                         raise UnknownReference

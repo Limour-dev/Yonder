@@ -50,15 +50,6 @@ def article(work):
     yield from sources(work)
 
 
-def revisions(page):
-    yield f"文献关系 · read {page['article_id']}　作者 {page['author']}"
-    yield from sources(page)
-    yield '直接修订 · 只列在架文献'
-    if not page['items']:
-        yield '  这页没有后文。'
-    for item in page['items']:
-        yield f"  read {heading(item)}　{when(item['published_at'])}"
-        yield from sources(item)
 
 
 RELATIONS = {'revision': '修订'}
@@ -181,7 +172,7 @@ def draft(r):
 
 VIEWS = {
     'article': article, 'draft': draft,
-    'search': shelf, 'drafts': drafts, 'article-relations': revisions,
+    'search': shelf, 'drafts': drafts,
     'publish-article': publication, 'write-draft': submission,
     'article-access': article_access, 'draft-access': draft_access, 'draft-grants': grants,
 }

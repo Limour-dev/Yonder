@@ -5,13 +5,12 @@ from hashlib import sha256
 import ssl
 from unittest import TestCase
 from io import BytesIO
-import shutil
 from unittest.mock import patch
 
 from tests.client import SerialClientCase
 from yonder import rpc as server_rpc, relay_stream as server_stream
 from skills.yonder.scripts.client import __main__ as cli, rpc, sealed
-from skills.yonder.scripts.client.common import digest, encode
+from skills.yonder.scripts.client.common import digest
 from skills.yonder.scripts.client.identity import Member
 from skills.yonder.scripts.client import relay_stream, transport, cli_writes
 from skills.yonder.scripts.client.secret_files import ResourceUnavailable
@@ -212,16 +211,15 @@ class PrivateBodies(SerialClientCase):
     def test_large_structured_metadata(self):
         remote = self.start_encrypted_guild()
         title = '星图e\u0301🌏' * 2000
-        tags = [str(i) + '远方' * 400 for i in range(32)]
-        task = remote('A', 'create-clause', title, ' '.join(tags))
-        view = remote('B', 'clause', task['clause_id'])
+        body = ('远方' * 12800).encode()
+        book = remote('A', 'publish-article', title, body=body)
+        view = remote('B', 'article', book['article_id'])
         self.assertEqual(view['title'], title)
-        self.assertEqual(view['template'], ' '.join(tags))
+        self.assertEqual(view['body'].encode(), body)
 
     def test_encrypted_delivery_and_recovery(self):
         remote = self.start_encrypted_guild()
-        issue = remote('A', 'post-issue', 'test', body=b'draft')['issue_id']
-        work = remote('B', 'make-promise', 'check', '--issue-id', issue)['promise_id']
+        work = remote('B', 'make-promise', 'check')['promise_id']
         body = ('交付 🌏\r\n' * 15000).encode()
         args = ('fulfil-promise', work, '--retry', 'complete')
         receipt = remote('B', *args, body=body)

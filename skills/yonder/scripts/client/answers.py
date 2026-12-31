@@ -1,24 +1,21 @@
 """Interpret one reader's results, including joins and projections that must stay here."""
 from contextlib import closing
 from dataclasses import dataclass
-import json
-import sqlite3
 
-from . import text_refs
+from . import question
 from .addresses import Address, TYPE, WrongOrigin, address_in, origin_of
-from .api_generated import PAGE_LIMIT, SEARCHES
+from .api_generated import SEARCHES
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
 from .question import INVALID, TABLES, frames
 
 
 FIELDS = {
-    **{action: {name: field for name, _, field in roles} for action, roles in SEARCHES.items()},
+    **{action: {name: field for name, _, field in roles} for action, roles in SEARCHES.items() if action in question.PUBLIC},
     'messages': {'信件': 'message_id', '发件人': 'sender'}, 'space-messages': {'留言': 'message_id', '发言人': 'sender'},
     'drafts': {'手稿': 'draft_id', '作者': 'author_id'}, 'spaces': {'空间': 'space_id'},
     'article-watches': {'文献': 'article_id'}, 'revision-updates': {'文献': 'revision_id'},
-    'polls': {'提案': 'poll_id'}, 'space-polls': {'提案': 'poll_id'}, 'my-polls': {'提案': 'poll_id'},
-    'inbox': {'会话': 'room_id'}, 'pending-mail': {'会话': 'room_id'}, 'records': {'履历': 'record_id'},
+    'inbox': {'会话': 'room_id'}, 'pending-mail': {'会话': 'room_id'},
     'history': {'流水': 'event_id'}, 'invites': {'请帖': 'invite_id'},
     'story': {'版本': 'event_id'}, 'movements': {'凭据': 'event_id'}, 'objects': {'物品': 'object_id'},
 }
@@ -27,8 +24,7 @@ SELECTIONS = {
     'search': {'draft_id': '追溯到手稿', 'keyword': '关键词', 'mine': '仅本人', 'method_inputs': '问法所需类型'},
     'drafts': {'space_id': '空间', 'parent_draft_id': '续写自', 'cited_draft_id': '引用了',
                'keyword': '关键词', 'shared': '单独分享给我'},
-    'article-relations': {'article_id': '原文献'},
-    'people': {'keyword': '关键词', 'skill': '技能'},
+    'people': {'keyword': '关键词'},
 }
 
 
@@ -37,9 +33,7 @@ def domain_columns(action, filters):
         return {'共同': filters['kind']}
     if action in TABLES:
         return TABLES[action]
-    if filters.get('tags_only'):
-        return {}
-    if action in SEARCHES:
+    if action in question.PUBLIC and action in SEARCHES:
         return {name: kind for name, kind, _ in SEARCHES[action]}
     return {name: TYPE[field] for name, field in FIELDS.get(action, {}).items()}
 
@@ -84,8 +78,6 @@ class AnswerPage:
             return self.result['roles']
         if 'columns' in self.result:
             return [col['name'] for col in self.result['columns']]
-        if self.action == 'find':
-            return [r['name'] for r in self.result['relation']['roles']]
         return list(domain_columns(self.action, self.filters))
 
     def field(self, item, field):
@@ -98,7 +90,7 @@ class AnswerPage:
 
     def rows(self):
         for item in self.result['items']:
-            if self.action in ('find', 'ask', *TABLES):
+            if self.action in ('ask', *TABLES):
                 values = {p['name']: p['value'] for p in item['bindings']}
                 source = item['source']
             else:
@@ -129,56 +121,16 @@ class AnswerPage:
         action, data, result = self.action, self.filters, self.result
         address = Address(*self.origin, 'Q', int(key, 16))
         result.update(question_id=key, answer_roles=role_refs(address, self.roles))
-        if action in ('find', 'ask', *TABLES):
+        if action in ('ask', *TABLES):
             result['conditions'] = data.get('bindings', [])
-            if action in ('directions', 'bridges', 'common'):
-                refs = data.get('inputs') or [data[k] for k in ('focus', 'other') if k in data]
-                result['conditions'] = [dict(name='沿着', value=v) for v in refs] + result['conditions']
-        elif action in SELECTIONS and (role or action != 'article-relations'):
-            # The full revision page already opens with the original and its author.
+            if action == 'common':
+                result['conditions'] = [dict(name='沿着', value=v) for v in data['inputs']] + result['conditions']
+        elif action in SELECTIONS:
             result['conditions'] = list(self.selection())
         if role:
             result['projection'] = address.frame(':' + role)
             if action == 'mentions':
                 result['conditions'] = [dict(name='提及', value=v) for v in data['targets']]
-            elif action == 'relations' and 'focus' in data:
-                result['conditions'] = [dict(name='原件', value=data['focus'])]
-
-
-class LocalConditions:
-    """Private leaf relations live only for this command, never at the guild."""
-    def __init__(self, db):
-        self.db = db
-        self.sources = []
-        self.roles = []
-        self.conditions = []
-
-    def relation(self, pairs):
-        table = f'q{len(self.sources)}'
-        self.sources.append(table)
-        cols = []
-        for index, (role, _) in enumerate(pairs):
-            cols.append(f'v{index}')
-            self.roles.append(role)
-            self.conditions.append(f'{table}.v{index} IN (?,?)')
-        keys = ','.join(cols)
-        self.db.execute(f'CREATE TABLE {table} ({keys}, path, PRIMARY KEY({keys})) WITHOUT ROWID')
-        marks = ','.join('?' for _ in range(len(cols) + 1))
-
-        def insert(values, path):
-            self.db.execute(f'INSERT OR IGNORE INTO {table} VALUES ({marks})', (*values, encode(path)))
-        return insert
-
-    def witnesses(self, fact):
-        params = []
-        for role in self.roles:
-            value = fact[role]
-            match = text_refs.FRAME.fullmatch(value)
-            params.extend([value, f'\0{{{match[1]}}}' if match and match[2] else value])
-        paths = ','.join(t + '.path' for t in self.sources)
-        sql = f"SELECT {paths} FROM {','.join(self.sources)} WHERE " + ' AND '.join(self.conditions) + ' LIMIT 1'
-        row = self.db.execute(sql, params).fetchone()
-        return [json.loads(v) for v in row] if row else None
 
 
 def pages(origin, fetch, query):
@@ -272,56 +224,3 @@ def common(reader, data):
     rows = (Answer({'共同': value}, path[0], path[1:]).record() for value, path in matches.items()
             if value == filters.get('共同', value))
     yield 200, dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=rows)
-
-
-def intersect(reader, data, deps):
-    # Neither mailbox keywords nor the resulting selection may be sent to the guild.
-    # Ask only for the ordinary visible facts and intersect here, one tuple per row.
-    literals, groups, names = [], {}, set()
-    for binding in data['bindings']:
-        name = binding['name']
-        if name in names:
-            raise InvalidRequest(*INVALID)
-        names.add(name)
-        address, role = next(frames(binding), (None, None))
-        if not role or hex_id(address.object_id) not in deps:
-            literals.append(binding)
-        else:
-            groups.setdefault(hex_id(address.object_id), []).append((name, role))
-    with closing(sqlite3.connect(':memory:')) as db:
-        tests = LocalConditions(db)
-        for key, pairs in groups.items():
-            action, query = deps[key].unpack()
-            query.update(page_size=PAGE_LIMIT)
-            if action in ('messages', 'space-messages'):
-                query['preview'] = True
-            insert = tests.relation(pairs)
-            for status, page in reader.pages(action, query):
-                if status != 200:
-                    yield status, page
-                    return
-                answers = AnswerPage(reader.origin, action, query, page)
-                if any(role not in answers.roles for _, role in pairs):
-                    raise InvalidRequest(*INVALID)
-                for answer in answers.rows():
-                    values = tuple(answer.values[role] for _, role in pairs)
-                    if all(values):
-                        insert(values, answer.path)
-        query = data | dict(bindings=literals)
-        for status, page in pages(reader.origin, lambda q: reader.send(reader.member, 'find', q, ''), query):
-            if status != 200:
-                yield status, page
-                return
-            # The public leaf alone is not this private question.
-            page.pop('outline', None)
-            page.pop('question_id', None)
-            if not names <= {r['name'] for r in page['relation']['roles']}:
-                raise InvalidRequest(*INVALID)
-            items = []
-            for item in page['items']:
-                fact = {pair['name']: pair['value'] for pair in item['bindings']}
-                paths = tests.witnesses(fact)
-                if paths:
-                    paths.append(item.get('witnesses', ()))
-                    items.append(item | dict(witnesses=list(dict.fromkeys(ref for path in paths for ref in path))))
-            yield 200, page | dict(items=items)

@@ -47,7 +47,7 @@ def intern(db, kind, *parts):
     address = json.dumps([kind, *parts])
     row = db.execute('SELECT number FROM refs WHERE address=?', (address,)).fetchone()
     number = row[0] if row else db.execute('INSERT INTO refs(address) VALUES (?)', (address,)).lastrowid
-    # Stored address keys stay stable; A in the shared doorway means an assertion.
+    # The home project label and its storage key are distinct.
     label = 'P' if kind == 'A' else kind
     return f'⟬{label}{number}⟭'
 

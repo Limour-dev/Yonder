@@ -59,7 +59,7 @@ def parse(raw):
 
 def original(visits, ref, output, **options):
     item = ref if isinstance(ref, Original) else Original.resolve(ref)
-    if options.get('all_pages') and item.address.kind not in 'KQ':
+    if options.get('all_pages') and item.address.kind != 'Q':
         raise InvalidRequest('invalid_reference', '请用问题或角色短码加 --all 查看全部结果。')
     try:
         status, result = item.read(visits, output, **options)
@@ -72,7 +72,7 @@ def original(visits, ref, output, **options):
     command = READERS[item.address.kind][0]
     if command == 'receipt' and status == 200:
         command = result['view']
-    elif command in ('question', 'relation'):
+    elif command == 'question':
         command = result.get('search_action', command)
     if command == 'form' and output.view in ('scene', 'brief'):
         # A preview already speaks the reader's language. Its address is command_id.

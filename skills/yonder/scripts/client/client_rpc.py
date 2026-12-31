@@ -56,7 +56,7 @@ def export(route, action, data, output):
     if body == {'faded': True}:
         return 404, dict(error='faded', hint='原文已消逝，无法导出。')
     if isinstance(body, str):
-        raw = body.encode().replace(b'\0', b'')  # Plain export uses the printable {K:node:guild:id} form.
+        raw = body.encode().replace(b'\0', b'')  # Plain export uses the printable {D:node:guild:id} form.
         if output.write(raw) != len(raw):
             raise OSError('short output')
     else:

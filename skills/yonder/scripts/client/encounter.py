@@ -73,9 +73,6 @@ class Encounter:
                 refs = brief.References(brief.origin_of(result) or self.session.expected)
                 return cli_credentials.membership(result, refs, account=self.account)
             self.session.mail_context(action, result)
-            # Even an empty page belongs to the place the reader chose.
-            if action == 'issues' and data.get('space_id'):
-                result['space_id'] = data['space_id']
         refs = self.record(result)
         if view in ('scene', 'brief'):
             return status, refs.render(action, result, business=view == 'scene')
@@ -87,10 +84,10 @@ class Encounter:
 
 
 VISITS = {
-    'lobby': 'guild_id', 'article': 'article_id', 'draft': 'draft_id', 'issue': 'issue_id',
+    'lobby': 'guild_id', 'article': 'article_id', 'draft': 'draft_id',
     'promise': 'promise_id', 'space': 'space_id', 'messages': 'room_id', 'message': 'room_id', 'message-context': 'room_id',
     'dm': 'room_id', 'send': 'room_id', 'send-space': 'space_id', 'space-messages': 'space_id',
-    'space-message': 'space_id', 'publish-article': 'article_id', 'post-issue': 'issue_id',
+    'space-message': 'space_id', 'publish-article': 'article_id',
     'write-draft': 'draft_id', 'make-promise': 'promise_id',
     'unread': 'room_id', 'group': 'room_id', 'create-space': 'space_id',
 }

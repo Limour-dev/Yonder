@@ -86,23 +86,14 @@ def conversations(commands, *, skill=False):
                               ('revoke', 'remove their personal grant; guild and space access are independent')):
         scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
                            metavar='MEMBER_ID', help=description)
-    polls(commands, skill=skill)
     for command in (write, chat, dm, send):
         original_option(command)
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
-    proposal = commands.add_parser('propose-record', allow_abbrev=False, help='offer a summary for publication with peer consent')
     if skill:
         close.add_argument('message_id')
     else:
         close.add_argument('room_id')
         close.add_argument('--through', dest='message_id', required=True, metavar='MESSAGE_ID')
-        proposal.add_argument('room_id')
-    proposal.add_argument('resolution_id')
-    proposal.add_argument('--summary', required=True)
-    proposal.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS)
-    proposal.add_argument('--review', default=argparse.SUPPRESS)
-    commands.add_parser('approve-record', help='publish the reviewed summary to the guild without recall').add_argument('record_id')
-    commands.add_parser('withdraw-record', help='cancel a pending proposal before approval').add_argument('record_id')
     for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
@@ -152,31 +143,6 @@ def original_option(command):
                          help='use your own complete, unfaded M/F/D/V/E original instead of stdin')
 
 
-def polls(commands, *, skill):
-    open_poll = commands.add_parser('open-poll', help='propose a fixed-group poll; plaintext proposal on stdin')
-    open_poll.add_argument('room_id')
-    space_poll = commands.add_parser('open-space-poll', help='propose a space poll; plaintext proposal on stdin')
-    space_poll.add_argument('space_id')
-    space_poll.add_argument('--version', type=int, help='current roster version from space')
-    for plan in (open_poll, space_poll):
-        plan.add_argument('title')
-        plan.add_argument('--rule', choices=('survey', 'majority'), default=argparse.SUPPRESS,
-                          help='omit for signed responses without counting votes')
-        plan.add_argument('--quorum', type=int, default=argparse.SUPPRESS,
-                          help='minimum turnout including abstentions; required only for majority')
-        plan.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
-        object_arg(plan, 'previous_poll_id', skill=skill, help='cite a poll in the same group or space')
-    poll = commands.add_parser('poll', help='read the proposal and your response; see other responses after the deadline')
-    poll.add_argument('poll_id')
-    poll_vote = commands.add_parser('poll-vote', help='respond once by name; without a ballot, write your response on stdin')
-    poll_vote.add_argument('poll_id')
-    poll_vote.add_argument('choice', nargs='?', choices=('yes', 'no', 'abstain'), default=argparse.SUPPRESS)
-    poll_vote.add_argument('--with-reason', action='store_true', help='read a plaintext reason from stdin')
-    audience = poll_vote.add_mutually_exclusive_group(required=True)
-    audience.add_argument('--share-with-group', action='store_true', default=argparse.SUPPRESS,
-                          help='confirm the group sees your ID, response and any choice after the deadline')
-    audience.add_argument('--share-with-space', action='store_true', default=argparse.SUPPRESS,
-                          help='confirm original voters who stayed see your ID, response and any choice after the deadline')
 
 
 def publishing(commands, *, skill=False):
@@ -187,13 +153,6 @@ def publishing(commands, *, skill=False):
         publish.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭|⟬Z7⟭')
     publish.add_argument('--keep-public', action='store_true', default=argparse.SUPPRESS,
                          help='leave this signed description guild-readable even after replacement or withdrawal')
-    publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
-                         help='public capability tag; repeatable')
-    publish.add_argument('--first-response', type=int, default=argparse.SUPPRESS)
-    publish.add_argument('--discussion', default=argparse.SUPPRESS)
-    publish.add_argument('--accepts-follow-up', choices=('yes', 'no'), default=argparse.SUPPRESS)
-    publish.add_argument('--share-record', action='store_true', default=argparse.SUPPRESS,
-                         help='opt in to sharing my record on my profile; omit on replacement to stop sharing')
     hide = commands.add_parser('hide-profile', help='withdraw a member-visible description')
     if skill:
         hide.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭|⟬Z7⟭')

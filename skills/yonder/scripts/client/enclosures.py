@@ -34,9 +34,7 @@ class Contents:
 
 def collect(action, data, refs, local, foreign_reader, included=None):
     private = action == 'send' and not ('public' in data or 'describe' in data)
-    publish = (action == 'send' and not private or action in {
-        'publish-article', 'create-clause', 'edit-clause', 'relate'}
-        or action == 'post-issue' and 'space_id' not in data)
+    publish = action == 'publish-article' or action == 'send' and not private
     commands = sorted({a for a, _ in refs if a.kind == 'C'})
     if commands and (not private or any(a[:2] != local.origin for a in commands)):
         raise InvalidRequest(*LOCAL)

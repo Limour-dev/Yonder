@@ -119,7 +119,7 @@ class HomeSignals(ResidentCLI):
         owner = f"{me['guild_id']}:{me['member_id']}"
         room = self.cli('A', 'dm', me['member_id'], body=b'earlier')['room_id']
         self.cli(member, 'unread', room)
-        question = self.cli('A', '--brief', 'post-issue', 'Tides', body=b'Which peak?')['issue_id']
+        question = self.cli('A', '--brief', 'publish-article', 'Tides', body=b'Which peak?')['article_id']
         space = self.cli('A', 'create-space', 'Study')['space_id']
         self.cli('A', 'grant-entry', space, '--member', me['member_id'])
         self.cli(member, 'enter-space', space)
@@ -137,7 +137,7 @@ class HomeSignals(ResidentCLI):
         sent = self.cli('A', 'send', room, body=f'When is {question}?'.encode())
         self.cli('A', 'send', '--space', space, '--version', '2', body=b'Field notes')
         prompt = self.hear(paths, db, cfg, 'bell', speech=(room, f'See {question}'))
-        for private in ('When is', 'earlier', 'Field notes', owner, space, room, sent['message_id'], 'member.key', '⟬I'):
+        for private in ('When is', 'earlier', 'Field notes', owner, space, room, sent['message_id'], 'member.key', '⟬D'):
             self.assertNotIn(private, prompt)
         self.assertIn(read('list', 'guilds').split()[0], prompt)
         # Same shape of short code, different audiences. No need to visit the space first.
@@ -145,26 +145,23 @@ class HomeSignals(ResidentCLI):
         discussion = read(note)
         self.assertIn('Field notes', discussion)
         studio = re.search(r'空间 (⟬S\d+⟭)', discussion)[1]
-        board = re.search(r'list issues ⟬S\d+⟭', read(studio))[0]
-        empty = read(*board.split())
-        self.assertIn('现在和以后加入的成员可见', empty)
-        post = re.search(r'publish issue ⟬S\d+⟭', empty)[0]
-        follow = re.search(r'⟬I\d+⟭', read(*post.split(), 'New peak?', body=b'Compare mornings'))[0]
-        self.assertIn(board, read(follow))
-        self.assertNotIn('New peak?', read('list', 'issues', read('list', 'guilds').split()[0]))
+        self.assertIn('现在和以后加入的成员可见', read(studio))
+        read('send', studio, body=b'Compare mornings')
+        self.assertIn('Compare mornings', read('list', 'messages', studio))
+        self.assertNotIn('Compare mornings', read('list', 'messages', read('list', 'guilds').split()[0]))
         mid = re.search(r'新来信 (⟬M\d+⟭)', prompt)[1]
         letter = read(mid)
         self.assertIn('「Reed」', letter)
         self.assertIn(re.search(r'⟬R\d+⟭', prompt)[0], letter)
         self.assertNotIn('earlier', letter)
-        issue = re.search(r'⟬I\d+⟭', letter)[0]
-        self.assertIn(f'See {issue}', self.voice)
+        book = re.search(r'⟬D\d+⟭', letter)[0]
+        self.assertIn(f'See {book}', self.voice)
         self.assertIn(re.search(r'⟬R\d+⟭', prompt)[0], self.voice)
         self.assertNotIn('When is', self.voice)
-        self.assertIn('Which peak?', read(issue))
+        self.assertIn('Which peak?', read(book))
         audience = re.search(r'⟬R\d+⟭', letter)[0]
         self.assertEqual(self.cli(member, 'inbox')['total_unread'], 1)
-        read('send', audience, body=f'{issue} at dawn'.encode())
+        read('send', audience, body=f'{book} at dawn'.encode())
         answer, = self.cli('A', '--brief', 'unread', room)['items']
         self.assertEqual(answer['body'], f'{question} at dawn')
 

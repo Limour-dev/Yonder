@@ -20,22 +20,6 @@ def reservation(session):
         yield db
 
 
-def edition(db, request, condition, identify):
-    """An index into pending, not another copy of the decision. Retire both together."""
-    db.execute('CREATE TABLE IF NOT EXISTS editions (request BLOB PRIMARY KEY, intent BLOB NOT NULL)')
-    db.execute('''CREATE TRIGGER IF NOT EXISTS forget_edition AFTER DELETE ON pending
-                  BEGIN DELETE FROM editions WHERE intent=OLD.intent; END''')
-    row = db.execute('''SELECT intent,version FROM editions LEFT JOIN pending USING(intent)
-                        WHERE request=?''', (request,)).fetchone()
-    if row:
-        intent, version = row
-        if identify(version) != intent:
-            raise OSError('inconsistent edition')
-        return intent, version
-    version = condition.read(db)
-    intent = identify(version)
-    db.execute('INSERT INTO editions VALUES (?,?)', (request, intent))
-    return intent, version
 
 
 @dataclass(frozen=True)
@@ -88,20 +72,13 @@ class Pending:
                       version INTEGER, shared INTEGER DEFAULT 0)''')
         intent = fingerprint(data)
         version = None
-        if condition and condition.field == 'revision_id':
-            # The same edit can come back through a C, an explicit E, or the reader's
-            # original words. All three must meet at the same fully qualified intent.
-            request = condition.target + intent
-            intent, version = edition(db, request, condition, lambda v: fingerprint(data | condition.fields(v)))
         row = db.execute('SELECT token,version FROM pending WHERE intent=?', (intent,)).fetchone()
         if row:
-            token, saved = row
-            if version is None:
-                version = saved
-            db.execute('UPDATE pending SET shared=1, version=? WHERE intent=?', (version, intent))
+            token, version = row
+            db.execute('UPDATE pending SET shared=1 WHERE intent=?', (intent,))
         else:
             token = 'auto:' + secrets.token_hex(16)
-            if condition and version is None:
+            if condition:
                 version = condition.read(db)
             db.execute('INSERT INTO pending(intent,token,version) VALUES (?,?,?)', (intent, token, version))
         return cls(session.paths.home / 'writes.sqlite3', intent, token, version, bool(row), envelope)

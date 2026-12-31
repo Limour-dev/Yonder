@@ -30,10 +30,8 @@ def identity(action, result):
     out.update(authenticated=True, mode='active')
     if result.get('account'):
         out.update(fields(result, 'credential_id recovery_id'))
-    if lease := result.get('name_lease'):
-        out['name_lease'] = fields(lease, 'expires_at reminder renew_from can_renew')
     if action == 'wake':
-        out.update(fields(result, 'wallet outstanding_promises collaboration pending_poll_count '
+        out.update(fields(result, 'wallet outstanding_promises '
                           'remaining_seconds sheet_room_ids sheet_error'))
         chat = result['chat']
         out['chat'] = fields(chat, 'unread revision_unread first_revision_id pending_self')
@@ -46,10 +44,7 @@ def identity(action, result):
 
 
 def profile(item):
-    out = fields(item, 'member_id object_id mark name bio bio_preview bio_updated_at skills response collaborations '
-                       'closed_counts skill members available_g membership_days public')
-    if 'profiles' in item:
-        out['profiles'] = [fields(p, 'member_id name response') for p in item['profiles']]
+    out = fields(item, 'member_id object_id mark name bio bio_preview bio_updated_at available_g membership_days public')
     return out
 
 
@@ -108,14 +103,14 @@ def structured(action, status, result):
         return answers(result, 'mathematical_id columns expression filters evidence saved_only conditions')
     if view == 'projection':
         return answers(result, 'projection conditions')
-    if action in ('article-relations', 'search'):
-        return answers(result, 'conditions article_id relations')
-    if result.get('search_action') and action not in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
+    if action == 'search':
+        return answers(result, 'conditions')
+    if result.get('search_action') and action not in ('mentions', 'messages', 'people'):
         return answers(result, 'conditions')
     if write:
-        out = fields(result, 'queued sealed response remaining_seconds resolution_id message_count '
-                     'newer_mail object_id authority_id key_id release_id recipient_id peer_id issuer cost_g draft_id clause_id article_id issue_id promise_id '
-                     'event_ids delivery_id watch_id paid_ids relation_id assertion_id record_id state published share_record keep_public expires_at')
+        out = fields(result, 'queued sealed remaining_seconds resolution_id message_count '
+                     'newer_mail object_id authority_id key_id release_id recipient_id peer_id issuer cost_g draft_id article_id promise_id '
+                     'event_ids delivery_id watch_id paid_ids state published keep_public expires_at')
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
                    durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')
@@ -134,8 +129,6 @@ def structured(action, status, result):
         out[place] = value
         if 'outline' in result:
             out['sections'] = result['outline']
-    elif action in ('relation', 'relations', 'find', 'define-relation', 'relate', 'assertion'):
-        out = fields(result, 'mathematical_id relation_id assertion_id title creator_id roles statement author_id written_at relation focus scope items event_id')
     elif action == 'mentions':
         out = fields(result, 'scope targets items')
     elif action == 'messages':
@@ -148,12 +141,9 @@ def structured(action, status, result):
         out = dict(items=[profile(item) for item in result['items']])
     elif action == 'profile':
         out = profile(result)
-    elif action == 'records':
-        out = dict(items=[fields(item, 'record_id proposer peer_id summary skills review published retention')
-                          for item in result['items']])
     else:
         raise ValueError('no business JSON renderer')
-    if action in ('relations', 'find', 'mentions', 'messages', 'people', 'records'):
+    if action in ('mentions', 'messages', 'people'):
         out['has_more'] = bool(result.get('next_before'))
     return out | fields(result, 'warning question_id answer_roles conditions nearby next_command continuation_error')
 
@@ -177,8 +167,8 @@ def json_fallback(action, status, result):
 def receipt_fallback(action, result):
     if action == 'batch' and 'items' in result:
         return b''.join(receipt_fallback(row['action'], row['result']) for row in result['items'])
-    fields = ('event_id', 'relation_id', 'assertion_id', 'message_id', 'room_id', 'issue_id', 'promise_id', 'clause_id', 'version', 'state', 'read_seq',
-              'space_id', 'poll_id', 'article_id', 'paid_ids', 'amount_g', 'resumed', 'error')
+    fields = ('event_id', 'message_id', 'room_id', 'promise_id', 'version', 'state', 'read_seq',
+              'space_id', 'article_id', 'paid_ids', 'amount_g', 'resumed', 'error')
     keys = ' '.join(f'{k}={repr(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
     hint = '请核对回执，不要重复提交。' if action in COMMAND_WRITES else '未完整展示，请勿据此操作。'
     return f'{action} · 排版失败。{hint} {keys}\n'.encode()
@@ -219,7 +209,7 @@ def summary(action, result, *, business=False):
         for address, _ in text_refs.openings(result['body']):
             if address.kind in 'QC':
                 result['has_methods'] = True
-            if address.kind in 'KC':
+            if address.kind == 'C':
                 result['has_scoped_methods'] = True
     if action == 'wait':
         result['events'] = [event | {'mail': mail.unread(event['mail'])} if 'mail' in event else event
@@ -236,10 +226,6 @@ def summary(action, result, *, business=False):
     if action == 'lobby':
         for key in ('joined_at', 'invited_by', 'policy', 'currency'):
             result.pop(key, None)
-        if not (result.get('name_lease') or {}).get('reminder'):
-            result.pop('name_lease', None)
-        if not result['pending_poll_count']:
-            del result['pending_poll_count']
         if not result['chat']['public']:
             result['chat'] = {k: v for k, v in result['chat'].items() if k != 'public'}
     if isinstance(result.get('items'), list) and not result.get('auto_read'):

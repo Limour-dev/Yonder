@@ -207,8 +207,8 @@ class Writes(SkillCase):
 
     def test_board_pages_are_explicit(self):
         for count in ('6', '20'):
-            self.skill('A', 'list', 'issues', self.cli('A', 'guilds')['guilds'][0], '--limit', count)
-            self.cli('A', '--brief', 'issues', '--limit', count)
+            self.skill('A', 'list', 'promises', self.cli('A', 'guilds')['guilds'][0], '--limit', count)
+            self.cli('A', '--brief', 'promises', '--limit', count)
 
     def invoke(self, *args, body=b'', call=run):
         options = vars(self.parser.parse_args(['--home', str(self.root / 'A'), '--port', self.port, *args]))
@@ -511,50 +511,11 @@ class Writes(SkillCase):
 
 
 
-    def test_a_new_reading_cannot_retarget_an_interrupted_clause_edit(self):
-        clause = self.cli('A', '--brief', 'create-clause', 'Review', 'Read {work}')['clause_id']
-        edit = ('edit', clause, 'Review', 'Review {work}')
-        send = client_rpc.send
-        attempts = []
 
-        def interrupt(*args, **options):
-            if args[-3] == 'edit-clause':
-                attempts.append((args[-2]['revision_id'], args[-1]))
-                if len(attempts) == 1:
-                    raise TransportError('direct', ConnectionResetError())
-            return send(*args, **options)
-
-        def try_edit():
-            return self.skill_command('--home', self.root / 'A', '--port', self.port, *edit)
-
-        with patch('skills.yonder.scripts.client.turns.current', return_value='morning') as turn:
-            old = re.search(r'⟬E\d+⟭', self.skill('A', clause))[0]
-            with patch.object(client_rpc, 'send', side_effect=interrupt):
-                self.assertNotEqual(try_edit().returncode, 0)
-                turn.return_value = 'evening'
-                self.assertNotEqual(try_edit().returncode, 0)  # No reading in this turn.
-                self.assertEqual(len(attempts), 1)
-            self.skill('A', 'edit', clause, old, 'Discuss', 'Discuss {work}')
-            turn.return_value = 'morning'
-            self.assertIn('Discuss', self.skill('A', clause))
-            with patch.object(client_rpc, 'send', side_effect=interrupt):
-                stale = try_edit()
-                self.assertNotEqual(stale.returncode, 0)
-                self.assertIn(b'state_changed', stale.stdout + stale.stderr)
-                self.assertEqual(attempts[0], attempts[1])
-                self.assertIn('Discuss', self.skill('A', clause))
-                self.skill('A', *edit)
-                self.assertNotEqual(attempts[0][0], attempts[2][0])
-                self.assertNotEqual(attempts[0][1], attempts[2][1])
-
-    def test_lost_signature_is_not_reinterpreted_after_a_form_edit(self):
-        form = self.cli('B', 'create-clause', 'review', 'Review {article}')
-        edition = form['clause_id'], form['event_id']
-        args = ('make-promise', 'Review tides', '--clause', *edition, '--field', 'article', 'tides')
+    def test_lost_signature_resumes_the_same_promise(self):
+        args = ('make-promise', 'Review tides')
         self.lose(*args)
-        self.cli('B', 'edit-clause', *edition, 'review', 'Publish {article}')
         self.assertTrue(self.cli('A', *args)['resumed'])
-        self.cli('A', *args, error='state_changed')
         record, = self.cli('A', 'promises')['items']
         self.assertEqual(record['statement'], 'Review tides')
 
@@ -689,18 +650,14 @@ class Writes(SkillCase):
         ref = work['article_id']
         self.assertIn(f'read {reader[:-1]}:2⟭', self.skill('A', ref))
         self.assertIn('[?]', self.skill('B', code[:-1] + ':2⟭'))
-        page = self.cli('A', 'article-relations', ref)
+        page = self.cli('A', 'article', ref)
         self.assertEqual([r['paragraph'] for r in page['draft_sources']], [2, None])
         self.assertFalse(page['relations'])
         # A different loopback port does not change this guild's addresses.
         self.assertEqual(self.cli('B', '--brief', 'article', ref)['draft_sources'][0]['draft_id'], code)
-        links = self.skill('B', 'list', 'work-links', self.a)
-        self.assertIn('read ' + code, links)
-        self.assertIn('read ⟬D', links)
         self.cli('A', 'draft-access', source, '--revoke', self.b)
         self.cli('B', 'search', '--from-draft', code, error='not_found')
-        self.assertNotIn('手稿出处', self.skill('B', 'list', 'revisions', ref))
-        self.assertNotIn(code, self.skill('B', 'list', 'work-links', self.a))
+        self.assertNotIn('手稿出处', self.skill('B', ref))
 
     def test_formal_declarations_from_a_second_reader(self):
         book = self.cli('A', '--brief', 'publish-article', 'Watch', body=b'first\n\nsecond')['article_id']
@@ -708,12 +665,12 @@ class Writes(SkillCase):
         receipt = self.skill('B', 'publish', 'article', self.cli('B', 'guilds')['guilds'][0], 'A new reading',
                              '--revision-of', log, body=f'compare {book}'.encode())
         self.assertIn('修订', receipt)
-        self.assertNotIn('A new reading', self.skill('A', 'list', 'revisions', book))
         guide, = self.cli('A', 'search', 'A new reading')['items']
         read = self.skill('A', self.cli('A', '--brief', 'article', guide['article_id'])['article_id'])
         self.assertIn('Log', read)
         self.assertIn('compare ⟬D', read)
-        self.assertIn('A new reading', self.skill('A', 'list', 'revisions', log))
+        revision, = self.cli('A', '--brief', 'article', guide['article_id'])['relations']
+        self.assertEqual(revision['source_article_id'], log)
 
     def test_try_one_page_without_joining(self):
         space = self.cli('A', 'create-space', 'Notes')['space_id']
@@ -789,22 +746,14 @@ class Writes(SkillCase):
         self.assertEqual(self.cli('B', 'draft', essay)['citations'], links[:1])
         self.cli('B', 'draft', left, '--paragraph', '2', error='not_found')
 
-    def test_leaving_preserves_votes_and_an_explicit_invitation_to_write(self):
+    def test_leaving_preserves_an_explicit_invitation_to_write(self):
         space = self.cli('A', 'create-space', 'Lantern')['space_id']
         self.cli('A', 'grant-entry', space, '--member', self.b)
         self.cli('B', 'enter-space', space)
         base = self.cli('A', 'write-draft', space, body=b'first')['draft_id']
         shared = self.cli('A', 'write-draft', space, '--from', base, body=b'second')['draft_id']
         self.cli('A', 'draft-access', shared, '--continue', self.b)
-        poll = self.cli('B', 'open-space-poll', space, 'title', '--version', '2', '--rule', 'majority',
-                        '--quorum', '2', '--duration-seconds', '3600', body=b'Last light?')['poll_id']
-        for who in ('A', 'B'):
-            self.cli(who, 'poll-vote', poll, 'yes', '--share-with-space')
         self.cli('B', 'leave-space', space, '--version', '2')
-        snapshot = self.cli('A', 'poll', poll)
-        self.assertFalse(snapshot['closed'])
-        self.assertEqual(snapshot['vote_count'], 2)
-        self.cli('B', 'poll', poll, error='not_found')
         self.cli('B', 'draft', base, error='not_found')
         self.assertIsNone(self.cli('B', 'draft', shared)['parent_draft_id'])
         home = self.cli('B', 'create-space', 'Elsewhere')['space_id']
@@ -817,13 +766,10 @@ class Writes(SkillCase):
     def test_space_guards_and_changed_audience(self):
         space = self.cli('A', 'create-space', 'draft')['space_id']
         self.cli('A', 'space', space)
-        poll = self.cli('A', 'open-space-poll', space, 'private', '--rule', 'survey', '--duration-seconds', '60',
-                        body=b'only us')['poll_id']
         # A lost connection leaves the original audience in doubt, even after a new reading.
         self.lose('send', '--space', space, body=b'private', before=True)
         self.cli('A', 'grant-entry', space, '--member', self.b)
         self.cli('B', 'enter-space', space)
-        self.cli('B', 'poll', poll, error='not_found')
         self.cli('A', 'space', space)
         self.cli('A', 'send', '--space', space, body=b'private', error='space_changed')
         self.assertFalse(self.cli('B', 'space-messages', space)['items'])
