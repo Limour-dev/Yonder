@@ -40,6 +40,7 @@ export function position(kind, part) {
 }
 
 export function prose(node, value, attachments = []) {
+  if (value?.faded) value = '〔原文已消逝〕';
   const live = new Set(attachments.filter(obj => !obj.taken).map(obj => obj.mark));
   node.replaceChildren();
   let start = 0;
@@ -63,7 +64,7 @@ function text(tag, value, className = '') {
   const node = document.createElement(tag);
   node.className = className;
   if (typeof value === 'string' && value.includes('\0') && ['pre','p','div','code','small','span'].includes(tag)) prose(node, value);
-  else node.textContent = value;
+  else node.textContent = value?.faded ? '〔原文已消逝〕' : value;
   return node;
 }
 

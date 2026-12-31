@@ -114,6 +114,8 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
 
 
 def export_text(result, output):
+    if result.get('body') == {'faded': True}:
+        raise cli_request.InvalidRequest('faded', '原文已消逝，无法导出。')
     raw = result['body'].replace('\0', '').encode()
     if output.write(raw) != len(raw):
         raise OSError('incomplete export')
@@ -665,6 +667,8 @@ def perform(encounter, key, literal, select):
             return status, old
         status, result = send(member, action, data | dict(compare_draft_id=base), '')
         if status == 200:
+            if any(row['body'] == {'faded': True} for row in (old, result)):
+                raise cli_request.InvalidRequest('faded', '原文已消逝，无法比较。')
             diff = unified_diff(old['body'].split('\n'), result['body'].split('\n'),
                                 base, result['draft_id'], lineterm='')
             result['diff'] = '\n'.join(diff)

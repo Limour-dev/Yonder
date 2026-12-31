@@ -27,7 +27,7 @@ class Form:
 
 
 FORMS = {
-    **{name: Form('list ' + name) for name in '''guilds objects story movements passages authorities fund-history history reports restrictions issues promises clauses spaces
+    **{name: Form('list ' + name) for name in '''guilds objects story movements passages authorities fund-history history issues promises clauses spaces
         drafts citations people records work-links invites pins methods'''.split()},
     'article-relations': Form('list revisions', 'D'),
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
@@ -37,6 +37,9 @@ FORMS = {
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'attention')},
+    'accusations': Form('read accusations', 'G'), 'my-stance': Form('read stance', 'U'),
+    'original-life': Form('read life', 'MFDVE'), 'make-eternal': Form('make eternal', 'MFDVE'),
+    'clear-accusations': Form('clear accusations', 'E'),
     **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBCZO'},
     'object': Form('read object'),
     'unread': Form('read', 'R', ('--unread',)),
@@ -70,7 +73,6 @@ FORMS = {
     'attach-promise': Form('attach', 'V'), 'detach-promise': Form('detach', 'V'),
     'back-promise': Form('back', 'V'), 'confirm-delivery': Form('confirm', 'E'),
     'propose-record': Form('propose record'), 'approve-record': Form('approve record'),
-    'appeal-restriction': Form('appeal', 'X'),
     'say': Form('say', 'URYDFSIGV'),
     'presence': Form('presence', 'URYDFSIGV'),
     'resolve-chat': Form('close round', 'M'),

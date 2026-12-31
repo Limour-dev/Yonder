@@ -21,6 +21,47 @@ async function pens(ui) {
   };
 }
 
+test('Keeping a letter and ending a round require separate, personal decisions', async t => {
+  const {cli, guild, root, login, click, evaluate, check} = await trial(t);
+  const a = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
+  cli(['claim-ubi', '--amount', '60'], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  const b = cli(['join', 'B', `${root}/B.invite`]).member_id;
+  cli(['claim-ubi', '--amount', '2']);
+  cli(['accuse', a, '2']);
+  await login('A');
+  await click('#freedom');
+  await check(`q('marketRows').textContent.includes('消除本轮')`);
+  await click('#marketRows button');
+  await check(`q('marketTitle').textContent.includes('没有生效')`);
+  await click('#talk');
+  await click('#newDm');
+  await evaluate(`q('recipient').value = '${b}'; q('chatBody').value = '下次再见'`);
+  await click('#sendMessage');
+  await click('#messages .lifetime button');
+  await check(`q('messages').textContent.includes('消逝')`);
+  await evaluate(`window.confirm = () => false`);
+  await click('#messages .lifetime button');
+  await check(`q('messages').textContent.includes('让它永恒')`);
+  await evaluate(`window.confirm = () => true`);
+  await click('#messages .lifetime button');
+  await check(`q('messages').textContent.includes('已永恒')`);
+  await click('#editBio');
+  await evaluate(`q('partnerId').value = '${b}'`);
+  await click('#findCooperation button');
+  const choose = async label => {
+    await evaluate(`[...q('people').querySelectorAll('button')].find(el => el.textContent === '${label}').id = 'choice'`);
+    await click('#choice');
+    await evaluate(`q('choice')?.removeAttribute('id')`);
+  };
+  for (const verb of ['指控', '声援']) {
+    await choose('指控与声援');
+    await evaluate(`q('people').querySelector('input[type=number]').value = 2`);
+    await choose(`核对${verb}`);
+    await check(`q('people').textContent.includes('已${verb}')`);
+  }
+});
+
 test('One long letter travels as an article and a signature, without its private envelope', async t => {
   const ui = await trial(t, [], ['firefox', 'firefox']);
   const {cli, guild, root, login, click, check, evaluate, clients: [, reader]} = ui;

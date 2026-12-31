@@ -20,8 +20,6 @@ def prepare(action, data, view, open_page):
     if resume:
         data['before'] = bookmark.cursor
     previews = ('messages', 'space-messages')
-    if view == 'brief':
-        previews += ('reports', 'restrictions')
     if view in ('brief', 'scene'):
         if action in previews and not data.get('headers_only'):
             data['preview'] = True
@@ -33,8 +31,6 @@ def prepare(action, data, view, open_page):
 
 def pages(commands, *, skill=False):
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
-                              ('reports', 'private reports I filed'),
-                              ('restrictions', 'my restrictions and appeals'),
                               ('fund', 'public accounts'), ('fund-history', 'public account movements'),
                               ('objects', 'objects on me or in the hall'),
                               ('story', 'visible descriptions of a subject or uses of one edition’s text'),
@@ -126,12 +122,6 @@ def pages(commands, *, skill=False):
                               help='with --personal issued: your own signatures in the hall and all current spaces')
         if action == 'pending-mail':
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
-        if action == 'restrictions':
-            if skill:
-                page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'ruling_id'),
-                                  metavar='⟬G1⟭|⟬X2⟭', hint='请指定公会或裁定。')
-            else:
-                object_arg(page, 'ruling_id', skill=False, help='select one decision and its appeal')
         if action == 'records':
             page.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
                               help='only pending proposals between you and this member')

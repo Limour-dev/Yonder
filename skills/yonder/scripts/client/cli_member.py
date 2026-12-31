@@ -81,10 +81,20 @@ def economy(commands, *, skill=False):
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     object_arg(rotate, 'credential_id', skill=skill, required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
-    report = commands.add_parser('report', help='record a private report about another member; evidence on stdin')
-    report.add_argument('member_id')
-    contest = commands.add_parser('appeal-restriction', help='appeal an active restriction once; reason on stdin')
-    contest.add_argument('ruling_id')
+    commands.add_parser('accusations', help='my local restriction and exact cost')
+    for verb in ('accuse', 'support', 'my-stance'):
+        cmd = commands.add_parser(verb, help='my net position or personal contribution')
+        cmd.add_argument('member_id')
+        if verb != 'my-stance':
+            cmd.add_argument('amount_g', type=int, help='irreversible personal spend, 2 G to daily UBI')
+    clear = commands.add_parser('clear-accusations', help='pay the exact current quote to end my round')
+    clear.add_argument('revision_id')
+    clear.add_argument('amount_g', type=int)
+    for verb in ('original-life', 'make-eternal'):
+        cmd = commands.add_parser(verb, help='check one edition or irreversibly spend 1 G for its original')
+        cmd.add_argument('use_id')
+        if verb == 'make-eternal':
+            cmd.add_argument('cost_g', type=int, help='1 G')
     opening = commands.add_parser('create-fund', help='allocate G to a public fund; a new seal costs 1 G')
     opening.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='make a held object its seal instead')
     mint = commands.add_parser('create-object', help='consume 1 G to create a unique object')

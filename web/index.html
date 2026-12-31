@@ -80,7 +80,7 @@
           <button id="ledger" class="tab">交易流水</button>
         </div>
         <div><strong>身份与安全</strong>
-          <button id="reports" class="tab">举报与我的限制</button>
+          <button id="freedom" class="tab">我的公共活动</button>
           <button id="backup" class="quiet" hidden>下载登录凭证</button>
           <button id="logout" class="quiet">退出</button>
         </div>
@@ -121,11 +121,6 @@
       <section id="market" class="panel social" hidden>
         <div class="row"><h2 id="marketTitle"></h2><button id="marketRefresh" class="quiet">刷新</button></div>
         <p id="marketRules" class="terms"></p>
-        <form id="reportMember" autocomplete="off" hidden>
-          <label>被举报成员 ID<input name="member_id" data-id required></label>
-          <label>理由与证据（仅本人和有权审核者可查，不要粘贴秘密）<textarea name="body" required></textarea></label>
-          <button>提交举报</button>
-        </form>
         <div id="marketRows" class="stack"></div>
         <button id="marketMore" class="quiet">下一页</button>
       </section>
@@ -315,7 +310,7 @@
                 <button type="button" id="markInsert">留一枚新标记</button>
                 <small>只插入草稿，不会发送。再提起时请复制整枚标记。标记本身不能撤销。</small>
               </details>
-              <label id="encloseLabel" hidden>随信寄物 · 仅限长期私信
+              <label id="encloseLabel" hidden>随信寄物 · 仅限非临时私信。正文消逝不影响取物
                 <input id="encloseObjects" autocomplete="off" placeholder="随身物品 ID，多件用空格隔开">
               </label>
               <div class="messageBox">

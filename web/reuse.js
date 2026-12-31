@@ -20,9 +20,28 @@ const date = at => new Date(at).toLocaleString();
 export function offerOriginal(parent, kind, item) {
   const [author, event, at, field = 'body'] = editions[kind];
   const event_id = item[event];
-  if (!member || member !== item[author] || !id.test(event_id) || item.paragraph ||
-      item.retention === 'temporary' || item.expires_at) return;
+  if (!member || !id.test(event_id) || item.paragraph || item.retention === 'temporary' || item.expires_at) return;
   const here = readingHere();
+  const life = text('span', '', 'row lifetime');
+  const check = socialButton('原文寿命', async () => {
+    if (!here() || !life.isConnected) return;
+    const info = await api('original-life', {use_id: event_id});
+    const state = info.eternal ? '已永恒' : info.faded ? '普通原文已消逝' : info.expires_at
+      ? `${date(info.expires_at)} 消逝` : '沿用旧约保存';
+    life.replaceChildren(text('small', `诞生于 ${date(info.born_at)} · ${state}`));
+    if (info.cost_g !== 1) return;
+    life.append(socialButton('让它永恒 · 1 G', async () => {
+      if (!here() || !life.isConnected) return;
+      if (!confirm(`${labels[kind]} ${event_id}\n从自己的钱包消耗 1 G，让这份原文及其所有复用永不消逝？不可撤销，不改变署名、受众或今后的阅读资格。`)) return;
+      await write('make-eternal', {use_id: event_id, cost_g: 1}, () => {
+        life.replaceChildren(text('small', `诞生于 ${date(info.born_at)} · 已永恒`));
+        return '这份原文已经永恒。';
+      });
+    }));
+  });
+  life.append(check);
+  parent.append(life);
+  if (member !== item[author] || item[field]?.faded) return;
   const button = socialButton('这份原文', async () => {
     const reading = () => here() && button.isConnected && !button.closest('dialog:not([open])');
     if (!reading()) return;
@@ -31,7 +50,7 @@ export function offerOriginal(parent, kind, item) {
     const source = kind === 'message' ? await full('message', {message_id: event_id}) : item;
     if (!reading()) return;
     if (source?.[event] !== event_id || source[author] !== member || typeof source[field] !== 'string' ||
-        source.retention === 'temporary' || source.expires_at || source.paragraph) throw Error('请重新打开完整的长期原文。');
+        source.retention === 'temporary' || source.expires_at || source.paragraph) throw Error('请重新打开完整的非临时原文。');
     const history = text('div', '', 'stack useHistory');
     await uses(history, event_id);
     if (!reading()) return;

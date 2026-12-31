@@ -96,6 +96,8 @@ def item_lines(parts):
 
 
 def indexed(selected, result):
+    if result['body'] == {'faded': True}:
+        raise InvalidRequest('faded', '原文已消逝。')
     parts = result['body'].split('\n')
     lines = list(item_lines(parts))
     numbers = selected or range(1, len(lines) + 1)
@@ -137,11 +139,15 @@ def sections(parts):
 
 
 def headings(result):
+    if result['body'] == {'faded': True}:
+        raise InvalidRequest('faded', '原文已消逝。')
     parts = result.pop('body').split('\n')
     result.update(outline=sections(parts), total_lines=len(parts))
 
 
 def passage(first, last, result):
+    if result['body'] == {'faded': True}:
+        raise InvalidRequest('faded', '原文已消逝。')
     parts = result['body'].split('\n')
     if last > len(parts):
         raise InvalidRequest('invalid_lines', f'原件共 {len(parts)} 行')

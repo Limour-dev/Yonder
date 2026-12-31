@@ -6,12 +6,11 @@ import secrets
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
 
-from yonder.common import digest
+from yonder.common import DAY_MS, digest, epoch_ms
 from yonder.secret_files import invite_code
 from yonder.service import invoke
-from yonder import access, audit
+from yonder import audit
 from yonder.genesis import initialize
 from yonder.store import Problem, connect
 from yonder.transitions import expire_due
@@ -68,17 +67,13 @@ class GuildTest(unittest.TestCase):
         return dict(invite=code)
 
     def limit_activity(self, actor):
-        """Explicit state for one local identity, never a credential or a payer."""
-        me = self.read(actor, 'me')
-        limited = {(int(me['guild_id'], 16), int(me['member_id'], 16))}
-        ordinary = access.check_activity
-
-        def check(call):
-            ordinary(call)
-            access.enforce_activity(call, limited=(call.guild['guild_id'], call.actor) in limited)
-
-        self.enterContext(patch.object(access, 'check_activity', check))
-        return limited
+        """A real, local, personally funded accusation in this synthetic guild."""
+        payer = self.b if actor == self.a else self.a
+        if not self.funded:
+            self.now = epoch_ms(self.now) + DAY_MS
+            self.call(payer, 'claim-ubi', dict(amount_g=2), 'fund-accusation')
+        self.call(payer, 'accuse', dict(member_id=self.read(actor, 'me')['member_id'], amount_g=2))
+        return self.read(actor, 'accusations')
 
     def reject(self, code, *args):
         with self.assertRaises(Problem) as failure:

@@ -194,7 +194,7 @@ class Guide(unittest.TestCase):
         self.assertIn('publish issue ⟬G1⟭|⟬S2⟭ TITLE', self.guide.visit('publish issue'))
         self.assertIn('--field', self.guide.visit('fill'))
         self.assertIn('--personal', self.guide.visit('list promises'))
-        self.assertIn('restrictions ⟬G1⟭|⟬X2⟭', self.guide.visit('list restrictions'))
+        self.assertIn('消除报价', self.guide.visit('read accusations'))
         self.assertIn('take object ⟬O3⟭ --from ⟬M7⟭', self.guide.visit('⟬M7⟭'))
 
     def test_short_codes_as_originals_and_sources(self):

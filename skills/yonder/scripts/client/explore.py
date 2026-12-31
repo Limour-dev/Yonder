@@ -169,6 +169,12 @@ def nearby(reader, address, suffix, *, scope=None):
             offer('实际参与的关系', 'relations', focus=cited.frame(), **within)
 
     within = dict(scope=scope) if scope else {}
+    if not suffix and kind in 'MFDVE':
+        path('原文寿命 · 诞生与消逝', f'yonder read life {focus.whole}')
+    elif kind == 'U':
+        path('我本轮的净投入', f'yonder read stance {focus.whole}')
+    elif kind == 'G':
+        path('我的公共活动与消除报价', f'yonder read accusations {focus.whole}')
     if scope:
         backlinks()
         return result
@@ -244,7 +250,7 @@ def nearby(reader, address, suffix, *, scope=None):
         offer('若是我写的整份原文，能用在哪里', 'choices', focus=address.frame(), reuse=True)
     if kind not in 'GK' and any(roles_for(kind)):
         offer('相关命令与角色', 'choices', focus=subject.frame())
-    if kind not in 'KE':  # Claims require a resident definition; receipts can play unrelated roles.
+    if kind != 'K':  # Claims require a resident definition; receipts can play unrelated roles.
         for op, title, name in shortcuts(kind):
             path(title + ' · ' + name, command_code(reader.notes, op, {name: subject.frame()}))
     if not paths:

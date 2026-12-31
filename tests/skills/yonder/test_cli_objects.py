@@ -118,7 +118,7 @@ class Objects(SkillCase):
                 self.assertIn(hill, skill('list', 'history', hill))
                 skill('list', 'messages', hill)
                 skill('list', 'watches', sea)
-                skill('list', 'restrictions', hill)
+                skill('read', 'accusations', hill)
                 skill('send', hill, '--public', '--ref', issue, body=b'wrong origin', error=True)
                 self.assertNotIn('Tide', skill('list', 'issues', hill))
                 self.assertIn('High', skill(issue))

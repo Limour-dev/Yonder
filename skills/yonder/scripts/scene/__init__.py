@@ -151,6 +151,31 @@ def lines(action, r):
         if r.get('outstanding_promises'):
             yield queue(r)
         yield f"\n告示板 list issues {r['guild_id']}　查看公会 read {r['guild_id']}"
+    elif action == 'accusations':
+        if not r['restricted']:
+            yield '本会没有对你生效的指控。'
+        else:
+            yield f"本轮净投入 {r['net_g']} G · 指控 {r['accusers']} 人 · 声援 {r['supporters']} 人"
+            yield '公共发言、发表、造物、开辟空间及邀请等暂停。仍可私信、领取 UBI、履约、指控、声援和赋予永恒。'
+            yield f"可等待声援，也可消耗自己 {r['cost_g']} G 结束本轮。不会自动扣款。报价凭据 {r['revision_id']}"
+            yield f"查看消除做法：yonder {r['revision_id']} '?'"
+    elif action == 'my-stance':
+        yield f"对 {r['member_id']} 的本轮净投入：{r['my_net_g']} G（正为指控，负为声援）。"
+    elif action == 'original-life':
+        yield f"原文 · 此处凭据 {r['use_id']} · 诞生 {r['born_at']}"
+        if r['eternal']:
+            yield '已永恒，不改变受众或今后阅读资格。'
+        elif r['faded']:
+            yield f"已于 {r['expires_at']} 消逝，不能恢复。签署依据另存。"
+        elif r.get('expires_at'):
+            yield f"将于 {r['expires_at']} 消逝。复用不续期。可消耗自己 1 G 赋予永恒，不可撤销。"
+        else:
+            yield '旧约保存，不设自然期限。'
+    elif action == 'accusation':
+        label = {'accuse': '指控', 'support': '声援', 'clear-accusations': '消除指控'}[r['action']]
+        yield f"{label} · {r['member_id']} · 消耗 {r['amount_g']} G · 本轮 {r['round_id']}"
+    elif action in ('accuse', 'support', 'clear-accusations', 'make-eternal'):
+        yield f"已消耗 {r.get('amount_g', r.get('cost_g'))} G · 凭据 {r['event_id']} · 核对流水 list history {r['guild_id']}"
     elif action == 'wallet':
         yield wallet(r)
         yield f"\n账本 list history {r['guild_id']}　承诺实付 list history {r['guild_id']} --payments"

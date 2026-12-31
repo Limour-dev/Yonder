@@ -200,6 +200,8 @@ def page_item(action, item):
     row = {k: v for k, v in item.items() if k != 'seq' and v is not None}
     if action == 'history' and row.get('kind') in ('reserve', 'honour', 'release'):
         row['promise_id'] = row.pop('reference')
+    elif action == 'history' and row.get('kind') == 'eternity':
+        row['use_id'] = row.pop('reference')
     return row
 
 

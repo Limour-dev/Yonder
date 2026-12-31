@@ -115,6 +115,28 @@ class Fading(GuildTest):
         self.call(self.b, 'create-object', dict(seal_id=self.seed))
         self.assert_ledger(1000)
 
+    def test_parcel_and_escrow_cross_the_same_deadline(self):
+        self.now += DAY_MS
+        self.call(self.a, 'claim-ubi', dict(amount_g=5))
+        self.claimed = 5
+        note = self.call(self.a, 'send', dict(member_id=self.peer, object_ids=[self.seed], body='随信寄来'))
+        chat = self.call(self.b, 'send', dict(room_id=note['room_id'], body='收到'))
+        work = self.call(self.b, 'make-promise', dict(statement='画一幅地图'))['promise_id']
+        backing = self.call(self.a, 'back-promise', dict(work_id=work, recipient_id=self.peer, amount_g=5,
+                            reviewer_ids=[self.read(self.a, 'me')['member_id']], statement='亲自验收',
+                            duration_seconds=40 * 86400))['promise_id']
+        self.now += 30 * DAY_MS
+        self.drain()
+        for letter in (chat, note):
+            self.assertEqual(self.read(self.b, 'message', message_id=letter['message_id'])['body'], {'faded': True})
+        self.assertEqual(self.read(self.a, 'wallet')['escrow_g'], 5)
+        self.assertEqual(self.read(self.b, 'promise', promise_id=backing)['statement'], '亲自验收')
+        self.call(self.b, 'take-object', dict(message_id=note['message_id'], object_id=self.seed))
+        sent = self.call(self.b, 'fulfil-promise', dict(promise_id=work, body='地图'))
+        self.call(self.a, 'confirm-delivery', dict(delivery_id=sent['event_id'], promise_ids=[backing]))
+        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 5)
+        self.assert_ledger(1005)
+
     def test_preserve_the_signature_not_the_publication(self):
         text = '等雨停了' + REMOTE
         mid = self.call(self.a, 'send', dict(public=True, body=text))['message_id']

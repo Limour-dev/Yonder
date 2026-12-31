@@ -1,5 +1,5 @@
 import {$, avatar, editable, prose, text} from './ui.js';
-import {active, api, full, hold, mailEpoch, member, notice, pending, preview, proseInput, remember, run, socialButton, write} from './runtime.js';
+import {active, api, full, hold, mailEpoch, member, notice, pending, preview, proseInput, readingHere, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {view} from './account.js';
@@ -67,7 +67,7 @@ function chatLine(item, origin, room) {
     note.append(take);
   }
   function passages(value) {
-    if (!room || !value?.includes('\n')) return;
+    if (!room || typeof value !== 'string' || !value.includes('\n')) return;
     const rows = value.split('\n');
     // A member's formatting is optional; the plain original remains available for exact reading.
     const formatted = text('div', '');
@@ -152,6 +152,29 @@ function profileCard(item, origin) {
     card.append(actions);
     const records = text('div', '', 'stack');
     actions.append(socialButton('回看往来', () => cooperation(records, member_id)));
+    const here = readingHere();
+    actions.append(socialButton('指控与声援', async () => {
+      if (!here() || !card.isConnected) return;
+      const {daily_g} = await api('ubi');
+      const {my_net_g} = await api('my-stance', {member_id});
+      records.replaceChildren(text('p', `我本轮的净投入：${my_net_g} G（正为指控，负为声援）。指控会暂停对方在本会的公共活动，声援可能减轻或结束限制。资金直接消耗，不给对方。`));
+      if (daily_g < 2) return records.append(text('small', '本会每日 UBI 不足 2 G，无法投入。'));
+      const input = document.createElement('input');
+      Object.assign(input, {type: 'number', min: 2, max: daily_g, required: true, placeholder: `2 至 ${daily_g} G`});
+      input.setAttribute('aria-label', '投入金额（整 G）');
+      records.append(input);
+      for (const [op, label] of [['accuse', '指控'], ['support', '声援']]) {
+        records.append(socialButton(`核对${label}`, async () => {
+          if (!here() || !input.isConnected || !input.reportValidity()) return;
+          const amount_g = input.valueAsNumber;
+          if (!Number.isSafeInteger(amount_g) || !confirm(`在本公会${label}成员 ${member_id}？\n消耗自己的 ${amount_g} G，不可撤销。`)) return;
+          await write(op, {member_id, amount_g}, receipt => {
+            records.replaceChildren(text('small', `已${label} · 凭据 ${receipt.event_id}`));
+            return `消耗了 ${amount_g} G`;
+          });
+        }));
+      }
+    }));
     card.append(records);
   }
   card.append(mentions('U', member_id));
@@ -210,7 +233,7 @@ $('editBio').onclick = () => run(async () => {
   const profile = card?.bio_updated_at ? card : null;
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bioSkills').value = profile?.skills?.join(' ') ?? '';
-  $('bio').value = editable(profile?.bio ?? '');
+  $('bio').value = editable(profile?.bio?.faded ? '' : profile?.bio ?? '');
   $('shareRecord').checked = Boolean(profile?.share_record);
   $('hideBio').hidden = !profile;
   view('community');
@@ -228,7 +251,7 @@ function publishProfile(event, profile) {
   if (tags) data.skills = [...new Set(tags.split(/[\s,，]+/).filter(Boolean))];
   run(async () => {
     const value = proseInput($('bio').value);
-    data.body = profile?.bio.replace(/\r\n?/g, '\n') === value ? profile.bio : value;
+    data.body = profile?.bio?.replace?.(/\r\n?/g, '\n') === value ? profile.bio : value;
     return write('send', {...data, describe: 'self'}, async receipt => {
       $('bioForm').reset();
       $('bioForm').onsubmit = null;

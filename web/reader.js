@@ -131,6 +131,7 @@ function articleBlocks(parent, lines, depth = 0) {
 }
 
 function articleBody(source) {
+  if (source?.faded) return text('p', '〔原文已消逝〕');
   const body = text('div', '', 'articleBody');
   articleBlocks(body, source.split(/\r\n?|\n/));
   return body;

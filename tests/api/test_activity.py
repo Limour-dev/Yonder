@@ -1,7 +1,5 @@
-"""One local state input, exercised at the same boundary as real decisions."""
-from types import SimpleNamespace
-
-from yonder import access, service, store
+"""Local activity while a paid round is in force."""
+from yonder import service, store
 from yonder.common import digest, hex_id
 from yonder.genesis import initialize
 from .guild import GuildTest, key_hash
@@ -49,7 +47,7 @@ class LocalActivity(GuildTest):
         self.reject('restricted', self.b, 'publish-article', dict(title='稿', original_id=sent['event_id'], share_with_guild=True))
         self.call(self.a, 'block', dict(member_id=self.bob))
         self.reject('dm_blocked', self.b, 'send', dict(room_id=sent['room_id'], body='again'))
-        active.clear()
+        self.call(self.b, 'clear-accusations', dict(revision_id=active['revision_id'], amount_g=active['cost_g']))
         self.call(self.b, 'send', public)
         self.reject('dm_blocked', self.b, 'send', dict(member_id=self.alice, body='again'), 'blocked')
 
@@ -131,6 +129,3 @@ class LocalActivity(GuildTest):
         words = dict(public=True, body='远方')
         service.invoke(other, self.b, 'send', words, 'send', clock=lambda: self.now)
         self.reject('restricted', self.b, 'send', words)
-        # Illustrative verbs only, not routes or a model for the other branch.
-        for verb in ('accuse', 'support', 'clear', 'preserve'):
-            access.enforce_activity(SimpleNamespace(action=verb, data={}), limited=True)

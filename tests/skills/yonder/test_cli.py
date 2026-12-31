@@ -231,7 +231,6 @@ class TwoClients(SerialClientCase):
             self.cli('A', 'send', '--space', space, '--version', '1', body=raw)
         room = messages[0]['room_id']
         self.cli('B', 'send', '--describe', 'self', body=texts[0])
-        self.cli('A', 'report', self.cli('B', 'me')['member_id'], body=texts[1])
         issue = self.cli('A', 'post-issue', 'long', body=texts[0])['issue_id']
         promise = self.cli('A', 'make-promise', 'draft', '--issue-id', issue)['promise_id']
         self.cli('A', 'fulfil-promise', promise, body=texts[1])
@@ -259,7 +258,6 @@ class TwoClients(SerialClientCase):
         for page in (read('messages', room), read('space-messages', space)):
             self.assertEqual(len(page['items']), 2)
             self.assertTrue(all('body_preview' in row and 'body' not in row for row in page['items']))
-        self.assertIn('body_preview', read('reports')['items'][0])
         self.assertIn('preview', read('drafts', space)['items'][0])
         self.assertEqual(read('issue', issue, downloads=1)['body'].encode(), texts[0])
         needle = '🌏needle'

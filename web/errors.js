@@ -9,7 +9,9 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
   invalid_recipient: '请填写本公会其他成员的完整 ID',
   ubi_limit: '超过当前可领金额，请刷新额度',
-  restricted: '操作受限，请到「个人菜单 → 举报与我的限制」查看原因、到期时间和 CLI 申诉方式',
+  restricted: '本会公共活动受限，请到「个人菜单 → 我的公共活动」查看或主动消除。',
+  no_accusations: '对方目前没有受到指控。',
+  already_eternal: '这份文字已经永恒，无需再付款。',
   insufficient_funds: '可用余额不足', state_changed: '状态已变化，请刷新并重新核对',
   forbidden: '无权执行这项操作，请核对签署人、确认范围和可见性。',
   invalid_text: '请核对文本长度，不能只含空白', idempotency_conflict: '请求与旧收据不符，请核对原始输入'};
@@ -19,7 +21,7 @@ export function explain(action, data, key, result, {sourceMissing}) {
   if ((action === 'uses' || data.original_id) && ['not_found', 'forbidden', 'invalid_fields'].includes(error))
     throw Error('无法使用这份原文。请重新核对作者、读取权限、正文中的引用和新的可见范围。');
   if (action === 'send' && data.object_ids && error === 'invalid_fields')
-    throw Error('寄物只限长期私信。请核对双方的临时信偏好、引用的信件和物品 ID 是否重复。');
+    throw Error('寄物只限非临时私信。请核对双方的临时信偏好、引用的信件和物品 ID 是否重复。');
   if (action === 'send' && data.object_ids && error === 'forbidden')
     throw Error('没有寄出。请核对这些物品是否都在你身上。');
   if (data.before && ['cursor_lost', 'invalid_cursor'].includes(error)) throw Error('翻页位置已失效，请从首页重新查询。');

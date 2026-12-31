@@ -120,7 +120,7 @@ test('An immutable draft branches, cites one paragraph, and leads to a published
     await check(`document.querySelector('.comparison').scrollWidth <= document.querySelector('.comparison').clientWidth`);
   } finally { await viewport(width); }
   await click('.comparison .sheetHead button');
-  await click('dialog[open] pre + div button:last-child');
+  await click('dialog[open] pre + div > button:last-child');
   await check(`!q('articleBody').value && q('articleSources').textContent.includes('手稿')`);
   await evaluate(`q('articleBody').value = '新的观察'`);
   await click('#shareArticle');

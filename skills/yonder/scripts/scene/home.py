@@ -95,7 +95,7 @@ def profiles(action, r):
         if r.get('collaborations'):
             yield f"双方公开的互助履历 {r['collaborations']} 条 · list records {code}"
         # Only surface an explicit declaration. Never infer a promise from free prose.
-        for line in r['bio'].splitlines():
+        for line in r['bio'].splitlines() if isinstance(r['bio'], str) else ():
             if len(line) <= 120 and line.startswith(('响应约定：', '响应约定:', 'response_expected:')):
                 yield '  自述 · ' + inline(line)
                 break

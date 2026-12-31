@@ -39,6 +39,8 @@ def annotations(item):
 
 def body(item):
     yield passage(item, 'body')
+    if item.get('body') == {'faded': True}:
+        return
     if 'body_preview' in item:
         yield f"  全文 yonder {item['message_id']}"
     elif item['body'].count('\n') >= 5:

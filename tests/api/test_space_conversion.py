@@ -81,6 +81,41 @@ class Conversion(LegacyCopy, GuildTest):
             return {t: db.execute(f'SELECT * FROM {t} ORDER BY 1,2').fetchall() for t in
                     ('events', 'originals', 'identities', 'credentials', 'objects', 'transfers', 'passages', 'promises')}
 
+    def test_137_preserves_an_old_root_and_all_its_audiences(self):
+        from yonder.common import DAY_MS, epoch_ms
+        from yonder import originals
+        self.call(self.c, 'join', self.invitation())
+        peer = self.read(self.b, 'me')['member_id']
+        mid = self.call(self.a, 'send', dict(member_id=peer, body='旧信'))['message_id']
+        edition = mid
+        for key in ('first', 'second'):
+            edition = self.call(self.a, 'publish-article', dict(original_id=edition, share_with_guild=True), key)['article_id']
+        # Synthesize the pre-policy views and indexes on the disposable copy.
+        with closing(sqlite3.connect(self.path / store.DB_NAME)) as db:
+            db.executescript('''DROP VIEW letters;
+                CREATE VIEW letters AS SELECT * FROM messages;
+                DROP TRIGGER new_use;
+                CREATE TRIGGER new_use BEFORE INSERT ON original_uses WHEN NEW.root_id>=NEW.event_id
+                BEGIN SELECT RAISE(ABORT,'invalid original use'); END;
+                DROP TABLE original_lives;
+                DROP INDEX eternal_originals;
+                DROP INDEX accusation_stance;
+                DROP INDEX accusation_round;
+                PRAGMA user_version=137;''')
+        before = self.snapshot()
+        with patch.object(audit, 'verify', side_effect=InterruptedError), self.assertRaises(InterruptedError):
+            genesis.convert_offline(self.path)
+        self.assertEqual(before, self.snapshot())
+        genesis.convert_offline(self.path)
+        self.assertEqual(before, self.snapshot())
+        self.now = epoch_ms(self.now) + 60 * DAY_MS
+        self.assertFalse(originals.reclaim(self.path, clock=lambda: self.now))
+        self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], '旧信')
+        self.reject('not_found', self.c, 'message', dict(message_id=mid), '')
+        self.assertEqual(self.read(self.c, 'article', article_id=edition)['body'], '旧信')
+        self.assertIsNone(self.read(self.c, 'original-life', use_id=edition)['expires_at'])
+        self.assertEqual(len(self.read(self.a, 'uses', event_id=mid)['items']), 3)
+
     def test_active_rights_stop_the_conversion(self):
         ref = self.old_copy(occupied=True)
         before = self.snapshot()

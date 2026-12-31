@@ -267,7 +267,7 @@ class Interiors(GuildTest):
         current = self.call(self.b, 'offer-key', terms, 'again')
         self.call(self.a, 'unfix-object', dict(recipient_id=alice, release_id=current['release_id'], **book))
         self.assertIn('held', self.read(self.a, 'object', **book))
-        self.assert_ledger(1000)
+        self.assert_ledger(1002)
 
     def test_offers_are_reconciled_even_before_anyone_uses_them(self):
         book = dict(object_id=self.mint('book'))

@@ -19,9 +19,8 @@ FIELDS = {
     'article-watches': {'文献': 'article_id'}, 'revision-updates': {'文献': 'revision_id'},
     'polls': {'提案': 'poll_id'}, 'space-polls': {'提案': 'poll_id'}, 'my-polls': {'提案': 'poll_id'},
     'inbox': {'会话': 'room_id'}, 'pending-mail': {'会话': 'room_id'}, 'records': {'履历': 'record_id'},
-    'history': {'流水': 'event_id'}, 'invites': {'请帖': 'invite_id'}, 'reports': {'举报': 'report_id'},
+    'history': {'流水': 'event_id'}, 'invites': {'请帖': 'invite_id'},
     'story': {'版本': 'event_id'}, 'movements': {'凭据': 'event_id'}, 'objects': {'物品': 'object_id'},
-    'restrictions': {'裁定': 'ruling_id'},
 }
 
 SELECTIONS = {

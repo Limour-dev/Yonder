@@ -18,7 +18,7 @@ WARNING = 'address book unavailable; using full IDs'
 
 def kind_of(key, action=None):
     """Expected kind for a command argument, before its destination is known."""
-    if key == 'revision_id' and action in ('edit-clause', 'delete-clause', 'fill-clause', 'clause'):
+    if key == 'revision_id' and action in ('clear-accusations', 'edit-clause', 'delete-clause', 'fill-clause', 'clause'):
         return 'E'
     return TYPE.get(key)
 
@@ -61,7 +61,7 @@ class Target:
                 return value
             address = resolved[value] if value.startswith('⟬') else Address.parse(value)
             if key != 'object_id' or action != 'name':
-                expected = ORIGINAL_KINDS if key == 'original_id' else kind_of(key, action)
+                expected = ORIGINAL_KINDS if key in ('original_id', 'use_id') else kind_of(key, action)
                 if expected == 'O':
                     address = address.subject
                     if address.kind == 'Z':

@@ -17,6 +17,8 @@ def quote(value):
 def passage(item, field):
     excerpt = field + '_preview' in item
     text = item[field + '_preview' if excerpt else field]
+    if text == {'faded': True}:
+        return '    〔原文已消逝，地址仍在〕'
     lines = ['    │ ' + inline(line) for line in text.split('\n')]
     if excerpt or item.get('truncated') or field == 'excerpt':
         lines.append('    … 节选')
@@ -64,6 +66,7 @@ HEADINGS = {'chat': '你的话留在了大厅公屏', 'dm': '私信已寄出', '
 
 
 TRANSFERS = {'create': '创造唯一物', 'allocate': '建立基金', 'ubi': '基本保障', 'invite': '邀请',
+             'accuse': '指控', 'support': '声援', 'clear-accusations': '消除指控', 'eternity': '赋予永恒',
              'reserve': '保管', 'honour': '承诺付款', 'release': '退回'}
 
 
@@ -82,6 +85,8 @@ def history(r):
     for item in r['items']:
         kind = TRANSFERS.get(item['kind'], item['kind'])
         yield f"\n  {kind} {item['amount_g']} G　{changes(item)}　凭据 {item['event_id']}"
+        if item.get('use_id'):
+            yield f"    原文 read life {item['use_id']}"
         if item.get('promise_id'):
             yield f"    资金承诺 read {item['promise_id']}"
         if item.get('counterparty_id'):

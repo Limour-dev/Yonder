@@ -819,6 +819,37 @@ class Business(SkillCase):
         command = section['在这座公会的信箱里找'].split()
         self.assertIn('明年再看', self.view(*command[1:]))
 
+    def test_time_and_freedom(self):
+        def method(ref, title):
+            page = json.loads(self.view(ref, '--format', 'json', '?'))
+            return next(p['ref'] for p in page['paths'] if p['title'].startswith(title) and p['ref'].startswith('⟬C'))
+
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        guild = self.guild_code
+        doc = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '晨间', body=b'ice'))[0]
+        eternal = method(doc, '赋予永恒')
+        self.view(eternal, '金额=1', '?')
+        self.assertIn('消逝', self.view('read', 'life', doc))
+        self.view(eternal, '金额=1', '确认=永恒', '!')
+        self.assertIn('已永恒', self.view('read', 'life', doc))
+        accuse = method(peer, '指控')
+        self.view(accuse, '金额=2', '?')
+        self.assertIn('0 G', self.view('read', 'stance', peer))
+        self.view(accuse, '金额=2', '确认=指控', '!')
+        self.assertIn('2 G', self.view('read', 'stance', peer))
+        ledger = self.view('list', 'history', guild)
+        self.assertIn('赋予永恒', ledger)
+        self.assertIn('指控', ledger)
+        receipt = re.search(r'指控 2 G.*凭据 (⟬E\d+⟭)', ledger)[1]
+        self.assertIn(peer, self.view(receipt))
+        self.home = self.root / 'B'
+        state = self.view('read', 'accusations', guild)
+        quote = re.search(r'⟬E\d+⟭', state)[0]
+        clear = method(quote, '消除指控')
+        self.cli('B', 'claim-ubi', '--amount', '1')
+        self.view(clear, '金额=1', '确认=消除', '!')
+        self.assertIn('没有', self.view('read', 'accusations', guild))
+
     def test_follow_a_form_without_acting_for_its_recipient(self):
         def path(ref, title):
             page = json.loads(self.view(ref, '--format', 'json', '?'))

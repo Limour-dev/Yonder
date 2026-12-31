@@ -33,9 +33,9 @@ class Together(GuildTest):
             self.assertEqual(source, int(letter, 16))
         self.assert_ledger(1000)
 
-    def reservations(self):
+    def reservations(self, duration=60):
         work = self.call(self.c, 'make-promise', dict(statement='交稿'))['promise_id']
-        terms = dict(work_id=work, recipient_id=self.clara, duration_seconds=60, statement='印费', **self.seal)
+        terms = dict(work_id=work, recipient_id=self.clara, duration_seconds=duration, statement='印费', **self.seal)
         ids = [self.call(self.a, 'back-promise', dict(terms, amount_g=i, reviewer_ids=reviewers), str(i))['promise_id']
                for i, reviewers in [(4, [self.bob]), (6, [self.alice, self.bob])]]
         delivery = self.call(self.c, 'fulfil-promise', dict(promise_id=work, body='原稿'))['event_id']
@@ -110,7 +110,7 @@ class Together(GuildTest):
             self.reject('not_found', self.b, 'receipt', dict(event_id=closed['completion_id']), '')
 
     def test_existing_reservations_and_delivery_can_still_settle_together(self):
-        pay = self.reservations()
+        pay = self.reservations(duration=2 * 86400)
         self.call(self.a, 'confirm-delivery', dict(delivery_id=pay['delivery_id'], promise_ids=pay['promise_ids'][1:]))
         self.call(self.a, 'give-object', dict(object_id=self.book, member_id=self.bob))
         self.limit_activity(self.b)
@@ -119,7 +119,7 @@ class Together(GuildTest):
         self.call(self.b, 'together', dict(steps=[pay, self.give]))
         self.assertEqual(self.read(self.c, 'wallet')['available_g'], 10)
         self.assertIn('held', self.read(self.c, 'object', object_id=self.book))
-        self.assert_ledger(1000)
+        self.assert_ledger(1002)
 
     def test_residents_can_pair_entry_and_delivery_without_money(self):
         entry = self.call(self.a, 'open-interior', dict(object_id=self.book, **self.seal))

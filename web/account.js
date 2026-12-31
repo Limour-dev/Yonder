@@ -38,7 +38,7 @@ function view(id, listing) {
   $('benefits').hidden = id !== 'benefits';
   $('income').classList.toggle('active', id === 'benefits');
   $('market').hidden = id !== 'market';
-  $('reports').classList.remove('active');
+  $('freedom').classList.remove('active');
   $('pageStatus').hidden = $('detailPreview').hidden = true;
   for (const section of ['editor', 'listing', 'detail', 'community', 'books', 'conversations']) $(section).hidden = section !== id;
   $('square').hidden = id !== 'listing' || listing !== 'issues';

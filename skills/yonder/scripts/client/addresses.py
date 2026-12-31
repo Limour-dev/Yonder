@@ -46,7 +46,7 @@ ROLES = {
     'M': 'message_id message_ids after after_id after_message_id first_message_id last_unread_id '
          'next_after_id through_id resolve_through_id room_tail_id notification_message_id',
     'L': 'poll_id previous_poll_id',
-    'E': 'event_id event_ids closing_event_id seed_event_id resolution_id record_id delivery_id completion_id '
+    'E': 'event_id event_ids use_id round_id closing_event_id seed_event_id resolution_id record_id delivery_id completion_id '
          'clause_revision_id derived_from release_id vote_id my_response_id',
     'F': 'draft_id draft_ids cited_draft_id common_draft_id compare_draft_id compare_path_draft_ids '
          'parent_draft_id path_draft_ids source_draft_id',
@@ -162,7 +162,7 @@ class Address(NamedTuple):
 def record_kind(record, field):
     # A notice or clause has an edition (a receipt). A revised paper is
     # another paper. The distinction travels with the row, not the outer page.
-    if field == 'revision_id' and ('issue_id' in record or 'clause_id' in record):
+    if field == 'revision_id' and ('restricted' in record or 'issue_id' in record or 'clause_id' in record):
         return 'E'
     if field == 'authority_id' and 'version' in record and 'space_id' in record:
         # The opening stay of a free space names a resident, not a minted object.

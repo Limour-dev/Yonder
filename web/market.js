@@ -1,59 +1,34 @@
 import {$, text, money, editable} from './ui.js';
-import {api, full, proseInput, socialButton, hold, run, write} from './runtime.js';
+import {api, full, proseInput, socialButton, hold, readingHere, run, write} from './runtime.js';
 import {view, renderAccount} from './account.js';
 import {doorway} from './explore.js';
 
-// Never request the moderation queue, even if this member is a reviewer.
-$('reports').onclick = () => run(() => loadSafety('restrictions'));
-async function loadSafety(action, before) {
+$('freedom').onclick = () => run(freedom);
+async function freedom() {
   hold('market');
-  const info = await api(action, {with_account: true, before, preview: action === 'restrictions' || undefined});
+  const info = await api('accusations', {with_account: true});
   view('market');
   renderAccount(info.account, info.wallet);
-  const tab = $('reports');
-  tab.classList.add('active');
-  $('marketTitle').textContent = tab.textContent;
-  $('marketRules').textContent = '新公会没有默认审核员，举报不会自动处罚。节点可读明文。以下仅列本人的限制。';
-  $('marketRefresh').onclick = () => run(() => loadSafety(action));
-  $('marketMore').hidden = !info.next_before;
-  $('marketMore').onclick = () => run(() => loadSafety(action, info.next_before));
+  $('freedom').classList.add('active');
+  $('marketTitle').textContent = info.restricted ? '本会的公共活动暂时受限' : '没有生效的指控';
+  $('marketRules').textContent = info.restricted
+    ? '公共发言、发表、邀请、新造物和开辟空间等暂停。你仍可私信、领取 UBI、履约、指控、声援或保存原文。声援可能降低消除成本或结束本轮。你也可以等待，不会自动扣款。'
+    : '这里只显示你在本公会的情况。没有公开名单。';
+  $('marketRefresh').onclick = () => run(freedom);
+  $('marketMore').hidden = true;
   const rows = $('marketRows');
   rows.replaceChildren();
-  for (const row of info.items) {
-    const node = text('article', '', 'panel entry');
-    restrictionCard(node, row);
-    rows.append(node);
-  }
-  if (!rows.children.length) rows.append(text('p', '暂无个人限制。'));
-}
-
-$('reportMember').onsubmit = event => {
-  event.preventDefault();
-  const form = event.currentTarget, data = Object.fromEntries(new FormData(form));
-  if (!confirm(`确认提交对 ${data.member_id} 的举报？没有审核员时只留卷宗，无人裁定。`)) return;
-  run(() => write('report', data, async receipt => {
-    form.reset();
-    return `已举报 · 收据 ${receipt.event_id}`;
-  }));
-};
-
-function restrictionCard(node, row) {
-  const status = row.active ? '生效中' : row.lifted_at ? '已解除' : '已到期';
-  node.append(text('strong', `${row.scope === 'social' ? '社交' : '新交易'}限制 · ${status}`),
-    text('small', `决定 ${row.ruling_id} · 到期 ${row.expires_at}`), text('pre', row.reason ?? row.reason_preview));
-  const appeal = row.appeal ?? row.appeal_preview;
-  const lift = row.lift_reason ?? row.lift_reason_preview;
-  if (appeal) node.append(text('pre', `申诉：${appeal}`));
-  else if (row.active) node.append(text('small', `到期前可申诉一次，不暂停限制。本人 CLI 可申诉 · 裁定 ${row.ruling_id}`));
-  if (lift) node.append(text('pre', `解除理由：${lift}`));
-  if (row.reason_preview || row.appeal_preview || row.lift_reason_preview) {
-    node.append(socialButton('节选 · 阅读本项原件', async () => {
-      const {items} = await full('restrictions', {ruling_id: row.ruling_id});
-      if (!items.length) throw Error('找不到本项限制，请刷新。');
-      node.replaceChildren();
-      restrictionCard(node, items[0]);
+  if (!info.restricted) return;
+  const here = readingHere();
+  const {revision_id, cost_g: amount_g, accusers, supporters, net_g} = info;
+  rows.append(text('p', `本轮 · 指控 ${accusers} 人，声援 ${supporters} 人，净投入 ${money(net_g)}。`),
+    socialButton(`消除本轮 · ${money(amount_g)}`, async () => {
+      if (!here() || !Number.isSafeInteger(amount_g) || !confirm(`从自己的钱包消耗 ${money(amount_g)}，立即消除本会对你的本轮指控？不可撤销。`)) return;
+      await write('clear-accusations', {revision_id, amount_g}, async () => {
+        await freedom();
+        return '本轮已结束';
+      });
     }));
-  }
 }
 
 

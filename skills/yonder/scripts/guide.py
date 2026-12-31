@@ -191,12 +191,15 @@ PLACES = {
         'place-object': '放在大厅，或用 --space 指明另一处已进入的地方。',
         'take-object': '从大厅拿起，或用 --space 指明所在，--from 指明寄给你的长期私信。',
     }),
-    'council': ('举报与申诉', Trail('限制 陈述', '只留下私人记录，不触发裁决。',
-                              ('举报', 'reports'), ('限制与申诉', 'restrictions')), {
-        'reports': '查自己递交的举报。',
-        'report': '私下记录举报，证据从标准输入递交。不分派处理人，也不施加限制。',
-        'restrictions': '翻看自己受到的限制和申诉记录。把公会短码换成 ⟬X2⟭ 只查这一项裁定及相关申诉。',
-        'appeal-restriction': '从 list restrictions 选定仍生效的裁定。只能申诉一次，理由从标准输入递交。',
+    'council': ('时间与自由', Trail('限制 指控 声援 消逝 永恒', '先核对，只有你决定实施才花自己的 G。',
+                              ('公共活动', 'accusations', 'my-stance'), ('原文寿命', 'original-life')), {
+        'accusations': '查自己在本会的限制、净人数和消除报价。不会自动扣款。',
+        'my-stance': '自己对这位成员本轮的净投入，正为指控，负为声援。',
+        'accuse': '消耗自己 2 G 至每日 UBI 之间的整 G，暂停对方在本会的公共活动。不可撤销。',
+        'support': '消耗自己 2 G 至每日 UBI 之间的整 G，抵减对方受到的指控。不可撤销。',
+        'clear-accusations': '按刚查到的报价凭据和准确金额消耗自己的 G，结束本轮。不可撤销。',
+        'original-life': '核对整份原文的诞生、消逝时间与永恒性。复用不续期。',
+        'make-eternal': '核对整份原文后，金额填 1，消耗自己 1 G 赋予永恒。不可撤销，不改变受众。',
     }),
     'chest': ('自寄信的钥匙', Trail('密钥 备份', '写给自己用 send me ⟬G1⟭，查信用 list mail ⟬G1⟭。',
                            ('生成钥匙', 'memory-keygen')), {
@@ -298,7 +301,7 @@ OBJECT_PATHS = {
           ('你们的私信、作品往来和公开履历', 'list messages {ref}', 'list work-links {ref}', 'list records {ref}'),
           ('给对方留信，或即时说一句。内容从标准输入读。', 'send {ref}', 'say {ref}'),
           ('核对你们之间的承诺付款', 'list history --payments-with {ref}'),
-          ('屏蔽和举报另有说明。', 'help block', 'help report')),
+          ('核对本轮投入，或查看可用做法。', 'read stance {ref}', 'help accuse', 'help support')),
     'G': ('公会',
           ('我的身份、待办和信箱', 'me {ref}', 'desk {ref}', 'list mail {ref}'),
           ('写给自己，或按交谈翻看往来', 'send me {ref}', 'list chats {ref}'),
@@ -409,7 +412,7 @@ NOTES = {
     '--evidence': {'relate': '可核对的依据，如 ⟬D5:3⟭。地址对全公会可见。', 'show': '逐条列出可见依据，不合并相同答案。'},
     '--save-only': '只验证并保存问题，不执行查询。条件仍会交给公会验证。',
     '--role': '角色:类型，可重复。类型为短码字母、*（任意可提及的地址）、text、number 或 time。',
-    '--original': '用自己仍可读的整份常存原文（如 ⟬M8⟭、⟬F3⟭、⟬D5⟭ 或 ⟬V6⟭），不再输入正文。核对新受众；不附带原信封、权限或签名。',
+    '--original': '用自己仍可读的整份非临时原文（如 ⟬M8⟭、⟬F3⟭、⟬D5⟭ 或 ⟬V6⟭），不再输入正文。核对新受众；不附带原信封、权限或签名。',
     '--clause': '签署时指定格式条款与版本，声明必须和填好的正文完全一致。',
     '--backing': '留出保管栏。填写金额、期限或确认人会自动开启。只发布格式，不会保管资金。',
     '--amount': '金额，单位为 G，须为正整数。',
@@ -439,7 +442,7 @@ NOTES = {
     '--through': '只看到这封为止（含）。',
     '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'chat': '全公会可见。'},
     '--describe': '替换公开说明。给公会写自述，或给直接持有的唯一物写说明。',
-    '--keep-public': '只用于 --describe。即使改写或撤下，这版正文和署名仍向全会公开。省略则旧稿只留给作者。',
+    '--keep-public': '只用于 --describe。即使改写或撤下，这版在正文消逝前仍向全会公开，不会延长寿命。省略则旧稿只对作者可见。',
     '--oldest': '从最早的可见记录读起。例如 --oldest --limit 10。',
     '--letters-only': '收信时不听插话。须指定会话，不能与 --events-only 或 --reset 同用。',
     '--items': {
@@ -584,7 +587,7 @@ def result_has(args, *keys):
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space
     set-dm-retention publish-article lease-name
-    enroll-recovery ubi claim-ubi reports fund objects passages authorities key-offers create-fund create-object clauses pending-mail spaces my-polls people
+    enroll-recovery ubi claim-ubi accusations fund objects passages authorities key-offers create-fund create-object clauses pending-mail spaces my-polls people
     revision-updates article-watches invites memory-keygen'''.split())
 
 

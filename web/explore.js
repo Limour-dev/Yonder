@@ -152,7 +152,7 @@ export async function inspect(kind, id, badge, part) {
   }
   if (kind === 'Q') return showQuestion(sheet('问题'), query, result, role => mentions(kind, id, role));
   const item = result?.items?.[0] ?? result ?? {body: '未发布公开档案'};
-  if (selection) item.body = selectMessage(item.body, part);
+  if (selection && !item.body?.faded) item.body = selectMessage(item.body, part);
   if (kind === 'K') item.body = `${item.creator_id ? '定义者 ' + item.creator_id : '公会记录'}\n` +
     item.roles.map(role => `${role.name}：${role.kind}`).join('\n');
   const fallback = kind === 'U' ? `成员 · ${id}` : objects[kind];

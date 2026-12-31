@@ -39,6 +39,10 @@ class Command:
 # Role names, types and effects belong to the trusted reader, not to the letter.
 # The wire contains only the operation and the fixed values, never flags or argv.
 COMMANDS = {
+    'accuse': Command('指控', {'成员': ('U', 'member_id'), '金额': ('number', 'amount_g')}, '本人直接消耗所填整 G，不可撤销。限制对方在本会的公共活动，不公开名单。', '指控'),
+    'support': Command('声援', {'成员': ('U', 'member_id'), '金额': ('number', 'amount_g')}, '本人直接消耗所填整 G，不可撤销。抵减对方在本会受到的指控，不公开名单。', '声援'),
+    'clear-accusations': Command('消除指控', {'报价': ('E', 'revision_id'), '金额': ('number', 'amount_g')}, '本人按本会当前报价消耗整 G，结束自己的本轮限制，不可撤销。', '消除'),
+    'make-eternal': Command('赋予永恒', {'原文': (ORIGINAL_KINDS, 'use_id'), '金额': ('number', 'cost_g')}, '本人不可撤销地消耗 1 G（金额填 1）。同一原文的所有用处永恒，不公开，不更改署名、受众或阅读资格。', '永恒'),
     'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=Advance.LETTER, results=dict(信件='message_id')),
     'send': Command('在会话中发言', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '会话成员可见。', results=dict(信件='message_id')),
     'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '发送时的成员可见；后来加入或重新加入的人看不到。', results=dict(信件='message_id')),
@@ -211,6 +215,8 @@ def validate(origin, cmd, values):
                 raise InvalidRequest(*INVALID)
         elif kind == 'number':
             if not value.isascii() or not value.isdecimal() or len(value) > 19 or not 0 < int(value) < 2**63:
+                raise InvalidRequest(*INVALID)
+            if field == 'cost_g' and int(value) != 1:
                 raise InvalidRequest(*INVALID)
         elif kind == 'vote':
             if value not in ('yes', 'no', 'abstain'):
