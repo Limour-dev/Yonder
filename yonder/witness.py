@@ -5,7 +5,7 @@ from typing import Annotated, Literal, NotRequired
 
 from pydantic import Field
 
-from . import access, clauses, economy, fund, members, moderation, notices, profiles, promises, social
+from . import access, clauses, economy, fund, members, moderation, notices, polls, profiles, promises, social
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTION, ACTIONS, TRANSFER_CODE
 from .references import Reference
@@ -28,6 +28,10 @@ class Notice(c.IssueDetail):
 
 class Edition(c.ClauseResult):
     view: Literal['clause']
+
+
+class Discussion(r.PollResult):
+    view: Literal['poll']
 
 
 class Completion(c.PromiseResult):
@@ -57,8 +61,14 @@ class Issued(r.PageInfo):
     view: Literal['invites']
 
 
-class Evidence(r.Reports):
-    view: Literal['reports', 'restrictions']
+
+
+class Statement(r.Reports):
+    view: Literal['reports']
+
+
+class Restriction(r.Restrictions):
+    view: Literal['restrictions']
 
 
 class Letter(r.MessageResult):
@@ -172,8 +182,8 @@ class FundTransfers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Evidence
-    | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers,
+    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Statement | Restriction
+    | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers,
     Field(discriminator='view'),
 ]
 
@@ -256,6 +266,12 @@ def movement(call, act, data):
 
 
 def event(call, ref, action, parent, actor):
+    if action in ('open-poll', 'open-space-poll', 'poll-vote'):
+        # A reader can know the question without being allowed to discover this response.
+        result = read(call, polls.query, 'poll', poll_id=parent)
+        if action == 'poll-vote' and not any(v['vote_id'] == ref for v in result['votes']):
+            raise Problem(*MISSING)
+        return result
     if action == 'offer-key':
         return read(call, fund.query, 'key-offers', release_id=ref)
     if action in ('post-issue', 'edit-issue'):

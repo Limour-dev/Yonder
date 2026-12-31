@@ -1,7 +1,7 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
 from dataclasses import replace
-from . import inbox, moderation, names, notices, polls, promises
+from . import inbox, names, notices, polls, promises
 from .common import DAY_MS
 from .parameters import CHAT_PREVIEW, QUERY_PAGE_SIZE
 from .store import wallet
@@ -11,9 +11,7 @@ def identity(db, actor, now):
     row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
                         FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                      (actor,)).fetchone()
-    return dict(row) | names.identity(db, actor, now) | {
-        'duties': {role: moderation.officer(db, role) for role in moderation.DUTIES},
-    }
+    return dict(row) | names.identity(db, actor, now)
 
 
 def account(db, actor, now):

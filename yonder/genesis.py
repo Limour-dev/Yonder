@@ -15,9 +15,10 @@ from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UN
                     check_database, transfer, uid, utc_now)
 
 
-def convert_spaces(directory: Path):
-    """Offline only: convert a stopped v135 copy, never a live service connection."""
+def convert_offline(directory: Path):
+    """Only on a stopped v135 copy. Never accept either partial v136 schema."""
     from . import audit
+    from .codes import ACTION, CHOICE, RULE, label
     uri = (directory / store.DB_NAME).resolve().as_uri() + '?mode=rw'
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
         db.row_factory = sqlite3.Row
@@ -55,9 +56,35 @@ def convert_spaces(directory: Path):
         db.execute('ALTER TABLE merged RENAME TO interiors')
         db.execute('ALTER TABLE interiors RENAME TO spaces')
         db.execute('CREATE INDEX grant_bearers ON spaces(authority_id,space_id)')
+        # Never guess at missing receipt fields or silently choose one of two histories.
+        if db.execute(f'''SELECT 1 FROM polls p JOIN events e ON e.id=p.poll_id
+                WHERE e.actor IS NOT p.proposer_id OR e.created_at IS NOT p.opened_at
+                   OR e.action != CASE WHEN p.room_id IS NULL THEN {ACTION['open-space-poll']}
+                                      ELSE {ACTION['open-poll']} END
+                   OR e.result->>'rule' IS NOT {label('p.rule', RULE)}
+                   OR e.result->>'quorum' IS NOT p.quorum
+                UNION ALL SELECT 1 FROM poll_votes v JOIN events e ON e.id=v.event_id
+                WHERE e.actor IS NOT v.member_id OR e.action!={ACTION['poll-vote']}
+                   OR e.object_id!=v.poll_id OR e.result->>'choice' IS NOT {label('v.choice', CHOICE)}
+                LIMIT 1''').fetchone():
+            raise ValueError('poll and receipt histories disagree')
+
+        schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
+        start = schema.index('CREATE TABLE polls (')
+        ddl = schema[start:schema.index(';', start)]
+        guards = db.execute("SELECT sql FROM sqlite_schema WHERE tbl_name='polls' AND type IN ('index','trigger') AND sql IS NOT NULL").fetchall()
+        db.execute(ddl.replace('CREATE TABLE polls ', 'CREATE TABLE reduced_polls '))
+        db.execute('''INSERT INTO reduced_polls SELECT poll_id,room_id,space_id,space_version,seq,
+                      title,body_bytes,closes_at,previous_poll_id FROM polls''')
+        db.execute('DROP TABLE polls')
+        db.execute('ALTER TABLE reduced_polls RENAME TO polls')
+        for sql, in guards:
+            db.execute(sql)
+        db.execute('ALTER TABLE poll_votes DROP COLUMN choice')
         store.check_database(db)
         audit.verify(db)
-        db.execute('PRAGMA user_version=136')
+        db.execute('DROP INDEX IF EXISTS duty_changes')
+        db.execute('PRAGMA user_version=137')
         db.commit()
 
 

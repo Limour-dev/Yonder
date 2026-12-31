@@ -8,7 +8,7 @@ TITLES = {
     'directions': '按关系和角色接着问',
     'bridges': '按两边的角色挑一种关系', 'common': '只在本机寻找共同项',
     'relations': '关系目录', 'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
-    'issues': '告示板', 'clauses': '格式条款', 'revision-updates': '未读修订', 'space-offers': '空间邀请',
+    'issues': '告示板', 'clauses': '格式条款', 'revision-updates': '未读修订',
     'article-relations': '文献修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
     'story': '说明的故事', 'movements': '我经手的迁移',
 }

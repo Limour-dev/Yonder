@@ -36,9 +36,9 @@ class WrongOrigin(ValueError):
 ROLES = {
     'G': 'guild_id context_guild_id',
     'U': 'member_id member_ids sender sender_id author author_id actor recipient recipient_id invited_by '
-         'reviewer_id reviewer_ids reporter_id issuer invitee_id proposer proposer_id counterparty_id '
-         'creator_id maintainer_id peer_id voter_ids source_author_id on_sender_id unless_sender_id '
-         'context_member_id previous_member_id continue_member_id read_member_id revoke_member_id',
+         'reviewer_id reviewer_ids reporter_id issuer proposer proposer_id counterparty_id '
+         'creator_id peer_id voter_ids source_author_id on_sender_id unless_sender_id '
+         'context_member_id continue_member_id read_member_id revoke_member_id',
     'D': 'article_id source_article_id on_article_id first_revision_id revision_id',
     'I': 'issue_id subject_issue_id', 'V': 'promise_id promise_ids subject_promise_id work_id paid_ids',
     'H': 'clause_id', 'R': 'room_id room_ids dm_room_id context_room_id sheet_room_ids',
@@ -47,11 +47,11 @@ ROLES = {
          'next_after_id through_id resolve_through_id room_tail_id notification_message_id',
     'L': 'poll_id previous_poll_id',
     'E': 'event_id event_ids closing_event_id seed_event_id resolution_id record_id delivery_id completion_id '
-         'clause_revision_id derived_from release_id',
+         'clause_revision_id derived_from release_id vote_id my_response_id',
     'F': 'draft_id draft_ids cited_draft_id common_draft_id compare_draft_id compare_path_draft_ids '
          'parent_draft_id path_draft_ids source_draft_id',
     'X': 'lease_id credential_id revoked_credential_id recovery_id invite invite_id report_id ruling_id '
-         'offer_id sent_offer_id watch_id',
+         'watch_id',
     'O': 'object_id object_ids seal_id authority_id key_id unlocks_id',
     'B': 'parcel_id', 'C': 'command_id', 'Y': 'presence_id',
 }
@@ -164,6 +164,9 @@ def record_kind(record, field):
     # another paper. The distinction travels with the row, not the outer page.
     if field == 'revision_id' and ('issue_id' in record or 'clause_id' in record):
         return 'E'
+    if field == 'authority_id' and 'version' in record and 'space_id' in record:
+        # The opening stay of a free space names a resident, not a minted object.
+        return 'U'
     if field == 'name':
         # An unleased name repeats the speaker's own ID. A nickname, column
         # or blank that happens to look like someone else's ID is still text.

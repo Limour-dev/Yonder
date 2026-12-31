@@ -222,7 +222,7 @@ def nearby(reader, address, suffix, *, scope=None):
         for relation in (PUBLISHED, MENTIONED, REVISED, EFFECTS):
             path(relation.title, intern(relation.address(reader.origin)))
         for title, action in [('名册', 'people'), ('书架', 'search'), ('已有条款', 'clauses'),
-                              ('关系目录', 'relations'), ('空间邀请', 'space-offers'), ('未读修订', 'revision-updates')]:
+                              ('关系目录', 'relations'), ('未读修订', 'revision-updates')]:
             offer(title, action)
         offer('我尚未结束的承诺', 'promises', personal='issued', outstanding=True, include_spaces=True)
         offer('命令目录', 'choices')

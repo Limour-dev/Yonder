@@ -108,11 +108,12 @@ class Receipts(GuildTest):
 
     def test_allegation_and_reason_keep_their_separate_audiences(self):
         self.call(self.c, 'join', self.invitation())
-        self.appoint_appeals()
         reported = self.call(self.c, 'report', dict(member_id=self.read(self.b, 'me')['member_id'], body='allegation'))
-        ruled = self.call(self.a, 'restrict', dict(report_id=reported['report_id'], scope='social', duration_seconds=60, body='reason'))
-        report, ruling = dict(entry_id=reported['report_id']), dict(entry_id=ruled['ruling_id'])
+        report = dict(entry_id=reported['report_id'])
+        ruling = dict(entry_id=self.historical_ruling(reported, 'social'))
         self.reject('not_found', self.b, 'receipt', report, '')
         self.reject('not_found', self.c, 'receipt', ruling, '')
-        for actor, address, view in [(self.c, report, 'reports'), (self.b, ruling, 'restrictions'), (self.a, report, 'reports')]:
+        self.reject('not_found', self.a, 'receipt', report, '')
+        self.reject('not_found', self.a, 'receipt', ruling, '')
+        for actor, address, view in [(self.c, report, 'reports'), (self.b, ruling, 'restrictions')]:
             self.assertEqual(self.read(actor, 'receipt', **address), self.read(actor, view) | dict(view=view))

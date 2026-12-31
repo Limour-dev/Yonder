@@ -107,7 +107,7 @@ class Marks:
 
     def condition(self, action, data):
         if 'version' in data and data['version'] is None:
-            source, target = ('backup', data['offer_id']) if action == 'use-backup' else ('space', data['space_id'])
+            source, target = 'space', data['space_id']
             return Observation(index(self.scope, source, target), 'version')
         if action in ('edit-clause', 'fill-clause', 'delete-clause') and 'revision_id' not in data:
             return Observation(self.clause_edition(data['clause_id']), 'revision_id')
@@ -126,8 +126,6 @@ class Marks:
             seen.append(partial(self.save, rows, ambiguous=not self.turn))
         elif action == 'space':
             rows = [(index(self.scope, 'space', result['space_id']), result['version'])]
-            if backup := result.get('backup'):
-                rows.append((index(self.scope, 'backup', backup['offer_id']), result['version']))
             seen.append(partial(self.save, rows))
 
     def save(self, rows, *, ambiguous=False):

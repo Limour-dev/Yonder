@@ -112,9 +112,9 @@ class TwoClients(SerialClientCase):
     def test_replayed_space_acceptance_does_not_restore_access(self):
         ids = self.join_members('B', 'C')
         ref = self.cli('B', 'create-space', 'guide')['space_id']
-        self.cli('B', 'offer-space', ref, 'invite', ids['C'], '--version', '1', '--retry', 'offer')
-        offer, = self.cli('C', 'space-offers')['items']
-        accept = ('decide-space', offer['offer_id'], 'accept', '--retry', 'yes')
+        self.cli('B', 'grant-entry', ref, '--member', ids['C'], '--retry', 'grant')
+        self.assertIn(ref, [p['space_id'] for p in self.cli('C', 'passages')['items']])
+        accept = ('enter-space', ref, '--retry', 'yes')
         receipt = self.cli('C', *accept)
         message = self.cli('C', 'send', '--space', ref, '--version', '2', '--retry', 'note', body=b'notes')['message_id']
         self.cli('B', 'send', '--space', ref, '--version', '2', '--retry', 'reply', body=b'thanks')
@@ -133,8 +133,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['body'], 'thanks')
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
-        renewed = self.cli('B', 'offer-space', ref, 'invite', ids['C'], '--version', '3', '--retry', 'again')
-        self.cli('C', 'decide-space', renewed['offer_id'], 'accept')
+        self.cli('C', 'enter-space', ref, '--retry', 'again')
         self.cli('C', 'message', message, error='not_found')
 
     def test_group_proposal_and_named_votes(self):
@@ -156,12 +155,12 @@ class TwoClients(SerialClientCase):
         mine = self.cli('B', 'poll', poll)
         self.assertEqual(mine['body'].encode(), plan)
         ballot, = mine['votes']
-        self.assertEqual(ballot['reason'].encode(), reason)
+        self.assertEqual(ballot['body'].encode(), reason)
         query = dict(poll_id=poll)
         voter = Member.load(self.root / 'B/member.key')
         member = Member.load(self.root / 'C/member.key')
         _, page = request(self.port, voter, 'poll', query, '')
-        ref = page['votes'][0]['reason']
+        ref = page['votes'][0]['body']
         download = dict(query=query, source=ref['source'])
         self.assertEqual(request(self.port, voter, 'download-poll', download, ''), (200, reason))
         self.assertEqual(request(self.port, member, 'download-poll', download, '')[0], 404)
@@ -171,7 +170,7 @@ class TwoClients(SerialClientCase):
         status, result = request(self.port, member, 'poll', query, '')
         self.assertEqual(status, 200)
         self.assertEqual(result['outcome'], 'passed')
-        self.assertIn(ref, [vote.get('reason') for vote in result['votes']])
+        self.assertIn(ref, [vote.get('body') for vote in result['votes']])
 
     def test_guest_access_is_separate_from_publication_and_receipts(self):
         self.join_members('B')

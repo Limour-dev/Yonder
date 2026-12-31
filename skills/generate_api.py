@@ -21,16 +21,16 @@ records resolve-chat propose-record approve-record withdraw-record
 article-watches unwatch-article draft draft-grants drafts fund history receipt inbox invites invitation
 attention lobby me memory message message-context messages my-polls people poll polls profile
 read-memory reports restrictions revision-updates search space
-space-message space-messages space-offers space-polls spaces ubi unread wait say presence quiet hear heard pending-mail set-dm-retention wallet
-appeal-restriction article-access block claim-ubi take-object place-object create-space decide-space dismiss-report
+space-message space-messages space-polls spaces ubi unread wait say presence quiet hear heard pending-mail set-dm-retention wallet
+appeal-restriction article-access block claim-ubi take-object place-object create-space
 mail-window draft-access enroll-recovery forget-memory give-object group
-hide-profile invite introduce meet decline-invite join lease-name leave-space lift-restriction mark-revision
-offer-space create-object create-fund open-poll open-space-poll poll-vote
+hide-profile invite introduce meet decline-invite join lease-name leave-space mark-revision
+create-object create-fund open-poll open-space-poll poll-vote
 passages authorities transfer-grant open-interior fix-object unfix-object offer-key withdraw-key key-offers grant-entry enter-space
 displays place-reference take-reference
 publish-article read-chat recover relay release-name renew-name
-report restrict revoke-invite revoke-recovery rotate save-memory send
-set-duty unblock use-backup watch-article write-draft
+report revoke-invite revoke-recovery rotate save-memory send
+unblock watch-article write-draft
 '''.split())
 
 

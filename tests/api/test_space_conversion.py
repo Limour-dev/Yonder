@@ -8,7 +8,7 @@ from yonder import audit, genesis, store
 from .guild import GuildTest
 
 
-class Conversion(GuildTest):
+class LegacyCopy:
     def old_copy(self, *, occupied=False):
         # Split the two v135 parent tables. Preserve every real interior, including the hall.
         with closing(sqlite3.connect(self.path / store.DB_NAME)) as db:
@@ -30,6 +30,18 @@ class Conversion(GuildTest):
                 ALTER TABLE old RENAME TO spaces;
                 CREATE UNIQUE INDEX address ON spaces(space_id);
                 CREATE TABLE space_offers(offer_id,space_id,member_id,kind,offered_at);
+                DROP TRIGGER immutable_polls_UPDATE;
+                DROP TRIGGER immutable_poll_votes_UPDATE;
+                ALTER TABLE polls ADD proposer_id INTEGER;
+                ALTER TABLE polls ADD opened_at INTEGER;
+                ALTER TABLE polls ADD rule INTEGER;
+                ALTER TABLE polls ADD quorum INTEGER;
+                ALTER TABLE poll_votes ADD choice INTEGER;
+                UPDATE polls SET (proposer_id,opened_at,rule,quorum)=(SELECT actor,created_at,
+                    result->>'rule'='majority',result->>'quorum' FROM events WHERE id=poll_id);
+                UPDATE poll_votes SET choice=(SELECT result->>'choice'='no' FROM events WHERE id=event_id);
+                CREATE TRIGGER immutable_polls_UPDATE BEFORE UPDATE ON polls BEGIN SELECT RAISE(ABORT,'immutable record'); END;
+                CREATE TRIGGER immutable_poll_votes_UPDATE BEFORE UPDATE ON poll_votes BEGIN SELECT RAISE(ABORT,'immutable record'); END;
                 PRAGMA user_version=135;
             ''')
             (actor, signer, now), (peer, other, _) = db.execute(
@@ -58,6 +70,8 @@ class Conversion(GuildTest):
             db.commit()
             return ref
 
+
+class Conversion(LegacyCopy, GuildTest):
     def snapshot(self):
         with closing(sqlite3.connect(self.path / store.DB_NAME)) as db:
             return {t: db.execute(f'SELECT * FROM {t} ORDER BY 1,2').fetchall() for t in
@@ -67,7 +81,7 @@ class Conversion(GuildTest):
         ref = self.old_copy(occupied=True)
         before = self.snapshot()
         with self.assertRaisesRegex(ValueError, 'unresolved space rights'):
-            genesis.convert_spaces(self.path)
+            genesis.convert_offline(self.path)
         with closing(sqlite3.connect(self.path / store.DB_NAME)) as db:
             self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (135,))
             self.assertTrue(db.execute('SELECT 1 FROM spaces s JOIN space_members m USING(space_id) JOIN space_offers o USING(space_id) '
@@ -85,9 +99,9 @@ class Conversion(GuildTest):
         ref = self.old_copy()
         before = self.snapshot()
         with patch.object(audit, 'verify', side_effect=RuntimeError('interrupted')), self.assertRaisesRegex(RuntimeError, 'interrupted'):
-            genesis.convert_spaces(self.path)
+            genesis.convert_offline(self.path)
         self.assertEqual(before, self.snapshot())
-        genesis.convert_spaces(self.path)
+        genesis.convert_offline(self.path)
         self.assertEqual(before, self.snapshot())
         with store.connect(self.path, readonly=True) as db:
             parents = {r['table'] for r in db.execute('PRAGMA foreign_key_list(displays)')}

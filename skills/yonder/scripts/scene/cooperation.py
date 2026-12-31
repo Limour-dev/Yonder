@@ -9,33 +9,20 @@ def space_name(title):
 
 
 def spaces(action, r):
-    kinds = {'invite': '入组邀请', 'maintain': '维护提名', 'backup': '备用授权'}
-    if action in ('spaces', 'space-offers'):
-        if action == 'spaces':
-            yield f"共同的空间　公会 {r['guild_id']}　　固定受众的交谈　list chats {r['guild_id']}"
-            yield '我加入的其他空间'
-        else:
-            yield '等我回应 · 入组后，组员可见你的成员编号。接任维护人会让旧邀请和授权失效。'
+    if action == 'spaces':
+        yield f"共同的空间　公会 {r['guild_id']}　　固定受众的交谈　list chats {r['guild_id']}"
+        yield '我加入的空间'
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:
-            yield space_name(item['title']) + (f"　维护人 {item['maintainer_id']}" if item.get('maintainer_id') else '')
-            if action == 'spaces':
-                yield f"  查看 read {item['space_id']}　加入于 {when(item['joined_at'])}"
-            else:
-                yield f"  空间 {item['space_id']}　{kinds[item['kind']]} accept 或 decline {item['offer_id']}　{when(item['offered_at'])}"
-                if item['kind'] == 'backup':
-                    yield f"  仅可代邀 {item['invitee_id']} 一次，接受授权不会立即发出邀请。"
-                if 'expires_at' in item:
-                    yield f"  代邀入组截止 {when(item['expires_at'])}，撤销授权或更换维护人后失效。"
+            yield space_name(item['title']) + f"  查看 read {item['space_id']}　加入于 {when(item['joined_at'])}"
     elif action == 'space':
-        yield f"公会 {r['guild_id']} · {space_name(r['title'])} {r['space_id']}" + (
-            f"　维护人 {r['maintainer_id']}" if r.get('maintainer_id') else f"　物件 list objects {r['guild_id']} --space {r['space_id']}")
+        yield f"公会 {r['guild_id']} · {space_name(r['title'])} {r['space_id']}"
         if 'object_id' in r:
             yield f"  外面是 {r['object_id']}　标记 {r['mark']}"
-            yield f"  这里的展示 list displays {r['space_id']}"
-            if r['can_grant']:
-                yield f"  可以邀请别人来：grant entry {r['space_id']} --member 成员短码"
+        yield f"  这里的展示 list displays {r['space_id']}　物件 list objects {r['guild_id']} --space {r['space_id']}"
+        if r['can_grant']:
+            yield f"  给予永久通行权：grant entry {r['space_id']} --member 成员短码"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         ref = r['space_id']
         yield f'  本次加入以来　讨论 list messages {ref}　提案 list polls {ref}'
@@ -44,24 +31,6 @@ def spaces(action, r):
         yield f"  这里提到过什么、可以做什么　yonder {ref} '?'"
         if 'room_id' in r:
             yield f"  原群（与空间独立） list messages {r['room_id']}　list polls {r['room_id']}"
-        if 'outgoing' in r:
-            for o in r['outgoing']:
-                yield f"  {kinds[o['kind']]} → {o['member_id']}　撤回 withdraw offer {o['offer_id']}"
-        if b := r.get('backup'):
-            grant = b['offer_id']
-            yield f"  备用授权 {grant}　{b['member_id']} 仅可代邀 {b['invitee_id']} 一次，入组截止 {when(b['expires_at'])}"
-            if b['sent_offer_id']:
-                yield f"  已代邀 {b['sent_offer_id']}，等待对方回应。"
-            elif not b['accepted_at']:
-                yield f"  等待备用人回应 list offers {r['guild_id']}"
-            elif 'outgoing' not in r:
-                yield f'  发出邀请 use backup {grant}'
-            else:
-                yield '  已接受，尚未代邀。'
-            if 'outgoing' in r:
-                yield f'  撤销授权和在途邀请 withdraw offer {grant}'
-            elif b['accepted_at']:
-                yield f'  交还授权和取消在途邀请 return {grant}'
     elif action == 'space-messages':
         ref = r['space_id']
         yield f"公会 {r['guild_id']} · 空间 {ref} · 本次加入以来的讨论"
@@ -73,21 +42,14 @@ def spaces(action, r):
             yield from body(item)
     else:
         yield f"收据 {r['event_id']}　空间 {r['space_id']}"
-        if action in ('offer-space', 'use-backup'):
-            yield f"  已发出{kinds[r['kind']]} {r['offer_id']} → {r['member_id']}"
-        elif action == 'decide-space':
-            result = {'accept': '已接受', 'decline': '已拒绝', 'withdraw': '已撤回', 'return': '已交还'}[r['response']]
-            yield f"  {result}{kinds[r['kind']]} {r['offer_id']}"
-        elif action == 'send-space':
+        if action == 'send-space':
             yield f"  已发言，查看 yonder {r['message_id']}"
         elif action == 'leave-space':
-            yield '  已关闭空间' if r['closed'] else '  已退出空间'
+            yield '  已退出空间，通行权和授予权另计。'
         else:
             yield f"已建立空间 {r['space_id']}，初始成员只有你。"
-        if 'expires_at' in r:
-            yield f"  代邀入组截止 {when(r['expires_at'])}，核对授权 read {r['space_id']}"
     if action == 'spaces':
-        yield f"入组邀请 list offers {r['guild_id']}　另建空间 help create space"
+        yield f"查看通行权 list passages {r['guild_id']}　另建空间 help create space"
     elif action != 'space':
         yield f"我的空间 list spaces {r['guild_id']}"
 
@@ -103,12 +65,16 @@ def poll_summary(item):
         yield f"  空间 {space_name(item['space_title'])} {item['space_id']}　提案人 {item['proposer_id']}"
     else:
         yield f"  固定群 {quote(item['room_title'])} {item['room_id']}　提案人 {item['proposer_id']}"
-    rule = f"简单多数，至少 {item['quorum']} 人参与" if item['rule'] == 'majority' else '意向调查'
+    rule = '只收原文，不作表决'
+    if item.get('rule') == 'majority':
+        rule = f"简单多数，至少 {item['quorum']} 人参与"
+    elif item.get('rule') == 'survey':
+        rule = '意向调查'
     status = '已截止' if item['closed'] else '截止于'
     end = f"{status} {when(item['closes_at'])}"
     if item.get('cancelled_at'):
         end = '选民退出，已终止 ' + when(item['cancelled_at'])
-    yield f"  {rule}　已投 {item['vote_count']}/{item['eligible_count']}　{end}"
+    yield f"  {rule}　已回应 {item['vote_count']}/{item['eligible_count']}　{end}"
     if 'votes' not in item and item.get('my_choice'):
         yield '  本人已投：' + CHOICES[item['my_choice']]
 
@@ -116,7 +82,7 @@ def poll_summary(item):
 def polls(action, r):
     if action in ('polls', 'space-polls', 'my-polls'):
         if action == 'my-polls':
-            yield '已截止或终止' if r['closed'] else '待我投票'
+            yield '已截止或终止' if r['closed'] else '待我回应'
             if 'closing_by' in r:
                 yield f"  只列 {when(r['closing_by'])} 或更早截止的提案。"
         else:
@@ -134,26 +100,28 @@ def polls(action, r):
         yield passage(r, 'body')
         if r.get('cancelled_at'):
             yield '本案不计结果，不公开他人票。可核对新名单另提，不转票。'
+        elif r['closed'] and r.get('rule') is None:
+            yield '已截止。以下是各自的原文，不作表决。'
         elif r['closed']:
-            yield '结论：' + OUTCOMES[r['outcome']] + '　' + '、'.join(
+            yield '统计（不执行）：' + OUTCOMES[r['outcome']] + '　' + '、'.join(
                 f"{label} {r['counts'][key]}" for key, label in CHOICES.items())
         else:
             if 'space_id' in r:
-                yield '退出不撤票。截止后向持续在组的原选民记名公开选择和理由。用 --share-with-space。'
+                yield '退出不撤回。截止后向持续在组的原成员记名公开。用 --share-with-space。'
             else:
-                yield '截止后群内公开成员编号、选择和理由。用 --share-with-group。'
-            yield '一人一票，不可改。节点可读明文。'
-            if not r.get('my_choice'):
-                yield '投票说明 help vote'
+                yield '截止后群内记名公开。用 --share-with-group。'
+            yield '每人一次，不可改。节点可读明文。'
+            if not r.get('my_response_id'):
+                yield '回应说明 help vote'
         for vote in r['votes']:
-            yield f"  {vote['member_id']}　{CHOICES[vote['choice']]}"
-            if vote.get('reason'):
-                yield passage(vote, 'reason')
+            yield f"  {vote['member_id']}　{vote['vote_id']}　{CHOICES.get(vote.get('choice'), '')}"
+            if vote.get('body'):
+                yield passage(vote, 'body')
         yield '空间提案 list polls ' + r['space_id'] if 'space_id' in r else '本群提案 list polls ' + r['room_id']
     else:
         if action == 'poll-vote':
-            yield '已记名投票：' + CHOICES[r['choice']]
+            yield '已记名回应' if r.get('choice') is None else '已记名投票：' + CHOICES[r['choice']]
         else:
             yield '已发起空间提案' if action == 'open-space-poll' else '已发起群议'
         yield f"  收据 {r['event_id']}　截止 {when(r['closes_at'])}　复查 read {r['poll_id']}"
-    yield f"待投 list polls {r['guild_id']}　已结束 list polls {r['guild_id']} --closed"
+    yield f"待回应 list polls {r['guild_id']}　已结束 list polls {r['guild_id']} --closed"

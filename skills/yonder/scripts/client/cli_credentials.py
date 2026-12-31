@@ -8,7 +8,7 @@ from .identity import Member, password
 def membership(result, refs, *, account):
     keys = ('member_id', 'name', 'guild_id', 'node_id', 'dm_retention', 'visitor')
     if account:
-        keys += ('duties', 'credential_id', 'recovery_id', 'name_lease')
+        keys += ('credential_id', 'recovery_id', 'name_lease')
     records = {k: result[k] for k in keys if k in result}
     rendered = refs.render('me', dict(records, account=account), business=True)
     return 200, rendered | dict(owner=f"{result['guild_id']}:{result['member_id']}", node=result['node_id'])

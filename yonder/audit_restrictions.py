@@ -15,10 +15,10 @@ TRADES = {'create-object', 'create-fund', 'give-object', 'offer-key', 'place-obj
 
 
 class Restrictions(Records):
-    def __init__(self, db, members, duties):
+    def __init__(self, db, members):
         self.db = db
         self.members = members  # Shared with the replay; only preceding joins count.
-        self.duties = duties
+        self.has_rulings = False
         super().__init__(db, {'reports': 'report_id,reporter_id,member_id,body_bytes',
                               'rulings': 'report_id,ruling_id,scope,expires_at,body_bytes'})
         self.pending = {}
@@ -38,7 +38,8 @@ class Restrictions(Records):
         elif action in ('restrict', 'dismiss-report'):
             require(obj in self.pending, 'pending report')
             target, reported, reporter = self.pending.pop(obj)
-            require(actor == self.duties['moderate'] and actor not in (target, reporter), 'restriction authority')
+            self.has_rulings = True
+            require(actor not in (target, reporter), 'restriction authority')
             scope, end = data['scope'], data['expires_at']
             row = next(self.rows['rulings'], None)
             require(reported <= at and obj == data['report_id'] and event == data['ruling_id'] and
@@ -48,8 +49,7 @@ class Restrictions(Records):
             if action == 'dismiss-report':
                 require(scope == 'dismissed' and end is None, 'report dismissal')
             else:
-                require(self.duties['appeals'] not in (None, target, reporter, actor) and
-                        scope in ('trade', 'social'), 'restriction authority')
+                require(scope in ('trade', 'social'), 'restriction scope')
                 duration = (end - at) // 1000
                 require(0 < duration <= MAX_TERM_SECONDS and deadline_after(at, duration) == end, 'restriction duration')
                 request.update(scope=scope, duration_seconds=duration)
@@ -65,11 +65,17 @@ class Restrictions(Records):
                 require(actor == target and obj not in self.appealed, 'restriction authority')
                 self.appealed.add(obj)
             else:
-                require(actor == self.duties['appeals'] and actor not in (target, reporter, original), 'restriction authority')
+                require(actor not in (target, reporter, original), 'restriction authority')
                 del self.unlifted[obj]
             request = dict(ruling_id=obj, body=data['body_bytes'])
         # Check private inputs locally. Neither retain nor include them in diagnostics.
         require(originals.stored_digest(self.db, event, request, 'body') == fingerprint, 'moderation request')
+
+    def check_exhausted(self):
+        super().check_exhausted()
+        # Reconcile all evidence and effects, but never certify authority from the
+        # existence of a ruling. This ledger has no grant that could justify one.
+        require(not self.has_rulings, 'unproven ruling authority')
 
     def check_trade(self, member, at):
         queue = self.trade.get(member)

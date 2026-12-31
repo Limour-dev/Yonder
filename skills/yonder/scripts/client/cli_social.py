@@ -31,14 +31,13 @@ def conversations(commands, *, skill=False):
     create = commands.add_parser('create-space', help='start a private space; only you join')
     create.add_argument('title', nargs='?', default=argparse.SUPPRESS, help='optional plaintext title visible to invitees')
     commands.add_parser('space', help='current roster, version and authorized links').add_argument('space_id')
-    nominate = commands.add_parser('offer-space', help='invite a nonmember, nominate a successor or authorize one timed invitation')
-    leave = commands.add_parser('leave-space', help='end membership without cancelling polls or votes; last departure closes the space')
+    leave = commands.add_parser('leave-space', help='end this stay, not the space or your passages')
     if not skill:
         space_message = commands.add_parser('space-message', help='require a message to belong to this space')
         space_message.add_argument('space_id')
         space_message.add_argument('message_id')
     send = commands.add_parser('send', allow_abbrev=False, help='send stdin to a conversation, roster or public description')
-    rosters = [nominate, leave]
+    rosters = [leave]
     if skill:
         send.add_argument('room_id')
         space = commands.add_parser('send-space', help='send plaintext stdin to the current space roster')
@@ -54,17 +53,6 @@ def conversations(commands, *, skill=False):
     for command in rosters:
         command.add_argument('space_id')
         command.add_argument('--version', type=int, help='current roster version from space')
-    nominate.add_argument('kind', choices=('invite', 'maintain', 'backup'))
-    nominate.add_argument('member_id')
-    object_arg(nominate, 'invitee_id', skill=skill, role='--invitee', help='backup only: the one nonmember to invite')
-    nominate.add_argument('--duration-seconds', type=int, default=argparse.SUPPRESS,
-                          help='backup only: 1..86400 seconds including invitation and joining')
-    backup = commands.add_parser('use-backup', help='send the one authorized invitation before expiry')
-    backup.add_argument('offer_id', help='your accepted backup offer from space')
-    backup.add_argument('--version', type=int, help='current roster version from space')
-    answer_space = commands.add_parser('decide-space', help='accept, decline, withdraw as maintainer or return a backup grant')
-    answer_space.add_argument('offer_id')
-    answer_space.add_argument('response', choices=('accept', 'decline', 'withdraw', 'return'))
     draft = commands.add_parser('draft', help='read one exact manuscript version')
     draft.add_argument('draft_id')
     draft.add_argument('--paragraph', type=int, default=argparse.SUPPRESS, help='read this paragraph only, from 1')
@@ -172,16 +160,17 @@ def polls(commands, *, skill):
     space_poll.add_argument('--version', type=int, help='current roster version from space')
     for plan in (open_poll, space_poll):
         plan.add_argument('title')
-        plan.add_argument('--rule', choices=('survey', 'majority'), required=True)
+        plan.add_argument('--rule', choices=('survey', 'majority'), default=argparse.SUPPRESS,
+                          help='omit for signed responses without ballots or a verdict')
         plan.add_argument('--quorum', type=int, default=argparse.SUPPRESS,
                           help='minimum turnout including abstentions; required only for majority')
         plan.add_argument('--duration-seconds', type=int, required=True, help='voting time from publication')
         object_arg(plan, 'previous_poll_id', skill=skill, help='cite a poll in the same group or space')
     poll = commands.add_parser('poll', help='read proposal and your vote; see others only at normal close')
     poll.add_argument('poll_id')
-    poll_vote = commands.add_parser('poll-vote', help='cast one final named vote in a fixed group or space; node can read now')
+    poll_vote = commands.add_parser('poll-vote', help='respond once by name; without a ballot, write your response on stdin')
     poll_vote.add_argument('poll_id')
-    poll_vote.add_argument('choice', choices=('yes', 'no', 'abstain'))
+    poll_vote.add_argument('choice', nargs='?', choices=('yes', 'no', 'abstain'), default=argparse.SUPPRESS)
     poll_vote.add_argument('--with-reason', action='store_true', help='read a plaintext reason from stdin')
     audience = poll_vote.add_mutually_exclusive_group(required=True)
     audience.add_argument('--share-with-group', action='store_true', default=argparse.SUPPRESS,

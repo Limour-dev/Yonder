@@ -46,13 +46,12 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
-    'witness': {name: 'query' for name in 'clauses economy fund members moderation notices promises social spaces'.split()}
+    'witness': {name: 'query' for name in 'clauses economy fund members moderation notices polls promises social'.split()}
                | {'profiles': 'edition'},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'relational': 'source CATALOG evaluate facts',
                   'library': 'query search', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},
-    'contract': {'spaces': 'BACKUP_SECONDS', 'moderation': 'DUTIES SCOPES'},
-    'access': {'members': 'register', 'moderation': 'REQUIRED officer enforce'},
+    'access': {'members': 'register', 'moderation': 'enforce'},
     'service': {'dashboard': 'account'},
     'domains': {'social': 'send receipt_view', 'members': 'mutate_authenticated', 'fund': 'receipt_view', 'manuscripts': 'FOR_READER',
                 'wait_sources': 'signal transient', 'relay': 'transient validate'},
@@ -65,8 +64,8 @@ PORTS = {
     'dashboard': {
         'notices': 'query',
         'promises': 'outstanding',
-        'names': 'identity TERM PRIORITY', 'moderation': 'DUTIES officer',
-        'polls': 'pending_count first_pending', 'spaces': 'pending_count first_pending',
+        'names': 'identity TERM PRIORITY',
+        'polls': 'pending_count first_pending',
         'inbox': 'preview dm_context dm_summary',
     },
     'relay': {'moderation': 'enforce'},
@@ -88,7 +87,7 @@ PORTS = {
     'transitions': {'names': 'due expire', 'delivery': 'pump', 'kernel': 'Call'},
     'delivery': {'social': 'check_pending send'},
     'post': {'memory': 'envelope_bytes framing'},
-    'audit': {'moderation': 'DUTIES', 'income': 'status'},
+    'audit': {'income': 'status'},
 }
 
 

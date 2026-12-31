@@ -33,7 +33,7 @@ def prepare(action, data, view, open_page):
 
 def pages(commands, *, skill=False):
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
-                              ('reports', 'reports I filed, or all for authorized review'),
+                              ('reports', 'private reports I filed'),
                               ('restrictions', 'my restrictions and appeals'),
                               ('fund', 'public accounts'), ('fund-history', 'public account movements'),
                               ('objects', 'objects on me or in the hall'),
@@ -50,7 +50,6 @@ def pages(commands, *, skill=False):
                               ('inbox', 'my DMs and groups with unread counts, plus separate revision counts'),
                               ('pending-mail', 'only conversations with unread mail, without rosters'),
                               ('spaces', 'my current spaces, most recent join first'),
-                              ('space-offers', 'pending invitations or nominations for me'),
                               ('space-messages', 'discussion since your latest join, newest first'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('citations', 'readable drafts citing a particular version'),

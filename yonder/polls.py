@@ -1,12 +1,9 @@
 """One signed response per seat, disclosed at a deadline. No authority follows."""
 
-from contextlib import closing
-from pathlib import Path
 import re
-import sqlite3
 
-from . import originals, spaces, store
-from .codes import ACTION, CHOICE, RULE, label
+from . import originals, spaces
+from .codes import CHOICE
 from .common import deadline_after, epoch_ms, iso_time
 from .rooms import membership
 from .store import READABLE_RESPONSE, Problem
@@ -215,44 +212,3 @@ def query(call):
             counts[vote['choice']] += 1
         result.update(counts=counts, outcome=outcome(result, **counts))
     return result
-
-
-def convert_offline(directory: Path):
-    """One-off only: remove duplicate projections in an isolated v135 copy."""
-    uri = (directory / store.DB_NAME).resolve().as_uri() + '?mode=rw'
-    with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
-        # SQLite's table replacement procedure: check all references before commit.
-        db.execute('PRAGMA foreign_keys=OFF')
-        db.execute('BEGIN EXCLUSIVE')
-        if db.execute('PRAGMA user_version').fetchone() != (135,) or store.SCHEMA_VERSION != 136:
-            raise ValueError('expected the 135 to 136 transition')
-        store.check_rules(db)
-        store.check_database(db)
-        # Never guess at missing receipt fields or silently choose one of two histories.
-        if db.execute(f'''SELECT 1 FROM polls p JOIN events e ON e.id=p.poll_id
-                WHERE e.actor IS NOT p.proposer_id OR e.created_at IS NOT p.opened_at
-                   OR e.action != CASE WHEN p.room_id IS NULL THEN {ACTION['open-space-poll']}
-                                      ELSE {ACTION['open-poll']} END
-                   OR e.result->>'rule' IS NOT {label('p.rule', RULE)}
-                   OR e.result->>'quorum' IS NOT p.quorum
-                UNION ALL SELECT 1 FROM poll_votes v JOIN events e ON e.id=v.event_id
-                WHERE e.actor IS NOT v.member_id OR e.action!={ACTION['poll-vote']}
-                   OR e.object_id!=v.poll_id OR e.result->>'choice' IS NOT {label('v.choice', CHOICE)}
-                LIMIT 1''').fetchone():
-            raise ValueError('poll and receipt histories disagree')
-
-        schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
-        start = schema.index('CREATE TABLE polls (')
-        ddl = schema[start:schema.index(';', start)]
-        guards = db.execute("SELECT sql FROM sqlite_schema WHERE tbl_name='polls' AND type IN ('index','trigger') AND sql IS NOT NULL").fetchall()
-        db.execute(ddl.replace('CREATE TABLE polls ', 'CREATE TABLE reduced_polls '))
-        db.execute('''INSERT INTO reduced_polls SELECT poll_id,room_id,space_id,space_version,seq,
-                      title,body_bytes,closes_at,previous_poll_id FROM polls''')
-        db.execute('DROP TABLE polls')
-        db.execute('ALTER TABLE reduced_polls RENAME TO polls')
-        for sql, in guards:
-            db.execute(sql)
-        db.execute('ALTER TABLE poll_votes DROP COLUMN choice')
-        store.check_database(db)
-        db.execute('PRAGMA user_version=136')
-        db.commit()

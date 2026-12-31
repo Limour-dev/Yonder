@@ -21,7 +21,7 @@ TABLES = {
     'reviews': {'工作承诺': 'V', '资金承诺': 'V', '交付凭据': 'E', '确认此项': 'C'},
 }
 LOCAL = {*TABLES, 'history', 'fund', 'objects', 'story', 'movements', 'fund-history', 'reports', 'restrictions', 'messages', 'space-messages', 'inbox',
-         'pending-mail', 'spaces', 'space-offers', 'drafts', 'draft-grants', 'polls', 'space-polls', 'my-polls',
+         'pending-mail', 'spaces', 'drafts', 'draft-grants', 'polls', 'space-polls', 'my-polls',
          'records', 'work-links', 'revision-updates', 'article-watches', 'invites'}
 OPTIONS = {'page_size', 'headers_only', 'preview'}
 PRIVATE = ('private_question', '问题或上游条件只在本机可用，不能传出。')

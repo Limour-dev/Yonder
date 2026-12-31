@@ -71,9 +71,6 @@ def economy(commands, *, skill=False):
     renew = commands.add_parser('renew-name', help='extend my nickname during the renewal window shown in me')
     for command in (release, renew):
         command.add_argument('lease_id', help='current name_lease.lease_id from me')
-    duty = commands.add_parser('set-duty', help='admin: transfer one duty and revoke the previous holder')
-    duty.add_argument('duty', choices=('admin', 'moderate', 'appeals'))
-    duty.add_argument('member_id')
     for action, description in [('enroll-recovery', 'register a fresh offline recovery file'),
                                 ('recover', 'consume recovery file into a fresh member home')]:
         command = commands.add_parser(action, help=description)
@@ -84,18 +81,10 @@ def economy(commands, *, skill=False):
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     object_arg(rotate, 'credential_id', skill=skill, required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
-    report = commands.add_parser('report', help='report a member to the moderator; evidence on stdin')
+    report = commands.add_parser('report', help='record a private report about another member; evidence on stdin')
     report.add_argument('member_id')
-    restrict = commands.add_parser('restrict', help='moderator: impose a temporary restriction; reason on stdin')
-    restrict.add_argument('report_id')
-    restrict.add_argument('scope', choices=('social', 'trade'))
-    dismiss_report = commands.add_parser('dismiss-report', help='moderator: dismiss a report; reason on stdin')
-    dismiss_report.add_argument('report_id')
-    lift = commands.add_parser('lift-restriction', help='appeals officer: lift a restriction; reason on stdin')
     contest = commands.add_parser('appeal-restriction', help='appeal an active restriction once; reason on stdin')
-    for command in (lift, contest):
-        command.add_argument('ruling_id')
-    restrict.add_argument('--duration-seconds', type=int, required=True)
+    contest.add_argument('ruling_id')
     opening = commands.add_parser('create-fund', help='allocate G to a public fund; a new seal costs 1 G')
     opening.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='make a held object its seal instead')
     mint = commands.add_parser('create-object', help='consume 1 G to create a unique object')

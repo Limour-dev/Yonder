@@ -6,12 +6,12 @@ import secrets
 import tempfile
 import threading
 import unittest
-from unittest.mock import patch
 
-from yonder.common import digest
+from yonder.common import digest, encode, epoch_ms
 from yonder.secret_files import invite_code
 from yonder.service import invoke
-from yonder import audit
+from yonder import audit, codes, originals, store
+from yonder.transaction import Transaction
 from yonder.genesis import initialize
 from yonder.store import Problem, connect
 from yonder.transitions import expire_due
@@ -67,13 +67,33 @@ class GuildTest(unittest.TestCase):
         self.call(self.a, 'invite', {'invite_hash': digest(code), 'seal_id': self.seed}, key=secrets.token_hex(8))
         return dict(invite=code)
 
-    def appoint_appeals(self):
-        self.appeals = key_hash()
-        member = self.call(self.appeals, 'join', self.invitation())['member_id']
-        # Simulate an appointed panel only for tests of restrictions and appeal privacy.
-        panel = {'moderate': int(self.read(self.a, 'me')['member_id'], 16), 'appeals': int(member, 16)}
-        self.enterContext(patch('yonder.moderation.officer', side_effect=lambda db, duty: panel.get(duty)))
+    def historical_ruling(self, report, scope, *, seconds=60):
+        """An existing row for enforcement tests, not authority to issue a new ruling."""
+        ref = int(report['report_id'], 16)
+        request = dict(report_id=ref, body='reason')
+        expiry = None
+        action = 'dismiss-report'
+        if scope != 'dismissed':
+            action = 'restrict'
+            request.update(scope=scope, duration_seconds=seconds)
+            expiry = epoch_ms(self.now) + seconds * 1000
+        with connect(self.path) as db:
+            tx = Transaction(db, None)
+            event = store.uid(tx)
+            size = originals.save(tx, event, request['body'])
+            tx.execute('INSERT INTO rulings VALUES (?,?,?,?,?)', (ref, event, codes.SCOPE.index(scope), size, expiry))
+            result = dict(report_id=ref, ruling_id=event, member_id=int(report['member_id'], 16), scope=scope, expires_at=expiry)
+            self.history_event(tx, event, self.a, action, ref, request, result)
+            tx.commit()
+        return f'{event:016x}'
 
+    def history_event(self, tx, event, actor, action, ref, request, result):
+        member, credential = tx.execute('SELECT member_id,id FROM credentials WHERE key_hash=?',
+                                        (bytes.fromhex(actor),)).fetchone()
+        at = epoch_ms(self.now)
+        receipt = encode(dict(result, event_id=event, at=at)).decode()
+        tx.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
+                   (event, member, credential, codes.ACTION[action], str(event), store.request_digest(request), ref, at, receipt))
 
     def reject(self, code, *args):
         with self.assertRaises(Problem) as failure:

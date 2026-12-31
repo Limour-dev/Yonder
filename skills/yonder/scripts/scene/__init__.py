@@ -14,10 +14,8 @@ from .social import chat_receipt, context, conversation, inbox, neighborhood, or
 
 
 def decisions(r):
-    for field, title, command in (('pending_poll_count', '待投', 'list polls'),
-                                  ('pending_space_count', '空间邀请与提名', 'list offers')):
-        if count := r.get(field):
-            yield f"{title} {count} · {command} {r['guild_id']}"
+    if count := r.get('pending_poll_count'):
+        yield f"待回应 {count} · list polls {r['guild_id']}"
 
 
 def waking(r):
@@ -146,7 +144,7 @@ def lines(action, r):
                         yield '  这次凭物进入。离开后再来，仍须持有它或另有进入资格。'
                 else:
                     yield f"  未指定落脚处。查看可进入的地方：list passages {r['guild_id']}"
-        yield from entries({k: r[k] for k in ('duties', 'credential_id', 'recovery_id', 'object_id', 'event_id') if k in r})
+        yield from entries({k: r[k] for k in ('credential_id', 'recovery_id', 'object_id', 'event_id') if k in r})
         if r.get('name_lease'):
             yield '\n昵称租约'
             yield from entries(r['name_lease'])
@@ -419,7 +417,7 @@ def lines(action, r):
     elif action in ('block', 'unblock'):
         yield (f"已禁止与 {r['member_id']} 互发私信，旧信不变。解除用 block {r['member_id']} --off" if r['blocked']
                else f"已解除你对 {r['member_id']} 的屏蔽。双方都未屏蔽时可再发私信。")
-    elif action in ('space', 'spaces', 'space-offers', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'leave-space',
+    elif action in ('space', 'spaces', 'create-space', 'leave-space',
                     'send-space', 'space-messages'):
         yield from spaces(action, r)
     elif action in ('polls', 'space-polls', 'my-polls', 'poll', 'open-poll', 'open-space-poll', 'poll-vote'):

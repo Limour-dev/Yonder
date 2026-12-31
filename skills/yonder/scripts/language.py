@@ -32,7 +32,7 @@ FORMS = {
     'article-relations': Form('list revisions', 'D'),
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
     'messages': Form('list messages'), 'space-messages': Form('list messages', 'S'),
-    'space-offers': Form('list offers'), 'draft-grants': Form('list grants'),
+    'draft-grants': Form('list grants'),
     'polls': Form('list polls', 'R'), 'space-polls': Form('list polls', 'S'), 'my-polls': Form('list polls', 'G'),
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
@@ -65,19 +65,17 @@ FORMS = {
     'edit-clause': Form('edit', 'H'), 'delete-clause': Form('delete', 'H'),
     'close-issue': Form('close', 'I'),
     'draft-access': Form('access', 'F'), 'article-access': Form('access', 'D'),
-    'offer-space': Form('offer', 'S'), 'leave-space': Form('leave', 'S'), 'poll-vote': Form('vote', 'L'),
+    'leave-space': Form('leave', 'S'), 'poll-vote': Form('vote', 'L'),
     'make-promise': Form('sign'), 'fulfil-promise': Form('fulfil', 'V'), 'fill-clause': Form('fill', 'H'),
     'attach-promise': Form('attach', 'V'), 'detach-promise': Form('detach', 'V'),
     'back-promise': Form('back', 'V'), 'confirm-delivery': Form('confirm', 'E'),
     'propose-record': Form('propose record'), 'approve-record': Form('approve record'),
     'appeal-restriction': Form('appeal', 'X'),
-    'decide-space': Form('accept', 'X'), 'say': Form('say', 'URYDFSIGV'),
+    'say': Form('say', 'URYDFSIGV'),
     'presence': Form('presence', 'URYDFSIGV'),
-    'resolve-chat': Form('close round', 'M'), 'use-backup': Form('use backup'),
+    'resolve-chat': Form('close round', 'M'),
     'revoke-invite': Form('withdraw invite'), 'revoke-recovery': Form('withdraw recovery'),
     'enroll-recovery': Form('create recovery'), 'claim-ubi': Form('claim ubi'),
-    'dismiss-report': Form('dismiss report'), 'lift-restriction': Form('lift restriction'),
-    'set-duty': Form('set duty'),
     'set-dm-retention': Form('set dm-retention'),
     'lease-name': Form('lease name'), 'renew-name': Form('renew name'), 'release-name': Form('release name'),
     'memory-keygen': Form('create memory-key'), 'keygen': Form('create member-key'),
@@ -90,7 +88,6 @@ def kind_of_ref(value):
     return match[1].upper() if match else ''
 
 
-DECISIONS = {'accept': 'accept', 'decline': 'decline', 'return': 'return', 'withdraw offer': 'withdraw'}
 
 
 def form(action):
@@ -230,14 +227,10 @@ def route(parser, argv):
         phrase = head + ' ' + args[0]
         if phrase in ('send me', 'list mail') and args[1:] in (['--help'], ['-h']):
             return ['help', head, args[0]]
-        if phrase in DECISIONS or forms(parser.pages, phrase):
+        if forms(parser.pages, phrase):
             head, args = phrase, args[1:]
     if args in (['--help'], ['-h']):
         return ['help', *head.split()]
-    if head in DECISIONS:
-        if not args or kind_of_ref(args[0]) != 'X':
-            parser.error('请从 list offers ⟬G1⟭ 或空间名单中选择邀请。')
-        return ['decide-space', args[0], DECISIONS[head], *args[1:]]
     prefix = args[:args.index('--')] if '--' in args else args
     flags = {s.partition('=')[0] for s in prefix if s.startswith('--')}
     kind = kind_of_ref(args[0]) if args else ''

@@ -1,9 +1,9 @@
 """A reader, a respondent, an interpreter and an authorized actor need not coincide."""
-from contextlib import closing
 import sqlite3
 from unittest.mock import patch
 
-from yonder import polls, store
+from yonder import genesis, store
+from .test_space_conversion import LegacyCopy
 from .guild import GuildTest
 from .test_counts import query, rows
 from .test_mentions import address
@@ -14,7 +14,7 @@ LAST = '2030-01-02T03:04:34.999+00:00'
 CLOSE = '2030-01-02T03:04:35.000+00:00'
 
 
-class Responses(GuildTest):
+class Responses(LegacyCopy, GuildTest):
     def setUp(self):
         super().setUp()
         self.peer = self.read(self.b, 'me')['member_id']
@@ -46,6 +46,9 @@ class Responses(GuildTest):
         self.assertEqual(self.ask(self.b, sql), expected)
         self.assertEqual(self.ask(self.a, sql), [])
         self.assertEqual(self.read(self.a, 'poll', **key)['votes'], [])
+        receipt = dict(event_id=answer['event_id'])
+        self.reject('not_found', self.a, 'receipt', receipt, '')
+        self.assertEqual(self.read(self.b, 'receipt', **receipt)['view'], 'poll')
         self.now = CLOSE
         self.reject('poll_closed', self.a, 'poll-vote', dict(submit, body='或许是湖边'))
         self.assertEqual(self.ask(self.a, sql), expected)
@@ -55,6 +58,8 @@ class Responses(GuildTest):
         self.assertEqual(result['votes'], [dict(vote_id=answer['event_id'], member_id=self.peer, created_at=LAST,
                                                 choice=None, body='我愿留下，等最后一封信。')])
         self.assertIsNone(result['my_response_id'])
+        for ref in (opened, answer):
+            self.assertEqual(self.read(self.a, 'receipt', event_id=ref['event_id'])['votes'], result['votes'])
         self.assertEqual(self.call(self.b, 'poll-vote', dict(submit, body='我愿留下，等最后一封信。')), answer)
 
     def test_two_counts_one_history_no_authority(self):
@@ -94,8 +99,9 @@ class Responses(GuildTest):
 
         def admit(who, version):
             peer = self.read(who, 'me')['member_id']
-            offer = self.call(self.a, 'offer-space', dict(self.scope, version=version, kind='invite', member_id=peer), str(version))
-            self.call(who, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), str(version))
+            if version != 4:
+                self.call(self.a, 'grant-entry', dict(self.scope, member_id=peer), str(version))
+            self.call(who, 'enter-space', self.scope, str(version))
 
         admit(self.b, 1)
         plan = dict(self.scope, version=2, title='来信', body='写给明天', duration_seconds=30)
@@ -129,27 +135,11 @@ class Responses(GuildTest):
                 self.read(self.b, 'wallet'), self.read(self.a, 'me')]
 
         before = snapshot()
-        # Restore the redundant columns present on v135. All immutable receipts stay intact.
-        with closing(sqlite3.connect(self.path / store.DB_NAME)) as db:
-            db.executescript('''BEGIN;
-                DROP TRIGGER immutable_polls_UPDATE;
-                DROP TRIGGER immutable_poll_votes_UPDATE;
-                ALTER TABLE polls ADD proposer_id INTEGER;
-                ALTER TABLE polls ADD opened_at INTEGER;
-                ALTER TABLE polls ADD rule INTEGER;
-                ALTER TABLE polls ADD quorum INTEGER;
-                ALTER TABLE poll_votes ADD choice INTEGER;
-                UPDATE polls SET (proposer_id,opened_at,rule,quorum)=(SELECT actor,created_at,
-                    result->>'rule'='majority',result->>'quorum' FROM events WHERE id=poll_id);
-                UPDATE poll_votes SET choice=(SELECT result->>'choice'='no' FROM events WHERE id=event_id);
-                CREATE TRIGGER immutable_polls_UPDATE BEFORE UPDATE ON polls BEGIN SELECT RAISE(ABORT,'immutable record'); END;
-                CREATE TRIGGER immutable_poll_votes_UPDATE BEFORE UPDATE ON poll_votes BEGIN SELECT RAISE(ABORT,'immutable record'); END;
-                PRAGMA user_version=135;
-                COMMIT;''')
+        self.old_copy()
         with patch.object(store, 'check_database', side_effect=[None, ValueError('interrupted')]):
             with self.assertRaisesRegex(ValueError, 'interrupted'):
-                polls.convert_offline(self.path)
-        polls.convert_offline(self.path)
+                genesis.convert_offline(self.path)
+        genesis.convert_offline(self.path)
         self.assertEqual(snapshot(), before)
         with store.connect(self.path) as db:
             with self.assertRaises(sqlite3.IntegrityError):

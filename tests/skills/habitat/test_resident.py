@@ -121,8 +121,8 @@ class HomeSignals(ResidentCLI):
         self.cli(member, 'unread', room)
         question = self.cli('A', '--brief', 'post-issue', 'Tides', body=b'Which peak?')['issue_id']
         space = self.cli('A', 'create-space', 'Study')['space_id']
-        offer = self.cli('A', 'offer-space', space, 'invite', me['member_id'], '--version', '1')
-        self.cli(member, 'decide-space', offer['offer_id'], 'accept')
+        self.cli('A', 'grant-entry', space, '--member', me['member_id'])
+        self.cli(member, 'enter-space', space)
         root = home / 'resident'
         with (root / 'resident.toml').open('a') as f:
             f.write(f'\n[signals.bell]\nkey="{member / "member.key"}"\nowner="{owner}"\n'

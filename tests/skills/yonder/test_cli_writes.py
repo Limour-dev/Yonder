@@ -562,8 +562,8 @@ class Writes(SkillCase):
         space = self.cli('A', 'create-space', 'At sea')['space_id']
         original = ('潮汐 🧭\r\n' * 6000 + 'Last night').encode()
         start = self.cli('A', 'write-draft', space, body=original)['draft_id']
-        offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')['offer_id']
-        self.cli('B', 'decide-space', offer, 'accept')
+        self.cli('A', 'grant-entry', space, '--member', self.b)
+        self.cli('B', 'enter-space', space)
         self.cli('A', 'draft-access', start, '--space-access', 'read')
         copy = self.client_command('--home', self.root / 'B', '--port', self.port, 'draft', start, '--text')
         self.assertEqual(copy.stdout, original)
@@ -791,8 +791,8 @@ class Writes(SkillCase):
 
     def test_leaving_preserves_votes_and_an_explicit_invitation_to_write(self):
         space = self.cli('A', 'create-space', 'Lantern')['space_id']
-        offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
-        self.cli('B', 'decide-space', offer['offer_id'], 'accept')
+        self.cli('A', 'grant-entry', space, '--member', self.b)
+        self.cli('B', 'enter-space', space)
         base = self.cli('A', 'write-draft', space, body=b'first')['draft_id']
         shared = self.cli('A', 'write-draft', space, '--from', base, body=b'second')['draft_id']
         self.cli('A', 'draft-access', shared, '--continue', self.b)
@@ -821,8 +821,8 @@ class Writes(SkillCase):
                         body=b'only us')['poll_id']
         # A lost connection leaves the original audience in doubt, even after a new reading.
         self.lose('send', '--space', space, body=b'private', before=True)
-        offer = self.cli('A', 'offer-space', space, 'invite', self.b)['offer_id']
-        self.cli('B', 'decide-space', offer, 'accept')
+        self.cli('A', 'grant-entry', space, '--member', self.b)
+        self.cli('B', 'enter-space', space)
         self.cli('B', 'poll', poll, error='not_found')
         self.cli('A', 'space', space)
         self.cli('A', 'send', '--space', space, body=b'private', error='space_changed')

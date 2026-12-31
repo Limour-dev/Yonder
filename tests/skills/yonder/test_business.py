@@ -37,6 +37,28 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_a_passage_is_not_a_stay_or_a_vote(self):
+        guild = self.guild_code
+        space = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild, '灯塔'))[0]
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        self.view('grant', 'entry', space, '--member', bob)
+        self.home = self.root / 'B'
+        self.assertNotIn('灯塔', self.view('list', 'spaces', guild))
+        self.assertIn('灯塔', self.view('list', 'passages', guild))
+        self.view('enter', space)
+        self.home = self.root / 'A'
+        self.view(space)
+        opened = self.view('create', 'poll', space, '海边', '--duration-seconds', '600', body=b'Where?')
+        question = re.search(r'⟬L\d+⟭', opened)[0]
+        self.view('leave', space)
+        self.home = self.root / 'B'
+        self.assertIn('只收原文', self.view(question))
+        sent = self.view('vote', question, '--share-with-space', body=b'Near the rocks.')
+        response = re.search(r'⟬E\d+⟭', sent)[0]
+        self.assertIn('Near the rocks.', self.view(question))
+        self.assertIn('Near the rocks.', self.view(response))
+        self.assertNotIn(question, self.view('list', 'polls', guild))
+
     def test_follow_a_description_back_to_a_bio(self):
         guild = self.guild_code
         bob = self.cli('B', '--brief', 'me')['member_id']
@@ -2578,8 +2600,8 @@ class Business(SkillCase):
 
     def test_follow_space_passage_without_visiting_the_original_page(self):
         space = self.cli('A', '--brief', 'create-space', 'Notes')['space_id']
-        offer = self.cli('A', 'offer-space', space, 'invite', self.b, '--version', '1')
-        self.cli('B', 'decide-space', offer['offer_id'], 'accept')
+        self.cli('A', 'grant-entry', space, '--member', self.b)
+        self.cli('B', 'enter-space', space)
         first = self.cli('B', '--brief', 'send', '--space', space, '--version', '2', body=b'Notes\n- one\n- two')
         # A has never loaded the space discussion or the other member's receipt.
         opened = self.view(first['message_id'])
@@ -2748,11 +2770,12 @@ class Business(SkillCase):
         poll = self.cli('B', '--brief', 'open-poll', group, 'Plan', '--rule', 'majority', '--quorum', '2',
                         '--duration-seconds', '600', body=b'proposal')['poll_id']
         space = self.cli('B', 'create-space', 'An invitation')['space_id']
-        self.cli('B', 'offer-space', space, 'invite', self.a, '--version', '1')
+        self.cli('B', 'grant-entry', space, '--member', self.a)
+        self.assertIn('An invitation', self.view('list', 'passages', self.guild_code))
         for command in ('wake', 'desk'):
             overview = self.view(command, self.guild_code)
             self.assertIn(f'list polls {self.guild_code}', overview)
-            self.assertIn(f'list offers {self.guild_code}', overview)
+            self.assertNotIn('An invitation', overview)
         proposal = self.view(poll)
         for term in ('proposal', '选民', '截止', '公开范围'):
             self.assertIn(term, proposal)

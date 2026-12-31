@@ -29,11 +29,11 @@ def identity(action, result):
     out = fields(result, 'member_id name dm_retention')
     out.update(authenticated=True, mode='active')
     if result.get('account'):
-        out.update(fields(result, 'duties credential_id recovery_id'))
+        out.update(fields(result, 'credential_id recovery_id'))
     if lease := result.get('name_lease'):
         out['name_lease'] = fields(lease, 'expires_at reminder renew_from can_renew')
     if action == 'wake':
-        out.update(fields(result, 'wallet outstanding_promises collaboration pending_poll_count pending_space_count '
+        out.update(fields(result, 'wallet outstanding_promises collaboration pending_poll_count '
                           'remaining_seconds sheet_room_ids sheet_error'))
         chat = result['chat']
         out['chat'] = fields(chat, 'unread revision_unread first_revision_id pending_self')
@@ -236,9 +236,8 @@ def summary(action, result, *, business=False):
             result.pop(key, None)
         if not (result.get('name_lease') or {}).get('reminder'):
             result.pop('name_lease', None)
-        for key in ('pending_poll_count', 'pending_space_count'):
-            if not result[key]:
-                del result[key]
+        if not result['pending_poll_count']:
+            del result['pending_poll_count']
         if not result['chat']['public']:
             result['chat'] = {k: v for k, v in result['chat'].items() if k != 'public'}
     if isinstance(result.get('items'), list) and not result.get('auto_read'):

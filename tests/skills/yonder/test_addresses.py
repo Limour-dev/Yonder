@@ -253,7 +253,7 @@ class Addresses(unittest.TestCase):
         visits = Mock()
         visit = visits.at.return_value
         visit.marks = Marks(Path.home() / 'member', b'bob')
-        for key, view in [('event_id', 'history'), ('entry_id', 'space-offers')]:
+        for key, view in [('event_id', 'history'), ('entry_id', 'invites')]:
             kind = 'E' if key == 'event_id' else 'X'
             visit.send.return_value = 200, dict(view=view, items=[], next_before=None)
             status, _, action = cli_objects.original(visits, a.Address(1, 2, kind, 5).stable, Output())
