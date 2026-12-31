@@ -42,6 +42,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     commands.add_parser('doctor', help='inspect selected member paths and permissions locally without reading keys')
     commands.add_parser('mark', help='make a permanent mark in this address book, offline')
     cli_member.membership(commands, skill=skill)
+    commands.add_parser('object', help='inspect an object by its address or birth mark').add_argument('object_id')
     commands.add_parser('guilds', help='list guild references for the identities granted by the host')
     if skill:
         commands.choices['me'].add_argument('--account', action='store_true', help='show account records')
@@ -84,7 +85,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['lobby'].add_argument('guild_id')
         commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
-    formats = ('me', 'wake', 'wait', 'dm', 'send', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
+    formats = ('me', 'object', 'wake', 'wait', 'dm', 'send', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
                'ask', 'show', 'name', 'pin', 'pins', 'methods', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion',
                'mark', 'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
                'people', 'profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record')
@@ -181,30 +182,34 @@ def request(data, output):
 def prepare_expression(expr, data, visits):
     original = reading.Original.resolve(expr['ref'])
     address, suffix = original.address, original.suffix
-    origin = address.origin
+    origin = address.subject.origin
     if refs := expr.get('alongside'):
         from .crossings import meet
         originals = [original, *map(reading.Original.resolve, refs)]
-        origin = next((o.address.origin for o in originals if o.address.origin), None)
+        origin = next((o.address.subject.origin for o in originals if o.address.subject.origin), None)
         if not origin:
             raise cli_request.InvalidRequest('scope_required', '标记没有所属公会。要找同时提到它们的原件，用 mentions 加 --in。')
         return meet(visits.at(origin).reader(local=True), originals)
-    if address.kind == 'Z':
+    if address.citation.kind == 'Z' and expr.get('place'):
         here = reading.Original.resolve(expr['place'])
         scope = question.scope_of(here.address, here.suffix)
         reader = visits.at(here.address.origin).reader(local=True)
-        result = explore.nearby(reader, address, suffix, scope=scope)
+        result = explore.nearby(reader, address.citation, suffix, scope=scope)
         result['help'] = f"只在 {expr['place']} 查找。打开问题时，这座公会会收到标记地址。"
         return result
     try:
         visit = visits.at(origin)
-    except guilds.MissingMembership:
+    except brief.WrongOrigin as error:
+        if address.kind == 'Z':
+            return explore.mark(address, visits.roll)
+        if not isinstance(error, guilds.MissingMembership):
+            raise
         if expr['mode'] == '?' and not expr['pairs'] and not expr.get('blanks') and not expr.get('place'):
             return explore.distant(address, suffix)
         raise
     roll = visits.roll
     reader = visit.reader(local=True)
-    if address.kind == 'Q' and 'then' in expr:
+    if address.kind in 'KQ' and 'then' in expr:
         from .crossings import starting_point
         point = starting_point(reader, original, implicit_column=True)
         following = reader.command(reading.Original.resolve(expr['then']).address)
@@ -279,9 +284,9 @@ def expand_fields(action, data, target):
                 raise cli_request.InvalidRequest('invalid_reference', '请用 ⟬F3:2⟭ 这样的短码指明手稿出处的段落。')
             data.setdefault(field, []).append(source)
     if action in ('place-reference', 'take-reference'):
-        data['reference'] = text_refs.expand(data.pop('display_ref'))
+        data['reference'] = text_refs.expand(data.pop('display_ref'), references_only=True)
     if 'keyword' in data:
-        data['keyword'] = text_refs.expand(data['keyword'], private=bool(data.get('mailbox')))
+        data['keyword'] = text_refs.expand(data['keyword'], private=bool(data.get('mailbox')), references_only=True)
     literal = data.pop('literal', False)
     for field in ('statement', 'template'):
         if field in data:
@@ -331,8 +336,10 @@ def execute(data, output, roll, first_reply):
         if not expr:
             return cli_objects.run(None, None, 'read', data, output, sys.stdin.buffer)
         if not expr.get('place') and not expr.get('alongside'):
-            expr['action'] = 'form'
-            return 200, explore.mark(reading.Original.resolve(expr['ref']).address, roll)
+            mark = reading.Original.resolve(expr['ref']).address
+            if not mark.subject.origin:
+                expr['action'] = 'form'
+                return 200, explore.mark(mark, roll)
     business = view == 'scene'
     home_arg, key_arg = data.pop('home', None), data.pop('member_file', None)
     paths = MemberPaths.select(roll.root or home_arg, key_arg)

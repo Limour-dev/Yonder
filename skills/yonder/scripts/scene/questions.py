@@ -18,6 +18,7 @@ FILTER_NAMES = {
     'relation_id': '依据关系',
     'object_id': '唯一物', 'event_id': '用过同一份原文', 'oldest': '从最早开始',
     'kind': '类型',
+    'reuse': '复用自己的整份原文',
     'inputs': '同时出现于', 'other': '另一列', 'other_kind': '另一列类型',
     'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
 }

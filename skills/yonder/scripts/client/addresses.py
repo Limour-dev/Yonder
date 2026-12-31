@@ -56,6 +56,7 @@ ROLES = {
     'B': 'parcel_id', 'C': 'command_id', 'Y': 'presence_id',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
+ORIGINAL_KINDS = 'MFDVE'  # Whole authored originals accepted by --original, subject to guild checks.
 KINDS = ''.join(ROLES) + 'Z'  # No API field identifies a mark by object_id alone.
 TAGS = KINDS + 'z'  # Object marks occupy a disjoint wire namespace, but display and behave as Z.
 CODE = re.compile(r'⟬([' + KINDS + r'])([1-9][0-9]{0,18})⟭')
@@ -119,6 +120,16 @@ class Address(NamedTuple):
     @property
     def kind(self):
         return self.tag.upper()
+
+    @property
+    def subject(self):
+        """A birth mark names an O, not evidence that it exists or can be moved."""
+        return self._replace(tag='O') if self.tag == 'z' else self
+
+    @property
+    def citation(self):
+        """The address a reference carries, never a transfer of custody."""
+        return self._replace(tag='z') if self.tag == 'O' else self
 
     @classmethod
     def mark(cls):

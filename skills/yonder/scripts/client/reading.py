@@ -27,8 +27,8 @@ READERS = {
 
 def mark(address):
     result = dict(mark=cli_forms.intern(address), ref=address.stable)
-    if address.tag == 'z':
-        result['object_id'] = cli_forms.intern(address._replace(tag='O'))
+    if address.subject.kind == 'O':
+        result['object_id'] = cli_forms.intern(address.subject)
     return result
 
 

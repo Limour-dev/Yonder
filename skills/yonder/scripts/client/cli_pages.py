@@ -84,8 +84,8 @@ def pages(commands, *, skill=False):
         if action in ('story', 'movements'):
             page.add_argument('--oldest', action='store_true', default=argparse.SUPPRESS, help='earliest visible changes first')
             fields = ('member_id', 'object_id', 'space_id')
-            hint = '请给出居民、唯一物或已进入的内部空间。'
-            ids = '⟬U1⟭|⟬O2⟭|⟬S3⟭'
+            hint = '请给出居民、唯一物、物件标记或已进入的内部空间。'
+            ids = '⟬U1⟭|⟬O2⟭|⟬Z7⟭|⟬S3⟭'
             if action == 'story':
                 fields += ('event_id',)
                 ids += '|⟬E4⟭'

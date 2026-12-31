@@ -170,6 +170,7 @@ PLACES = {
         'ubi': '入会时从零开始积攒。未领满额暂停；领取后继续，钱袋没有停发线。',
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
         'objects': '查看身上的唯一物。加 --hall 看大厅，--space 指定已进入的地方。可按当前说明找。',
+        'object': '用唯一物或它的出生标记核对说明与可见的内部空间。不查私人所在，也不进入。',
         'story': '给居民、唯一物或已进入的内部空间，读当前说明、作者公开保留的旧稿和自己的变更。给一版说明的凭据 ⟬E4⟭，找用过同一份原文的说明。',
         'movements': '查自己经手的迁移，不公开别人的行踪。给居民、唯一物或已进入的内部空间。',
         'displays': '查看此处展示的标记和原件引用。',
@@ -340,8 +341,9 @@ OBJECT_PATHS = {
           ('居民定义的关系可发表声明。', 'help relate')),
     'C': ('命令', ("填写和打开都不实施。核对来源、受众与后果后，才在末尾单独写 '!'。", "{ref} '?'")),
     'A': ('关系声明', ('独立声明不能撤回。核对原文，查谁提到了它。', 'mentions {ref}')),
-    'O': ('唯一物', ('打开看对应标记。谈论它时写标记，不交付实物。', '{ref}')),
-    'Z': ('标记', ('没有所属公会，不可撤销。离线新建一枚：mark', "{ref} --in ⟬G1⟭ '?'")),
+    'O': ('唯一物', ('打开看对应标记。谈论它时写标记，不交付实物。', '{ref}', "{ref} '?'")),
+    'Z': ('标记', ('自由标记没有所属公会，不可撤销。离线新建一枚：mark', "{ref} --in ⟬G1⟭ '?'"),
+          ('若是物件的标记，可核对说明，也能直接用于物件操作。', 'read object {ref}', "{ref} '?'")),
     'H': ('格式条款',
           ('从原件核对版本和留白。试填不会签署。', 'fill {ref} ⟬E8⟭ --field 名称 内容'),
           ('自己的条款可以修改或撤下，已有签名不变。', 'help edit', 'help delete')),
@@ -722,7 +724,7 @@ class GuildParser(argparse.ArgumentParser):
                 page.error('--pending 与 --closed 冲突。')
         if hasattr(result, 'profile_target'):
             target = vars(result).pop('profile_target')
-            if kind_of_ref(target) == 'O':
+            if kind_of_ref(target) in ('O', 'Z'):
                 if result_has(result, 'skills', 'share_record', 'first_response', 'discussion', 'accepts_follow_up'):
                     page.error('能力、履历和回应约定只能写在自己的自述里。')
                 result.object_id = target

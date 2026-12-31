@@ -205,6 +205,29 @@ class Addresses(unittest.TestCase):
         self.assertNotEqual(new['mark'], old[free])
         self.assertEqual(self.book.resolve(new['mark'])[0], paired)
         self.assertEqual(self.book.resolve(old[free])[0], free)
+        self.assertFalse(text_refs.contains(free.frame(), paired.frame()))
+        self.assertFalse(text_refs.contains(paired.frame(), free.frame()))
+        for tag in (new['mark'], paired.stable, old[obj]):
+            data = dict(object_id=tag)
+            _, target = address_request('object', data)
+            self.assertEqual((target.origin, data), (obj.origin, dict(object_id=hex_id(3))))
+        with self.assertRaises(InvalidRequest):
+            address_request('object', dict(object_id=old[free]))
+        self.assertEqual(text_refs.expand_sql('SELECT ' + old[obj]), 'SELECT ' + paired.frame())
+        self.assertEqual(brief.resolve([new['mark'], old[free]])['refs'], [paired.stable, free.stable])
+
+    def test_citing_a_book_away_is_not_addressing_its_guild(self):
+        mark = a.Address(5, 6, 'z', USER.object_id)
+        codes = self.book.intern([mark, mark.subject, USER])
+        for code in (codes[mark], codes[mark.subject], mark.stable):
+            with self.assertRaises(a.WrongOrigin):
+                address_request('give-object', dict(object_id=code, member_id=codes[USER]))
+            local = a.Address(*USER.origin, 'G', USER.guild)
+            data = dict(refs=[code], within=[local.stable])
+            _, target = address_request('mentions', data)
+            self.assertEqual((target.origin, data['targets']), (USER.origin, [mark.frame()]))
+        with self.assertRaises(a.WrongType):
+            address_request('give-object', dict(object_id=codes[USER], member_id=codes[USER]))
 
     def test_offline_mark_upgrades_a_book_without_renumbering(self):
         with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS.removesuffix('Z'))):

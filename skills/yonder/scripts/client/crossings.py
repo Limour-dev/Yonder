@@ -30,7 +30,7 @@ class Point:
 
 
 def starting_point(reader, original, *, implicit_column=False):
-    address, suffix = original.address, original.suffix
+    address, suffix = original.address.citation, original.suffix
     if address.kind not in 'KQ' or not (suffix or implicit_column):
         if not pins.accepts(address.kind, suffix):
             raise InvalidRequest('invalid_fields', '请选可提及的原件、文献段落或答案列。')
@@ -100,7 +100,7 @@ def citation(outputs, tables, fields, *sides):
 
 
 def meet(reader, originals):
-    if any(o.address.origin not in (None, reader.origin) for o in originals):
+    if any(o.address.subject.origin not in (None, reader.origin) for o in originals):
         raise WrongOrigin
     points = [starting_point(reader, o, implicit_column=True) for o in originals]
     columns = all(p.role for p in points)

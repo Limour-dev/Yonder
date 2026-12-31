@@ -5,7 +5,7 @@ import sqlite3
 import stat
 
 from . import text_refs
-from .addresses import (Address, AddressBook, BookUnavailable, STABLE, TYPE, UnknownReference,
+from .addresses import (Address, AddressBook, BookUnavailable, ORIGINAL_KINDS, STABLE, TYPE, UnknownReference,
                         WrongOrigin, WrongType, address_in, origin_of)
 from .cli_output import summary
 from .cli_request import InvalidRequest
@@ -60,14 +60,17 @@ class Target:
             if not isinstance(value, str) or not (value.startswith('⟬') or ':' in value):
                 return value
             address = resolved[value] if value.startswith('⟬') else Address.parse(value)
-            if self.origin not in (None, address[:2]):
-                raise WrongOrigin
-            self.origin = address[:2]
-            if key == 'original_id':
-                if address.kind not in ('M', 'F', 'D', 'V', 'E'):
+            if key != 'object_id' or action != 'name':
+                expected = ORIGINAL_KINDS if key == 'original_id' else kind_of(key, action)
+                if expected == 'O':
+                    address = address.subject
+                    if address.kind == 'Z':
+                        raise InvalidRequest('wrong_reference_type', '自由标记没有对应的唯一物。请用物件或它诞生时的标记。')
+                if not expected or address.kind not in expected:
                     raise WrongType
-            elif not (key == 'object_id' and action == 'name') and kind_of(key, action) != address.kind:
-                raise WrongType
+            if self.origin not in (None, address.origin):
+                raise WrongOrigin
+            self.origin = address.origin
             return hex_id(address.object_id)
 
         for key, arg in fields:

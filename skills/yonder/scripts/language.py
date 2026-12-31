@@ -37,7 +37,8 @@ FORMS = {
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'attention')},
-    **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBCZ'},
+    **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBCZO'},
+    'object': Form('read object'),
     'unread': Form('read', 'R', ('--unread',)),
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
     'message-context': Form('read', 'M', ('--context',)),
@@ -57,7 +58,7 @@ FORMS = {
     'carry-reference': Form('carry reference'), 'carried': Form('list carried'),
     'displays': Form('list displays', 'S'),
     'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),
-    'post-issue': Form('publish issue'), 'publish-profile': Form('send', 'GO', ('--describe',)),
+    'post-issue': Form('publish issue'), 'publish-profile': Form('send', 'GOZ', ('--describe',)),
     'publish-article': Form('publish article'),
     'hide-profile': Form('withdraw profile'),
     'withdraw-promise': Form('withdraw', 'V'), 'withdraw-record': Form('withdraw record'),
@@ -86,7 +87,7 @@ FORMS = {
 
 def kind_of_ref(value):
     match = CODE.fullmatch(value) or STABLE.fullmatch(value)
-    return match[1] if match else ''
+    return match[1].upper() if match else ''
 
 
 DECISIONS = {'accept': 'accept', 'decline': 'decline', 'return': 'return', 'withdraw offer': 'withdraw'}
@@ -129,7 +130,7 @@ def parse_expression(parser, ref, tail):
     for arg in args:
         if arg == '--format=json' or arg == '--format' and next(args, None) == 'json':
             result['output_format'] = 'json'
-        elif arg == '--in' and (kind == 'K' or kind == 'Z' and mode == '?') and 'place' not in expr:
+        elif arg == '--in' and (kind == 'K' or kind in 'ZO' and mode == '?') and 'place' not in expr:
             if not (place := next(args, None)) or not CODE.fullmatch(place):
                 parser.error('--in 需要一个范围短码。')
             expr['place'] = place
@@ -147,14 +148,14 @@ def parse_expression(parser, ref, tail):
             if not CODE.fullmatch(other) or other[1] != 'C':
                 parser.error('请写 --together ⟬C2⟭。')
             expr['then'], expr['into'] = other, None
-        elif kind in 'QC' and arg == '--then' and 'then' not in expr:
+        elif kind in 'KQC' and arg == '--then' and 'then' not in expr:
             other = next(args, '')
             if not CODE.fullmatch(other) or other[1] != 'C':
                 parser.error('请写 --then ⟬C2⟭。')
             expr['then'], expr['into'] = other, ''
-        elif kind in 'QC' and arg == '--into' and expr.get('into') == '':
+        elif kind in 'KQC' and arg == '--into' and expr.get('into') == '':
             names = list(targets(parser, next(args, '')))
-            expr['into'] = names if kind == 'Q' else ','.join(names)
+            expr['into'] = names if kind in 'KQ' else ','.join(names)
         elif kind == 'C' and arg == '--from' and 'source' not in expr:
             names = list(targets(parser, next(args, '')))
             if len(names) != 1:
@@ -187,12 +188,13 @@ def parse_expression(parser, ref, tail):
             parser.error("请写 角色=值；'?' 或 '!' 只能单独放在末尾。")
     if 'alongside' in expr and (expr['pairs'] or 'place' in expr):
         parser.error('请先分别填写条件，再把所得问题的答案列并排放在问号前。')
-    if ('source' in expr or kind == 'Q' and 'then' in expr) and not expr.get('into'):
+    if ('source' in expr or kind in 'KQ' and 'then' in expr) and not expr.get('into'):
         parser.error('请用 --then ⟬C2⟭ --into 角色 指定接入位置。')
     editing = expr.keys() & {'then', 'step', 'role', 'result', 'reuse'}
     if editing and (mode == '!' or 'alongside' in expr):
         parser.error('组合或拆开做法时不能实施或并排询问。请先核对所得 C。')
-    if kind == 'Q' and 'then' in expr and (expr['pairs'] or 'page_size' in expr or result.keys() & {'continue_page', 'all_pages'}):
+    if kind in 'KQ' and 'then' in expr and (expr['pairs'] or 'place' in expr or 'page_size' in expr
+                                          or result.keys() & {'continue_page', 'all_pages'}):
         parser.error('请先填好问题，再用答案列接入 C。')
     if 'pick' in expr and (mode or not expr['pairs'] or editing
                            or not all(CODE.fullmatch(p.partition('=')[2]) for p in expr['pairs'])):

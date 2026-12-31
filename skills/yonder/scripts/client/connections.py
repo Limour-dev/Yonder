@@ -90,22 +90,24 @@ class Focus:
                 if kind == self.kind and title not in lists:
                     yield title, relation, role
 
-    def followups(self):
-        """Direct questions to offer both in help and beside the original."""
+    def followups(self, kind=None):
+        """Use the resolved subject when known; help only knows the printed code."""
         if self.suffix:
             return
-        if self.kind in 'OUS':
-            field = {'O': 'object_id', 'U': 'member_id', 'S': 'space_id'}[self.kind]
-            title = '以前的自述' if self.kind == 'U' else '它曾经有过哪些说明？'
+        kind = kind or self.kind
+        if kind in 'OUS':
+            field = {'O': 'object_id', 'U': 'member_id', 'S': 'space_id'}[kind]
+            title = '以前的自述' if kind == 'U' else '它曾经有过哪些说明？'
             yield Followup('story', field, title, '看当前说明、公开保留的旧稿和我的变更。加 --oldest 从最早读起。')
             yield Followup('movements', field, '我经手的迁移', '我经手过哪些迁移？')
-        elif self.kind == 'E':
+        elif kind == 'E':
             yield Followup('story', 'event_id', '哪些说明用过同一份原文？', '如果这是一版说明，哪些说明用过同一份原文？')
-        elif self.kind == 'F':
+            yield Followup('history', 'event_id', '与我有关的流水', '如果有相关流水，只查自己的收支。')
+        elif kind == 'F':
             yield Followup('drafts', 'parent_draft_id', '这一版的续稿', '谁续写了这一版？')
             yield Followup('drafts', 'cited_draft_id', '引用这一版的手稿', '哪些手稿引用了它？')
             yield Followup('search', 'draft_id', '后来发表的文献', '顺着续稿和引文，找后来发表的文献')
-        elif self.kind == 'I':
+        elif kind == 'I':
             yield Followup('promises', 'issue_id', '展示的承诺', '谁在这里展示了承诺？')
-        elif self.kind == 'V':
+        elif kind == 'V':
             yield Followup('promises', 'subject_promise_id', '引据它的承诺', '谁引用了这份承诺？')
