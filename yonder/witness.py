@@ -176,6 +176,11 @@ class Approval(Effect):
     paid_ids: list[r.ID]
 
 
+class Consumption(r.AccusationReceipt, r.Read):
+    view: Literal['accusation']
+    action: Literal['accuse', 'support', 'clear-accusations']
+
+
 class FundTransfers(r.PageInfo):
     view: Literal['fund-history']
     items: list[r.FundMovement]
@@ -183,7 +188,7 @@ class FundTransfers(r.PageInfo):
 
 type ReceiptView = Annotated[
     Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Statement | Restriction
-    | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers,
+    | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
     Field(discriminator='view'),
 ]
 
@@ -292,6 +297,9 @@ def event(call, ref, action, parent, actor):
         return read(call, profiles.edition, 'story', event_id=ref)
     elif action == 'propose-record' or action is None:  # Temporary records have no durable event.
         return read(call, social.query, 'records', record_id=ref)
+    elif actor == call.actor and action in ('accuse', 'support', 'clear-accusations'):
+        receipt, = call.db.execute('SELECT result FROM events WHERE id=?', (ref,)).fetchone()
+        return dict(json.loads(receipt), view='accusation', action=action)
     elif actor == call.actor and (action in PASSAGES or action in MOVES or action in ('send', 'together', 'confirm-delivery')):
         return own_act(call, ref, action)
     else:

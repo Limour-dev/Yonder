@@ -114,6 +114,35 @@ class MeWithQueues(Me, Account):
 SelfProfile = TypeAliasType('SelfProfile', MeWithQueues | Me | Visitor)
 
 
+class Tally(Projection):
+    accusers: int
+    supporters: int
+    net_people: int
+    net_g: int
+    cost_g: int
+
+
+class Accusations(Tally, Overview):
+    restricted: bool
+    round_id: ID | None
+    revision_id: ID | None
+
+
+class Stance(Read):
+    member_id: ID
+    my_net_g: int
+
+
+class AccusationReceipt(Receipt):
+    """Your consumption and the immediate result, not a live quote. Closed rounds leave all counts at zero."""
+    member_id: ID
+    round_id: ID
+    amount_g: int
+    my_net_g: int
+    ended_by: Literal['net_g', 'people', 'paid'] | None
+    after: Tally
+
+
 class Balance(Read, Wallet):
     pass
 

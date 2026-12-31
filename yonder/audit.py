@@ -9,14 +9,15 @@ from .audit_promises import PromiseReplay
 from .audit_checks import AuditError, require
 from .audit_restrictions import DECISIONS, TRADES, Restrictions
 from . import codes
-from .common import DAY_MS
+from .common import DAY_MS, encode
 from .outages import validate
 
 
 # Financial events, including those that can have zero postings. Don't load
 # unrelated receipts (e.g. messages or memory writes) into the auditor.
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
-ACTIONS = audit_interiors.ACTIONS + DECISIONS + PROMISES + (
+ACCUSATIONS = ('accuse', 'support', 'clear-accusations')
+ACTIONS = audit_interiors.ACTIONS + DECISIONS + PROMISES + ACCUSATIONS + (
     'seed-fund', 'join', 'claim-ubi', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
     'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
 )
@@ -61,6 +62,38 @@ class Entitlement:
                 and status['total_whole_g'] == owned + whole and status['owned_g'] == owned,
                 'basic income projection')
 
+
+class AccusationRound:
+    def __init__(self, first):
+        self.first = self.last = first
+        self.net = 0
+        self.positive = {}
+        self.negative = {}
+
+    def position(self, actor):
+        return self.positive.get(actor, 0) + self.negative.get(actor, 0)
+
+    def apply(self, actor, delta):
+        self.net += delta
+        position = self.positive.pop(actor, 0) + self.negative.pop(actor, 0) + delta
+        if position:
+            side = self.positive if position > 0 else self.negative
+            side[actor] = position
+        if self.net <= 0:
+            return 'net_g'
+        if len(self.negative) > len(self.positive):
+            return 'people'
+
+    def cost(self):
+        match len(self.positive) - len(self.negative):
+            case 0 | 1:
+                return self.net // 2 + self.net % 2
+            case 2:
+                return self.net
+            case _:
+                return self.net * 2
+
+
 class Replay:
     """Consume raw postings in seq order, in lockstep with independent receipt expectations."""
 
@@ -87,6 +120,8 @@ class Replay:
         self.income_policy = tuple(db.execute('SELECT daily_g,unclaimed_cap_g FROM genesis').fetchone())
         self.entitlements = {}
         self.promises = PromiseReplay(self)
+        self.rounds = {}
+        self.last_contribution = 0
 
     def relocate(self, obj, holder, location):
         # An offer is a decision of the current bearer, never a property of the key.
@@ -187,8 +222,46 @@ class Replay:
                 sum(n for key, n in self.balances.items() if key != store.ISSUANCE) == self.issued, 'net issuance')
         self.check_escrows()
 
+    def accusation(self, action, actor, target, data, fingerprint):
+        # Reconstruct from signed amounts alone, never from a previous tally.
+        event, amount = self.event, data['amount_g']
+        require(event > self.last_contribution and target in self.members and actor in self.members
+                and target == data['member_id'] and type(amount) is int and amount > 0, 'accusation identity')
+        current = self.rounds.get(target)
+        if current is None:
+            require(action == 'accuse', 'no active accusation')
+            self.rounds[target] = current = AccusationRound(event)
+        round_id = current.first
+        if action == 'clear-accusations':
+            require(actor == target and amount == current.cost(), 'unauthorized clearance')
+            request = dict(amount_g=amount, revision_id=current.last)
+            end = 'paid'
+        else:
+            require(actor != target and 2 <= amount <= self.income_policy[0], 'invalid contribution')
+            request = dict(member_id=target, amount_g=amount)
+            end = current.apply(actor, amount if action == 'accuse' else -amount)
+        require(fingerprint == store.request_digest(request), 'accusation request')
+        current.last = event
+        if end:
+            del self.rounds[target]
+            current = AccusationRound(event)
+        a, b = len(current.positive), len(current.negative)
+        after = dict(net_g=current.net, accusers=a, supporters=b, net_people=a - b, cost_g=current.cost())
+        expected = dict(member_id=target, round_id=round_id,
+                        ended_by=end, my_net_g=current.position(actor), after=after)
+        require(encode({k: data[k] for k in expected}) == encode(expected), 'accusation outcome')
+        ref = event
+        while amount:
+            part = min(amount, store.MAX_G)
+            self.move(action, ref, actor, store.CONSUMED, part)
+            amount -= part
+            self.last_contribution = ref
+            ref += 1
+
     def other(self, action, actor, obj, data, at, fingerprint):
         event = self.event
+        if action in ACCUSATIONS:
+            return self.accusation(action, actor, obj, data, fingerprint)
         if action == 'seed-fund':
             require(obj == store.PUBLIC_FUND and self.seq == 0 and at == self.created_at and
                     data['amount_g'] == self.seed_due > 0, 'seed fund commitment')

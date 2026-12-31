@@ -1239,6 +1239,19 @@ class History(AccountPage, total=False):
         return self
 
 
+class StanceQuery(MemberId, ReadOptions):
+    pass
+
+
+class Contribution(MemberId):
+    amount_g: Annotated[int, Field(ge=2, le=MAX_G, description='Whole G up to the local daily UBI')]
+
+
+class ClearAccusations(Empty):
+    revision_id: Identifier
+    amount_g: Annotated[Positive, Field(description='Exact cost_g from your accusations at this revision')]
+
+
 class Payment(Empty):
     amount_g: Annotated[Version, Field(description='Positive amount in whole G, never fractional')]
 

@@ -81,11 +81,41 @@ def convert_offline(directory: Path):
         for sql, in guards:
             db.execute(sql)
         db.execute('ALTER TABLE poll_votes DROP COLUMN choice')
+        widen_ledger(db, schema)
         store.check_database(db)
         audit.verify(db)
         db.execute('DROP INDEX IF EXISTS duty_changes')
-        db.execute('PRAGMA user_version=137')
+        db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
         db.commit()
+
+
+def widen_ledger(db, schema):
+    """Extend the two codebooks inside the exclusive offline conversion, FKs off.
+
+    Keep append order, including gaps. Views and incoming references must keep
+    their original names while each parent is briefly absent.
+    """
+    db.execute('PRAGMA legacy_alter_table=ON')
+    for table in ('events', 'transfers'):
+        declaration = 'CREATE TABLE "events"' if table == 'events' else 'CREATE TABLE transfers'
+        start = schema.index(declaration)
+        ddl = schema[start:schema.index(';', start)]
+        guards = db.execute("""SELECT sql FROM sqlite_schema WHERE tbl_name=? AND type IN ('index','trigger')
+                               AND sql IS NOT NULL""", (table,)).fetchall()
+        db.execute(ddl.replace(declaration, 'CREATE TABLE widened'))
+        if table == 'events':
+            db.execute('INSERT INTO widened(rowid,id,actor,credential_id,action,request_key,request_hash,object_id,created_at,result) '
+                       'SELECT rowid,* FROM events')
+        else:
+            db.execute('INSERT INTO widened SELECT * FROM transfers')
+        db.execute(f'DROP TABLE {table}')
+        db.execute(f'ALTER TABLE widened RENAME TO {table}')
+        for sql, in guards:
+            db.execute(sql)
+    db.execute('PRAGMA legacy_alter_table=OFF')
+    for line in schema.splitlines():
+        if line.startswith('CREATE INDEX accusation_'):
+            db.execute(line.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS'))
 
 
 def install_guards(db):
