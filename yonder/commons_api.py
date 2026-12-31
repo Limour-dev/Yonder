@@ -1,122 +1,23 @@
-"""Wire vocabulary for notices, reusable declarations and independent signatures."""
+"""Independent signatures and explicit settlement terms."""
 from typing import Annotated, Literal, NotRequired
 
 from pydantic import Field, model_validator, with_config
 
 from . import contract as q, responses as r
-from .contract import ClauseId, IssueId, PromiseId
+from .contract import PromiseId
 
 
-class IssuePage(q.Page, total=False):
-    space_id: q.Identifier
-    closed: bool
-
-
-class IssueQuery(IssueId, q.ReadOptions):
-    pass
-
-
-class NewIssue(q.Title, q.Body):
-    space_id: NotRequired[q.Identifier]
-
-
-
-
-class IssueReceipt(r.Receipt):
-    issue_id: r.ID
-
-
-
-
-class IssueDetail(r.Notice, r.Read):
-    body: r.Text
-
-
-
-
-class ClauseQuery(ClauseId, q.ReadOptions):
-    pass
-
-
-class Edition(ClauseId):
-    revision_id: q.Identifier
-
-
-class Backing(q.Empty, total=False):
-    """Fixed reservation terms. Omitted terms remain blank until explicit signature."""
-    amount_g: q.Version
-    duration_seconds: q.Duration
-    reviewer_ids: q.Identifiers
-
-
-class BackingView(r.Projection, total=False):
-    amount_g: int
-    duration_seconds: int
-    reviewer_ids: list[r.ID]
-
-
-class Form(q.Title):
-    template: q.Prose
-    backing: NotRequired[Backing]
-
-
-class Compose(Form):
-    source: NotRequired[Edition]
-
-
-class Amend(Edition, Form):
-    pass
-
-
-class Blank(q.Empty):
-    name: q.Text
-    value: q.Prose
-
-
-class Fill(Edition, q.ReadOptions):
-    fields: list[Blank]
-    backing: NotRequired[Backing]
-
-
-class Rendering(r.Read):
-    statement: str
-    blanks: list[str]
-    backing: NotRequired[BackingView]
-
-
-class ClauseReceipt(r.Receipt):
-    clause_id: r.ID
-    backing: NotRequired[BackingView]
-
-
-class Clause(r.Projection):
-    clause_id: r.ID
-    revision_id: r.ID
-    author: r.ID
-    title: str
-    template: str | r.Faded
-    derived_from: r.ID | None
-    backing: NotRequired[BackingView]
-
-
-class ClauseResult(Clause, r.Read):
-    pass
-
-
-@with_config(strict=True, extra='forbid', json_schema_extra=q.original_choice('statement', {'clause', 'fields'}))
+@with_config(strict=True, extra='forbid', json_schema_extra=q.original_choice('statement'))
 class Signature(q.Empty, total=False):
     statement: q.Prose
     original_id: q.OriginalId
-    clause: Edition
-    fields: list[Blank]
 
     @model_validator(mode='after')
     def one_text(self):
-        return q.one_original(self, 'statement', {'clause', 'fields'})
+        return q.one_original(self, 'statement')
 
 
 class Declare(Signature, total=False):
-    issue_id: q.Identifier
     subject_promise_id: q.Identifier
     space_id: q.Identifier
 
@@ -171,12 +72,7 @@ class Deliver(PromiseId, q.Body):
     pass
 
 
-class Link(PromiseId, IssueId):
-    pass
-
-
 class PromisePage(q.Page, total=False):
-    issue_id: q.Identifier
     space_id: q.Identifier
     subject_promise_id: q.Identifier
     personal: Literal['issued', 'beneficiary', 'review']
@@ -184,7 +80,7 @@ class PromisePage(q.Page, total=False):
 
 
 class OwnSignatures(q.Page):
-    """An explicit cross-board read, never a wider audience for a single board."""
+    """Read your signatures across all audiences you can still reach."""
     personal: Literal['issued']
     include_spaces: q.Flag
     outstanding: NotRequired[q.Flag]
@@ -231,9 +127,7 @@ class Declaration(r.Projection):
     promise_id: r.ID
     issuer: r.ID
     space_id: r.ID | None
-    subject_issue_id: r.ID | None
     subject_promise_id: r.ID | None
-    clause_revision_id: r.ID | None
     statement: r.Text
     issued_at: r.Time
     completion_id: r.ID | None

@@ -129,7 +129,7 @@ class Walk:
                 if any(pairs.get(name) != v for name, v in wanted.items()):
                     continue
                 # The very same predicates as the underlying original, including
-                # the current board, uninterrupted membership and message retention.
+                # the current audience, uninterrupted membership and message retention.
                 if row := self.sources.visible(event):
                     yield event, pairs, dict(source=self.local(row['code'], row['ref']), author_id=row['author_id'],
                                               written_at=row['written_at'], source_kind=row['kind'], occurrence=tuple(values))
@@ -168,7 +168,7 @@ class Walk:
         target, source = wanted.get('目标'), wanted.get('出处')
         if source and source.address[1:3] != self.origin:
             return
-        if source and source.address[0] in 'DFMAI':
+        if source and source.address[0] in 'DFMA':
             key = source.address[3]
             events = [key] if key <= ceiling else []
         elif target:
@@ -176,11 +176,10 @@ class Walk:
         elif self.sources.single:
             events = [self.sources.single] if self.sources.single <= ceiling else []
         elif source:
-            # An edited profile or clause has a stable source but a different current event.
+            # An edited profile has a stable source but a different current event.
             sql = {
                 'U': 'SELECT bio_id FROM profiles WHERE member_id=?',
                 'z': 'SELECT bio_id FROM descriptions JOIN objects ON id=subject_id WHERE subject_id=?',
-                'H': 'SELECT revision_id FROM clauses WHERE clause_id=?',
                 'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL
                         SELECT completion_id FROM promises WHERE promise_id=?1''',
                 'L': '''SELECT poll_id FROM polls WHERE poll_id=?1 UNION ALL

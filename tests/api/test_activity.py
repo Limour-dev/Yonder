@@ -53,7 +53,6 @@ class LocalActivity(GuildTest):
 
     def test_live_speech_uses_the_audience_of_the_address(self):
         guild = self.read(self.b, 'me')['guild_id']
-        issue = self.call(self.a, 'post-issue', dict(title='板', body='公示'))['issue_id']
         space = self.call(self.b, 'create-space')['space_id']
         draft = self.call(self.b, 'write-draft', dict(space_id=space, body='原文', share_with_future=True))['draft_id']
         self.limit_activity(self.b)
@@ -61,7 +60,7 @@ class LocalActivity(GuildTest):
         def say(**address):
             return service.execute(self.path, service.Intent(self.b, 'say', dict(text='现在', **address)), clock=lambda: self.now)
 
-        for place in [dict(guild_id=guild), dict(space_id=self.hall), dict(issue_id=issue), dict(room_id=hex_id(store.PUBLIC_ROOM))]:
+        for place in [dict(guild_id=guild), dict(space_id=self.hall), dict(room_id=hex_id(store.PUBLIC_ROOM))]:
             with self.assertRaisesRegex(store.Problem, 'restricted'):
                 say(place=place)
         self.assertIn('visit', say(place=dict(space_id=space)))
@@ -78,8 +77,7 @@ class LocalActivity(GuildTest):
         self.limit_activity(self.b)
         self.reject('restricted', self.b, 'send', dict(hall, body='公告'))
         self.call(self.b, 'send', dict(here, body='日记'))
-        self.reject('restricted', self.b, 'post-issue', dict(body='告示', title='海报'))
-        self.call(self.b, 'post-issue', dict(body='便条', title='家', space_id=home))
+        self.reject('restricted', self.b, 'grant-entry', dict(space_id=home, via_space_id=self.hall))
         draft = dict(space_id=self.hall, body='底稿', share_with_future=True)
         self.reject('restricted', self.b, 'write-draft', draft)
         self.reject('restricted', self.b, 'write-draft', dict(draft, space_id=home, share_with_guild=True))

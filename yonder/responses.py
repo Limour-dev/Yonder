@@ -648,7 +648,6 @@ class Location(Empty):
     guild_id: NotRequired[ID]
     article_id: NotRequired[ID]
     draft_id: NotRequired[ID]
-    issue_id: NotRequired[ID]
     promise_id: NotRequired[ID]
     room_id: NotRequired[ID]
     space_id: NotRequired[ID]
@@ -937,7 +936,7 @@ class MentionPlace(Projection):
 
 class MentionSource(Projection):
     source: str
-    kind: Literal['article', 'draft', 'message', 'issue', 'profile', 'description', 'assertion', 'clause', 'promise', 'delivery', 'poll', 'vote']
+    kind: Literal['article', 'draft', 'message', 'profile', 'description', 'assertion', 'promise', 'delivery', 'poll', 'vote']
     author_id: ID
     written_at: Time
     title: NotRequired[str]
@@ -989,23 +988,7 @@ class Desk(OverviewQueues):
     context: NotRequired[Conversation]
 
 
-class Notice(Projection):
-    issue_id: ID
-    author: ID
-    space_id: ID | None
-    title: str
-    created_at: Time
-    closed_at: Time | None
-    has_promises: bool
-
-
-class NoticeBoard(Projection):
-    items: list[Notice]
-    next_before: contract.Continuation | None
-
-
 class Lobby(OverviewQueues):
-    issues: NotRequired[NoticeBoard]
     rules: Rules
 
 
@@ -1070,6 +1053,7 @@ class Passage(Projection):
     space_id: ID
     title: str
     object_id: ID | None
+    via_space_id: NotRequired[ID]
     acquire: bool
 
 
@@ -1096,6 +1080,7 @@ class EntryReceipt(Receipt):
     space_id: ID
     member_id: NotRequired[ID]
     object_id: NotRequired[ID]
+    via_space_id: NotRequired[ID]
     version: NotRequired[int]
     acquire: NotRequired[bool]
     acquired: NotRequired[bool]

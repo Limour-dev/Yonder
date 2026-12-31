@@ -99,13 +99,12 @@ class Eternity(GuildTest):
 
     def test_simultaneous_readers_of_different_uses_pay_once(self):
         message = self.call(self.a, 'send', dict(public=True, body='雨' * originals.BLOCK))['message_id']
-        notice = self.call(self.a, 'post-issue', dict(original_id=message, title='雨'))['issue_id']
-        signed = self.call(self.a, 'make-promise', dict(original_id=notice))['promise_id']
+        signed = self.call(self.a, 'make-promise', dict(original_id=message))['promise_id']
         delivered = self.call(self.a, 'fulfil-promise', dict(promise_id=signed, original_id=signed))['event_id']
         acts = [(self.a, 'make-eternal', decision(signed)), (self.b, 'make-eternal', decision(delivered))]
         results = self.race(*acts)
         self.assertEqual(results.count('already_eternal'), 1)
-        for use in (message, notice, signed, delivered):
+        for use in (message, signed, delivered):
             self.assertTrue(self.life(self.b, use)['eternal'])
         self.assertEqual(sum(self.read(actor, 'wallet')['available_g'] for actor in (self.a, self.b)), 1999)
         self.assert_ledger(3000)
@@ -115,7 +114,7 @@ class Eternity(GuildTest):
             self.assertEqual(db.execute('SELECT count(DISTINCT event_id) FROM originals').fetchone()[0], 1)
             db.execute('BEGIN')
             db.execute('DROP TRIGGER immutable_events_update')
-            db.execute('UPDATE events SET object_id=? WHERE action=?', (int(notice, 16), store.ACTION['make-eternal']))
+            db.execute('UPDATE events SET object_id=? WHERE action=?', (int(signed, 16), store.ACTION['make-eternal']))
             with self.assertRaisesRegex(audit.AuditError, 'eternal original'):
                 audit.verify(db)
 

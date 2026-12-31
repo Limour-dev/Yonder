@@ -1,9 +1,8 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
-from dataclasses import replace
-from . import inbox, names, notices, polls, promises
+from . import inbox, names, polls, promises
 from .common import DAY_MS
-from .parameters import CHAT_PREVIEW, QUERY_PAGE_SIZE
+from .parameters import CHAT_PREVIEW
 from .store import wallet
 
 
@@ -44,9 +43,6 @@ def query(call):
     funds = wallet(db, actor)
     if action == 'lobby':
         info['rules'] = dict(lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
-        if limit := data.get('issue_limit', QUERY_PAGE_SIZE):
-            board = replace(call, action='issues', data={'before': 0, 'page_size': limit})
-            info['issues'] = notices.query(board)
     if info['pending_poll_count']:
         info['collaboration'] = dict(poll=polls.first_pending(db, actor, now))
     if 'context_room_id' in data:

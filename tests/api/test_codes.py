@@ -7,7 +7,7 @@ from .guild import GuildTest
 
 class Codes(GuildTest):
     def test_writer_and_schema_agree_on_actions_and_authority(self):
-        system = {'found-hall', 'seed-fund', 'expire-promise'}
+        system = {'found-hall', 'found-interior', 'seed-fund', 'expire-promise'}
         resident = {name for name, op in domains.OPERATIONS.items() if op.access.name == 'WRITE'}
         self.assertEqual(set(codes.ACTION), resident | system)
         with store.connect(self.path) as db:

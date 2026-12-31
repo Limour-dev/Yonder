@@ -1,4 +1,4 @@
-"""Personal balances, consumption and actual movements, independent of notice visibility."""
+"""Personal balances, consumption and actual movements."""
 import json
 
 from . import income

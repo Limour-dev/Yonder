@@ -21,7 +21,7 @@ USES = 'SELECT ? event_id UNION ALL SELECT event_id FROM original_uses WHERE roo
 
 LIFETIME = 30 * DAY_MS
 SIGNED = frozenset(ACTION[k] for k in ('make-promise', 'back-promise', 'fulfil-promise'))
-INLINE = frozenset(('create-clause', 'edit-clause', 'relate', 'propose-record'))
+INLINE = frozenset(('relate', 'propose-record'))
 UNAVAILABLE = ('not_found', 'original unavailable', 404)
 
 
@@ -159,7 +159,6 @@ def reclaim(directory, *, clock=utc_now, budget=32):
             if n < budget:
                 db.execute("UPDATE assertions SET statement='' WHERE assertion_id=?", (event,))
                 db.execute("UPDATE collaborations SET summary='',review=NULL WHERE record_id=?", (event,))
-                db.execute("UPDATE clauses SET template='' WHERE revision_id=?", (event,))
                 db.execute("UPDATE original_lives SET state='gone' WHERE root_id=?", (event,))
         db.commit()
         return True

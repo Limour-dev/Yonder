@@ -203,17 +203,14 @@ class Mentions(GuildTest):
     def test_current_editions_and_inline_originals_only(self):
         q = dict(targets=[REMOTE], scope='guild')
         self.call(self.a, 'send', dict(describe='self', body=REMOTE), 'bio')
-        issue = self.call(self.a, 'post-issue', dict(title='old', body=REMOTE))['issue_id']
-        self.call(self.a, 'close-issue', dict(issue_id=issue))
-        self.call(self.a, 'create-clause', dict(title='review', template='检查' + REMOTE))
         promise = self.call(self.a, 'make-promise', dict(statement='read ' + REMOTE))
         self.call(self.a, 'fulfil-promise', dict(promise_id=promise['promise_id'], body='checked ' + REMOTE))
         hits = self.read(self.b, 'mentions', **q)['items']
-        self.assertEqual([h['kind'] for h in hits], ['delivery', 'promise', 'clause', 'issue', 'profile'])
+        self.assertEqual([h['kind'] for h in hits], ['delivery', 'promise', 'profile'])
         for hit in hits:
             self.assertIn(REMOTE, hit['places'][0]['excerpt'])
         self.call(self.a, 'hide-profile')
-        self.assertEqual(len(self.read(self.b, 'mentions', **q)['items']), 4)
+        self.assertEqual(len(self.read(self.b, 'mentions', **q)['items']), 2)
 
     def test_room_and_selected_lines_do_not_cross_audiences(self):
         peer = self.read(self.b, 'me')['member_id']
@@ -247,21 +244,21 @@ class Mentions(GuildTest):
     def test_space_history_and_private_manuscript(self):
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
         scope = dict(space_id=space)
-        issue = self.call(self.a, 'post-issue', dict(scope, title='old', body=REMOTE))
-        target = address('I', issue, 'issue_id')
+        promise = self.call(self.a, 'make-promise', dict(scope, statement=REMOTE))
+        target = address('V', promise, 'promise_id')
         self.call(self.a, 'send', dict(scope, version=1, body=target + REMOTE))
         self.call(self.a, 'write-draft', dict(scope, body=REMOTE, share_with_future=True, space_access='none'))
         q = dict(targets=[REMOTE], scope=scope)
         self.assertFalse(self.read(self.a, 'mentions', targets=[REMOTE], scope='guild')['items'])
-        self.assertEqual([i['kind'] for i in self.read(self.a, 'mentions', **q)['items']], ['draft', 'message', 'issue'])
+        self.assertEqual([i['kind'] for i in self.read(self.a, 'mentions', **q)['items']], ['draft', 'message', 'promise'])
         self.reject('not_found', self.b, 'mentions', q, '')
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.a, 'grant-entry', dict(scope, member_id=peer))
         self.call(self.b, 'enter-space', scope)
-        self.assertEqual([i['kind'] for i in self.read(self.b, 'mentions', **q)['items']], ['issue'])
+        self.assertEqual([i['kind'] for i in self.read(self.b, 'mentions', **q)['items']], ['promise'])
         letter = self.call(self.a, 'send', dict(scope, version=2, body=target), 'later')
         hit, = self.read(self.b, 'mentions', targets=[target])['items']
         self.assertEqual(hit['source'], address('M', letter, 'message_id'))
-        self.assertEqual(self.read(self.b, 'mentions', targets=[hit['source']])['scope'], address('S', issue | scope, 'space_id'))
+        self.assertEqual(self.read(self.b, 'mentions', targets=[hit['source']])['scope'], address('S', promise | scope, 'space_id'))
         self.call(self.b, 'leave-space', dict(scope, version=2))
         self.reject('not_found', self.b, 'mentions', q, '')

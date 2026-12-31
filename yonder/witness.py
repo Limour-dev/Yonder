@@ -5,10 +5,9 @@ from typing import Annotated, Literal, NotRequired
 
 from pydantic import Field
 
-from . import access, clauses, economy, fund, members, notices, polls, profiles, promises, social
+from . import access, economy, fund, members, polls, profiles, promises, social
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTION, ACTIONS, TRANSFER_CODE
-from .references import Reference
 from .store import HALL, Problem, object_mark
 
 
@@ -20,14 +19,6 @@ class Event(q.Page):
 class Entry(q.ReadOptions):
     """A fund or issued invitation."""
     entry_id: q.Identifier
-
-
-class Notice(c.IssueDetail):
-    view: Literal['issue']
-
-
-class Edition(c.ClauseResult):
-    view: Literal['clause']
 
 
 class Discussion(r.PollResult):
@@ -73,9 +64,9 @@ class KeyOffers(r.PageInfo):
 # Only completed changes with independent, durable evidence. In particular, a send
 # can be a description, a letter or a parcel. Never expose general send metadata.
 PASSAGES = {
-    'grant-entry': ('member_id', 'object_id', 'acquire'),
+    'grant-entry': ('member_id', 'object_id', 'via_space_id', 'acquire'),
     'transfer-grant': ('member_id', 'object_id', 'shared'),
-    'enter-space': ('object_id', 'acquired', 'acquire_only', 'version'),
+    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'version'),
     'leave-space': (),
     'create-space': ('version', 'authority_id'),
 }
@@ -120,6 +111,7 @@ class Passage(Effect):
     authority_id: NotRequired[r.ID]
     member_id: NotRequired[r.ID]
     object_id: NotRequired[r.ID]
+    via_space_id: NotRequired[r.ID]
     shared: NotRequired[bool]
     acquire: NotRequired[bool]
     acquired: NotRequired[bool]
@@ -174,7 +166,7 @@ class FundTransfers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued
+    Completion | Description | Transfers | Collaboration | Allocation | Issued
     | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
     Field(discriminator='view'),
 ]
@@ -184,11 +176,11 @@ MISSING = ('not_found', 'check the receipt and its audience', 404)
 
 class Use(r.Projection):
     """Use event_id for reuse or receipt. record_id is the containing promise for a delivery,
-    the poll for a vote, the issue for a notice, otherwise the edition's own ID.
+    the poll for a vote, otherwise the edition's own ID.
     """
     event_id: r.ID
     at: r.Time
-    kind: Literal['message', 'article', 'description', 'draft', 'issue', 'signature', 'delivery', 'poll', 'vote']
+    kind: Literal['message', 'article', 'description', 'draft', 'signature', 'delivery', 'poll', 'vote']
     record_id: r.ID
 
 
@@ -264,11 +256,7 @@ def event(call, ref, action, parent, actor):
         return result
     if action == 'offer-key':
         return read(call, fund.query, 'key-offers', release_id=ref)
-    if action == 'post-issue':
-        return read(call, notices.query, 'issue', issue_id=ref)
-    elif action in ('create-clause', 'edit-clause'):
-        item = read(call, clauses.query, 'clause', clause_id=parent)
-    elif action == 'make-promise':
+    if action == 'make-promise':
         return read(call, promises.query, 'promise', promise_id=ref)
     elif action in ('fulfil-promise', 'withdraw-promise'):
         item = read(call, promises.query, 'promise', promise_id=parent)
@@ -299,11 +287,6 @@ def event(call, ref, action, parent, actor):
                 return read(call, fund.query, 'fund-history', seal_id=seal[0], **call.data)
         # A beneficiary can see their own postings, not the reviewer's other decisions.
         return read(call, economy.query, 'history', **call.data)
-    if item['revision_id'] != ref:
-        original = Reference(('H', call.guild['node_id'], call.guild['guild_id'], parent), None)
-        raise Problem('state_changed', 'this edition has been replaced; reopen the original', 409,
-                      original=original.stable())
-    return item
 
 
 def entry(call, ref, action, parent):

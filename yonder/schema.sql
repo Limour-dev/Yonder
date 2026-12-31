@@ -77,16 +77,16 @@ CREATE TABLE "events" (
     credential_id INTEGER,
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
         action IN (0,19,20,31,41,42,47,49,51,52,53,54,58,59,60,62,64,65,66,67,69,70,71,72,83,88,89,
-                   91,92,93,94,95,96,97,98,99,100,101,103,106,107,108,109,110,111,112,113,114,115,116,
+                   91,92,93,94,95,96,97,98,99,100,109,110,111,114,115,116,
                    117,118,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,
-                   139,140,141,142,143,144)
+                   139,140,141,142,143,144,145)
     ),
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     result TEXT NOT NULL,
-    CHECK ((action IN (0,100,129)) = (actor IS NULL)),
+    CHECK ((action IN (0,100,129,145)) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (request_key IS NULL)),
     CHECK ((actor IS NULL) = (request_hash IS NULL)),
@@ -149,7 +149,7 @@ CREATE INDEX display_order ON displays(space_id,seq);
 CREATE TABLE passages (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    bearer INTEGER NOT NULL, -- member or movable object in the common ID namespace
+    bearer INTEGER NOT NULL, -- member, space or movable object in the common ID namespace
     acquire INTEGER NOT NULL CHECK (acquire IN (0,1)),
     UNIQUE(bearer,space_id)
 ) STRICT;
@@ -522,47 +522,20 @@ CREATE TABLE collaborations (
 CREATE INDEX collaborations_by_author ON collaborations(proposer, published, seq);
 CREATE INDEX collaborations_by_peer ON collaborations(peer_id, published, seq);
 
--- Notices and promises share visibility, not a lifecycle. IDs are publication events.
-CREATE TABLE issues (
-    issue_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    author INTEGER NOT NULL REFERENCES identities(id),
-    space_id INTEGER REFERENCES spaces(space_id),
-    title TEXT NOT NULL,
-    body_bytes INTEGER NOT NULL,
-    closed_at INTEGER
-) STRICT;
-CREATE INDEX issues_board ON issues(space_id,closed_at IS NULL,issue_id);
-
-CREATE TABLE clauses (
-    clause_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    author INTEGER NOT NULL REFERENCES identities(id),
-    title TEXT NOT NULL,
-    template TEXT NOT NULL,
-    derived_from INTEGER REFERENCES events(id)
-) STRICT;
-CREATE UNIQUE INDEX current_clause_revision ON clauses(revision_id);
 CREATE TABLE promises (
     promise_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     issuer INTEGER NOT NULL REFERENCES identities(id),
     space_id INTEGER REFERENCES spaces(space_id),
-    subject_issue_id INTEGER REFERENCES issues(issue_id),
     subject_promise_id INTEGER REFERENCES promises(promise_id),
-    clause_revision_id INTEGER REFERENCES events(id),
     statement_bytes INTEGER NOT NULL CHECK(statement_bytes>0),
-    form_input TEXT NOT NULL,
+    text_digest TEXT,
+    inherited_space INTEGER NOT NULL CHECK(inherited_space IN (0,1)),
     completion_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    delivery_bytes INTEGER,
-    CHECK(subject_issue_id IS NULL OR subject_promise_id IS NULL)
+    delivery_bytes INTEGER
 ) STRICT;
 CREATE INDEX by_issuer ON promises(issuer,promise_id);
 CREATE INDEX by_subject ON promises(subject_promise_id,promise_id);
 CREATE INDEX by_audience ON promises(space_id,promise_id);
-CREATE TABLE promise_links (
-    issue_id INTEGER NOT NULL REFERENCES issues(issue_id),
-    promise_id INTEGER NOT NULL REFERENCES promises(promise_id),
-    PRIMARY KEY(issue_id,promise_id)
-) STRICT, WITHOUT ROWID;
 CREATE TABLE reservations (
     promise_id INTEGER PRIMARY KEY REFERENCES promises(promise_id),
     work_id INTEGER NOT NULL REFERENCES promises(promise_id),
@@ -581,7 +554,7 @@ CREATE TABLE reviewers (
 CREATE INDEX pending_review ON reviewers(member_id,promise_id) WHERE confirmation_id IS NULL;
 
 CREATE TRIGGER immutable_signature BEFORE UPDATE OF promise_id,issuer,space_id,
-    subject_issue_id,subject_promise_id,clause_revision_id,statement_bytes,form_input ON promises
+    subject_promise_id,statement_bytes,text_digest,inherited_space ON promises
 BEGIN SELECT RAISE(ABORT,'immutable signature'); END;
 CREATE TRIGGER retain_signature BEFORE DELETE ON promises
 BEGIN SELECT RAISE(ABORT,'immutable signature'); END;
