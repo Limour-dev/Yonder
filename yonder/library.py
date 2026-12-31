@@ -11,67 +11,12 @@ def excerpt(db, event, keyword=''):
         return next(iter(hit.values()))
 
 
-def sources(db, article, *, source_id=None, identify=False):
+def sources(db, article, *, identify=False):
     details = ',s.title source_title,s.author source_author_id' if identify else ''
-    sql = f'''SELECT c.source_id source_article_id,c.relation{details}
+    sql = f'''SELECT c.source_id source_article_id,'revision' relation{details}
               FROM article_relations c JOIN articles s ON s.article_id=c.source_id
-              WHERE c.article_id=?'''
-    params = [article]
-    if source_id is not None:
-        sql += ' AND c.source_id=?'
-        params.append(source_id)
-    return [dict(row) for row in db.execute(sql + ' ORDER BY c.position', params)]
-
-
-def work_links(call):
-    db, actor, data = call.db, call.actor, call.data
-    sql = manuscripts.VISIBLE.format(actor='?1') + ''', article_links(work,source,relation) AS (
-        SELECT article_id,source_id,relation FROM article_relations
-        UNION ALL SELECT event_id,object_id,'mention' FROM mentions JOIN genesis USING(node_id,guild_id) WHERE kind='D'
-    ), links(work,source,author_id,source_author_id,title,source_title,relation) AS (
-        SELECT draft_id,parent_draft_id,author_id,parent_author,NULL,NULL,'continuation' FROM continuations
-        UNION ALL SELECT draft_id,source_id,author_id,source_author,NULL,NULL,'citation' FROM citations
-        UNION ALL SELECT article_id,draft_id,author,source_author,title,NULL,'draft_source'
-                  FROM publications JOIN articles USING(article_id)
-        UNION ALL SELECT work,source,w.author,s.author,w.title,s.title,relation FROM article_links
-                  JOIN articles w ON w.article_id=work JOIN articles s ON s.article_id=source
-    ) SELECT author_id,source_author_id,title,source_title,work,source,group_concat(DISTINCT relation) relations,
-             work || ':' || source cursor
-      FROM links WHERE author_id IN (?1,?2) AND source_author_id IN (?1,?2) AND author_id!=source_author_id'''
-    params = [actor, data['member_id']]
-    if before := data['before']:
-        sql += ' AND (work,source)<(?,?)'
-        params.extend(map(int, before.split(':')))
-    # One row per pair, even for several paragraphs or a cited continuation.
-    sql += ' GROUP BY work,source ORDER BY work DESC,source DESC LIMIT ?'
-    result = call.page(db, sql, params, cursor='cursor')
-    for item in result['items']:
-        del item['cursor']
-        item['relations'] = sorted(item['relations'].split(','))
-        for key, prefix in (('work', ''), ('source', 'source_')):
-            kind = 'article_id'
-            if item[prefix + 'title'] is None:
-                del item[prefix + 'title']
-                kind = 'draft_id'
-            item[prefix + kind] = item.pop(key)
-    return result
-
-
-def article_relations(call):
-    db, actor, data = call.db, call.actor, call.data
-    article = data['article_id']
-    author = article_author(db, article)
-    sql = '''SELECT c.article_id,a.author,a.title,a.published_at*1000 published_at
-             FROM article_relations c JOIN articles a USING(article_id) WHERE c.source_id=?'''
-    params = [article]
-    if before := data['before']:
-        sql += ' AND c.article_id<?'
-        params.append(before)
-    sql += ' GROUP BY c.article_id ORDER BY c.article_id DESC LIMIT ?'
-    result = call.page(db, sql, params, cursor='article_id')
-    for item in result['items']:
-        item['relations'] = sources(db, item['article_id'], source_id=article)
-    return dict(article_id=article, author=author) | provenance(db, actor, article) | result
+              WHERE c.article_id=? ORDER BY c.position'''
+    return [dict(row) for row in db.execute(sql, (article,))]
 
 
 def provenance(db, actor, article):
@@ -125,7 +70,7 @@ def search(call, method=None):
     params = [before, before, author, author]
     if draft := data.get('draft_id'):
         manuscripts.require(db, actor, draft)
-        sql = manuscripts.DERIVED + sql + ' AND a.article_id IN (SELECT article_id FROM derived)'
+        sql = manuscripts.VISIBLE.format(actor='?1') + manuscripts.DERIVED + sql + ' AND a.article_id IN (SELECT article_id FROM derived)'
         params = [actor, draft, *params]
     if method:
         sql += """ AND EXISTS (SELECT 1 FROM mentions WHERE event_id=a.article_id
@@ -203,7 +148,7 @@ def publish(call, event):
                   VALUES (?,?,?,?,?)''', (event, actor, call.now // 1000, data.get('title', ''), size))
     db.executemany('INSERT INTO article_drafts VALUES (?,?,?,?)', drafts)
     if links:
-        db.executemany('INSERT INTO article_relations VALUES (?,?,?,?)', links)
+        db.executemany('INSERT INTO article_relations VALUES (?,?,?)', links)
         announce_revision(db, actor, event)
 
     # A replayable receipt must not expose draft links after the writer loses access.
@@ -219,7 +164,7 @@ def revision_links(db, actor, event, relations):
         source = int(item['source_article_id'], 16)
         if article_author(db, source) != actor:
             raise Problem('forbidden', 'only the source author can revise', 403)
-        links.append((event, position, source, item['relation']))
+        links.append((event, position, source))
     return links
 
 
@@ -232,10 +177,9 @@ def announce_revision(db, actor, event):
 
 
 READS = {
+    'search': search,
     'article': read_article,
     'article-watches': watches,
-    'article-relations': article_relations,
-    'work-links': work_links,
     'revision-updates': revision_updates,
 }
 

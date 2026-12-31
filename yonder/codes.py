@@ -17,7 +17,7 @@ ACTIONS = {
     99: 'set-dm-retention', 100: 'expire-promise', 109: 'make-promise',
     110: 'withdraw-promise', 111: 'fulfil-promise',
     114: 'back-promise', 115: 'confirm-delivery', 116: 'unwatch-article',
-    117: 'define-relation', 118: 'relate', 120: 'register-question',
+    120: 'register-question',
     121: 'introduce', 122: 'meet', 123: 'decline-invite', 124: 'create-object',
     125: 'create-fund', 126: 'give-object', 127: 'place-object', 128: 'take-object',
     129: 'found-hall', 130: 'open-interior', 131: 'grant-entry', 132: 'enter-space',

@@ -1,6 +1,8 @@
 """Separate opt-in, revocation and anonymous projections."""
 
 from .guild import GuildTest
+from .queries import ask
+from .test_mentions import address
 from yonder import guest_library as guest, store
 from yonder.common import hex_id
 
@@ -95,7 +97,7 @@ class ArticleRelations(GuildTest):
         self.assertEqual(guest.article(self.path, essay).read(self.path, 0), b'one\n\ntwo')
         self.assertIsNone(guest.article(self.path, left))
         self.call(self.b, 'unwatch-article', dict(article_id=left))
-        first, third = self.read(self.b, 'article-relations', article_id=essay)['relations']
+        first, third = self.read(self.b, 'article', article_id=essay)['relations']
         self.assertEqual(first['source_article_id'], left)
         self.assertEqual(first['source_title'], 'left')
         self.assertEqual(third['relation'], 'revision')
@@ -104,20 +106,19 @@ class ArticleRelations(GuildTest):
         self.assertEqual(third['source_title'], 'right')
         self.call(self.b, 'mark-revision', dict(revision_id=essay))
         self.assertFalse(self.read(self.b, 'revision-updates')['items'])
-        self.assertFalse(self.read(self.b, 'article-relations', article_id=other)['items'])
+        unrelated = address('D', self.read(self.b, 'me') | dict(article_id=other), 'article_id')
+        self.assertFalse(self.read(self.b, 'answers', **ask(f'SELECT * FROM 修订 WHERE 原文献={unrelated}'))['items'])
         self.assert_ledger(1000)
 
     def test_filter_later_works_before_paging(self):
         old = self.publish(self.a, 'old')
         revision = self.publish(self.a, 'revision', [dict(source_article_id=old, relation='revision')])
         indirect = self.publish(self.a, 'indirect', [dict(source_article_id=revision, relation='revision')])
-        query = dict(article_id=old)
-        page = self.read(self.b, 'article-relations', **query)
+        doc = address('D', self.read(self.b, 'me') | dict(article_id=old), 'article_id')
+        page = self.read(self.b, 'answers', **ask(f'SELECT * FROM 修订 WHERE 原文献={doc}'), page_size=1)
         item, = page['items']
-        self.assertEqual(item['article_id'], revision)
-        self.assertEqual(item['relations'][0]['relation'], 'revision')
+        self.assertTrue(item['source'].endswith(':' + revision + '}'))
         self.assertIsNone(page['next_before'])
-        self.reject('invalid_fields', self.b, 'article-relations', dict(query, relation='response'))
         note, = self.read(self.b, 'article', article_id=indirect)['relations']
         self.assertEqual(note['source_article_id'], revision)
         self.assertEqual(note['source_title'], 'revision')

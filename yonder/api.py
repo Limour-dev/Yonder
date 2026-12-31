@@ -19,7 +19,7 @@ from starlette.datastructures import FormData
 from starlette.exceptions import HTTPException
 from starlette.requests import ClientDisconnect
 
-from . import contract, questions, relay_stream, rpc, statements
+from . import contract, questions, relay_stream, rpc
 from .common import unique_fields
 from .domains import OPERATIONS, Access
 from .endpoints import Endpoints, Member, signature
@@ -283,12 +283,10 @@ def register(invocation):
                      Access.RELAY: relay, Access.SIGNAL: signal}[op.access]
         tag = op.handler.__module__.split('.')[-1]
         extra = {'x-yonder-access': op.access.name.lower()}
-        if action == 'find':
-            extra['x-yonder-relations'] = statements.vocabulary()
         if action == 'answers':
             extra['x-yonder-tables'] = questions.tables()
         if action in questions.SEARCHES:
-            # Ordered output roles, including on empty pages. Find and ask derive theirs at read time.
+            # Ordered output roles, including on empty pages.
             extra['x-yonder-answer-roles'] = [dict(name=name, kind=kind, field=field)
                                               for name, (kind, field) in questions.SEARCHES[action][2].items()]
 

@@ -1,14 +1,12 @@
 """Create a fresh guild, then bind its initial writer authority."""
 
 from contextlib import closing
-import json
 from hashlib import sha256
 from pathlib import Path
 import secrets
 import sqlite3
 
 from . import ownership, store
-from .statements import FOUNDING
 from .common import encode, epoch_ms
 from .secret_files import create_invite, private_file
 from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UNCLAIMED_CAP_G,
@@ -77,9 +75,6 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=store.INITIAL_FU
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA foreign_keys=ON')
         create_schema(db)
-        db.executemany('INSERT INTO relations VALUES (?,NULL,?,?)',
-                       ((key, spec.title, json.dumps(spec.roles, ensure_ascii=False, separators=(',', ':')))
-                        for key, spec in FOUNDING.items()))
         now = epoch_ms(clock())
         db.execute('INSERT INTO genesis VALUES (1,?,?,0,?,?,?,?,?,?)',
                    (secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1,

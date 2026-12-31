@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import NamedTuple
 
-from .store import READABLE_RESPONSE, Problem
+from .store import Problem
 
 
 INVALID = ('invalid_relation', 'use each named role once with a matching reference; only resident definitions accept claims')
@@ -45,62 +45,8 @@ def scalar(value):
     return Scalar('number', '0' if number == '-0' else number)
 
 
-class Builtin(NamedTuple):
-    title: str
-    roles: dict[str, str]
-    # Possible sources of new facts, not postconditions or access grants.
-    established_by: tuple[str, ...]
-    sql: str = ''
-
-
-PUBLISHED, MENTIONED, REVISED = 1, 2, 3
-FOUNDING = {
-    PUBLISHED: Builtin('发表', {'作者': 'U', '文献': 'D'}, ('publish-article',)),
-    MENTIONED: Builtin('提及', {'出处': '*', '目标': '*'}, (
-        'publish-article',
-        'send', 'write-draft', 'relate', 'make-promise', 'back-promise', 'fulfil-promise',
-        'open-poll', 'open-space-poll', 'poll-vote')),
-    REVISED: Builtin('修订', {'新文献': 'D', '原文献': 'D'}, ('publish-article',)),
-}
-
-RESPONSES = f''' FROM poll_seats p JOIN poll_responses b USING(poll_id)
-                 WHERE p.reader=:actor AND p.room_id IS :room AND p.space_id IS :space
-                 AND {READABLE_RESPONSE.format(now=':now')}'''
-# The upper end of the K namespace names derived views, not event IDs.
-# These definitions live in the reader so existing guilds need no backfill.
-BUILTINS = {
-    0x7fffffffffffff02: Builtin('签署', {'签署人': 'U', '承诺': 'V'}, ('make-promise', 'back-promise'),
-                                'SELECT promise_id,issuer,promise_id FROM promises'),
-    0x7fffffffffffff04: Builtin('引据', {'原承诺': 'V', '新承诺': 'V'}, ('make-promise', 'back-promise'),
-                                'SELECT promise_id,subject_promise_id,promise_id FROM promises WHERE subject_promise_id IS NOT NULL'),
-    0x7fffffffffffff05: Builtin('指定确认', {'资金承诺': 'V', '确认人': 'U'}, ('back-promise',),
-                                'SELECT promise_id,promise_id,member_id FROM reviewers'),
-    0x7fffffffffffff06: Builtin('自述能力', {'居民': 'U', '能力': 'text'}, ('send',),
-                                'SELECT bio_id,member_id,s.value FROM profiles,json_each(skills) s'),
-    0x7fffffffffffff07: Builtin('发言', {'发言人': 'U', '信件': 'M'}, ('send',),
-                                '''SELECT message_id,sender,message_id FROM letters WHERE room_id=:room
-                                   UNION ALL SELECT message_id,sender,message_id FROM discussion
-                                   WHERE membership_id=:membership'''),
-    0x7fffffffffffff08: Builtin('保障', {'工作承诺': 'V', '资金承诺': 'V', '出资人': 'U', '受益人': 'U'}, ('back-promise',),
-                                '''SELECT p.promise_id,w.promise_id,p.promise_id,p.issuer,w.issuer FROM promises p
-                                   JOIN promises w ON p.subject_promise_id=w.promise_id
-                                   WHERE EXISTS (SELECT 1 FROM reviewers r WHERE r.promise_id=p.promise_id)'''),
-    0x7fffffffffffff09: Builtin('回应', {'问题': 'E', '回应人': 'U', '回应': 'E'}, ('poll-vote',),
-                                'SELECT b.event_id,p.poll_id,b.member_id,b.event_id' + RESPONSES),
-    0x7fffffffffffff0a: Builtin('选择', {'回应': 'E', '选项': 'text'}, ('poll-vote',),
-                                'SELECT b.event_id,b.event_id,b.choice' + RESPONSES + ' AND b.choice IS NOT NULL'),
-}
-
-
-def vocabulary():
-    """OpenAPI: ordered roles, without SQL or any resident data."""
-    return [dict(relation_id=f'{key:016x}', title=spec.title, established_by=list(spec.established_by),
-                 roles=[dict(name=name, kind=kind) for name, kind in spec.roles.items()])
-            for key, spec in (FOUNDING | BUILTINS).items()]
-
-
 def receipt(data):
-    # The ordered signature belongs to the act, not to reusable bytes or another K.
+    # Signatures belong to the use, never to reusable bytes.
     return {'roles': data['roles']} if 'roles' in data else {}
 
 
@@ -112,7 +58,7 @@ def receipts(db):
 
 def work_roles(db, event):
     """Only after authorizing the work or the reference in this transaction."""
-    row = db.execute(f"SELECT result->'roles' FROM {receipts(db)} WHERE id=?", (event,)).fetchone()
+    row = db.execute(f"SELECT result->'roles' FROM {receipts(db)} WHERE id=? AND text_available(id)", (event,)).fetchone()
     return json.loads(row[0]) if row and row[0] else None
 
 
@@ -121,36 +67,19 @@ def role_map(roles):
 
 
 def catalog(db, sources):
-    """All D and K definitions, plus letters in this authorized conversation only."""
-    rows = ["SELECT relation_id,creator,title,roles,'K' kind FROM relations"]
-    rows.extend(f"SELECT {key},NULL,'{spec.title}','{json.dumps(spec.roles)}','K'"
-                for key, spec in BUILTINS.items())
-    rows.append("""SELECT article_id,author,title,e.result->'roles','D' FROM articles
-                   CROSS JOIN events e ON e.id=article_id WHERE e.result->'roles' IS NOT NULL""")
+    """Readable works carrying an ordered role signature in this use's receipt."""
+    rows = ["""SELECT article_id definition_id,e.result->'roles' roles,'D' kind FROM articles
+               CROSS JOIN events e ON e.id=article_id WHERE roles IS NOT NULL AND text_available(article_id)"""]
     # Start with readable messages, never a scan of private receipts. The same
     # predicates hide expired mail and the letters from a previous stay.
     args = []
     for audience, table, column in (('room', 'letters', 'room_id'), ('membership', 'discussion', 'membership_id')):
         if sources.params.get(audience) is not None:
-            rows.append(f"""SELECT message_id,sender,'',
+            rows.append(f"""SELECT message_id,
                             (SELECT result->'roles' FROM {receipts(db)} WHERE id=message_id) AS signature,'M'
-                            FROM {table} WHERE {column}=? AND signature IS NOT NULL""")
+                            FROM {table} WHERE {column}=? AND signature IS NOT NULL AND text_available(message_id)""")
             args.append(sources.params[audience])
     return '(' + ' UNION ALL '.join(rows) + ')', args
-
-
-def unpack(row):
-    roles = json.loads(row['roles'])
-    return dict(row) | dict(roles=roles if row['kind'] == 'K' else role_map(roles))
-
-
-def k_roles(db, key):
-    if spec := BUILTINS.get(key):
-        return spec.roles
-    row = db.execute('SELECT roles FROM relations WHERE relation_id=?', (key,)).fetchone()
-    if not row:
-        raise Problem('not_found', 'check the relation address', 404)
-    return json.loads(row[0])
 
 
 def accepts(roles, name, ref):
@@ -169,7 +98,7 @@ class Declarations:
         self.started = False
 
     def punctuation(self, raw):
-        # An opening parenthesis alone can also introduce an ordinary aside, e.g. K（旧称）.
+        # An opening parenthesis alone can also introduce an ordinary aside, e.g. D（旧称）.
         if self.roles is None:
             take = min(len(raw), len(OPEN) - len(self.gap))
             self.gap.extend(raw[:take])
@@ -178,14 +107,11 @@ class Declarations:
                 return
             if self.gap != OPEN:
                 return
-            if self.kind == 'K':
-                self.roles = k_roles(self.db, self.head)
-            elif roles := work_roles(self.db, self.head):
+            if roles := work_roles(self.db, self.head):
                 self.roles = role_map(roles)
             else:
                 self.head = None  # Ordinary prose, not a definition.
                 return
-            self.builtin = self.head in FOUNDING or self.head in BUILTINS
             self.width = len(OPEN) + max(len(key.encode()) for key in self.roles) + len(COLON)
             self.mixed = bool(SCALARS.intersection(self.roles.values()))
             self.quoted = False
@@ -225,7 +151,7 @@ class Declarations:
         # Values in the claim index are either integer frame offsets or typed literal strings.
         while text != '）':
             name, sep, rest = text[1:].partition('：')
-            if (self.builtin or not sep or not text.startswith('，' if self.bindings else '（')
+            if (not sep or not text.startswith('，' if self.bindings else '（')
                     or name in self.bindings or name not in self.roles):
                 raise Problem(*INVALID)
             if not rest and ref and accepts(self.roles, name, ref):
@@ -253,11 +179,10 @@ class Declarations:
                 self.consume(self.gap.decode(), ref, offset)
                 return
             self.head = self.roles = None
-        if ref and (ref.kind == 'K' or ref.kind in ('D', 'M') and ref.locator is None):
+        if ref and ref.kind in ('D', 'M') and ref.locator is None:
             if not hasattr(self, 'origin'):
                 self.origin = tuple(self.db.execute('SELECT node_id,guild_id FROM genesis').fetchone())
             if ref.address[1:3] == self.origin:
-                self.kind = ref.kind
                 self.head, self.at = ref.address[3], offset
                 self.bindings = {}
                 self.gap.clear()

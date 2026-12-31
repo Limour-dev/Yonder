@@ -64,7 +64,7 @@ NEW = {'invite', 'group', 'create-space', 'open-interior', 'create-object', 'cre
        'make-promise', 'back-promise'}
 # Both signatures on a public record matter. A private conversation does not
 # itself authorize either participant to initiate its publication.
-PUBLIC = {'publish-article', 'define-relation', 'relate',
+PUBLIC = {'publish-article',
           'register-question', 'propose-record', 'approve-record'}
 
 

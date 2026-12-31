@@ -11,8 +11,9 @@ from .store import Problem
 
 CATALOG = {
     'roles': {'关系': '*', '序号': 'number', '角色': 'text', '类型': 'text'},
-    'bindings': {'记录': 'text', '关系': '*', '角色': 'text', '对象': 'value', '出处': '*', '声明者': 'U'},
-    'connections': {'关系': '*', '左角色': 'text', '左项': 'value', '右角色': 'text', '右项': 'value', '出处': '*'},
+    'bindings': {'记录': 'text', '关系': 'value', '角色': 'text', '对象': 'value', '出处': '*', '声明者': 'U'},
+    'connections': {'关系': 'value', '左角色': 'text', '左项': 'value', '右角色': 'text', '右项': 'value', '出处': '*'},
+    **{name: view.roles for name, view in relations.VIEWS.items()},
     'citations': {'文献': 'D', '所引文献': 'D', '所引位置': 'D'},
 }
 
@@ -24,22 +25,24 @@ def record(key, event, occurrence):
 def witness(key, event, proof):
     source = proof['source']
     path = dict(sources=[source.wire().decode()])
-    if key in statements.FOUNDING or key in statements.BUILTINS:
-        if 'occurrence' in proof:
-            path['occurrence'] = proof['occurrence']
+    if key in relations.VIEWS:
+        path['occurrence'] = proof['occurrence']
     else:
         offset = proof['occurrence']
         path['claim'] = dict(at=source.claim(event, offset).wire().decode(), source=path['sources'][0],
-                             record=record(key, event, offset), relation_id=key,
+                             record=record(key.address[3], event, offset), definition=key.wire().decode(),
                              author_id=proof['author_id'], written_at=proof['written_at'])
     return path
 
 
 @dataclass
 class Source:
-    key: int | str
+    key: references.Reference | str
     walk: relations.Walk
-    definition: dict | None = None
+
+    @property
+    def roles(self):
+        return CATALOG[self.key] if isinstance(self.key, str) else self.walk.roles(self.key)
 
     @property
     def predicate(self):
@@ -52,15 +55,15 @@ class Source:
     def records(self, wanted):
         """Metadata is finite: enumerate visible base records, never registered expressions."""
         walk = self.walk
-        if self.key in statements.BUILTINS:
-            for event, values, proof in walk.records(self.key, wanted, relations.MAX_ID):
+        if self.key in relations.VIEWS:
+            for event, values, proof in walk.facts(self.key, wanted):
                 yield event, list(values.values()), witness(self.key, event, proof)
             return
         if self.key == 'roles':
             for row in walk.db.execute('SELECT * FROM ' + walk.catalog, walk.params):
-                key = row['relation_id']
+                key = row['definition_id']
                 ref = walk.local(row['kind'], key)
-                for index, (role, kind) in enumerate(statements.unpack(row)['roles'].items(), 1):
+                for index, (role, kind) in enumerate(statements.role_map(json.loads(row['roles'])).items(), 1):
                     yield key, [ref, str(index), f"'{role}'", f"'{kind}'"], dict(sources=[ref.wire().decode()])
             return
         if self.key == 'citations':
@@ -82,32 +85,32 @@ class Source:
             # Opening one quotation should not materialize unrelated originals.
             ref = wanted.get('出处')
             position = ref.position if ref else None
-            sql = 'SELECT relation_id,kind FROM ' + walk.catalog
+            sql = 'SELECT definition_id,kind FROM ' + walk.catalog
             params = walk.params
             if position:
                 if ref.address[1:3] != walk.origin or not walk.sources.visible(position[0]):
                     return
-                sql += ' WHERE relation_id IN (SELECT relation_id FROM text_claims WHERE event_id=? AND offset=?)'
+                sql += ' WHERE definition_id IN (SELECT definition_id FROM text_claims WHERE event_id=? AND offset=?)'
                 params = (*params, *position)
             elif relation := wanted.get('关系'):
-                sql += ' WHERE relation_id=?'
+                sql += ' WHERE definition_id=?'
                 params = (*params, relation.address[3])
             for key, kind in walk.db.execute(sql, params):
-                for event, values, proof in walk.records(key, {}, relations.MAX_ID, position=position):
-                    path = witness(key, event, proof)
-                    at = proof['source']
-                    if claim := path.get('claim'):
-                        identity = claim['record']
-                        at = at.claim(event, proof['occurrence'])
-                    else:
-                        index = values['原文献'].address[3] if key == relations.REVISED else 0
-                        identity = record(key, event, proof.get('occurrence', index))
+                for event, values, proof in walk.claims(key, position):
+                    definition = walk.local(kind, key)
+                    path = witness(definition, event, proof)
+                    claim = path['claim']
                     for name, value in values.items():
-                        yield event, [identity, walk.local(kind, key), f"'{name}'", value, at,
-                                      walk.local('U', proof['author_id'])], path
-            return
-        for event, values, proof in walk.links(wanted, relations.MAX_ID):
-            yield event, list(values.values()), witness(self.key, event, proof)
+                        yield event, [claim['record'], definition, f"'{name}'", value,
+                                      proof['source'].claim(event, proof['occurrence']), walk.local('U', proof['author_id'])], path
+            if not position and '关系' not in wanted:
+                # A guild source has a SQL name, never a work address or a resident claim.
+                for key in relations.VIEWS:
+                    for event, values, proof in walk.facts(key, {}):
+                        identity = record(key, event, proof['occurrence'])
+                        for name, value in values.items():
+                            yield event, [identity, f"'{key}'", f"'{name}'", value, proof['source'],
+                                          walk.local('U', proof['author_id'])], witness(key, event, proof)
 
     def proof(self, event, position):
         if self.key in (relations.PUBLISHED, relations.REVISED):
@@ -117,14 +120,18 @@ class Source:
         return witness(self.key, event, proof)
 
 
-def source(call, key, wanted=None, kind=None):
-    wanted = wanted or {}
-    walk = relations.scope(call, key, wanted)
-    if isinstance(key, str):
-        return Source(key, walk)
-    info = walk.definition(key, kind)
-    relations.validate_bindings(info, wanted)
-    return Source(key, walk, info)
+def source(walk, key):
+    return Source(key, walk)
+
+
+def facts(origin, fields, items):
+    """Project a page of a reader-authorized search into Q rows and witnesses."""
+    for item in items:
+        row = {role: references.Reference((kind, *origin, item[field]), None)
+               for role, (kind, field) in fields.items()}
+        source = item.get('source') or next(iter(row.values())).wire().decode()
+        path = [source, *item.get('witnesses', ())]
+        yield row, tuple(dict.fromkeys(path))
 
 
 def wire(value):
@@ -167,7 +174,7 @@ class Plan:
             # every arm to the claim event, including revisions and temporary mail.
             tables = 'text_claims claim'
             visible = walk.sources.contains('claim.event_id', self.param)
-            where = f'claim.relation_id={self.param(key)} AND {visible}'
+            where = f'claim.definition_id={self.param(key.address[3])} AND {visible}'
             proof = 'claim.event_id e,claim.offset pos'
             values = []
             for i, (name, col) in enumerate(atom.columns.items()):
@@ -191,8 +198,8 @@ class Plan:
             if child not in self.materialized:
                 Plan(self.db, child, self.materialized).derive()
             return self.materialized[child]
-        if (isinstance(atom.source, Source) and isinstance(atom.source.key, int)
-                and atom.source.key != relations.MENTIONED and atom.source.key not in statements.BUILTINS):
+        if isinstance(atom.source, Source) and (isinstance(atom.source.key, references.Reference)
+                                                or atom.source.key in (relations.PUBLISHED, relations.REVISED)):
             return self.native(atom)
         if isinstance(atom.source, Source) and atom.source.key == 'connections':
             # Share the linear binding index. Let SQLite restrict the two sides before
@@ -257,7 +264,7 @@ class Plan:
 
     def derive(self):
         # A referenced Q contributes one row per distinct answer, not one per
-        # possible proof. A direct K or catalog leaf retains every occurrence.
+        # possible proof. A direct source retains every occurrence.
         query = self.query
         inputs, columns, _ = self.inputs()
         for index, argument in query.counts.items():
@@ -273,8 +280,7 @@ class Plan:
         self.db.execute(sql, self.args)
         self.materialized[query] = name
 
-    def rows(self, head, limit, skip, *, evidence=False, ceiling=None):
-        facts = ceiling is not None
+    def rows(self, head, limit, skip, *, evidence=False):
         inputs, columns, proofs = self.inputs()
         outputs = ','.join(columns[col] for col in head.values())
         # Pick one complete witness per tuple, never independent minima from
@@ -288,8 +294,6 @@ class Plan:
             sql += f' ORDER BY {order},{outputs}'
         else:
             sql = f'SELECT * FROM ({sql}) WHERE witness=1'
-            if facts:
-                sql += ' AND e<=' + self.param(ceiling)
             sql += ' ORDER BY e DESC,pos,' + ','.join(str(i + 1) for i in range(len(head)))
         sql += f' LIMIT {self.param(limit + 1)} OFFSET {self.param(skip)}'
         for row in self.db.execute(sql, self.args):
@@ -304,38 +308,15 @@ class Plan:
             answer = dict(bindings=bindings, source=first) | (dict(witnesses=rest) if rest else {})
             if claims:
                 answer['claims'] = list(claims.values())
-            if facts:
-                walk = self.query.atoms[0].source.walk
-                event, pos = row[len(head):len(head)+2]
-                info = walk.sources.visible(event)
-                answer.update(author_id=info['author_id'], written_at=info['written_at'], source_kind=info['kind'])
-                answer['event'] = event
             yield answer
 
 
-def facts(call, query, definition):
-    # A direct find also describes the representative original and its author.
-    walk = query.atoms[0].source.walk
-    result = evaluate(call, query, query.head, facts=True)
-    result.update(relation=relations.describe(definition), scope=mentions.frame(walk.origin, *walk.scope))
-    return result
-
-
-def evaluate(call, query, head, *, facts=False):
+def evaluate(call, query, head):
     plan = Plan(call.db, query)
     deadline = monotonic() + 5
     call.db.set_progress_handler(lambda: monotonic() > deadline, 10000)
     limit, skip = page_size(call.data), call.data['before']
     try:
-        if facts:
-            ceiling, skipped = map(int, skip.split(':')) if skip else (relations.MAX_ID, 0)
-            page = list(plan.rows(head, limit, skipped, ceiling=ceiling))
-            last, count = ceiling, skipped
-            for item in page[:limit]:
-                event = item.pop('event')
-                count = count + 1 if last == event else 1
-                last = event
-            return dict(items=page[:limit], next_before=f'{last}:{count}' if len(page) > limit else None)
         page = list(plan.rows(head, limit, skip, evidence=call.data.get('evidence', False)))
         return dict(items=page[:limit], next_before=skip + limit if len(page) > limit else None)
     except (sqlite3.OperationalError, sqlite3.DataError) as err:

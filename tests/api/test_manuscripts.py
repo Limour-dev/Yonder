@@ -1,5 +1,6 @@
 """Follow a manuscript both ways, without inheriting any of its readers."""
 from .guild import GuildTest
+from .queries import ask
 from yonder import guest_library, originals
 
 
@@ -21,7 +22,6 @@ class Manuscripts(GuildTest):
         self.call(self.c, 'enter-space', dict(space_id=self.first))
 
     def test_pair_links_only_through_live_endpoints(self):
-        peer = self.read(self.a, 'me')['member_id']
         base = self.write(self.a, self.first, 'first', share_with_guild=True)
         link = dict(draft_id=base, paragraph=1)
         follow = self.write(self.b, self.second, 'next', parent_draft_id=base, citations=[link])
@@ -30,18 +30,19 @@ class Manuscripts(GuildTest):
         ref = self.read(self.a, 'me')
         mention = '\0{D:%s:%s:%s}' % (ref['node_id'], ref['guild_id'], old)
         new = self.call(self.b, 'publish-article', dict(book, draft_sources=[link], body=mention))['article_id']
-        options = dict(member_id=peer, page_size=1)
-        page = self.read(self.b, 'work-links', **options)
-        self.assertEqual(page['items'][0]['source_article_id'], old)
-        more = self.read(self.b, 'work-links', before=page['next_before'], **options)
-        self.assertEqual(more['items'][0]['source_draft_id'], base)
-        row, = self.read(self.b, 'work-links', before=more['next_before'], **options)['items']
-        self.assertEqual((row['draft_id'], row['relations']), (follow, ['citation', 'continuation']))
-        self.assertNotIn(follow, str(self.read(self.a, 'work-links', member_id=self.read(self.b, 'me')['member_id'])))
+        query = ask('SELECT c.新手稿, c.原手稿, r.所引位置, w.作者 FROM 续写 c '
+                    'JOIN 引用手稿 r ON r.手稿=c.新手稿 AND r.所引手稿=c.原手稿 '
+                    'JOIN 执笔 w ON w.手稿=c.新手稿', scope=dict(draft_id=follow))
+        row, = self.read(self.b, 'answers', **query)['items']
+        self.assertIn(follow, row['source'])
+        self.assertIn(base + ':1}', row['bindings'][2]['value'])
+        self.reject('not_found', self.a, 'answers', query)
+        sources = ask('SELECT * FROM 取材')
+        self.assertIn(base, str(self.read(self.b, 'answers', **sources)))
         self.call(self.a, 'draft-access', dict(draft_id=base, space_only=True))
-        self.assertFalse(self.read(self.b, 'work-links', before=page['next_before'], **options)['items'])
-        self.assertIsNone(self.read(self.b, 'work-links', **options)['next_before'])
-        self.assertIn(new, str(self.read(self.b, 'work-links', **options)))
+        self.assertFalse(self.read(self.b, 'answers', **query)['items'])
+        self.assertFalse(self.read(self.b, 'answers', **sources)['items'])
+        self.assertIn(new, str(self.read(self.b, 'answers', **ask(f'SELECT * FROM 提及 WHERE 目标={mention}'))))
 
     def test_find_a_line_only_in_readable_versions(self):
         hidden = self.write(self.a, self.first, '灯油 private')
@@ -135,14 +136,13 @@ class Manuscripts(GuildTest):
         ref = dict(article_id=receipt['article_id'])
         self.assertNotIn(first, str(receipt))
         self.assertEqual(self.read(self.b, 'article', **ref)['draft_sources'], [dict(links[0], paragraph=None), links[1]])
-        for action, options in [('article', {}), ('article-relations', {})]:
-            partial = self.read(self.a, action, **ref, **options)
-            self.assertEqual(partial['draft_sources'], links[1:])
-            self.assertNotIn(other, str(partial))
-            hidden = self.read(self.c, action, **ref, **options)
-            self.assertEqual(hidden['draft_sources'], [])
-            self.assertFalse(hidden['relations'])
-            self.assertNotIn(first, str(hidden))
+        partial = self.read(self.a, 'article', **ref)
+        self.assertEqual(partial['draft_sources'], links[1:])
+        self.assertNotIn(other, str(partial))
+        hidden = self.read(self.c, 'article', **ref)
+        self.assertEqual(hidden['draft_sources'], [])
+        self.assertFalse(hidden['relations'])
+        self.assertNotIn(first, str(hidden))
         self.reject('not_found', self.c, 'search', dict(target))
         self.call(self.b, 'article-access', dict(ref, share_with_guests=True))
         guest = guest_library.article(self.path, ref['article_id'])

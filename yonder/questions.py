@@ -14,7 +14,7 @@ from .parameters import page_size
 def shelf(call):
     """Match only roles named in the same work. A public signature needs no reader's answers."""
     if not (inputs := call.data.get('method_inputs')):
-        return library.search(call)
+        return library.query(call)
     db = call.db
     origin = call.guild['node_id'], call.guild['guild_id']
 
@@ -57,13 +57,9 @@ def shelf(call):
 # Explicit read ports, not a dispatch mechanism for arbitrary operations.
 SEARCHES = {
     'ask': (relation_api.Ask, None, {}),
-    'find': (relation_api.Find, relations.query, {}),
     'mentions': (contract.Mentions, mentions.evidence, {'原件': ('*', 'source')}),
-    'relations': (relation_api.Discover, relations.query, {'关系': ('*', 'relation_id')}),
     'search': (contract.Search, shelf, {'文献': ('D', 'article_id'), '作者': ('U', 'author')}),
     'people': (contract.People, profiles.query, {'居民': ('U', 'member_id')}),
-    'article-relations': (contract.Relations, library.query,
-                          {'新文献': ('D', 'article_id'), '原文献': ('D', 'original'), '作者': ('U', 'author')}),
     'promises': (commons_api.PromisePage, promises.query, {'承诺': ('V', 'promise_id')}),
 }
 INVALID = ('invalid_question', 'use a canonical repeatable search and existing roles')
@@ -73,8 +69,7 @@ DEPENDENCY_BYTES = 4 * 1024 * 1024  # Optional combined read only. Single defini
 
 def tables():
     """Ordered signatures of the named sources available to SELECT."""
-    return {name: [dict(name=role, kind=kind) for role, kind in fields.items()]
-            for name, fields in relational.CATALOG.items()}
+    return {name: relations.describe(fields) for name, fields in relational.CATALOG.items()}
 
 
 def identity(text):
@@ -89,8 +84,6 @@ def decode(text):
         parsed = adapter.validate_python(args)
         if parsed.keys() & {'before', 'page_size', 'read_session', 'questions', 'reductions', 'describe_only'}:
             raise Problem(*INVALID)
-        if action == 'find':
-            parsed['bindings'] = sorted(parsed.get('bindings', []), key=lambda p: p['name'])
         if action == 'mentions':
             parsed['targets'] = sorted(set(parsed['targets']))
         if encode([action, parsed]).decode() != text or not identity(text):
@@ -189,23 +182,6 @@ def dependencies_of(db, text, message):
     return list(done.values())
 
 
-def split(data):
-    """One shared range variable per question used in find, not one per role."""
-    literals, groups, seen = [], {}, set()
-    for pair in data.get('bindings', []):
-        name, value = pair['name'], pair['value']
-        if name in seen:
-            raise Problem(*statements.INVALID)
-        seen.add(name)
-        if value.startswith('\0'):
-            ref = mentions.parse(value, source=True)
-            if ref.address[0] == 'Q' and ref.locator:
-                groups.setdefault(ref.address, []).append((name, ref.locator))
-                continue
-        literals.append(pair)
-    return literals, groups
-
-
 def merge(call, proof):
     db = call.db
     left, right = (load(db, side['question_id']) for side in proof)
@@ -217,7 +193,7 @@ def merge(call, proof):
     def verify(item, side):
         snapshot = Snapshot(call)
         action, data = decode(item['definition'])
-        if action not in ('ask', 'find'):
+        if action != 'ask':
             raise Problem(*INVALID)
         snapshot.build(action, data)
         # A wrapper has strictly more dependencies than the question it wraps.
@@ -363,11 +339,8 @@ def definitions(call, texts, *, private=False):
                 references.check(call, mentions.frame(origin, kind, data[name]))
         if isinstance(scope, dict):
             references.check(call, mentions.frame(origin, 'D', scope['article_id']))
-        for field in ('keyword', 'focus'):
-            if field in data:
-                references.check(call, data[field])
-        if 'focus' in data:
-            mentions.parse(data['focus'])
+        if 'keyword' in data:
+            references.check(call, data['keyword'])
         for target in data.get('targets', []):
             mentions.parse(target)
             references.check(call, target)
@@ -398,7 +371,7 @@ class Snapshot:
 
     def resolve(self, key):
         if key not in self.cache:
-            reader = self.call.actor if self.call.action in ('find', 'answers') else None
+            reader = self.call.actor if self.call.action == 'answers' else None
             text = self.definitions.get(key) or load(self.call.db, key, reader)['definition']
             if identity(text) != key:
                 raise Problem(*INVALID)
@@ -457,10 +430,14 @@ class Snapshot:
     def expand(self, graph, action, data):
         call = replace(self.call, action=action, data=data)
 
-        def base(key, wanted=None, kind=None):
-            leaf = relational.source(call, key, wanted, kind)
-            roles = leaf.definition['roles'] if leaf.definition else relational.CATALOG[key]
-            return graph.atom(leaf.predicate, roles, leaf, located=leaf.located)
+        walk = None
+
+        def base(key):
+            nonlocal walk
+            if walk is None:
+                walk = relations.query(call)
+            leaf = relational.source(walk, key)
+            return graph.atom(leaf.predicate, leaf.roles, leaf, located=leaf.located)
 
         def table(value):
             if value in relational.CATALOG:
@@ -468,11 +445,11 @@ class Snapshot:
             ref = cq.reference(value)
             if ref.locator or ref.address[1:3] != self.origin:
                 raise Problem(*INVALID)
-            if ref.kind in ('K', 'D', 'M'):
-                return base(ref.address[3], kind=ref.kind)
+            if ref.kind in ('D', 'M'):
+                return base(ref)
             return self.dependency(graph, ref.address)
 
-        if action not in ('ask', 'find'):
+        if action != 'ask':
             def records():
                 for i, (row, path) in enumerate(self.iterate(action, data)):
                     yield -i, list(row.values()), dict(sources=path)
@@ -485,20 +462,16 @@ class Snapshot:
                 return references.resolve(call.db, cq.reference(value)).wire().decode()
             return value
 
-        literals, groups = split(data)
-        if action == 'find':
-            key = data['relation_id']
-            head = base(key, relations.bind(key, literals))
-        else:
-            head = graph.select(cq.parse(data['sql']), table)
-            graph.tests = [(literal(a), literal(b), part) for a, b, part in graph.tests]
-            if graph.counts:
-                # Bindings constrain the resulting answers, never the input to a count.
-                graph.head = head
-                self.program.append(graph)
-                outer = cq.Query(self.origin, graph.key)
-                head = outer.include(len(self.program) - 1, graph)
-                graph = outer
+        literals, groups = relations.bind(data)
+        head = graph.select(cq.parse(data['sql']), table)
+        graph.tests = [(literal(a), literal(b), part) for a, b, part in graph.tests]
+        if graph.counts:
+            # Bindings constrain the resulting answers, never the input to a count.
+            graph.head = head
+            self.program.append(graph)
+            outer = cq.Query(self.origin, graph.key)
+            head = outer.include(len(self.program) - 1, graph)
+            graph = outer
         for pair in literals:
             name, value = pair['name'], pair['value']
             if name not in head:
@@ -524,16 +497,7 @@ class Snapshot:
             return
         while True:
             page = reader(sub)
-            for item in page['items']:
-                row = {}
-                for role, (kind, name) in fields.items():
-                    value = data['article_id'] if name == 'original' else item[name]
-                    if action == 'relations':
-                        kind = item['kind']
-                    row[role] = references.Reference((kind, *self.origin, value), None)
-                source = item.get('source') or next(iter(row.values())).wire().decode()
-                path = [source, *item.get('witnesses', ())]
-                yield row, tuple(dict.fromkeys(path))
+            yield from relational.facts(self.origin, fields, page['items'])
             if not page['next_before']:
                 break
             sub.data['before'] = page['next_before']
@@ -549,12 +513,12 @@ class Snapshot:
         if selected and selected not in roles:
             raise Problem(*INVALID)
         result = dict(question_id=key, registered=bool(registered), definition=self.definitions[key], roles=list(roles), items=[], next_before=None,
-                      columns=[dict(name=name, kind=kind) for name, kind in roles.items()])
+                      columns=relations.describe(roles))
         if data.get('describe_only') or data.get('evidence'):
             result['outline'] = [q.outline() for q in self.program]
         if data.get('describe_only'):
             return result
-        if action in ('find', 'ask'):
+        if action == 'ask':
             graph = self.execute()
             head = {selected: graph.head[selected]} if selected else graph.head
             return result | relational.evaluate(self.call, graph, head)
@@ -588,18 +552,6 @@ def query(call):
     try:
         if call.action == 'search':
             return shelf(call)
-        if call.action == 'answers':
-            return Snapshot(call).answers()
-        snapshot = Snapshot(call)
-        snapshot.build('find', call.data)
-        source = snapshot.program[-1].atoms[0].source
-        definition, walk = source.definition, source.walk
-        if call.data.get('describe_only'):
-            return dict(items=[], next_before=None, relation=relations.describe(definition),
-                        scope=mentions.frame(walk.origin, *walk.scope), outline=[q.outline() for q in snapshot.program])
-        page = relational.facts(call, snapshot.execute(), definition)
-        if len(snapshot.program) == 1:
-            page['outline'] = [snapshot.program[0].outline()]
-        return page
+        return Snapshot(call).answers()
     except RecursionError:
         raise Problem(*cq.LIMIT) from None

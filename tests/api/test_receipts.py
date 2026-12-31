@@ -1,5 +1,7 @@
 """An address survives a change of reader. Its authority does not."""
 from .guild import GuildTest
+from .queries import ask
+from .test_mentions import address
 from yonder.service import invoke
 from yonder.store import Problem
 
@@ -20,11 +22,11 @@ class Receipts(GuildTest):
         hit, = self.read(self.b, 'mentions', targets=[frame])['items']
         self.assertEqual(hit['kind'], 'promise')
         roles = [dict(name='往事', kind='E')]
-        relation = self.call(self.b, 'define-relation', dict(title='想再问问', roles=roles))
-        query = dict(relation_id=relation['relation_id'], bindings=[dict(name='往事', value=frame)])
-        self.call(self.b, 'relate', query)
-        note, = self.read(self.a, 'find', **query)['items']
-        self.assertEqual(note['author_id'], bob)
+        book = self.call(self.b, 'publish-article', dict(body='想再问问', share_with_guild=True, roles=roles))
+        table = address('D', book, 'article_id')
+        self.call(self.b, 'send', dict(public=True, body=f'{table}（往事：{frame}）'))
+        note, = self.read(self.a, 'answers', **ask(f'SELECT * FROM {table} WHERE 往事={frame}'))['items']
+        self.assertEqual(note['claims'][0]['author_id'], bob)
         self.reject('not_found', self.b, 'receipt', dict(event_id=given['event_id']), '')
         self.assertEqual(self.read(self.a, 'receipt', event_id=given['event_id'])['action'], 'give-object')
 

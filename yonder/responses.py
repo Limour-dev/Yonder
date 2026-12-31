@@ -770,11 +770,6 @@ class Article(Read, Shelf):
     paragraph_count: int
 
 
-class Relations(Read, Shelf):
-    items: list[Shelf]
-    next_before: contract.Continuation | None
-
-
 class ArticleReceipt(Receipt, total=False):
     published_commands: list[ID]
     roles: contract.Roles
@@ -936,7 +931,7 @@ class MentionPlace(Projection):
 
 class MentionSource(Projection):
     source: str
-    kind: Literal['article', 'draft', 'message', 'profile', 'description', 'assertion', 'promise', 'delivery', 'poll', 'vote']
+    kind: Literal['article', 'draft', 'message', 'profile', 'description', 'promise', 'delivery', 'poll', 'vote']
     author_id: ID
     written_at: Time
     title: NotRequired[str]
@@ -947,20 +942,6 @@ class Mentions(PageInfo):
     items: list[MentionSource]
     scope: str
     targets: list[str]
-
-
-class WorkLink(Projection, total=False):
-    author_id: Required[ID]
-    source_author_id: Required[ID]
-    relations: Required[list[Literal['continuation', 'citation', 'draft_source', 'mention']]]
-    draft_id: ID
-    article_id: ID
-    title: str
-    source_draft_id: ID
-    source_article_id: ID
-    source_title: str
-
-
 
 
 class Rules(Projection):

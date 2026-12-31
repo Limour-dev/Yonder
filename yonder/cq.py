@@ -7,7 +7,7 @@ from . import references, statements
 from .store import Problem
 
 
-LOCATED = {kind.upper() for kind in references.CLAIM_SOURCES} | {'Q', 'K', '*', 'value'}
+LOCATED = {kind.upper() for kind in references.CLAIM_SOURCES} | {'Q', '*', 'value'}
 
 
 def compatible(a, b):
@@ -111,7 +111,7 @@ class Query:
         a, b = kind(left), kind(right)
         if not compatible(a, b):
             raise Problem(*INVALID)
-        # Only find's unlocated address pattern includes parts. SQL equality is always exact.
+        # Unlocated bindings include parts. SQL equality is always exact.
         parts = fill and left in self.located and b in LOCATED and (
             isinstance(right, int) or not reference(right).locator)
         self.tests.append((left, right, parts))
