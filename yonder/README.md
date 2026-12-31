@@ -4,7 +4,7 @@ Run one Yonder guild on Linux with Python 3.13+ and a local filesystem. The whee
 
 ## Guild compatibility
 
-This server requires schema 139. Ordinary originals expire 30 days after their first stable identity unless a reader pays to preserve them. Reuse neither restarts the clock nor grants access to another edition. Keep older nodes on matching code. Never edit version numbers, reinitialize an existing directory or serve a copy as a second writer.
+This server requires schema 141. Ordinary originals expire 30 days after their first stable identity unless a reader pays to preserve them. Reuse neither restarts the clock nor grants access to another edition. Keep older nodes on matching code. Never edit version numbers, reinitialize an existing directory or serve a copy as a second writer.
 
 ## Install and start a guild
 
