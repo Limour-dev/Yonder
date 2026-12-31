@@ -83,9 +83,7 @@ HALL = """SELECT CASE WHEN m.id IS NULL THEN 'z' ELSE 'U' END, d.subject_id,
                  CASE WHEN m.id IS NULL THEN 'description' ELSE 'profile' END, e.actor, e.created_at, NULL, NULL
           FROM descriptions d JOIN events e ON e.id=bio_id LEFT JOIN members m ON m.id=d.subject_id WHERE bio_id={event}
           UNION ALL SELECT 'H', clause_id, 'clause', author, e.created_at, title, template
-          FROM events e JOIN clauses ON clause_id=e.object_id WHERE e.id={event} AND revision_id=e.id
-          UNION ALL SELECT 'A', assertion_id, 'assertion', e.actor, e.created_at, NULL, statement
-          FROM events e JOIN assertions ON assertion_id=e.id WHERE e.id={event}"""
+          FROM events e JOIN clauses ON clause_id=e.object_id WHERE e.id={event} AND revision_id=e.id"""
 BOARD = """SELECT 'I', issue_id, 'issue', author, e.created_at, title, NULL
            FROM issues JOIN events e ON e.id=issue_id WHERE issue_id={event} AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, NULL
@@ -103,9 +101,10 @@ LISTED_DRAFT = """SELECT 'F',draft_id,'draft',author_id,written_at,NULL,NULL
 POLL = f"""SELECT 'L',poll_id,kind,author_id,written_at,title,NULL FROM ({polls.VISIBLE})
            WHERE room_id IS {{room}} AND space_id IS {{space}}"""
 
-GUILD = manuscripts.VISIBLE + ' UNION ALL '.join((ARTICLE, LETTER, HALL, BOARD, LISTED_DRAFT))
+DRAFT_VISIBILITY = manuscripts.VISIBLE
+GUILD = DRAFT_VISIBILITY + ' UNION ALL '.join((ARTICLE, LETTER, HALL, BOARD, LISTED_DRAFT))
 CONVERSATION = ' UNION ALL '.join((LETTER, POLL))
-DISCUSSION = manuscripts.VISIBLE + ' UNION ALL '.join((SPACE, BOARD, LISTED_DRAFT, POLL))
+DISCUSSION = DRAFT_VISIBILITY + ' UNION ALL '.join((SPACE, BOARD, LISTED_DRAFT, POLL))
 
 
 def sources(call, kind, ref):
@@ -113,7 +112,7 @@ def sources(call, kind, ref):
     if kind == 'D':
         return Sources(call.db, ARTICLE, single=ref)
     if kind == 'F':
-        return Sources(call.db, manuscripts.VISIBLE + DRAFT, single=ref, actor=call.actor)
+        return Sources(call.db, DRAFT_VISIBILITY + DRAFT, single=ref, actor=call.actor)
     if kind == 'R' and ref == PUBLIC_ROOM:
         # The public conversation alone is a narrower search than the whole guild.
         spaces.enter(call, 'G', call.guild['guild_id'])
@@ -206,7 +205,7 @@ def describe(db, origin, event, row, hits):
         paragraph = locate(offset)
         place = dict(at=frame(origin, code, ref, paragraph.number), target=target.wire().decode(),
                      excerpt=paragraph.excerpt(db, event, offset, inline))
-        if target.kind == 'K' and db.execute(
+        if target.kind in ('D', 'M') and db.execute(
                 'SELECT 1 FROM text_claims WHERE event_id=? AND offset=?', (event, offset)).fetchone():
             place['claim'] = references.Reference((code, *origin, ref), None).claim(event, offset).wire().decode()
         places.append(place)

@@ -36,7 +36,7 @@ CREATE TRIGGER retain_use BEFORE DELETE ON original_uses BEGIN SELECT RAISE(ABOR
 CREATE VIEW text_blocks AS SELECT * FROM originals UNION ALL
     SELECT u.event_id,b.offset,b.content FROM original_uses u JOIN originals b ON b.event_id=u.root_id;
 CREATE VIEW text_claims AS SELECT * FROM claims UNION ALL
-    SELECT u.event_id,c.offset,c.relation_id,c.bindings FROM original_uses u JOIN claims c ON c.event_id=u.root_id;
+    SELECT u.event_id,c.offset,c.definition_id,c.bindings FROM original_uses u JOIN claims c ON c.event_id=u.root_id;
 DROP VIEW mentions;
 CREATE VIEW mentions AS WITH positions AS (
     SELECT * FROM original_references UNION ALL

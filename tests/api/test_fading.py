@@ -3,6 +3,7 @@ import sqlite3
 from yonder import audit, guest_library, originals, questions, service, store
 from yonder.common import DAY_MS, encode, epoch_ms, hex_id
 from .guild import GuildTest
+from .queries import ask
 from .test_mentions import REMOTE, address
 
 
@@ -211,18 +212,18 @@ class Fading(GuildTest):
         self.assertEqual(self.read(self.a, 'clause', clause_id=clause)['template'], {'faded': True})
 
     def test_inline_claims_and_scalar_indexes(self):
-        relation = self.call(self.a, 'define-relation', dict(title='称作', roles=[
+        relation = self.call(self.a, 'publish-article', dict(body='称作', share_with_guild=True, roles=[
             dict(name='所指', kind='U'), dict(name='名字', kind='text')]))
         ref = address('U', self.read(self.b, 'me'), 'member_id')
-        key = dict(relation_id=relation['relation_id'])
-        claim = self.call(self.a, 'relate', dict(**key, bindings=[dict(name='所指', value=ref), dict(name='名字', value="'雾'")]))
-        self.assertTrue(self.read(self.b, 'find', **key)['items'])
+        table = address('D', relation, 'article_id')
+        self.call(self.a, 'send', dict(public=True, body=f"{table}（所指：{ref}，名字：'雾'）"))
+        key = ask(f'SELECT * FROM bindings WHERE 关系={table}')
+        self.assertTrue(self.read(self.b, 'answers', **key)['items'])
         self.now += 30 * DAY_MS
-        self.assertFalse(self.read(self.b, 'find', **key)['items'])
+        self.assertFalse(self.read(self.b, 'answers', **key)['items'])
         self.assertFalse(self.read(self.b, 'mentions', targets=[ref])['items'])
-        self.assertEqual(self.read(self.a, 'assertion', assertion_id=claim['assertion_id'])['statement'], {'faded': True})
+        self.reject('not_found', self.b, 'answers', ask(f'SELECT * FROM {table}'))
         self.drain()
         with store.connect(self.path) as db:
             for table in ('claims', 'original_references'):
                 self.assertFalse(db.execute(f'SELECT 1 FROM {table}').fetchone())
-            self.assertEqual(db.execute('SELECT statement FROM assertions').fetchone()[0], '')

@@ -1,5 +1,6 @@
 """One address can occur in many audiences. Only the source grants discovery."""
 from .guild import GuildTest
+from .queries import ask
 from yonder import originals
 
 
@@ -135,8 +136,8 @@ class Mentions(GuildTest):
         self.assertEqual(profile['kind'], 'profile')
         source = '\0{' + card['mark'] + '}'
         self.assertEqual(hit['source'], source)
-        links = dict(relation_id='0000000000000002', bindings=[dict(name='出处', value=source)])
-        self.assertEqual(len(self.read(self.b, 'find', **links)['items']), 1)
+        links = ask(f'SELECT * FROM 提及 WHERE 出处={source}')
+        self.assertEqual(len(self.read(self.b, 'answers', **links)['items']), 1)
         self.call(self.a, 'give-object', obj | dict(member_id=bob))
         self.reject('forbidden', self.a, 'hide-profile', obj)
         self.assertEqual(self.read(self.a, 'object', mark=card['mark']), card)
@@ -144,7 +145,7 @@ class Mentions(GuildTest):
         self.assertEqual(self.read(self.a, 'object', **obj)['description']['author_id'], bob)
         self.call(self.b, 'hide-profile', obj)
         self.assertNotIn('description', self.read(self.b, 'object', **obj))
-        self.assertFalse(self.read(self.b, 'find', **links)['items'])
+        self.assertFalse(self.read(self.b, 'answers', **links)['items'])
         self.call(self.a, 'hide-profile')
         self.assertFalse(self.read(self.b, 'mentions', **marks)['items'])
         self.assertEqual(self.read(self.b, 'message', message_id=letter['message_id'])['body'], body)

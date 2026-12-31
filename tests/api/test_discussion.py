@@ -1,6 +1,7 @@
 """A discussion follows one uninterrupted stay, not a wall clock or a roster snapshot."""
 from .guild import GuildTest
 from .test_mentions import address
+from .queries import ask
 
 
 class Discussion(GuildTest):
@@ -66,14 +67,14 @@ class Discussion(GuildTest):
         self.invite(self.b)
         fields = [dict(name='座位', kind='number')]
         note = self.call(self.a, 'send', dict(self.scope, version=2, body='为后来者留空', roles=fields))
-        key = dict(relation_id=note['message_id'], scope=self.scope)
+        key = ask(f"SELECT * FROM {address('M', note, 'message_id')}", scope=self.scope)
         self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'][0]['roles'], fields)
         self.call(self.b, 'send', dict(self.scope, version=2, body=address('M', note, 'message_id') + '（座位：4）'))
-        self.assertEqual(len(self.read(self.b, 'find', **key)['items']), 1)
+        self.assertEqual(len(self.read(self.b, 'answers', **key)['items']), 1)
         self.call(self.b, 'leave-space', dict(self.scope, version=2))
         self.call(self.b, 'enter-space', self.scope, 'again')
-        self.reject('not_found', self.b, 'find', key, '')
-        self.assertEqual(len(self.read(self.a, 'find', **key)['items']), 1)
+        self.reject('not_found', self.b, 'answers', key, '')
+        self.assertEqual(len(self.read(self.a, 'answers', **key)['items']), 1)
 
     def test_rejoining_retires_even_an_empty_subscription_and_my_own_old_letters(self):
         self.invite(self.b)
@@ -99,8 +100,7 @@ class Discussion(GuildTest):
         self.reject('invalid_reference', self.b, 'send', dict(self.scope, version=4,
                                                                   body=address('M', old, 'message_id')), 'cite')
         now = self.send(self.b, 4, 'now')
-        speech = next(r for r in self.read(self.b, 'relations')['items'] if r['title'] == '发言')
-        hits = self.read(self.b, 'find', scope=self.scope, relation_id=speech['relation_id'])['items']
+        hits = self.read(self.b, 'answers', **ask('SELECT * FROM 发言', scope=self.scope))['items']
         self.assertEqual([hit['source'] for hit in hits], [address('M', now, 'message_id')])
 
     def test_rejoining_does_not_restore_a_poll_through_its_successor(self):

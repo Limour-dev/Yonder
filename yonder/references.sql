@@ -19,12 +19,12 @@ CREATE INDEX main.by_target ON original_references(address_id,event_id);
 CREATE TABLE main.claims (
     event_id INTEGER NOT NULL,
     offset INTEGER NOT NULL,
-    relation_id INTEGER NOT NULL,
+    definition_id INTEGER NOT NULL CHECK(definition_id>0),
     bindings TEXT NOT NULL CHECK(json_valid(bindings)),
     PRIMARY KEY(event_id,offset),
     FOREIGN KEY(event_id,offset) REFERENCES original_references(event_id,offset) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX main.by_relation ON claims(relation_id,event_id,offset);
+CREATE INDEX main.by_definition ON claims(definition_id,event_id,offset);
 CREATE VIEW main.mentions AS SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,selection
     FROM original_references JOIN object_addresses ON id=address_id;
 CREATE TRIGGER main.remove_mentions AFTER DELETE ON originals WHEN OLD.offset=0 BEGIN

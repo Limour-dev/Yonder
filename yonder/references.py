@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from .statements import BUILTINS, Declarations, k_roles
+from .statements import Declarations
 from .codes import ACTION
 from .store import HALL, Problem
 
@@ -17,9 +17,9 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDIVHMKAQCZzE'
+PROSE_KINDS = b'UDIVHMQCZzE'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
-# A claim begins at the K frame in compact UTF-8, not in expanded wire text.
+# A claim begins at the defining work’s frame in compact UTF-8, not in expanded wire text.
 # Include the visible edition: one V, L or profile can have several originals.
 CLAIM = re.compile(rb'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}')
 CLAIM_SOURCES = frozenset('DMFLUzIHV')
@@ -41,9 +41,6 @@ class Reference(NamedTuple):
         return self.address[0].upper()
 
     def claim(self, event, offset):
-        # A already names exactly one declaration.
-        if self.kind == 'A':
-            return self
         return Reference(self.address, f'@{event:016x}.{offset:016x}')
 
     @property
@@ -100,7 +97,7 @@ def from_frame(match):
         if not event or address[0] in 'DMFI' and event != address[3]:
             raise Problem(*INVALID)
         return ref
-    if kind in (b'Q', b'K'):
+    if kind == b'Q':
         role = locator.decode(errors='replace')
         if role.isidentifier():
             return Reference(address, role)
@@ -128,7 +125,7 @@ def segments(chunks):
             start = pos
             match = FRAME.match(raw, pos)
             if not match:
-                if len(raw) - pos < MAX_WIDTH or (raw.startswith((b'\0{Q:', b'\0{K:'), pos) and b'}' not in raw[pos:]):
+                if len(raw) - pos < MAX_WIDTH or (raw.startswith(b'\0{Q:', pos) and b'}' not in raw[pos:]):
                     break
                 raise Problem(*INVALID)
             yield MARK, from_frame(match)
@@ -152,8 +149,8 @@ def addresses(body, block):
         finally:
             body.seek(0)
 
-# Only guild-wide kinds travel between guilds. A foreign address is an assertion
-# by the writer, never evidence of existence or an instruction to contact a host.
+# Only guild-wide kinds travel between guilds. A foreign address is the writer's
+# citation, never evidence of existence or an instruction to contact a host.
 PUBLIC = {
     'z': f'''SELECT 1 FROM objects WHERE id=target.value UNION ALL SELECT 1 FROM members WHERE id=target.value
              UNION ALL SELECT 1 WHERE target.value={HALL}''',
@@ -162,8 +159,6 @@ PUBLIC = {
     'I': 'SELECT 1 FROM issues WHERE issue_id=target.value AND space_id IS NULL',
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',
     'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
-    'K': 'SELECT 1 FROM relations WHERE relation_id=target.value',
-    'A': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['relate']}",
     'Q': '''SELECT 1 FROM questions WHERE question_id=target.value AND json_extract(definition,'$[0]')!='command'
             UNION ALL SELECT 1 FROM question_aliases WHERE alias_id=target.value''',
 }
@@ -246,11 +241,6 @@ def check(call, body, room=None, *, space=None):
                         continue
                     if kind != 'M':
                         raise Problem(*INVALID)
-                if kind == 'K' and ref.locator:
-                    if ref.locator not in k_roles(db, target):
-                        raise Problem(*INVALID)
-                if kind == 'K' and target in BUILTINS:
-                    continue
                 if private and kind in ('Q', 'C'):
                     row = db.execute('''SELECT json_extract(definition,'$[0]'),roles FROM main.enclosures
                                         WHERE message_id=? AND question_id=?''', (body.root, target)).fetchone()

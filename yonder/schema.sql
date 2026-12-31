@@ -78,7 +78,7 @@ CREATE TABLE "events" (
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
         action IN (0,19,20,31,41,42,47,49,51,52,53,54,58,59,60,62,64,65,66,67,69,70,71,72,83,88,89,
                    91,92,93,94,95,96,97,98,99,100,101,103,106,107,108,109,110,111,112,113,114,115,116,
-                   117,118,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,
+                   120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,
                    139,140,141,142,143,144)
     ),
     request_key TEXT,
@@ -171,15 +171,6 @@ CREATE TABLE articles (
 CREATE INDEX articles_by_author ON articles(author,article_id);
 CREATE TRIGGER fixed_article BEFORE UPDATE ON articles BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
 CREATE TRIGGER retain_article BEFORE DELETE ON articles BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
-CREATE TABLE relations (
-    relation_id INTEGER PRIMARY KEY,
-    creator INTEGER REFERENCES identities(id),
-    title TEXT NOT NULL,
-    roles TEXT NOT NULL CHECK(json_valid(roles)),
-    CHECK((creator IS NULL) = (relation_id BETWEEN 1 AND 3))
-) STRICT;
-CREATE TRIGGER fixed_relation BEFORE UPDATE ON relations BEGIN SELECT RAISE(ABORT,'immutable relation'); END;
-CREATE TRIGGER retain_relation BEFORE DELETE ON relations BEGIN SELECT RAISE(ABORT,'immutable relation'); END;
 
 CREATE TABLE questions (
     question_id INTEGER PRIMARY KEY CHECK(question_id>0),
@@ -187,10 +178,6 @@ CREATE TABLE questions (
     roles TEXT NOT NULL CHECK(json_valid(roles))
 ) STRICT;
 CREATE TRIGGER fixed_question BEFORE UPDATE ON questions BEGIN SELECT RAISE(ABORT,'immutable question'); END;
-CREATE TABLE assertions (
-    assertion_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    statement TEXT NOT NULL
-) STRICT;
 CREATE TABLE article_paragraphs (
     article_id INTEGER NOT NULL REFERENCES articles(article_id),
     paragraph INTEGER NOT NULL,
@@ -440,7 +427,6 @@ CREATE TABLE article_relations (
     article_id INTEGER NOT NULL REFERENCES articles(article_id),
     position INTEGER NOT NULL,
     source_id INTEGER NOT NULL REFERENCES articles(article_id) CHECK (source_id<article_id),
-    relation TEXT NOT NULL CHECK (relation='revision'),
     PRIMARY KEY (article_id,position)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX article_backlinks ON article_relations(source_id,article_id);

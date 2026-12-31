@@ -143,7 +143,7 @@ def source_rows(db, actor, event, items):
 
 # UNION visits each version once even when paths rejoin. Drive publication
 # lookups from this lineage, not a scan of all the guild's article sources.
-DERIVED = FOR_READER + ''', lineage(draft_id) AS (
+DERIVED = ''', lineage(draft_id) AS (
     SELECT draft_id FROM readable_drafts WHERE draft_id=?
     UNION SELECT c.draft_id FROM lineage l JOIN continuations c ON c.parent_draft_id=l.draft_id
     UNION SELECT c.draft_id FROM lineage l JOIN citations c ON c.source_id=l.draft_id

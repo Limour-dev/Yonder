@@ -28,9 +28,8 @@ class Counts(GuildTest):
         hill = self.publish(self.a, 'Hill', 'hill')
         self.publish(self.a, sea + hill * 23, 'first')
         self.publish(self.b, sea, 'second')
-        published = address('K', self.read(self.a, 'me') | dict(key=hex_id(1)), 'key')
-        sql = (f'SELECT c.所引文献 AS 书, COUNT(DISTINCT p.作者) AS 数 FROM citations c '
-               f'JOIN {published} p ON p.文献=c.文献 GROUP BY c.所引文献')
+        sql = ('SELECT c.所引文献 AS 书, COUNT(DISTINCT p.作者) AS 数 FROM citations c '
+               'JOIN 发表 p ON p.文献=c.文献 GROUP BY c.所引文献')
         text = search('ask', sql=sql)
         people = self.call(self.a, 'register-question', dict(definitions=[text]))
         key = dict(question_id=people['question_id'])
@@ -52,18 +51,18 @@ class Counts(GuildTest):
         self.assertEqual(rows(self.ask(f'SELECT COUNT(*) AS 本 FROM {a} WHERE 数=1')), [('1',)])
         self.assertEqual(rows(self.read(self.b, 'answers', **query(search('ask', sql=sql, bindings=pairs(数='1'))))),
                          [(hill, '1')])
-        self.assertEqual(self.read(self.b, 'find', relation_id=hex_id(1), bindings=pairs(文献=a[:-1] + ':书}'))
-                         ['items'][0]['witnesses'], [a])
+        bound = search('ask', sql='SELECT * FROM 发表', bindings=pairs(文献=a[:-1] + ':书}'))
+        self.assertEqual(self.read(self.b, 'answers', **query(bound))['items'][0]['witnesses'], [a])
 
     def test_weather_observations_are_not_readings_or_people(self):
-        k = self.call(self.a, 'define-relation', dict(title='观测', roles=[
+        book = self.call(self.a, 'publish-article', dict(body='观测', share_with_guild=True, roles=[
             dict(name='地点', kind='text'), dict(name='温度', kind='number'), dict(name='记录者', kind='U')]))
-        table = address('K', k, 'relation_id')
+        table = address('D', book, 'article_id')
         for i, (actor, place, value) in enumerate([(self.a, '湖', '2.0'), (self.a, '湖', '2'),
                                                    (self.b, '湖', '2'), (self.b, '谷', '3')]):
             person = address('U', self.read(actor, 'me'), 'member_id')
-            values = pairs(地点=f"'{place}'", 温度=value, 记录者=person)
-            self.call(actor, 'relate', dict(relation_id=k['relation_id'], bindings=values), str(i))
+            body = f"{table}（地点：'{place}'，温度：{value}，记录者：{person}）"
+            self.call(actor, 'send', dict(public=True, body=body), str(i))
         sql = (f'SELECT 地点, COUNT(*) AS 次, COUNT(DISTINCT 温度) AS 度, '
                f'COUNT(DISTINCT 记录者) AS 人 FROM {table} GROUP BY 地点')
         result = self.ask(sql, evidence=True)
@@ -81,8 +80,8 @@ class Counts(GuildTest):
         self.assertEqual(rows(self.ask(f'SELECT COUNT(*) AS 读数 FROM {q}', readings['definition'])), [('2',)])
 
     def test_empty_and_withdrawn_inputs_never_leave_groups_or_proofs(self):
-        k = self.call(self.a, 'define-relation', dict(title='天气', roles=[dict(name='天气', kind='text')]))
-        table = address('K', k, 'relation_id')
+        book = self.call(self.a, 'publish-article', dict(body='天气', share_with_guild=True, roles=[dict(name='天气', kind='text')]))
+        table = address('D', book, 'article_id')
         total = f'SELECT COUNT(*) AS n, COUNT(DISTINCT 天气) AS d FROM {table}'
         groups = f'SELECT 天气, COUNT(*) AS n FROM {table} GROUP BY 天气'
         note = self.call(self.a, 'send', dict(member_id=self.read(self.b, 'me')['member_id'], body=table + "（天气：'雨'）"))
@@ -122,8 +121,7 @@ class Counts(GuildTest):
         first = self.publish(self.a, 'one', 'one')
         second = self.publish(self.b, 'two', 'two')
         self.publish(self.a, first + second + second, 'both')
-        mentioned = address('K', self.read(self.a, 'me') | dict(key=hex_id(2)), 'key')
-        counts = [self.ask(f'SELECT COUNT(*) AS n FROM {mentioned} WHERE 目标={target}')
+        counts = [self.ask(f'SELECT COUNT(*) AS n FROM 提及 WHERE 目标={target}')
                   for target in (first, second)]
         x, y = (address('Q', q, 'question_id') for q in counts)
         both = self.ask(f'SELECT a.n AS 一, b.n AS 二 FROM {x} a JOIN {y} b ON a.n=a.n',
@@ -140,6 +138,7 @@ class Counts(GuildTest):
                     'SELECT COUNT(DISTINCT random()) AS n FROM roles']:
             self.reject('invalid_question', self.b, 'answers', query(search('ask', sql=sql)))
         # Existing identifiers are not reserved by the new syntax.
+        self.call(self.a, 'publish-article', dict(body='名字', share_with_guild=True, roles=[dict(name='字', kind='text')]))
         self.assertTrue(self.ask('SELECT count.角色 AS count FROM roles count')['items'])
         sides = []
         for number, what in enumerate(['*', 'DISTINCT 关系']):

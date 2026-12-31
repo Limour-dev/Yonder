@@ -116,7 +116,7 @@ def display(call, event, space):
     inside(db, call.actor, space)
     frame = call.data['reference']
     match = references.FRAME.fullmatch(frame.encode())
-    if not match or references.from_frame(match).kind not in 'ZUDIVHKAQ':
+    if not match or references.from_frame(match).kind not in 'ZUDIVHQ':
         raise Problem(*references.INVALID)
     if call.action == 'place-reference':
         references.check(call, frame)

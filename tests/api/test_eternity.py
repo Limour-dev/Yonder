@@ -8,6 +8,8 @@ from unittest.mock import patch
 from yonder import audit, mailbox, originals, service, store
 from yonder.common import DAY_MS, epoch_ms, iso_time
 from .guild import GuildTest, NOW, key_hash
+from .queries import ask
+from .test_mentions import address
 from .test_memory import save
 
 
@@ -31,6 +33,23 @@ class Eternity(GuildTest):
     def unavailable(self, reader, use):
         self.reject('not_found', reader, 'original-life', dict(use_id=use), '')
         self.reject('not_found', reader, 'make-eternal', decision(use), 'unavailable')
+
+    def test_keeping_a_definition_does_not_keep_every_use_or_open_the_room(self):
+        letter = self.call(self.a, 'send', dict(member_id=self.bean, body='留给你的座位', roles=[dict(name='座位', kind='number')]))
+        room = dict(room_id=letter['room_id'])
+        table = address('M', letter, 'message_id')
+        note = self.call(self.b, 'send', dict(room, body=table + '（座位：1）'))
+        self.call(self.b, 'send', dict(room, body=table + '（座位：2）'), 'second')
+        self.call(self.b, 'make-eternal', decision(letter['message_id']))
+        self.call(self.b, 'make-eternal', decision(note['message_id']), 'keep')
+        query = ask(f'SELECT * FROM {table}', scope=room)
+        self.assertEqual(len(self.read(self.a, 'answers', **query)['items']), 2)
+        self.call(self.c, 'join', self.invitation())
+        self.now = START + 31 * DAY_MS
+        hit, = self.read(self.b, 'answers', **query, evidence=True)['items']
+        self.assertEqual(hit['source'], address('M', note, 'message_id', ':1'))
+        self.assertEqual(hit['claims'][0]['definition'], table)
+        self.reject('not_found', self.c, 'answers', dict(query, evidence=True))
 
     def test_letter_on_day_29_and_after_reopening(self):
         text = '小麦听见了。\n手稿还开着。'

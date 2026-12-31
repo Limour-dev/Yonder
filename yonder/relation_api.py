@@ -7,19 +7,7 @@ from . import contract as q, responses as r
 
 class Column(q.Empty):
     name: q.Text
-    kind: q.RoleKind | Literal['value']
-
-
-class Define(q.Title):
-    roles: q.Roles
-
-
-class Defined(r.Receipt):
-    relation_id: r.ID
-
-
-class RelationId(q.Empty):
-    relation_id: q.Identifier
+    kind: q.RoleKind | Literal['value', 'F']
 
 
 class DraftScope(q.Empty):
@@ -30,60 +18,9 @@ class Scoped(q.ReadOptions):
     scope: NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery | DraftScope]
 
 
-class RelationQuery(RelationId, Scoped):
-    pass
-
-
-class Definition(r.Projection):
-    relation_id: r.ID
-    kind: Literal['K', 'D', 'M']
-    creator_id: r.ID | None
-    title: str
-    roles: list[q.Role]
-    occupied: NotRequired[list[str]]
-
-
-class Discoveries(r.PageInfo):
-    items: list[Definition]
-    focus: NotRequired[str]
-    scope: NotRequired[str]
-
-
-class Detail(Definition, r.Read):
-    pass
-
-
 class Binding(q.Empty):
     name: q.Text
     value: Annotated[q.Prose, Field(description="An object frame or a typed SQL literal: 'text' (double apostrophes), decimal number, TIMESTAMP 'ISO-8601 with offset'.")]
-
-
-class Relate(RelationId):
-    bindings: list[Binding]
-    evidence: NotRequired[q.Prose]
-
-
-class AssertionId(q.Empty):
-    assertion_id: q.Identifier
-
-
-class AssertionQuery(AssertionId, q.ReadOptions):
-    pass
-
-
-class Claimed(r.Receipt):
-    assertion_id: r.ID
-
-
-class Statement(r.Read):
-    assertion_id: r.ID
-    author_id: r.ID
-    statement: str | r.Faded
-    written_at: r.Time
-
-
-class Discover(q.Page, Scoped):
-    focus: NotRequired[q.Prose]
 
 
 class Expression(r.Projection):
@@ -115,11 +52,6 @@ class Planning(q.Empty):
         'Evidence enumeration always uses the original expression. Programs with counts cannot be reduced or merged.'))]]
 
 
-class Find(q.PairPage, Scoped, RelationId, Planning):
-    bindings: NotRequired[list[Binding]]
-    questions: NotRequired[list[q.Text]]  # Unregistered definitions used in this read only.
-
-
 class Claim(r.Projection):
     """One resident declaration, not a guild-certified fact. `at` is the exact
     source frame (visible event and compact byte offset); `source` its context.
@@ -129,26 +61,9 @@ class Claim(r.Projection):
     at: str
     source: str
     record: str
-    relation_id: r.ID
+    definition: Annotated[str, Field(description='The whole D or M frame carrying the role signature.')]
     author_id: r.ID
     written_at: r.Time
-
-
-class Fact(r.Projection):
-    bindings: list[Binding]
-    source: str
-    author_id: r.ID
-    written_at: r.Time
-    source_kind: str
-    witnesses: NotRequired[list[str]]
-    claims: NotRequired[list[Claim]]
-
-
-class Facts(r.PageInfo):
-    relation: Definition
-    scope: str
-    items: list[Fact]
-    outline: NotRequired[list[Expression]]
 
 
 class Fold(q.Empty):
@@ -160,7 +75,7 @@ class Fold(q.Empty):
 
 
 class Register(q.Empty):
-    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <D, K or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
+    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <named source or D, M or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
     proof: NotRequired[Annotated[list[Fold], Field(min_length=2, max_length=2, description=(
         'Instead of definitions, prove two registered questions equivalent. Retractions must yield identical '
         'scoped leaves, equality classes, directed parts and ordered named typed outputs under the given orders. '
@@ -175,7 +90,7 @@ class QuestionQuery(q.ReadOptions):
     question_id: q.Identifier
     with_dependencies: NotRequired[Annotated[q.Flag, Field(description=(
         'Also return the exact definitions of all locally referenced Q and C, dependencies first, once per ID. '
-        'No answers or authority. Foreign addresses remain assertions.'))]]
+        'No answers or authority. Foreign addresses remain unverified.'))]]
 
 
 class Question(r.Read):

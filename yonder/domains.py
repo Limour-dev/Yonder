@@ -10,7 +10,7 @@ from . import (dashboard, economy, fund, library, manuscripts, members, memory, 
                inbox, interiors, polls, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
-from . import relations, relation_api as k
+from . import relation_api as methods
 from . import delivery, questions, references, witness
 from . import access, originals
 from .parameters import page_size
@@ -298,27 +298,23 @@ OPERATIONS = {
     'publish-article': prose(library, q.PublishArticle, r.ArticleReceipt, 'Publish to members without recall. Corrections are new works. Guest access requires a separate grant.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
     'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
-    'define-relation': write(relations, k.Define, k.Defined, 'Create a permanent K for K-typed roles. To define a relation directly in a letter or article, supply roles to send or publish-article.'),
-    'relation': read(relations, k.RelationQuery, k.Detail, 'Use the article, message or K ID. Supply room or space scope for private letters. Kind selects the original address. Null creator denotes a guild fact.'),
-    'relations': read(relations, k.Discover, k.Discoveries, 'List definitions or discover roles occupied by a focus frame in visible facts.'),
-    'find': read(questions, k.Find, k.Facts, 'Use the defining article, message or K ID as relation_id, with the original conversation scope for letters. Bind literal frames or Q:role projections. Roles from one question must match the same row. Optional questions supplies canonical definitions for this snapshot only. Use describe_only for a typed dependency outline before submitting reductions. Single-leaf reads include their outline directly. For a resident declaration, claims[].at identifies that occurrence in the visible use; quote it like its source. To inspect its roles, ask SELECT * FROM bindings WHERE 出处=<frame>.'),
-    'register-question': write(questions, k.Register, k.Registered, 'Intern public definitions, or submit a proof unifying two registered CQs. Only the canonical ID is returned; existing addresses keep working. Never stores results.'),
-    'question': read(questions, k.QuestionQuery, k.Question, 'Read a Q or inert C by its numeric ID. Private definitions require a readable letter. Only Q can have answers, as yourself.'),
-    'answers': read(questions, k.AnswersQuery, k.Answers, (
-        'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with D/M/K/Q frames via questions. '
+    'register-question': write(questions, methods.Register, methods.Registered, 'Intern public definitions, or submit a proof unifying two registered CQs. Only the canonical ID is returned; existing addresses keep working. Never stores results.'),
+    'question': read(questions, methods.QuestionQuery, methods.Question, 'Read a Q or inert C by its numeric ID. Private definitions require a readable letter. Only Q can have answers, as yourself.'),
+    'answers': read(questions, methods.AnswersQuery, methods.Answers, (
+        'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with D/M/Q frames via questions. '
         'SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. '
         'Example: SELECT 所引文献, COUNT(*) AS 次数, COUNT(DISTINCT 文献) AS 篇数 FROM citations GROUP BY 所引文献. '
-        'Count all matching combinations before paging (D/M/K and named tables retain occurrences; Q inputs are distinct answers) '
+        'Count all matching combinations before paging (D/M and named tables retain occurrences; Q inputs are distinct answers) '
         'or distinct values of one column. Name each count with AS. Group by all non-count columns selected. '
         'Empty input yields zero without grouping, no groups otherwise. Bindings filter the results. '
         'Keep IN and counts in separate Qs. describe_only returns a typed outline without evaluation. '
         'Verified reductions apply only to programs without counts; evidence enumerates visible proofs. '
-        'In bindings, 对象 ranges over frames and typed literals. Join roles on 记录. For resident declarations '
-        '出处 is the exact claims[].at frame and 声明者 the actual writer, regardless of role values.')),
-    'relate': write(relations, k.Relate, k.Claimed, 'Make a standalone, irrevocable member-visible claim. In prose use a local relation frame followed by （role：frame，role：frame） instead.'),
-    'assertion': read(relations, k.AssertionQuery, k.Statement, 'Read an authored standalone assertion.'),
+        'Bind unlocated frames to include their parts, or use SQL equality for exact positions. '
+        'In bindings, 关系 is the defining D/M frame or a named guild source as a text literal. '
+        '对象 ranges over frames and typed literals. Join roles on 记录. For resident declarations '
+        '出处 is the exact claims[].at frame and 声明者 the actual writer, regardless of role values. '
+        'Example: SELECT * FROM bindings WHERE 出处=<claims[].at>.')),
     'mentions': read(mentions, q.Mentions, r.Mentions, 'Find explicit references in visible originals. Defaults to the common native audience; explicit scope selects this guild, a room, space or article. Returns address frames, newest originals first, positions in reading order. No read marks.'),
-    'article-relations': read(library, q.Relations, r.Relations, 'Read formal revisions and visible sources.'),
     'revision-updates': read(library, q.Page, r.Page[r.Shelf], 'Find revisions awaiting acknowledgment.'),
     'mark-revision': write(library, q.Revision, r.ArticleReceipt, 'Acknowledge a revision.'),
     'search': read(questions, q.Search, r.Page[r.Shelf], 'Search published articles. Excerpts are not originals.', check=references.check_keyword),
@@ -358,7 +354,6 @@ OPERATIONS = {
     'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.', check=references.check_keyword),
     'profile': read(profiles, q.ProfileQuery, r.ProfileResult,
                     'Read a member card: optional bio, available G, days since joining and up to three public excerpts from the last week.', download=True),
-    'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
 
     'polls': read(polls, q.Polls, r.Page[r.Poll], 'List group polls.'),
     'space-polls': read(polls, q.SpacePage, r.Page[r.Poll], 'List space polls.'),

@@ -19,8 +19,6 @@ class Responses(GuildTest):
         group = self.call(self.a, 'group', dict(member_ids=[self.peer], title='Library'))
         self.scope = dict(room_id=group['room_id'])
         self.plan = dict(self.scope, title='下一站', body='你会把书带到哪里？', duration_seconds=30)
-        self.tables = {r['title']: address('K', group | r, 'relation_id')
-                       for r in self.read(self.a, 'relations')['items']}
 
     def ask(self, who, sql):
         return rows(self.read(who, 'answers', **query(search('ask', scope=self.scope, sql=sql))))
@@ -39,7 +37,7 @@ class Responses(GuildTest):
         self.assertEqual(self.read(self.b, 'my-polls')['items'], [])
         self.assertEqual(self.read(self.a, 'my-polls')['items'][0]['poll_id'], key['poll_id'])
         self.reject('already_voted', self.b, 'poll-vote', dict(submit, body='湖边'), 'again')
-        sql = f"SELECT 回应 FROM {self.tables['回应']} WHERE 问题={address('E', opened, 'event_id')}"
+        sql = f"SELECT 回应 FROM 回应 WHERE 问题={address('E', opened, 'event_id')}"
         expected = [(address('E', answer, 'event_id'),)]
         self.assertEqual(self.ask(self.b, sql), expected)
         self.assertEqual(self.ask(self.a, sql), [])
@@ -50,7 +48,7 @@ class Responses(GuildTest):
         self.now = CLOSE
         self.reject('poll_closed', self.a, 'poll-vote', dict(submit, body='或许是湖边'))
         self.assertEqual(self.ask(self.a, sql), expected)
-        self.assertEqual(self.ask(self.a, f"SELECT 选项 FROM {self.tables['选择']}"), [])
+        self.assertEqual(self.ask(self.a, 'SELECT 选项 FROM 选择'), [])
         result = self.read(self.a, 'poll', **key)
         self.assertFalse({'counts', 'outcome'} & result.keys())
         self.assertEqual(result['votes'], [dict(vote_id=answer['event_id'], member_id=self.peer, created_at=LAST,
@@ -66,7 +64,7 @@ class Responses(GuildTest):
         submit = dict(key, share_with_group=True)
         self.reject('invalid_fields', self.b, 'poll-vote', dict(submit, body='同意'))
         self.call(self.b, 'poll-vote', dict(submit, choice='yes'))
-        base = (f" FROM {self.tables['回应']} r JOIN {self.tables['选择']} c ON r.回应=c.回应"
+        base = (' FROM 回应 r JOIN 选择 c ON r.回应=c.回应'
                 f" WHERE r.问题={address('E', opened, 'event_id')}")
         count = 'SELECT COUNT(*) AS 人' + base
         self.assertEqual(self.ask(self.a, count), [('0',)])
@@ -105,7 +103,7 @@ class Responses(GuildTest):
         plan = dict(self.scope, version=2, title='来信', body='写给明天', duration_seconds=30)
         key = dict(poll_id=self.call(self.a, 'open-space-poll', plan)['poll_id'])
         answer = self.call(self.b, 'poll-vote', dict(key, share_with_space=True, body='旧信'))
-        sql = f"SELECT 回应 FROM {self.tables['回应']}"
+        sql = 'SELECT 回应 FROM 回应'
         self.call(self.b, 'leave-space', dict(self.scope, version=2))
         self.call(self.c, 'join', self.invitation())
         self.reject('not_found', self.c, 'poll', key, '')

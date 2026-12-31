@@ -309,8 +309,8 @@ Duration = Annotated[Positive, Field(le=MAX_TERM_SECONDS)]
 Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
-    '{K:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
-    'K is U,D,E,I,V,H,K (relation),A (assertion),Q (question),Z (mark), C (command) or M. M requires a visible original in the same conversation or space. '
+    '{kind:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
+    'kind is U,D,E,I,V,H,Q (question),Z (mark), C (command) or M. M requires a visible original in the same conversation or space. '
     'E cites an event_id without verifying its existence. Use receipt at its origin to check it with your own access. '
     'Z has no target, suffix or issuing authority. Generate its three IDs independently at random offline. '
     'Together they are one permanent opaque name, not a node, guild, credential or proof of authorship. '
@@ -414,7 +414,7 @@ class RecordDecision(Empty):
     record_id: Identifier
 
 
-RoleKind = Literal['U', 'D', 'E', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
+RoleKind = Literal['U', 'D', 'E', 'I', 'V', 'H', 'M', 'Q', 'Z', '*', 'text', 'number', 'time']
 
 
 class Role(Empty):
@@ -890,10 +890,6 @@ class Article(ArticleQuery, ReadOptions):
     paragraph: NotRequired[Version]
 
 
-class Relations(Page, ArticleQuery):
-    pass
-
-
 class Revision(Empty):
     revision_id: Identifier
 
@@ -949,10 +945,6 @@ class PairPage(ReadOptions):
         if 'before' in self and type(position(self['before'])) is not str:
             raise ValueError('use next_before unchanged')
         return self
-
-
-class WorkLinks(PairPage, MemberId):
-    pass
 
 
 class Mentions(PairPage):

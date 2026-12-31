@@ -4,6 +4,7 @@ from yonder.common import encode, hex_id
 from .guild import GuildTest
 from .test_mentions import address
 from .test_relations import pairs
+from .queries import ask as question
 
 
 def search(action, **fields):
@@ -111,9 +112,10 @@ class Questions(GuildTest):
         new = address('Q', direct, 'question_id')
         wrapped = register(search('ask', sql=f'SELECT * FROM {old}'), 'wrapped')
         note = self.call(self.a, 'publish-article', dict(body=old[:-1] + ':关系}', share_with_guild=True))
-        relation = self.call(self.a, 'define-relation', dict(title='问题', roles=[dict(name='题', kind='Q')]))
-        rid = relation['relation_id']
-        self.call(self.a, 'relate', dict(relation_id=rid, bindings=pairs(题=old)))
+        work = self.call(self.a, 'publish-article', dict(body='问题', share_with_guild=True,
+                         roles=[dict(name='题', kind='Q')]), 'method')
+        table = address('D', work, 'article_id')
+        self.call(self.a, 'send', dict(public=True, body=f'{table}（题：{old}）'))
         winner = direct['question_id']
         self.assertEqual(merge(side(wide, [1, 1]), side(direct, []))['question_id'], winner)
         self.assertEqual(register(joined, 'again')['question_id'], winner)
@@ -122,8 +124,8 @@ class Questions(GuildTest):
             role = ref[:-1] + ':关系}'
             self.assertEqual(len(self.read(self.b, 'mentions', targets=[role])['items']), 1)
             self.assertEqual(len(self.read(self.b, 'search', keyword=role)['items']), 1)
-            self.assertEqual(self.read(self.b, 'find', relation_id=rid, bindings=pairs(题=ref))['items'][0]['bindings'], pairs(题=new))
-            self.assertIn(rid, [r['relation_id'] for r in self.read(self.b, 'relations', focus=ref)['items']])
+            args = question(f'SELECT * FROM {table}', bindings=pairs(题=ref))
+            self.assertEqual(self.read(self.b, 'answers', **args)['items'][0]['bindings'], pairs(题=new))
         arg = dict(question_id=wide['question_id'])
         self.assertEqual(self.read(self.b, 'question', **arg)['definition'], text)
         self.assertEqual(self.read(self.b, 'answers', questions=[joined], **arg)['question_id'], winner)
@@ -145,14 +147,14 @@ class Questions(GuildTest):
     def test_outline_and_verified_leaf_retractions(self):
         me = self.read(self.a, 'me')
         author = address('U', me, 'member_id')
-        table = address('K', me | dict(relation_id=hex_id(1)), 'relation_id')
+        table = '发表'
         doc = address('D', self.call(self.b, 'publish-article', dict(body='book', share_with_guild=True)), 'article_id')
 
         def ask(sql, *deps, **options):
             text = search('ask', sql=sql)
             return self.read(self.a, 'answers', questions=[*deps, text], question_id=hex_id(questions.identity(text)), **options)
 
-        direct = self.read(self.a, 'find', relation_id=hex_id(1), bindings=pairs(文献=doc, 作者=author))
+        direct = ask('SELECT * FROM 发表', describe_only=True)
         subset = ask(f'SELECT 作者 AS Author, 文献 FROM {table} WHERE {author} = 作者')
         q = address('Q', subset, 'question_id')
         for result in [ask(f'SELECT * FROM {q} WHERE 文献 = {doc}', subset['definition']),
@@ -231,17 +233,17 @@ class Questions(GuildTest):
         row, = ask(sql)
         self.assertEqual([p['value'] for p in row['bindings'][1:]], ["'作者'", "'文献'"])
         self.assertFalse(ask(sql.replace(author, other)))
-        self.assertEqual(len(ask("SELECT 角色 FROM roles WHERE 类型='D'")), 3)
-        table = address('K', me | dict(relation_id=hex_id(2)), 'relation_id')
+        self.assertEqual(row['bindings'][0]['value'], "'发表'")
         self.call(self.b, 'publish-article', dict(body=doc[:-1] + ':1}', share_with_guild=True), 'cite')
-        self.assertFalse(ask(f'SELECT * FROM {table} WHERE 目标={doc}'))
-        self.assertEqual(len(self.read(self.a, 'find', relation_id=hex_id(2), bindings=pairs(目标=doc))['items']), 1)
+        self.assertFalse(ask(f'SELECT * FROM 提及 WHERE 目标={doc}'))
+        query = question('SELECT * FROM 提及', bindings=pairs(目标=doc))
+        self.assertEqual(len(self.read(self.a, 'answers', **query)['items']), 1)
 
     def test_one_paragraph_multiple_claims_and_a_reply_to_just_one(self):
         def relation(title, **roles):
-            info = self.call(self.b, 'define-relation', dict(title=title, roles=[
+            info = self.call(self.b, 'publish-article', dict(body=title, share_with_guild=True, roles=[
                 dict(name=name, kind=kind) for name, kind in roles.items()]), title.encode().hex())
-            return address('K', info, 'relation_id')
+            return address('D', info, 'article_id')
 
         def ask(sql, **options):
             text = search('ask', sql=sql)
@@ -289,8 +291,8 @@ class Questions(GuildTest):
         self.assertEqual([r['bindings'] for r in own['items']], [pairs(对象=me)])
 
     def test_scalar_bindings_can_ask_who_said_the_same_thing(self):
-        info = self.call(self.a, 'define-relation', dict(title='选择', roles=[dict(name='颜色', kind='text')]))
-        table = address('K', info, 'relation_id')
+        info = self.call(self.a, 'publish-article', dict(body='选择', share_with_guild=True, roles=[dict(name='颜色', kind='text')]), 'colors')
+        table = address('D', info, 'article_id')
         for who in self.a, self.b:
             self.call(who, 'publish-article', dict(body=table + "（颜色：'蓝'）", share_with_guild=True))
         sql = f"SELECT 对象,声明者,记录,出处 FROM bindings WHERE 关系={table} AND 对象='蓝'"
@@ -306,9 +308,9 @@ class Questions(GuildTest):
         self.assertEqual(len(self.read(self.b, 'answers', question_id=key, role='对象', evidence=True)['items']), 2)
 
     def test_scalar_proofs_have_an_audience_and_a_lifetime(self):
-        info = self.call(self.a, 'define-relation', dict(title='观测', roles=[
+        info = self.call(self.a, 'publish-article', dict(body='观测', share_with_guild=True, roles=[
             dict(name='地点', kind='text'), dict(name='时间', kind='time'), dict(name='温度', kind='number')]))
-        table = address('K', info, 'relation_id')
+        table = address('D', info, 'article_id')
         bindings = pairs(地点="'湖，北）''岸'", 时间="TIMESTAMP '2030-01-02T03:04:05+08:00'", 温度='-2.50')
         body = table + '（' + '，'.join(b['name'] + '：' + b['value'] for b in bindings) + '）'
         note = self.call(self.a, 'send', dict(member_id=self.read(self.b, 'me')['member_id'], body=body))
@@ -324,28 +326,28 @@ class Questions(GuildTest):
         self.reject('not_found', self.c, 'answers', args(private), '')
         self.reject('private_question', self.b, 'register-question', dict(definitions=[private]))
         self.assertFalse(self.read(self.b, 'answers', **args(public))['items'])
-        events = [self.call(who, 'relate', dict(relation_id=info['relation_id'], bindings=bindings)) for who in (self.a, self.b)]
+        events = [self.call(who, 'send', dict(public=True, body=body), 'public') for who in (self.a, self.b)]
         self.assertEqual(len(self.read(self.c, 'answers', **args(public))['items']), 1)
         paths = self.read(self.c, 'answers', evidence=True, **args(public))['items']
-        self.assertEqual({p['source'] for p in paths}, {address('A', e, 'assertion_id') for e in events})
+        self.assertEqual({p['source'] for p in paths}, {address('M', e, 'message_id', ':1') for e in events})
         sql = (f"SELECT t.声明者,t.出处 FROM bindings t JOIN bindings n ON t.记录=n.记录 "
                f"WHERE t.关系={table} AND t.对象=TIMESTAMP '2030-01-01T19:04:05Z' AND n.对象=-2.50")
         rows = self.read(self.c, 'answers', **args(search('ask', sql=sql)))['items']
         self.assertEqual([r['bindings'] for r in rows], [
-            pairs(声明者=address('U', self.read(who, 'me'), 'member_id'), 出处=address('A', event, 'assertion_id'))
+            pairs(声明者=address('U', self.read(who, 'me'), 'member_id'),
+                  出处=address('M', event, 'message_id', f":@{event['message_id']}.0000000000000000"))
             for who, event in zip((self.b, self.a), reversed(events))])
 
     def test_filling_and_reasking_page_answers_not_duplicate_declarations(self):
-        info = self.call(self.a, 'define-relation', dict(title='读数', roles=[dict(name='值', kind='number')]))
-        relation = info['relation_id']
+        info = self.call(self.a, 'publish-article', dict(body='读数', share_with_guild=True, roles=[dict(name='值', kind='number')]))
+        table = address('D', info, 'article_id')
         for actor, value in [(self.a, '1.0'), (self.a, '2'), (self.b, '1')]:
-            self.call(actor, 'relate', dict(relation_id=relation, bindings=pairs(值=value)), value)
-        first = self.read(self.a, 'find', relation_id=relation, page_size=1)
-        second = self.read(self.a, 'find', relation_id=relation, before=first['next_before'])
+            self.call(actor, 'send', dict(public=True, body=f'{table}（值：{value}）'), value)
+        args = question(f'SELECT * FROM {table}')
+        first = self.read(self.a, 'answers', **args, page_size=1)
+        second = self.read(self.a, 'answers', **args, before=first['next_before'])
         self.assertEqual([row['bindings'] for row in first['items'] + second['items']], [pairs(值='1'), pairs(值='2')])
         self.assertIsNone(second['next_before'])
-        text = search('find', relation_id=relation, bindings=[])
-        args = dict(questions=[text], question_id=hex_id(questions.identity(text)))
         self.assertEqual(len(self.read(self.a, 'answers', **args, evidence=True)['items']), 3)
         self.assertEqual(len(self.read(self.a, 'answers', **args)['items']), 2)
 
@@ -355,17 +357,18 @@ class Questions(GuildTest):
         a, b = (address('U', self.read(actor, 'me'), 'member_id') for actor in (self.a, self.b))
         doc = address('D', first, 'article_id')
         other = address('D', second, 'article_id')
-        relation = self.call(self.a, 'define-relation', dict(title='获奖', roles=[
-            dict(name='获奖者', kind='U'), dict(name='获奖作品', kind='D')]))['relation_id']
+        definition = self.call(self.a, 'publish-article', dict(body='获奖', share_with_guild=True, roles=[
+            dict(name='获奖者', kind='U'), dict(name='获奖作品', kind='D')]), 'award')
+        table = address('D', definition, 'article_id')
         for key, author, work in [('one', a, doc), ('two', b, other), ('cross', a, other)]:
-            self.call(self.b, 'relate', dict(relation_id=relation, bindings=pairs(获奖者=author, 获奖作品=work)), key)
+            self.call(self.b, 'send', dict(public=True, body=f'{table}（获奖者：{author}，获奖作品：{work}）'), key)
         text = search('search', keyword='ice')
         q = self.call(self.a, 'register-question', dict(definitions=[text]))
         self.assertEqual(q['question_id'], self.call(self.b, 'register-question', dict(definitions=[text]))['question_id'])
         authors = address('Q', q, 'question_id', ':作者')
         books = address('Q', q, 'question_id', ':文献')
-        query = dict(relation_id=relation, bindings=pairs(获奖作品=books, 获奖者=authors))
-        rows = self.read(self.b, 'find', **query)['items']
+        query = question(f'SELECT * FROM {table}', bindings=pairs(获奖作品=books, 获奖者=authors))
+        rows = self.read(self.b, 'answers', **query)['items']
         self.assertEqual([(v['bindings'][0]['value'], v['bindings'][1]['value']) for v in rows], [(b, other), (a, doc)])
         arg = dict(question_id=q['question_id'], role='作者', page_size=1)
         page = self.read(self.b, 'answers', **arg)
@@ -388,7 +391,7 @@ class Questions(GuildTest):
         page = self.read(self.b, 'answers', question_id=q['question_id'], role='原件')
         self.assertEqual(page['definition'], text)
         self.assertEqual(page['items'], [dict(bindings=pairs(原件=original), source=original, witnesses=places)])
-        follow = search('find', relation_id=hex_id(1), bindings=pairs(文献=address('Q', q, 'question_id', ':原件')))
+        follow = search('ask', sql='SELECT * FROM 发表', bindings=pairs(文献=address('Q', q, 'question_id', ':原件')))
         row, = self.read(self.b, 'answers', questions=[follow], question_id=hex_id(questions.identity(follow)), role='作者')['items']
         self.assertEqual(row['witnesses'], places)
 
