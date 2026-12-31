@@ -1,9 +1,7 @@
 """A reader, a respondent, an interpreter and an authorized actor need not coincide."""
 import sqlite3
-from unittest.mock import patch
 
-from yonder import genesis, store
-from .test_space_conversion import LegacyCopy
+from yonder import store
 from .guild import GuildTest
 from .test_counts import query, rows
 from .test_mentions import address
@@ -14,7 +12,7 @@ LAST = '2030-01-02T03:04:34.999+00:00'
 CLOSE = '2030-01-02T03:04:35.000+00:00'
 
 
-class Responses(LegacyCopy, GuildTest):
+class Responses(GuildTest):
     def setUp(self):
         super().setUp()
         self.peer = self.read(self.b, 'me')['member_id']
@@ -121,7 +119,7 @@ class Responses(LegacyCopy, GuildTest):
             self.reject('not_found', who, 'poll', key, '')
         self.assertEqual(self.ask(self.a, sql), [(address('E', answer, 'event_id'),)])
 
-    def test_offline_conversion_rolls_back_then_preserves_open_and_closed_terms(self):
+    def test_open_and_closed_terms_keep_their_own_rules(self):
         opened = self.call(self.a, 'open-poll', dict(self.plan, rule='majority', quorum=1))
         key = dict(poll_id=opened['poll_id'])
         self.call(self.b, 'poll-vote', dict(key, share_with_group=True, choice='yes', body='理由'))
@@ -129,19 +127,8 @@ class Responses(LegacyCopy, GuildTest):
         second = self.call(self.a, 'open-poll', dict(self.plan, rule='survey', previous_poll_id=key['poll_id']), 'two')
         current = dict(poll_id=second['poll_id'])
         self.call(self.b, 'poll-vote', dict(current, share_with_group=True, choice='no', body='保密'), 'two')
-
-        def snapshot():
-            return [self.read(self.a, 'poll', **ref) for ref in (key, current)] + [
-                self.read(self.b, 'wallet'), self.read(self.a, 'me')]
-
-        before = snapshot()
-        self.old_copy()
-        with patch.object(store, 'check_database', side_effect=[None, ValueError('interrupted')]):
-            with self.assertRaisesRegex(ValueError, 'interrupted'):
-                genesis.convert_offline(self.path)
-        genesis.convert_offline(self.path)
-        self.inspect_converted_copy()
-        self.assertEqual(snapshot(), before)
+        self.assertEqual(self.read(self.a, 'poll', **key)['rule'], 'majority')
+        self.assertEqual(self.read(self.a, 'poll', **current)['rule'], 'survey')
         with store.connect(self.path) as db:
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute('UPDATE polls SET closes_at=0')

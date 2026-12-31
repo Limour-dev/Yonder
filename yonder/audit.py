@@ -346,9 +346,7 @@ class Replay:
                     and obj == data['room_id'] and event == data['message_id'] and data['object_ids'], 'mail audience')
             request = json.loads(row['header'])['parcel']
             recipient = row[1] if actor == row[0] else row[0]
-            life = None
-            if self.db.execute("SELECT 1 FROM sqlite_schema WHERE name='original_lives'").fetchone():
-                life = self.db.execute('SELECT state,parcel_proof FROM original_lives WHERE root_id=?', (event,)).fetchone()
+            life = self.db.execute('SELECT state,parcel_proof FROM original_lives WHERE root_id=?', (event,)).fetchone()
             if life:
                 require(life[1] == originals.parcel_proof(event, fingerprint, request, row['body_bytes']), 'mail request')
             require(request.get('member_id', recipient) == recipient and request.get('room_id', obj) == obj
