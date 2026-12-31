@@ -62,6 +62,12 @@ class Relations(GuildTest):
         doc = self.call(self.a, 'publish-article', dict(original_id=signed['promise_id'], share_with_guild=True), 'reuse')
         hit, = self.read(self.b, 'find', **self.query)['items']
         self.assertEqual(hit['source'], address('D', doc, 'article_id', ':1'))
+        claim, = hit['claims']
+        self.assertEqual(claim['at'], address('D', doc, 'article_id', f":@{doc['article_id']}.0000000000000000"))
+        self.assertEqual(claim['record'], f"'{int(self.key['relation_id'], 16)}:{int(doc['article_id'], 16)}:0'")
+        self.call(self.b, 'publish-article', dict(body=claim['at'], share_with_guild=True))
+        places = self.read(self.b, 'mentions', targets=[self.k], scope=dict(article_id=doc['article_id']))
+        self.assertEqual(places['items'][0]['places'][0]['claim'], claim['at'])
         self.reject('not_found', self.b, 'promise', dict(promise_id=signed['promise_id']), '')
         self.assertEqual(self.read(self.a, 'promise', promise_id=signed['promise_id'])['statement'], self.form)
 
@@ -71,6 +77,10 @@ class Relations(GuildTest):
         room = dict(room_id=letter['room_id'])
         private, = self.read(self.b, 'find', scope=room, **self.query)['items']
         self.assertEqual(private['source'], address('M', letter, 'message_id', ':1'))
+        quoted = private['claims'][0]['at']
+        self.reject('invalid_reference', self.b, 'publish-article', dict(body=quoted, share_with_guild=True), 'private')
+        self.call(self.b, 'send', dict(**room, body=quoted))
+        self.assertEqual(len(self.read(self.a, 'mentions', targets=[quoted])['items']), 1)
         self.call(self.c, 'join', self.invitation())
         self.reject('not_found', self.c, 'find', self.query | dict(scope=room), '')
         self.assertNotIn('译介', str(self.read(self.c, 'relations', focus=self.doc)))
@@ -177,20 +187,25 @@ class Relations(GuildTest):
 
     def test_granted_draft_is_readable_by_address_but_not_listed_in_the_guild(self):
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, body=self.doc, share_with_future=True))
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body=self.form, share_with_future=True))
         source = address('F', draft, 'draft_id')
         peer = self.read(self.b, 'me')['member_id']
         key = dict(draft_id=draft['draft_id'])
         self.call(self.a, 'draft-access', dict(key, read_member_id=peer))
         relation, = self.read(self.b, 'relations', focus=source)['items']
-        query = dict(relation_id=relation['relation_id'], bindings=pairs(出处=source))
+        query = dict(relation_id=relation['relation_id'], bindings=pairs(出处=source, 目标=self.doc))
         hit, = self.read(self.b, 'find', **query)['items']
         self.assertEqual(hit['source'], address('F', draft, 'draft_id', ':1'))
         self.assertFalse(self.read(self.b, 'find', scope='guild', **query)['items'])
         self.assertFalse(self.read(self.b, 'mentions', targets=[self.doc], scope='guild')['items'])
+        direct = self.query | dict(scope=key)
+        claim, = self.read(self.b, 'find', **direct)['items'][0]['claims']
+        self.assertTrue(claim['at'].startswith(source[:-1] + ':@'))
+        self.reject('invalid_reference', self.b, 'publish-article', dict(body=claim['at'], share_with_guild=True))
         self.call(self.a, 'draft-access', dict(key, revoke_member_id=peer), 'revoke')
         self.reject('not_found', self.b, 'draft', key, '')
         self.reject('not_found', self.b, 'find', query, '')
+        self.reject('not_found', self.b, 'find', direct, '')
 
     def test_draft_claims_follow_each_listing_not_just_read_access(self):
         space = dict(space_id=self.call(self.a, 'create-space', dict(title='Studio'))['space_id'])

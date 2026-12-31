@@ -392,7 +392,7 @@ class Snapshot:
         if action not in ('ask', 'find'):
             def records():
                 for i, (row, path) in enumerate(self.iterate(action, data)):
-                    yield -i, list(row.values()), path
+                    yield -i, list(row.values()), dict(sources=path)
             fields = {name: kind for name, (kind, _) in SEARCHES[action][2].items()}
             return graph.atom(encode([action, data]).decode(), fields, records)
         literals, groups = split(data)

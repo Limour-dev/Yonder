@@ -238,6 +238,74 @@ class Questions(GuildTest):
         self.assertFalse(ask(f'SELECT * FROM {table} WHERE 目标={doc}'))
         self.assertEqual(len(self.read(self.a, 'find', relation_id=hex_id(2), bindings=pairs(目标=doc))['items']), 1)
 
+    def test_one_paragraph_multiple_claims_and_a_reply_to_just_one(self):
+        def relation(title, **roles):
+            info = self.call(self.b, 'define-relation', dict(title=title, roles=[
+                dict(name=name, kind=kind) for name, kind in roles.items()]), title.encode().hex())
+            return address('K', info, 'relation_id')
+
+        def ask(sql, **options):
+            text = search('ask', sql=sql)
+            return self.read(self.b, 'answers', questions=[text], question_id=hex_id(questions.identity(text)), **options)
+
+        support = relation('支持', 居民='U', 颜色='text')
+        against = relation('反对', 判断='*', 依据='D')
+        me, peer = (address('U', self.read(who, 'me'), 'member_id') for who in (self.a, self.b))
+        blue = f"{support}（居民：{me}，颜色：'蓝'）"
+        red = f"{support}（居民：{peer}，颜色：'红'）"
+        body = '开头。' + blue + red + blue.replace('蓝', '黄') + red
+        doc = self.call(self.a, 'publish-article', dict(body=body, share_with_guild=True))
+        sql = f'SELECT * FROM {support} WHERE 居民={peer}'
+        one, = ask(sql)['items']
+        page = ask(sql, evidence=True, page_size=1)
+        first, = page['items']
+        last, = ask(sql, evidence=True, before=page['next_before'])['items']
+        self.assertEqual(one, first)
+        self.assertEqual(first['source'], last['source'])
+        claim, = first['claims']
+        other, = last['claims']
+        self.assertNotEqual(claim['record'], other['record'])
+        places = self.read(self.b, 'mentions', targets=[support])['items'][0]['places']
+        self.assertEqual([places[i]['claim'] for i in (1, 3)], [claim['at'], other['at']])
+        self.assertEqual(len({p['claim'] for p in places}), 4)
+        quote = claim['at']
+        self.assertEqual(claim['author_id'], self.read(self.a, 'me')['member_id'])
+        self.assertEqual(claim['source'], address('D', doc, 'article_id', ':1'))
+        roles = ask(f'SELECT 角色,对象 FROM bindings WHERE 出处={quote}')['items']
+        self.assertCountEqual([r['bindings'] for r in roles],
+                              [pairs(角色="'居民'", 对象=peer), pairs(角色="'颜色'", 对象="'红'")])
+        self.reject('invalid_reference', self.b, 'publish-article',
+                    dict(body=quote[:-17] + '0000000000000000}', share_with_guild=True), 'fake')
+        reply = f"{against}（判断：{quote}，依据：{places[0]['claim']}）"
+        self.call(self.b, 'publish-article', dict(body=reply, share_with_guild=True))
+        self.assertEqual(len(self.read(self.a, 'mentions', targets=[quote])['items']), 1)
+        self.assertFalse(self.read(self.a, 'mentions', targets=[other['at']])['items'])
+        row, = ask(f"SELECT a.声明者 AS 作者,b.声明者 AS 反对者,c.对象 AS 依据 FROM bindings a "
+                   f"JOIN bindings b ON a.出处=b.对象 JOIN bindings c ON b.记录=c.记录 "
+                   f"WHERE a.记录={claim['record']} AND a.角色='居民' AND b.关系={against} AND c.角色='依据'")['items']
+        self.assertEqual(row['bindings'], pairs(作者=me, 反对者=peer, 依据=places[0]['claim']))
+        self.assertEqual(len(row['claims']), 2)
+        self.assertFalse(ask(f"SELECT 出处 FROM connections WHERE 关系={support} AND 左项={peer} AND 右项='蓝'")['items'])
+        own = ask(f"SELECT 对象 FROM bindings WHERE 关系={support} AND 对象=声明者")
+        self.assertEqual([r['bindings'] for r in own['items']], [pairs(对象=me)])
+
+    def test_scalar_bindings_can_ask_who_said_the_same_thing(self):
+        info = self.call(self.a, 'define-relation', dict(title='选择', roles=[dict(name='颜色', kind='text')]))
+        table = address('K', info, 'relation_id')
+        for who in self.a, self.b:
+            self.call(who, 'publish-article', dict(body=table + "（颜色：'蓝'）", share_with_guild=True))
+        sql = f"SELECT 对象,声明者,记录,出处 FROM bindings WHERE 关系={table} AND 对象='蓝'"
+        text = search('ask', sql=sql)
+        key = self.call(self.a, 'register-question', dict(definitions=[text]))['question_id']
+        rows = self.read(self.b, 'answers', question_id=key)['items']
+        self.assertEqual(len(rows), 2)
+        for row, who in zip(rows, (self.b, self.a)):
+            claim, = row['claims']
+            self.assertEqual(row['bindings'], pairs(对象="'蓝'", 声明者=address('U', self.read(who, 'me'), 'member_id'),
+                                                    记录=claim['record'], 出处=claim['at']))
+        self.assertEqual(len(self.read(self.b, 'answers', question_id=key, role='对象')['items']), 1)
+        self.assertEqual(len(self.read(self.b, 'answers', question_id=key, role='对象', evidence=True)['items']), 2)
+
     def test_scalar_proofs_have_an_audience_and_a_lifetime(self):
         info = self.call(self.a, 'define-relation', dict(title='观测', roles=[
             dict(name='地点', kind='text'), dict(name='时间', kind='time'), dict(name='温度', kind='number')]))
@@ -261,6 +329,12 @@ class Questions(GuildTest):
         self.assertEqual(len(self.read(self.c, 'answers', **args(public))['items']), 1)
         paths = self.read(self.c, 'answers', evidence=True, **args(public))['items']
         self.assertEqual({p['source'] for p in paths}, {address('A', e, 'assertion_id') for e in events})
+        sql = (f"SELECT t.声明者,t.出处 FROM bindings t JOIN bindings n ON t.记录=n.记录 "
+               f"WHERE t.关系={table} AND t.对象=TIMESTAMP '2030-01-01T19:04:05Z' AND n.对象=-2.50")
+        rows = self.read(self.c, 'answers', **args(search('ask', sql=sql)))['items']
+        self.assertEqual([r['bindings'] for r in rows], [
+            pairs(声明者=address('U', self.read(who, 'me'), 'member_id'), 出处=address('A', event, 'assertion_id'))
+            for who, event in zip((self.b, self.a), reversed(events))])
 
     def test_filling_and_reasking_page_answers_not_duplicate_declarations(self):
         info = self.call(self.a, 'define-relation', dict(title='读数', roles=[dict(name='值', kind='number')]))

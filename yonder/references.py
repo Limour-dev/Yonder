@@ -20,6 +20,10 @@ LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
 PROSE_KINDS = b'UDIVHMKAQCZz'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
+# A claim begins at the K frame in compact UTF-8, not in expanded wire text.
+# Include the visible edition: one V, L or profile can have several originals.
+CLAIM = re.compile(rb'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}')
+CLAIM_SOURCES = frozenset('DMFLUzIHV')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
 # A manuscript or poll can be the source of a mention, never an attachment in prose.
 SOURCE_FRAME = re.compile(ADDRESS % (PROSE_KINDS + b'FL'))
@@ -36,6 +40,17 @@ class Reference(NamedTuple):
     def kind(self):
         # Both mark namespaces fill Z roles. Equality still compares the full address.
         return self.address[0].upper()
+
+    def claim(self, event, offset):
+        # A already names exactly one declaration.
+        if self.kind == 'A':
+            return self
+        return Reference(self.address, f'@{event:016x}.{offset:016x}')
+
+    @property
+    def position(self):
+        if isinstance(self.locator, str) and self.locator.startswith('@'):
+            return tuple(int(part, 16) for part in self.locator[1:].split('.'))
 
     def stable(self):
         kind, node, guild, target = self.address
@@ -80,6 +95,12 @@ def from_frame(match):
         raise Problem(*INVALID)
     if not locator:
         return Reference(address, None)
+    if address[0] in CLAIM_SOURCES and CLAIM.fullmatch(locator):
+        ref = Reference(address, locator.decode())
+        event, _ = ref.position
+        if not event or address[0] in 'DMF' and event != address[3]:
+            raise Problem(*INVALID)
+        return ref
     if kind in (b'Q', b'K'):
         role = locator.decode(errors='replace')
         if role.isidentifier():
@@ -178,6 +199,25 @@ def stored_addresses(db, event):
         yield Reference(tuple(address), locator)
 
 
+def check_position(db, ref):
+    # Called only after authorizing the enclosing address for this audience. Never
+    # validate a guessed event in isolation, or a private index becomes an oracle.
+    event, offset = ref.position
+    kind, _, _, target = ref.address
+    if kind not in 'DM':  # D and M already carry the event as their object ID.
+        sql = {
+            'U': 'SELECT 1 FROM profiles WHERE member_id=? AND bio_id=?',
+            'z': 'SELECT 1 FROM descriptions JOIN objects ON id=subject_id WHERE subject_id=? AND bio_id=?',
+            'I': 'SELECT 1 FROM issues WHERE issue_id=? AND revision_id=?',
+            'H': 'SELECT 1 FROM clauses WHERE clause_id=? AND revision_id=?',
+            'V': 'SELECT 1 FROM promises WHERE promise_id=? AND ? IN (promise_id,completion_id)',
+        }[kind]
+        if not db.execute(sql, (target, event)).fetchone():
+            raise Problem(*INVALID)
+    if not db.execute('SELECT 1 FROM text_claims WHERE event_id=? AND offset=?', (event, offset)).fetchone():
+        raise Problem(*INVALID)
+
+
 def check(call, body, room=None, *, space=None):
     from .parameters import STREAM_CHUNK_BYTES
     db = call.db
@@ -194,7 +234,7 @@ def check(call, body, room=None, *, space=None):
                 continue
             if (node, guild) == origin:
                 if visitor:
-                    if kind == 'U' and db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',
+                    if kind == 'U' and not ref.position and db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',
                                                  (room, target)).fetchone():
                         continue
                     if kind == 'D' and db.execute('SELECT 1 FROM guest_articles WHERE article_id=?', (target,)).fetchone():
@@ -245,6 +285,9 @@ def check(call, body, room=None, *, space=None):
                 raise Problem(*INVALID)
             if count != len(targets):
                 raise Problem(*INVALID)
+        for ref in batch:
+            if ref.address[1:3] == origin and ref.position:
+                check_position(db, ref)
     return temporary
 
 

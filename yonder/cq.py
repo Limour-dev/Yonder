@@ -7,8 +7,13 @@ from . import references, statements
 from .store import Problem
 
 
+LOCATED = {kind.upper() for kind in references.CLAIM_SOURCES} | {'Q', 'K', '*', 'value'}
+
+
 def compatible(a, b):
-    return a == b or '*' in (a, b) and a not in statements.SCALARS and b not in statements.SCALARS
+    # Only reflective columns range over both addresses and typed literals.
+    return (a == b or 'value' in (a, b)
+            or '*' in (a, b) and a not in statements.SCALARS and b not in statements.SCALARS)
 
 
 INVALID = ('invalid_question', 'check the SELECT, role names, aliases, types and scope')
@@ -75,7 +80,7 @@ class Query:
             index = len(self.kinds)
             columns[name] = index
             self.kinds.append(kind)
-            if located and kind in ('D', 'M', 'F', 'Q', '*'):
+            if located and kind in LOCATED:
                 self.located.add(index)
         self.atoms.append(Atom(predicate, columns, source))
         return columns
@@ -95,7 +100,7 @@ class Query:
         if not compatible(a, b):
             raise Problem(*INVALID)
         # Only find's unlocated address pattern includes parts. SQL equality is always exact.
-        parts = fill and left in self.located and b in ('D', 'M', 'F', 'Q', '*') and (
+        parts = fill and left in self.located and b in LOCATED and (
             isinstance(right, int) or not reference(right).locator)
         self.tests.append((left, right, parts))
 

@@ -935,6 +935,7 @@ class Evidence(Projection, total=False):
 
 
 class MentionPlace(Projection):
+    claim: NotRequired[str]  # Exact frame when the mention starts a declaration.
     at: str  # Reference frame for the source, including its paragraph when addressable.
     target: str
     excerpt: NotRequired[str]

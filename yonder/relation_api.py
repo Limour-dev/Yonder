@@ -10,6 +10,11 @@ class Role(q.Empty):
     kind: q.RoleKind
 
 
+class Column(q.Empty):
+    name: q.Text
+    kind: q.RoleKind | Literal['value']
+
+
 class Define(q.Title):
     roles: Annotated[list[Role], Field(min_length=1)]
 
@@ -73,8 +78,12 @@ class Statement(r.Read):
     written_at: r.Time
 
 
+class DraftScope(q.Empty):
+    draft_id: q.Identifier
+
+
 class Scoped(q.ReadOptions):
-    scope: NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery]
+    scope: NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery | DraftScope]
 
 
 class Discover(q.Page, Scoped):
@@ -110,6 +119,20 @@ class Find(q.PairPage, Scoped, RelationId, Planning):
     questions: NotRequired[list[q.Text]]  # Unregistered definitions used in this read only.
 
 
+class Claim(r.Projection):
+    """One resident declaration, not a guild-certified fact. `at` is the exact
+    source frame (visible event and compact byte offset); `source` its context.
+    `record` is the SQL literal for bindings.记录. Only at public or otherwise
+    mentionable sources may `at` itself be quoted in prose.
+    """
+    at: str
+    source: str
+    record: str
+    relation_id: r.ID
+    author_id: r.ID
+    written_at: r.Time
+
+
 class Fact(r.Projection):
     bindings: list[Binding]
     source: str
@@ -118,6 +141,7 @@ class Fact(r.Projection):
     source_kind: str
     note_number: NotRequired[int]
     witnesses: NotRequired[list[str]]
+    claims: NotRequired[list[Claim]]
 
 
 class Facts(r.PageInfo):
@@ -174,6 +198,7 @@ class Answer(r.Projection):
     bindings: list[Binding]
     source: str
     witnesses: NotRequired[list[str]]
+    claims: NotRequired[list[Claim]]
 
 
 class Answers(r.PageInfo):
@@ -183,4 +208,4 @@ class Answers(r.PageInfo):
     roles: list[str]
     items: list[Answer]
     outline: NotRequired[list[Expression]]
-    columns: NotRequired[list[Role]]
+    columns: NotRequired[list[Column]]

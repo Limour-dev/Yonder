@@ -11,10 +11,30 @@ from .store import Problem
 
 CATALOG = {
     'roles': {'关系': 'K', '序号': 'number', '角色': 'text', '类型': 'text'},
-    'bindings': {'记录': 'text', '关系': 'K', '角色': 'text', '对象': '*', '出处': '*', '声明者': 'U'},
-    'connections': {'关系': 'K', '左角色': 'text', '左项': '*', '右角色': 'text', '右项': '*', '出处': '*'},
+    'bindings': {'记录': 'text', '关系': 'K', '角色': 'text', '对象': 'value', '出处': '*', '声明者': 'U'},
+    'connections': {'关系': 'K', '左角色': 'text', '左项': 'value', '右角色': 'text', '右项': 'value', '出处': '*'},
     'citations': {'文献': 'D', '所引文献': 'D', '所引位置': 'D'},
 }
+
+
+def record(key, event, occurrence):
+    return "'" + f'{key}:{event}:{occurrence}'.replace("'", "''") + "'"
+
+
+def witness(key, event, proof):
+    source = proof['source']
+    path = dict(sources=[source.wire().decode()])
+    if key in statements.FOUNDING or key in statements.BUILTINS:
+        if 'note_number' in proof:
+            path['note_number'] = proof['note_number']
+        if 'occurrence' in proof:
+            path['occurrence'] = proof['occurrence']
+    else:
+        offset = proof['occurrence']
+        path['claim'] = dict(at=source.claim(event, offset).wire().decode(), source=path['sources'][0],
+                             record=record(key, event, offset), relation_id=key,
+                             author_id=proof['author_id'], written_at=proof['written_at'])
+    return path
 
 
 @dataclass
@@ -35,13 +55,13 @@ class Source:
         walk = self.walk
         if self.key in statements.BUILTINS:
             for event, values, proof in walk.records(self.key, wanted, relations.MAX_ID):
-                yield event, list(values.values()), [proof['source'].wire().decode(), None]
+                yield event, list(values.values()), witness(self.key, event, proof)
             return
         if self.key == 'roles':
             for key, roles in walk.db.execute('SELECT relation_id, roles FROM ' + statements.catalog()):
                 ref = walk.local('K', key)
                 for index, (role, kind) in enumerate(json.loads(roles).items(), 1):
-                    yield key, [ref, str(index), f"'{role}'", f"'{kind}'"], (ref.wire().decode(),)
+                    yield key, [ref, str(index), f"'{role}'", f"'{kind}'"], dict(sources=[ref.wire().decode()])
             return
         if self.key == 'citations':
             # Join works, but retain the exact address cited and the passage that cited it.
@@ -56,29 +76,44 @@ class Source:
                 for offset, _, target, whole in mentions.positions(walk.db, event, None):
                     if target.address[0] == 'D':
                         source = references.Reference(doc.address, locate(offset).number if offset is not None else None)
-                        yield event, [doc, whole, target], (source.wire().decode(),)
+                        yield event, [doc, whole, target], dict(sources=[source.wire().decode()])
             return
         if self.key == 'bindings':
-            for key, in walk.db.execute('SELECT relation_id FROM ' + statements.catalog()):
-                for event, values, proof in walk.records(key, {}, relations.MAX_ID):
-                    index = values['原文献'].address[3] if key == relations.REVISED else 0
-                    # Event IDs are unique within the origin. An occurrence, not a row number,
-                    # identifies one declaration even if other records disappear.
-                    record = f"'{key}:{event}:{proof.get('occurrence', index)}'"
-                    for name, ref in values.items():
-                        if isinstance(ref, references.Reference):
-                            yield event, [record, walk.local('K', key), f"'{name}'", ref, proof['source'],
-                                          walk.local('U', proof['author_id'])], (proof['source'].wire().decode(),)
+            # Opening one quotation should not materialize unrelated originals.
+            ref = wanted.get('出处')
+            position = ref.position if ref else None
+            if position:
+                if ref.address[1:3] != walk.origin or not walk.sources.visible(position[0]):
+                    return
+                keys = walk.db.execute('SELECT relation_id FROM text_claims WHERE event_id=? AND offset=?', position)
+            elif relation := wanted.get('关系'):
+                keys = walk.db.execute('SELECT relation_id FROM ' + statements.catalog() + ' WHERE relation_id=?',
+                                       (relation.address[3],))
+            else:
+                keys = walk.db.execute('SELECT relation_id FROM ' + statements.catalog())
+            for key, in keys:
+                for event, values, proof in walk.records(key, {}, relations.MAX_ID, position=position):
+                    path = witness(key, event, proof)
+                    at = proof['source']
+                    if claim := path.get('claim'):
+                        identity = claim['record']
+                        at = at.claim(event, proof['occurrence'])
+                    else:
+                        index = values['原文献'].address[3] if key == relations.REVISED else 0
+                        identity = record(key, event, proof.get('occurrence', index))
+                    for name, value in values.items():
+                        yield event, [identity, walk.local('K', key), f"'{name}'", value, at,
+                                      walk.local('U', proof['author_id'])], path
             return
         for event, values, proof in walk.links(wanted, relations.MAX_ID):
-            yield event, list(values.values()), [proof['source'].wire().decode(), proof.get('note_number'), proof['occurrence']]
+            yield event, list(values.values()), witness(self.key, event, proof)
 
     def proof(self, event, position):
         if self.key in (relations.PUBLISHED, relations.REVISED):
-            return (self.walk.local('D', event).wire().decode(),)
+            return dict(sources=[self.walk.local('D', event).wire().decode()])
         row = self.walk.sources.visible(event)
         proof = self.walk.proof(event, row, position, None)
-        return (proof['source'].wire().decode(),)
+        return witness(self.key, event, proof)
 
 
 def source(call, key, wanted=None):
@@ -159,12 +194,13 @@ class Plan:
         if isinstance(atom.source, Source):
             # Narrow the passage scan only when there are no other aliases of this leaf.
             wanted = {}
-            if atom.source.key == relations.MENTIONED and len(self.query.atoms) == 1:
+            if atom.source.key in (relations.MENTIONED, 'bindings') and len(self.query.atoms) == 1:
                 roles = {v: k for k, v in atom.columns.items()}
                 for a, b, _ in self.query.tests:
                     if isinstance(a, int) != isinstance(b, int):
                         col, value = (a, b) if isinstance(a, int) else (b, a)
-                        wanted[roles[col]] = mentions.parse(value, source=True)
+                        if value.startswith('\0'):
+                            wanted[roles[col]] = mentions.parse(value, source=True)
             rows = atom.source.records(wanted)
         else:
             rows = atom.source()
@@ -198,7 +234,7 @@ class Plan:
             test = f'{x}={y}'
             if parts:
                 # A wire address without its leading NUL has 54 characters, including braces.
-                test = f"({test} OR (length({y})=54 AND substr({x},1,53)||'}}'={y}))"
+                test = f"({test} OR (length({y})=54 AND substr({y},1,1)='{{' AND substr({x},1,53)||'}}'={y}))"
             tests.append(test)
         outputs = ','.join(columns[col] for col in head.values())
         # Pick one complete witness per tuple, never independent minima from
@@ -219,21 +255,23 @@ class Plan:
             sql += ' ORDER BY e DESC,pos,' + ','.join(str(i + 1) for i in range(len(head)))
         sql += f' LIMIT {self.param(limit + 1)} OFFSET {self.param(skip)}'
         for row in self.db.execute(sql, self.args):
-            path = {}
+            path, claims = {}, {}
             for atom, event, pos in zip(self.query.atoms, row[len(head)::2], row[len(head)+1::2]):
-                refs = json.loads(pos) if isinstance(pos, str) else atom.source.proof(event, pos)
-                if isinstance(atom.source, Source) and (atom.source.key == relations.MENTIONED or atom.source.key in statements.BUILTINS):
-                    refs = refs[:1]
-                path.update(dict.fromkeys(refs))
+                proof = json.loads(pos) if isinstance(pos, str) else atom.source.proof(event, pos)
+                path.update(dict.fromkeys(proof['sources']))
+                if claim := proof.get('claim'):
+                    claims[claim['at']] = claim
             bindings = [dict(name=name, value=frame(v)) for name, v in zip(head, row)]
             first, *rest = path
             answer = dict(bindings=bindings, source=first) | (dict(witnesses=rest) if rest else {})
+            if claims:
+                answer['claims'] = list(claims.values())
             if facts:
                 walk = self.query.atoms[0].source.walk
                 event, pos = row[len(head):len(head)+2]
                 info = walk.sources.visible(event)
                 answer.update(author_id=info['author_id'], written_at=info['written_at'], source_kind=info['kind'])
-                if isinstance(pos, str) and (note := json.loads(pos)[1]) is not None:
+                if isinstance(pos, str) and (note := json.loads(pos).get('note_number')) is not None:
                     answer['note_number'] = note
                 answer['event'] = event
             yield answer

@@ -99,7 +99,7 @@ class Walk:
                      {'新文献': doc, '原文献': self.local('D', parent)})
             yield book, pairs, dict(source=doc, author_id=author, written_at=at, source_kind='article')
 
-    def records(self, relation, wanted, ceiling):
+    def records(self, relation, wanted, ceiling, *, position=None):
         if relation in (PUBLISHED, REVISED):
             yield from self.books(relation, wanted, ceiling)
             return
@@ -133,6 +133,9 @@ class Walk:
         if self.sources.single:
             sql += ' AND event_id=?'
             args.append(self.sources.single)
+        if position is not None:
+            sql += ' AND event_id=? AND offset=?'
+            args.extend(position)
         for event, offset, bindings in self.db.execute(sql + ' ORDER BY event_id DESC,offset', args):
             row = self.sources.visible(event)
             if not row:
