@@ -78,7 +78,7 @@ class Claimed(r.Receipt):
 class Statement(r.Read):
     assertion_id: r.ID
     author_id: r.ID
-    statement: str
+    statement: str | r.Faded
     written_at: r.Time
 
 

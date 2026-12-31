@@ -14,7 +14,7 @@ DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
 INITIAL_FUND_G = 100
-SCHEMA_VERSION = 137
+SCHEMA_VERSION = 138
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
@@ -80,6 +80,8 @@ def guard_publications(db):
     immutable = ','.join(str(ACTION[name]) for name in actions)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
         guard = f'id IN ({ids}) AND (action IN ({immutable}) OR id IN (SELECT event_id FROM description_changes))'
+        if op == 'DELETE':
+            guard += " AND NOT EXISTS (SELECT 1 FROM original_lives WHERE root_id=events.id AND state='clearing')"
         db.execute(f'''CREATE TEMP TRIGGER immutable_publication_{op} BEFORE {op} ON main.originals
                        WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
@@ -121,12 +123,13 @@ class Connection(sqlite3.Connection):
 
 
 @contextmanager
-def connect(directory: Path, *, readonly=False):
+def connect(directory: Path, *, readonly=False, protection=None):
     path = directory / DB_NAME
     mode = 'ro' if readonly else 'rw'
     uri = path.resolve().as_uri() + '?mode=' + mode
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None, factory=Connection)) as db:
         db.row_factory = sqlite3.Row
+        db.protection = protection
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
         actual = db.execute('PRAGMA user_version').fetchone()[0]

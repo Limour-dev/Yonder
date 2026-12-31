@@ -12,7 +12,8 @@ PUBLICATION = 'SELECT c.*,e.result FROM clauses c JOIN events e ON e.id=c.revisi
 
 
 def describe(db, row):
-    row['template'] = references.render(db, row['revision_id'], 0, row['template'])
+    event = row['revision_id']
+    row['template'] = {'faded': True} if originals.faded(db, event) else references.render(db, event, 0, row['template'])
     receipt = json.loads(row.pop('result'))
     if 'backing' in receipt:
         row['backing'] = receipt['backing']
@@ -30,6 +31,8 @@ def edition(db, data):
 
 def fill(form, fields, backing=None):
     template = form['template']
+    if not isinstance(template, str):
+        raise Problem(*originals.UNAVAILABLE)
     values = {f['name']: f['value'] for f in fields}
     names = dict.fromkeys(BLANK.findall(template))
     if len(values) != len(fields) or values.keys() - names.keys():

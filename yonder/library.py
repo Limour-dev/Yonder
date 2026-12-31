@@ -169,6 +169,8 @@ def search(call, method=None):
 
     def match(row):
         event = row['article_id']
+        if originals.faded(db, event):
+            return
         item = dict(row, guest_readable=bool(row['guest_readable']))
         if method:
             if not (found := method(event)):

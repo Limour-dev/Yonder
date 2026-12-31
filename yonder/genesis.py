@@ -84,7 +84,10 @@ def convert_offline(directory: Path):
         store.check_database(db)
         audit.verify(db)
         db.execute('DROP INDEX IF EXISTS duty_changes')
-        db.execute('PRAGMA user_version=137')
+        # The space conversion alone never opts a historical guild into new retention.
+        version = store.SCHEMA_VERSION if db.execute(
+            "SELECT 1 FROM sqlite_schema WHERE type='table' AND name='original_lives'").fetchone() else 137
+        db.execute(f'PRAGMA user_version={version}')
         db.commit()
 
 

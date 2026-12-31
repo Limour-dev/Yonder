@@ -94,7 +94,7 @@ class Clause(r.Projection):
     revision_id: r.ID
     author: r.ID
     title: str
-    template: str
+    template: str | r.Faded
     derived_from: r.ID | None
     backing: NotRequired[BackingView]
 

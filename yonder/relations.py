@@ -251,6 +251,7 @@ def query(call):
         return discover(call)
     if call.action == 'assertion':
         item = assertion(call.db, data['assertion_id'])
-        item['statement'] = references.render(call.db, item['assertion_id'], 0, item['statement'])
+        event = item['assertion_id']
+        item['statement'] = {'faded': True} if originals.faded(call.db, event) else references.render(call.db, event, 0, item['statement'])
         return item
     return describe(Walk(call, []).definition(data['relation_id']))

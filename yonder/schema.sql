@@ -549,6 +549,7 @@ CREATE TABLE issues (
     closed_at INTEGER
 ) STRICT;
 CREATE INDEX issues_board ON issues(space_id,closed_at IS NULL,issue_id);
+
 CREATE TABLE clauses (
     clause_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -557,6 +558,7 @@ CREATE TABLE clauses (
     template TEXT NOT NULL,
     derived_from INTEGER REFERENCES events(id)
 ) STRICT;
+CREATE UNIQUE INDEX current_clause_revision ON clauses(revision_id);
 CREATE TABLE promises (
     promise_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     issuer INTEGER NOT NULL REFERENCES identities(id),
