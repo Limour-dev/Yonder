@@ -253,8 +253,8 @@ class Mentions(GuildTest):
         self.assertEqual([i['kind'] for i in self.read(self.a, 'mentions', **q)['items']], ['draft', 'message', 'issue'])
         self.reject('not_found', self.b, 'mentions', q, '')
         peer = self.read(self.b, 'me')['member_id']
-        offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer))
-        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        self.call(self.a, 'grant-entry', dict(scope, member_id=peer))
+        self.call(self.b, 'enter-space', scope)
         self.assertEqual([i['kind'] for i in self.read(self.b, 'mentions', **q)['items']], ['issue'])
         letter = self.call(self.a, 'send', dict(scope, version=2, body=target), 'later')
         hit, = self.read(self.b, 'mentions', targets=[target])['items']

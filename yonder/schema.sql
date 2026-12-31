@@ -120,7 +120,7 @@ CREATE TABLE objects (
     holder INTEGER REFERENCES identities(id),
     deposit INTEGER UNIQUE REFERENCES invites(id),
     message_id INTEGER REFERENCES messages(message_id),
-    space_id INTEGER REFERENCES interiors(space_id),
+    space_id INTEGER REFERENCES spaces(space_id),
     attached_to INTEGER UNIQUE REFERENCES objects(id) CHECK (attached_to<>id),
     CHECK ((holder IS NOT NULL)+(deposit IS NOT NULL)+(message_id IS NOT NULL)+
            (space_id IS NOT NULL)+(attached_to IS NOT NULL)=1)
@@ -151,34 +151,24 @@ END;
 -- One terminal act per offer; a key that simply leaves custody has no such act.
 CREATE UNIQUE INDEX key_outcome ON events(json_extract(result,'$.release_id')) WHERE action IN (134,139);
 
--- The first space has no enclosing object. A grant belongs to a bearer, never its maker.
-CREATE TABLE interiors (
-    space_id INTEGER PRIMARY KEY REFERENCES spaces(space_id),
-    object_id INTEGER UNIQUE REFERENCES objects(id),
-    authority_id INTEGER NOT NULL, -- held object, resident, or this space itself
-    CHECK ((space_id=5)=(object_id IS NULL)),
-    CHECK (space_id<>5 OR authority_id=space_id)
-) STRICT;
-CREATE INDEX grant_bearers ON interiors(authority_id,space_id);
-
 -- Displays name originals. Removing one never changes an original or its custody.
 CREATE TABLE displays (
     seq INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    space_id INTEGER NOT NULL REFERENCES interiors(space_id),
+    space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     reference TEXT NOT NULL,
     UNIQUE(space_id,reference)
 ) STRICT;
 CREATE INDEX display_order ON displays(space_id,seq);
 CREATE TABLE passages (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    space_id INTEGER NOT NULL REFERENCES interiors(space_id),
+    space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     bearer INTEGER NOT NULL, -- member or movable object in the common ID namespace
     acquire INTEGER NOT NULL CHECK (acquire IN (0,1)),
     UNIQUE(bearer,space_id)
 ) STRICT;
 CREATE TABLE arrivals (
     invitation INTEGER PRIMARY KEY REFERENCES invites(id),
-    space_id INTEGER NOT NULL REFERENCES interiors(space_id)
+    space_id INTEGER NOT NULL REFERENCES spaces(space_id)
 ) STRICT;
 
 
@@ -282,10 +272,12 @@ CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     room_id INTEGER REFERENCES rooms(id), -- historical source, not an access grant
     title TEXT NOT NULL,
-    maintainer_id INTEGER,
     version INTEGER NOT NULL CHECK (version>0),
-    FOREIGN KEY (space_id,maintainer_id) REFERENCES space_members(space_id,member_id) DEFERRABLE INITIALLY DEFERRED
+    object_id INTEGER UNIQUE REFERENCES objects(id), -- optional movable exterior
+    authority_id INTEGER, -- resident, object, space itself, or none in a closed historical space
+    CHECK (space_id<>5 OR (object_id IS NULL AND authority_id IS space_id))
 ) STRICT;
+CREATE INDEX grant_bearers ON spaces(authority_id,space_id);
 CREATE TABLE space_members (
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     member_id INTEGER NOT NULL REFERENCES identities(id),
@@ -295,26 +287,6 @@ CREATE TABLE space_members (
     PRIMARY KEY (space_id,member_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX spaces_by_member ON space_members(member_id,joined_at,membership_id);
-CREATE TABLE space_offers (
-    offer_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 2), -- invite, maintain, backup
-    offered_at INTEGER NOT NULL,
-    invitee_id INTEGER REFERENCES identities(id),
-    accepted_at INTEGER,
-    expires_at INTEGER,
-    -- A single derived invitation dies with its grant. Neither can outlive the original deadline.
-    backup_id INTEGER UNIQUE REFERENCES space_offers(offer_id) ON DELETE CASCADE,
-    CHECK ((kind=2) = (invitee_id IS NOT NULL)),
-    CHECK (accepted_at IS NULL OR kind=2),
-    CHECK (backup_id IS NULL OR kind=0),
-    CHECK ((kind=2 OR backup_id IS NOT NULL) = (expires_at IS NOT NULL)),
-    UNIQUE (space_id,member_id,kind)
-) STRICT;
-CREATE UNIQUE INDEX one_successor ON space_offers(space_id) WHERE kind=1;
-CREATE UNIQUE INDEX one_backup ON space_offers(space_id) WHERE kind=2;
-CREATE INDEX offers_by_member ON space_offers(member_id,offered_at,offer_id);
 
 -- Roster versions, not wall time, bound each uninterrupted membership. Never expose seq.
 CREATE TABLE space_messages (

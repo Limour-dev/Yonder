@@ -8,7 +8,7 @@ from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, PlainSe
                       model_validator, with_config)
 
 from . import codes, common, rpc, relay_stream
-from . import spaces, moderation
+from . import moderation
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS, QUERY_PAGE_SIZE
 from .store import MAX_G
@@ -487,22 +487,6 @@ class GrantContinuation(DraftAccess):
 
 class RevokeAccess(DraftAccess):
     revoke_member_id: Identifier
-
-
-class SpaceOffer(Empty):
-    space_id: Identifier
-    version: Version
-    member_id: Identifier
-
-
-class DirectOffer(SpaceOffer):
-    kind: Literal['invite', 'maintain']
-
-
-class BackupOffer(SpaceOffer):
-    kind: Literal['backup']
-    invitee_id: Identifier
-    duration_seconds: Annotated[Positive, Field(le=spaces.BACKUP_SECONDS)]
 
 
 class PollPlan(Body):
@@ -1112,16 +1096,6 @@ class SpaceMessages(SpacePage):
 
 class SpaceMessage(SpaceQuery, MessageId):
     paragraph: NotRequired[Version]
-
-
-class Decision(Empty):
-    offer_id: Identifier
-    response: Literal['accept', 'decline', 'withdraw', 'return']
-
-
-class UseBackup(Empty):
-    offer_id: Identifier
-    version: Version
 
 
 class LeaveSpace(SpaceAnchor):

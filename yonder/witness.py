@@ -5,7 +5,7 @@ from typing import Annotated, Literal, NotRequired
 
 from pydantic import Field
 
-from . import access, clauses, economy, fund, members, moderation, notices, profiles, promises, social, spaces
+from . import access, clauses, economy, fund, members, moderation, notices, profiles, promises, social
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTION, ACTIONS, TRANSFER_CODE
 from .references import Reference
@@ -18,7 +18,7 @@ class Event(q.Page):
 
 
 class Entry(q.ReadOptions):
-    """A fund, issued invitation, incoming offer, report or restriction."""
+    """A fund, issued invitation, report or restriction."""
     entry_id: q.Identifier
 
 
@@ -57,11 +57,6 @@ class Issued(r.PageInfo):
     view: Literal['invites']
 
 
-class Incoming(r.PageInfo):
-    items: list[r.SpaceOffer]
-    view: Literal['space-offers']
-
-
 class Evidence(r.Reports):
     view: Literal['reports', 'restrictions']
 
@@ -82,7 +77,7 @@ PASSAGES = {
     'transfer-grant': ('member_id', 'object_id', 'shared'),
     'enter-space': ('object_id', 'acquired', 'acquire_only', 'version'),
     'leave-space': (),
-    'create-space': ('version',),
+    'create-space': ('version', 'authority_id'),
     'decide-space': ('kind', 'response'),
 }
 MOVES = {
@@ -123,6 +118,7 @@ class Passage(Effect):
     view: Literal['passage']
     action: Literal[*PASSAGES]
     space_id: r.ID
+    authority_id: NotRequired[r.ID]
     member_id: NotRequired[r.ID]
     object_id: NotRequired[r.ID]
     shared: NotRequired[bool]
@@ -176,7 +172,7 @@ class FundTransfers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Incoming | Evidence
+    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Evidence
     | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers,
     Field(discriminator='view'),
 ]
@@ -305,8 +301,6 @@ def event(call, ref, action, parent, actor):
 def entry(call, ref, action, parent):
     if action == 'create-fund':
         return read(call, fund.query, 'fund', seal_id=parent)
-    if action in ('offer-space', 'use-backup'):
-        return read(call, spaces.query, 'space-offers', offer_id=ref)
     if action == 'report':
         return read(call, moderation.query, 'reports', report_id=ref)
     if action == 'restrict':

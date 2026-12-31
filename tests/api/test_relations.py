@@ -133,8 +133,8 @@ class Relations(GuildTest):
     def test_departure_ends_access_but_not_the_vote_or_its_disclosure_at_close(self):
         scope = dict(space_id=self.call(self.a, 'create-space', dict(title='Studio'))['space_id'])
         peer = self.read(self.b, 'me')['member_id']
-        offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer))
-        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        self.call(self.a, 'grant-entry', dict(scope, member_id=peer))
+        self.call(self.b, 'enter-space', scope)
         poll = self.call(self.a, 'open-space-poll', dict(scope, version=2, title='vote', body='why?',
                                                          rule='survey', duration_seconds=30))
         key = dict(poll_id=poll['poll_id'])
@@ -210,8 +210,8 @@ class Relations(GuildTest):
     def test_draft_claims_follow_each_listing_not_just_read_access(self):
         space = dict(space_id=self.call(self.a, 'create-space', dict(title='Studio'))['space_id'])
         peer = self.read(self.b, 'me')['member_id']
-        offer = self.call(self.a, 'offer-space', dict(space, version=1, kind='invite', member_id=peer))
-        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        self.call(self.a, 'grant-entry', dict(space, member_id=peer))
+        self.call(self.b, 'enter-space', space)
         draft = self.call(self.a, 'write-draft', dict(space, body=self.form, space_access='none', share_with_future=True))
         key = dict(draft_id=draft['draft_id'])
 

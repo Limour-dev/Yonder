@@ -60,7 +60,7 @@ def check_write(call):
             (call.action == 'draft-access' and ('space_only' in call.data or 'revoke_member_id' in call.data
                                                 or call.data.get('space_access') == 'none'))):
         return  # Even a restricted author can stop sharing.
-    moderation.enforce(call.db, call.actor, call.action, call.now, call.data.get('response'))
+    moderation.enforce(call.db, call.actor, call.action, call.now)
     if call.action == 'send' and 'object_ids' in call.data:
         moderation.enforce(call.db, call.actor, 'give-object', call.now)
 

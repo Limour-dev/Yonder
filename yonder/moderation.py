@@ -17,7 +17,7 @@ SCOPES = {
                'register-question',
                'make-promise', 'attach-promise', 'back-promise',
                'resolve-chat', 'propose-record', 'approve-record',
-               'grant-entry', 'transfer-grant', 'place-reference', 'create-space', 'offer-space', 'decide-space', 'use-backup', 'write-draft', 'draft-access',
+               'grant-entry', 'transfer-grant', 'place-reference', 'create-space', 'write-draft', 'draft-access',
                'publish-article', 'article-access'},
     'trade': {'create-object', 'create-fund', 'give-object', 'offer-key', 'place-object', 'open-interior', 'fix-object', 'invite', 'back-promise'},
 }
@@ -46,9 +46,7 @@ def restricted(db, actor, action, now):
     return False
 
 
-def enforce(db, actor, action, now, response=None):
-    if action == 'decide-space' and response in ('withdraw', 'decline', 'return'):
-        return  # No text; allow either member to disengage.
+def enforce(db, actor, action, now):
     if restricted(db, actor, action, now):
         raise Problem('restricted', 'check restrictions for reasons, expiry and appeal', 403)
 

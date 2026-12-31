@@ -71,8 +71,8 @@ class Questions(GuildTest):
         key = dict(question_id=hex_id(questions.identity(text)))
         data = dict(scope, body=address('Q', peer | key, 'question_id'), enclosures=[text])
         self.call(self.a, 'send', dict(data, version=1))
-        offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=peer['member_id']))
-        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        self.call(self.a, 'grant-entry', dict(scope, member_id=peer['member_id']))
+        self.call(self.b, 'enter-space', scope)
         with self.assertRaisesRegex(store.Problem, 'not_found'):
             self.read(self.b, 'question', **key)
         self.call(self.a, 'send', dict(data, version=2), 'later')
@@ -81,8 +81,7 @@ class Questions(GuildTest):
         with self.assertRaisesRegex(store.Problem, 'not_found'):
             self.read(self.b, 'answers', **key)
 
-        offer = self.call(self.a, 'offer-space', dict(scope, version=3, kind='invite', member_id=peer['member_id']), 'again')
-        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), 'again')
+        self.call(self.b, 'enter-space', scope, 'again')
         self.reject('not_found', self.b, 'question', key, '')
         self.assertFalse(self.read(self.b, 'mentions', scope=scope, targets=[data['body']])['items'])
 

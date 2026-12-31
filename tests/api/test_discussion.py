@@ -17,16 +17,15 @@ class Discussion(GuildTest):
         self.assertEqual(view['title'], '')
         self.assertEqual(view['member_ids'], [self.read(self.a, 'me')['member_id']])
         self.send(self.a, 1, 'private')
-        self.invite(self.b, 1)
+        self.invite(self.b)
         self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'], [])
         self.assertEqual(self.read(self.b, 'spaces')['items'][0]['title'], '')
         self.reject('not_found', self.b, 'space', dict(space_id=second))
 
-    def invite(self, actor, version):
+    def invite(self, actor):
         peer = self.read(actor, 'me')['member_id']
-        offer = self.call(self.a, 'offer-space', dict(self.scope, version=version, kind='invite', member_id=peer),
-                          str(version))
-        self.call(actor, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'), str(version))
+        self.call(self.a, 'grant-entry', dict(self.scope, member_id=peer), peer)
+        self.call(actor, 'enter-space', self.scope)
 
     def send(self, actor, version, body):
         return self.call(actor, 'send', dict(self.scope, version=version, body=body), body)
@@ -40,12 +39,12 @@ class Discussion(GuildTest):
 
     def test_another_join_changes_the_roster_but_not_my_history(self):
         self.send(self.a, 1, 'before')
-        self.invite(self.b, 1)
+        self.invite(self.b)
         start = self.position()
         self.assertEqual(start, dict(joined_version=2, after='start'))
         first = self.send(self.a, 2, 'first')['message_id']
         self.call(self.c, 'join', self.invitation())
-        self.invite(self.c, 2)
+        self.invite(self.c)
         second = self.send(self.c, 3, 'second')['message_id']
         mine = self.send(self.b, 3, 'mine')['message_id']
         event, = self.wait(start)
@@ -64,7 +63,7 @@ class Discussion(GuildTest):
         self.assertFalse(any('seq' in m for m in window['items']))
 
     def test_a_definition_in_the_discussion_belongs_to_that_stay(self):
-        self.invite(self.b, 1)
+        self.invite(self.b)
         fields = [dict(name='座位', kind='number')]
         note = self.call(self.a, 'send', dict(self.scope, version=2, body='为后来者留空', roles=fields))
         key = dict(relation_id=note['message_id'], scope=self.scope)
@@ -72,12 +71,12 @@ class Discussion(GuildTest):
         self.call(self.b, 'send', dict(self.scope, version=2, body=address('M', note, 'message_id') + '（座位：4）'))
         self.assertEqual(len(self.read(self.b, 'find', **key)['items']), 1)
         self.call(self.b, 'leave-space', dict(self.scope, version=2))
-        self.invite(self.b, 3)
+        self.call(self.b, 'enter-space', self.scope, 'again')
         self.reject('not_found', self.b, 'find', key, '')
         self.assertEqual(len(self.read(self.a, 'find', **key)['items']), 1)
 
     def test_rejoining_retires_even_an_empty_subscription_and_my_own_old_letters(self):
-        self.invite(self.b, 1)
+        self.invite(self.b)
         empty = self.position()
         self.send(self.a, 2, 'earlier')
         old = self.send(self.b, 2, 'then')
@@ -85,7 +84,7 @@ class Discussion(GuildTest):
         cursor = self.read(self.b, 'space-messages', **self.scope, page_size=1)['next_before']
         self.call(self.b, 'leave-space', dict(self.scope, version=2))
         self.send(self.a, 3, 'away')
-        self.invite(self.b, 3)
+        self.call(self.b, 'enter-space', self.scope, 'again')
         fresh = self.position()
         self.assertEqual(fresh, dict(joined_version=4, after='start'))
         for stale in (empty, previous):
@@ -105,11 +104,11 @@ class Discussion(GuildTest):
         self.assertEqual([hit['source'] for hit in hits], [address('M', now, 'message_id')])
 
     def test_rejoining_does_not_restore_a_poll_through_its_successor(self):
-        self.invite(self.b, 1)
+        self.invite(self.b)
         proposal = dict(self.scope, title='Plant trees?', body='Where?', rule='survey', duration_seconds=30)
         old = self.call(self.a, 'open-space-poll', dict(proposal, version=2))['poll_id']
         self.call(self.b, 'leave-space', dict(self.scope, version=2))
-        self.invite(self.b, 3)
+        self.call(self.b, 'enter-space', self.scope, 'again')
         new = self.call(self.a, 'open-space-poll', dict(proposal, version=4, previous_poll_id=old), 'again')
         self.assertEqual(self.read(self.a, 'poll', poll_id=new['poll_id'])['previous_poll_id'], old)
         item, = self.read(self.b, 'space-polls', **self.scope)['items']

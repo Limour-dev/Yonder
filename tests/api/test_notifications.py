@@ -339,9 +339,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_leaving_a_space_stops_encounters_even_around_a_public_mark(self):
         space = self.call(self.a, 'create-space', {})['space_id']
-        peer = self.read(self.b, 'me')['member_id']
-        offer = self.call(self.a, 'offer-space', dict(space_id=space, version=1, kind='invite', member_id=peer))
-        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        self.join_space(space)
         place = dict(space_id=space, around='\0{Z:0000000000000001:0000000000000002:0000000000000003}')
         route = 'a' * 64
         listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
@@ -352,11 +350,10 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.signal(self.a, 'say', place=place, text='after departure')
         self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
 
-    def join_space(self, space, version):
+    def join_space(self, space):
         peer = self.read(self.b, 'me')['member_id']
-        offer = dict(space_id=space, version=version, member_id=peer, kind='invite')
-        invite = self.call(self.a, 'offer-space', offer, str(version))
-        self.call(self.b, 'decide-space', dict(offer_id=invite['offer_id'], response='accept'), str(version))
+        self.call(self.a, 'grant-entry', dict(space_id=space, member_id=peer))
+        self.call(self.b, 'enter-space', dict(space_id=space))
 
     async def test_returning_to_a_space_does_not_revive_a_visit_or_its_listener(self):
         space = self.call(self.a, 'create-space', {})['space_id']
@@ -364,13 +361,13 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         place = dict(space_id=space)
         route = 'b' * 64
 
-        self.join_space(space, 1)
+        self.join_space(space)
         listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
         await asyncio.sleep(0)
         await self.signal(self.b, 'say', route=route, place=place, text='hello')
         self.assertTrue((await self.signal(self.a, 'presence', place=place))['present'])
         self.call(self.b, 'leave-space', dict(space_id=space, version=2))
-        self.join_space(space, 3)  # Same clock, address, resident and turn; a different stay.
+        self.call(self.b, 'enter-space', dict(space_id=space), 'again')  # Same clock, address, resident and turn; a different stay.
         await self.signal(self.a, 'say', place=place, text='before the new visit')
         self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
         self.assertFalse((await self.signal(self.a, 'presence', place=place))['present'])
@@ -379,13 +376,12 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
         await asyncio.sleep(0)
         await self.signal(self.b, 'presence', route=route, place=place)
-        handover = self.call(self.a, 'offer-space', dict(space_id=space, version=4, member_id=peer, kind='maintain'))
-        self.call(self.b, 'decide-space', dict(offer_id=handover['offer_id'], response='accept'))
+        self.call(self.a, 'transfer-grant', dict(space_id=space, member_id=peer))
         await self.signal(self.a, 'say', place=place, text='after handover')
         speech = (await asyncio.wait_for(listener, 2))['speech']
         self.assertEqual(speech['place'], dict(space_id=int(space, 16)))
         self.assertEqual(speech['text'], 'after handover')
-        self.call(self.a, 'leave-space', dict(space_id=space, version=5))
+        self.call(self.a, 'leave-space', dict(space_id=space, version=4))
         self.assertTrue((await self.signal(self.b, 'presence', place=place))['present'])
 
     async def test_pending_speech_cannot_be_delivered_on_a_speakers_next_stay(self):
@@ -395,11 +391,11 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         listener = asyncio.create_task(self.signal(self.a, 'hear', route=route))
         await asyncio.sleep(0)
         await self.signal(self.a, 'presence', route=route, place=place)
-        self.join_space(space, 1)
+        self.join_space(space)
         # Queue a phrase, but don't yield to the listener until the speaker has returned.
         await self.signal(self.b, 'say', place=place, text='before leaving')
         self.call(self.b, 'leave-space', dict(space_id=space, version=2))
-        self.join_space(space, 3)
+        self.call(self.b, 'enter-space', dict(space_id=space), 'again')
         self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
 
     async def test_space_speech_can_point_back_to_the_original_here_only(self):

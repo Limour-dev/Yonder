@@ -6,15 +6,15 @@ from .transaction import Source
 
 
 def inside(db, actor, space):
-    row = db.execute('''SELECT coalesce(object_id,space_id) FROM interiors JOIN space_members USING(space_id)
+    row = db.execute('''SELECT object_id FROM spaces JOIN space_members USING(space_id)
                         WHERE member_id=? AND space_id=?''', (actor, space)).fetchone()
     if not row:
         raise Problem(*FORBIDDEN)
-    return row[0]
+    return HALL if space == HALL else row[0]
 
 
 # Only direct custody counts. A loose credential on a floor is not a public mandate.
-AUTHORITIES = '''SELECT i.space_id,i.authority_id FROM interiors i WHERE
+AUTHORITIES = '''SELECT i.space_id,i.title,i.authority_id FROM spaces i WHERE
     i.authority_id=?1 OR i.authority_id IN (SELECT id FROM objects WHERE holder=?1) OR
     (i.authority_id=i.space_id AND i.space_id IN (SELECT space_id FROM space_members WHERE member_id=?1))'''
 
@@ -29,13 +29,16 @@ def authorize(db, actor, space):
 
 
 def describe(call, space):
-    # Caller has already verified a current stay. Discussion groups have no exterior.
-    row = call.db.execute('SELECT coalesce(object_id,space_id) FROM interiors WHERE space_id=?', (space,)).fetchone()
-    if not row:
-        return {}
-    obj, = row
-    return dict(object_id=obj, mark=object_mark(call.guild['node_id'], call.guild['guild_id'], obj),
-                can_grant=can_grant(call.db, call.actor, space))
+    result = dict(can_grant=can_grant(call.db, call.actor, space))
+    if obj := inside(call.db, call.actor, space):
+        result.update(object_id=obj, mark=object_mark(call.guild['node_id'], call.guild['guild_id'], obj))
+    return result
+
+
+def create(call, space, authority, exterior=None):
+    call.db.execute('''INSERT INTO spaces(space_id,title,version,object_id,authority_id) VALUES (?,?,1,?,?)''',
+                    (space, call.data.get('title', ''), exterior, authority))
+    grant(call.db, space, call.actor)
 
 
 def grant(db, space, bearer, acquire=False):
@@ -127,6 +130,11 @@ def display(call, event, space):
 
 def mutate(call, event):
     db, actor, data = call.db, call.actor, call.data
+    if call.action == 'create-space':
+        # A place without a movable exterior needs no new object or payment.
+        create(call, event, actor)
+        db.execute('INSERT INTO space_members VALUES (?,?,?,?,1)', (event, actor, event, call.now))
+        return event, dict(space_id=event, version=1, authority_id=actor)
     ref = data['space_id']
     if call.action in ('place-reference', 'take-reference'):
         return display(call, event, ref)
@@ -135,7 +143,7 @@ def mutate(call, event):
         bearer = target(db, actor, data)
         if call.action == 'transfer-grant':
             # Shared use does not include taking the grant away from other users.
-            moved = db.execute('''UPDATE interiors SET authority_id=? WHERE space_id=?
+            moved = db.execute('''UPDATE spaces SET authority_id=? WHERE space_id=?
                                   AND authority_id<>space_id AND authority_id<>?''', (bearer, ref, bearer))
             if not moved.rowcount:
                 raise Problem(*FORBIDDEN)
@@ -170,9 +178,9 @@ def query(call):
         require_held(call.db, call.actor, obj)
     args = call.actor, before, obj
     if call.action == 'authorities':
-        result = call.page(call.db, f'''SELECT a.space_id seq,a.space_id,s.title,
+        result = call.page(call.db, f'''SELECT a.space_id seq,a.space_id,a.title,
             CASE WHEN authority_id NOT IN (?1,a.space_id) THEN authority_id END object_id,
-            authority_id=a.space_id shared FROM ({AUTHORITIES}) a JOIN spaces s USING(space_id)
+            authority_id=a.space_id shared FROM ({AUTHORITIES}) a
             WHERE (?2=0 OR a.space_id<?2) AND (?3 IS NULL OR authority_id=?3)
             ORDER BY a.space_id DESC LIMIT ?''', args)
         for row in result['items']:
@@ -190,9 +198,9 @@ def query(call):
 def check_parent(db, obj, space):
     # Walk upwards, including attached keys. No depth limit and no scan of descendants.
     if db.execute('''WITH RECURSIVE parents(id) AS (
-                         SELECT object_id FROM interiors WHERE space_id=?
+                         SELECT object_id FROM spaces WHERE space_id=?
                          UNION SELECT coalesce(o.attached_to,i.object_id) FROM parents p
-                         JOIN objects o ON o.id=p.id LEFT JOIN interiors i ON i.space_id=o.space_id
+                         JOIN objects o ON o.id=p.id LEFT JOIN spaces i ON i.space_id=o.space_id
                      ) SELECT 1 FROM parents WHERE id=?''', (space, obj)).fetchone():
         raise Problem('containment_cycle', 'choose a place outside this object', 409)
 
