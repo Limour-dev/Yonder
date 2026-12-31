@@ -345,12 +345,14 @@ OPERATIONS = {
                       'List your still-readable uses of one original, newest first, including the named event_id. '
                       'Only the author may follow this history. Each use retains its own audience.'),
     'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
-                    'Open a visible original by event_id or entry_id. Description editions stay exact. Replaced clauses conflict. A receipt grants no access.', download=True),
+                    'Open an exact event or a visible entry. Your together lists event_ids in order; each step links back by together_id. '
+                    'Movements and passages describe your act then, not custody or access now. Only paid_ids paid at confirmation. '
+                    'Originals keep their own audience. Replaced clauses conflict. An address grants no access.', download=True),
     'history': read(economy, q.History, r.History, 'Your transfers. Filter by event_id, payments or counterparty_id.'),
     'ubi': read(economy, q.AccountRead, r.Income, 'Inspect accrued income and eligibility.'),
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),
     'fund': read(fund, q.FundPage, r.Page[r.PublicFund], 'List public accounts, optionally by seal_id.'),
-    'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes.'),
+    'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes. Optionally restrict to one event_id.'),
     'object': read(fund, q.ObjectId | q.ByMark | q.MemberId | q.SpaceAnchor, r.ObjectIdentity, 'Resolve a resident, visited interior, object or permanent mark and read its current description without disclosing custody.', download=True),
     'story': read(fund, q.SubjectPage | q.SameOriginal, r.Story,
                   'Read current and voluntarily archived descriptions plus your own changes. By event_id, follow one original across descriptions. Newest first unless oldest=true.', download=True),

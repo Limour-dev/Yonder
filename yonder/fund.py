@@ -325,10 +325,15 @@ def query(call):
     if call.action == 'fund-history':
         if not db.execute('SELECT 1 FROM accounts WHERE id=? AND kind=5', (seal,)).fetchone():
             raise Problem('not_found', 'choose a public account', 404)
-        result = call.page(db, '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
-            WHERE (t.source=? OR t.destination=? OR t.source IN
-                   (SELECT destination FROM transfers WHERE source=? AND kind=17))
-            AND (?=0 OR t.seq<?) ORDER BY t.seq DESC LIMIT ?''', (seal, seal, seal, before, before))
+        sql = '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
+                 WHERE (t.source=? OR t.destination=? OR t.source IN
+                        (SELECT destination FROM transfers WHERE source=? AND kind=17))
+                 AND (?=0 OR t.seq<?)'''
+        args = (seal, seal, seal, before, before)
+        if 'event_id' in data:
+            sql += ' AND t.event_id=?'
+            args += (data['event_id'],)
+        result = call.page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', args)
         for item in result['items']:
             item['kind'] = TRANSFER[item['kind']]
         return result

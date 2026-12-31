@@ -603,6 +603,9 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.live(self.a, 'inbox')['total_unread'], 0)
         self.assertEqual(self.counts(), before)
         self.assertEqual(self.live(self.a, 'records', member_id=self.peer)['items'], [])
+        for ref in first['event_id'], proposal['record_id']:
+            with self.assertRaisesRegex(Problem, 'not_found'):
+                self.live(self.a, 'receipt', event_id=ref)
         with self.assertRaisesRegex(Problem, 'receipt_lost'):
             await self.write(self.a, 'send', **data)
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)

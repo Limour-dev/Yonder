@@ -17,7 +17,7 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDIVHMKAQCZz'
+PROSE_KINDS = b'UDIVHMKAQCZzE'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 # A claim begins at the K frame in compact UTF-8, not in expanded wire text.
 # Include the visible edition: one V, L or profile can have several originals.
@@ -218,6 +218,10 @@ def check(call, body, room=None, *, space=None):
         groups = {}
         for ref in batch:
             kind, node, guild, target = ref.address
+            # An E is a citation, not evidence. Never turn validation (including
+            # reusing someone's words) into an oracle for private events.
+            if kind == 'E':
+                continue
             # Free marks have no target. An object mark can be verified at its origin.
             if ref.kind == 'Z' and (kind == 'Z' or (node, guild) != origin):
                 continue
