@@ -66,15 +66,10 @@ RELATIONS = {'revision': '修订'}
 
 def sources(work, *, receipt=False):
     for link in work.get('relations', ()):
-        source = '发布时来源' if receipt else '来源已撤下' if link['source_status'] == 'withdrawn' else '来源 read'
+        source = '发布时来源' if receipt else '来源 read'
         yield f"    {RELATIONS[link['relation']]} · {source} {link['source_article_id']}"
         if 'source_title' in link:
             yield f"        {quote(link['source_title'] or '无题')}　作者 {link['source_author_id']}"
-    for note in work.get('historical_notes', ()):
-        label = f"原注 [{note['number']}]" if 'number' in note else '原发言出处'
-        yield f"    {label} {RELATIONS.get(note.get('relation'), '')}"
-        state = '已撤下' if note['article_status'] == 'withdrawn' else 'read'
-        yield f"        {state} {located(note['article_id'], note.get('paragraph'))}"
     for link in work.get('draft_sources', ()):
         yield f"    手稿出处 · read {located(link['draft_id'], link['paragraph'])}"
 

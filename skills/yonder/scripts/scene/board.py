@@ -11,7 +11,7 @@ def audience(r):
 
 def notice(r, ref):
     yield ref + '　' + inline(r['title']) + (' · 已关闭' if r.get('closed_at') else '')
-    yield f"署名 {r['author']} · 凭据 {r['revision_id']}"
+    yield f"署名 {r['author']}"
     if 'body' in r:
         yield passage(r, 'body')
     if r['has_promises']:

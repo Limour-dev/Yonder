@@ -100,7 +100,7 @@ def replaced(address, original):
     hint = '这已不是当前版本。'
     if isinstance(original, str) and STABLE.fullmatch(original):
         parent = Address.parse(original)
-        if parent[:2] == address[:2] and parent.kind in 'IH':
+        if parent[:2] == address[:2] and parent.kind == 'H':
             return hint + f'另看新版：yonder {cli_forms.intern(parent)}'
     return hint + '请重新打开原件。'
 

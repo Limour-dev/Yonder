@@ -24,7 +24,7 @@ def message_ref(item):
     return located(mid, item.get('paragraph'))
 
 
-def annotations(item):
+def envelope(item):
     for obj in item.get('attachments', ()):
         title = '公印' if obj['seal'] else '唯一物'
         if obj['taken']:
@@ -33,8 +33,6 @@ def annotations(item):
             yield f"  随信{title} {obj['object_id']} · {obj['mark']} · 收信人可取：take object {obj['object_id']} --from {item['message_id']}"
     if item.get('retention') == 'temporary':
         yield '  临时信 · 最迟 ' + when(item['expires_at']) + ' 消失，重启或空间不足可提前消失'
-    if annotation := item.get('annotation'):
-        yield '  附注（自述） · ' + quote(annotation)
 
 
 def body(item):
@@ -53,7 +51,7 @@ def letter(item):
     if item.get('sent_at'):
         header += datetime.fromisoformat(item['sent_at']).strftime('　%Y-%m-%d %H:%M UTC')
     yield header
-    yield from annotations(item)
+    yield from envelope(item)
     if 'outline' in item:
         yield '目录 · 标题为来信内容。'
         for section in item['outline']:

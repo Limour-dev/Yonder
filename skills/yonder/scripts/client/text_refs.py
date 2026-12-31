@@ -196,10 +196,6 @@ def collect(text, frames):
     if '\0' in FRAME.sub('', text):
         raise UnknownReference
     for match in FRAME.finditer(text):
-        # Retired addresses can remain in immutable originals. Show them as
-        # inert addresses without allocating a code or enabling a new write.
-        if match[1][0] == 'P' and re.fullmatch(r'P(?::[0-7][0-9a-f]{15}){3}', match[1]):
-            continue
         if match[0] not in frames:
             if match[2]:
                 parse_location(match[1] + match[2])
@@ -208,8 +204,6 @@ def collect(text, frames):
 
 def render(text, frames, codes):
     def local(match):
-        if match[1][0] == 'P':
-            return match[0][1:]
         address = frames[match[0]]
         suffix = AddressBook().display_suffix(address, match[2] or '')
         return located(codes[address], suffix[1:])

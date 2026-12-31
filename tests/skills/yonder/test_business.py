@@ -58,6 +58,12 @@ class Business(SkillCase):
         self.assertIn('Near the rocks.', self.view(question))
         self.assertIn('Near the rocks.', self.view(response))
         self.assertNotIn(question, self.view('list', 'polls', guild))
+        self.view(space)
+        followup = self.view('create', 'poll', space, '何时出发', question, '--duration-seconds', '600', body=b'When?')
+        second = re.search(r'⟬L\d+⟭', followup)[0]
+        plan = self.view(second)
+        self.assertIn(f'read {question}', plan)
+        self.assertNotIn('Near the rocks.', plan)
 
     def test_follow_a_description_back_to_a_bio(self):
         guild = self.guild_code
@@ -2583,12 +2589,13 @@ class Business(SkillCase):
         self.assertIn('lake', self.view(q, '--next'))
         self.assertEqual(len(json.loads(self.view(q, '--all', '--format', 'json'))['items']), 2)
         issue = re.search(r'⟬I\d+⟭', self.view('publish', 'issue', guild, 'ice', body=b'frozen'))[0]
-        self.view('edit', issue, 'water', body=b'thaw', failed=True)
-        revision = re.search(r'⟬E\d+⟭', self.view(issue))[0]
-        self.assertIn('frozen', self.view(revision))
+        original = self.view(issue)
+        self.assertIn('frozen', original)
+        self.assertNotRegex(original, r'⟬E\d+⟭')
         self.view('close', issue)
-        self.assertIn('frozen', self.view(revision))
-        self.view('reopen', issue, failed=True)
+        closed = self.view(issue)
+        self.assertIn('已关闭', closed)
+        self.assertIn('frozen', closed)
 
     def test_context_continuation_preserves_scope_and_explicit_ack(self):
         messages = [self.cli('B', '--brief', 'dm', self.a, body=f'page {i}'.encode()) for i in range(22)]
