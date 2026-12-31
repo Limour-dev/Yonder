@@ -11,7 +11,7 @@ from typing import NamedTuple
 
 from .statements import BUILTINS, Declarations, k_roles
 from .codes import ACTION
-from .store import Problem
+from .store import HALL, Problem
 
 MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
@@ -155,8 +155,8 @@ def addresses(body, block):
 # Only guild-wide kinds travel between guilds. A foreign address is an assertion
 # by the writer, never evidence of existence or an instruction to contact a host.
 PUBLIC = {
-    'z': '''SELECT 1 FROM objects WHERE id=target.value UNION ALL SELECT 1 FROM members WHERE id=target.value
-            UNION ALL SELECT 1 FROM interiors WHERE space_id=target.value AND object_id IS NULL''',
+    'z': f'''SELECT 1 FROM objects WHERE id=target.value UNION ALL SELECT 1 FROM members WHERE id=target.value
+             UNION ALL SELECT 1 WHERE target.value={HALL}''',
     'U': 'SELECT 1 FROM members WHERE id=target.value',
     'D': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['publish-article']}",
     'I': 'SELECT 1 FROM issues WHERE issue_id=target.value AND space_id IS NULL',

@@ -88,14 +88,6 @@ class Contract(unittest.TestCase):
             for data in (dict(survey, quorum=1), dict(survey, rule='majority'), dict(majority, quorum=True)):
                 with self.subTest(action=action, data=data), self.assertRaises(ValidationError):
                     plan.validate_python(data)
-        offer = request_model('offer-space')
-        direct = dict(space_id=ref, version=1, member_id=ref, kind='invite')
-        backup = dict(direct, kind='backup', invitee_id='0000000000000002', duration_seconds=86400)
-        for data in (direct, backup):
-            self.assertEqual(offer.validate_python(data), data)
-        for data in (dict(direct, kind='backup'), dict(backup, kind='maintain'), dict(backup, duration_seconds=86401)):
-            with self.assertRaises(ValidationError):
-                offer.validate_python(data)
 
     def test_original_queries_keep_their_own_anchors(self):
         ref = '0000000000000001'
@@ -295,8 +287,7 @@ class Contract(unittest.TestCase):
         ref = wait['responses']['200']['content']['application/json']['schema']['$ref']
         events = models[ref.split('/')[-1]]['properties']['events']
         self.assertEqual(events['items']['discriminator']['propertyName'], 'kind')
-        for action, discriminator, variant, field in [('offer-space', 'kind', 'backup', 'invitee_id'),
-                                                      ('open-poll', 'rule', 'majority', 'quorum'),
+        for action, discriminator, variant, field in [('open-poll', 'rule', 'majority', 'quorum'),
                                                       ('open-space-poll', 'rule', 'majority', 'quorum')]:
             op = api['paths']['/v1/' + action]['post']
             selector = op['requestBody']['content']['application/json']['schema']['discriminator']
@@ -306,7 +297,7 @@ class Contract(unittest.TestCase):
                 self.assertEqual(field in schema['required'], key == variant)
                 self.assertEqual(field in schema['properties'], key == variant)
                 self.assertFalse(schema['additionalProperties'])
-        for action, required in [('space', {'joined_version', 'backup', 'member_ids'}),
+        for action, required in [('space', {'joined_version', 'can_grant', 'member_ids'}),
                                  ('poll', {'visibility', 'voter_ids', 'votes', 'outcome', 'counts'}),
                                  ('draft', {'citations', 'common_draft_id', 'path_draft_ids'})]:
             op = api['paths']['/v1/' + action]['post']

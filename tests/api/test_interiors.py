@@ -22,6 +22,59 @@ class Interiors(GuildTest):
         self.call(self.a, 'invite', dict(invite_hash=digest(code), **self.fund, **destination))
         return self.call(self.c, 'join', dict(invite=code))
 
+    def test_an_empty_library_keeps_its_books_not_an_audience(self):
+        possessions = self.read(self.a, 'objects')
+        created = self.call(self.a, 'create-space', dict(title='山中图书馆'))
+        ref = dict(space_id=created['space_id'])
+        self.assertEqual(self.read(self.a, 'objects'), possessions)
+        self.assertNotIn('mark', self.read(self.a, 'space', **ref))
+        self.reject('not_found', self.a, 'object', ref, '')
+        self.call(self.a, 'grant-entry', dict(ref, member_id=self.bob))
+        self.assertEqual(self.read(self.b, 'passages')['items'][0]['space_id'], ref['space_id'])
+        self.reject('not_found', self.b, 'space', ref, '')
+        book = self.mint('book')
+        inside = self.open(book)['space_id']
+        self.call(self.a, 'fix-object', dict(ref, object_id=book, place=True, **self.fund))
+        self.call(self.b, 'enter-space', ref)
+        self.assertFalse(self.read(self.b, 'space', **ref)['can_grant'])
+        self.reject('forbidden', self.b, 'grant-entry', dict(ref, member_id=self.bob))
+        old = self.call(self.b, 'send', dict(ref, version=2, body='那年山中下了雪。'))
+        self.call(self.a, 'leave-space', dict(ref, version=2))
+        self.assertEqual(self.read(self.b, 'message', message_id=old['message_id'])['body'], '那年山中下了雪。')
+        self.call(self.b, 'leave-space', dict(ref, version=3))
+        self.now = '2060-01-01T00:00:00.000+00:00'
+        self.call(self.b, 'enter-space', ref, 'many-years-later')
+        self.assertEqual(self.read(self.b, 'space', **ref)['member_ids'], [self.bob])
+        self.reject('not_found', self.b, 'message', dict(message_id=old['message_id']), '')
+        item, = self.read(self.b, 'objects', **ref)['items']
+        self.assertEqual((item['object_id'], item['space_id'], item['fixed']), (book, inside, True))
+        self.reject('forbidden', self.b, 'enter-space', dict(space_id=inside), 'book')
+        self.call(self.a, 'enter-space', dict(space_id=inside))
+        self.assert_ledger(1000)
+
+    def test_grant_can_be_lost_found_and_left_in_an_empty_place(self):
+        ref = dict(space_id=self.call(self.a, 'create-space')['space_id'])
+        note = self.call(self.a, 'send', dict(ref, version=1, body='请不要转告别人。'))
+        reader = self.join(outside=True)['member_id']
+        stamp = dict(object_id=self.mint('stamp'))
+        self.call(self.a, 'transfer-grant', ref | stamp)
+        self.call(self.a, 'place-object', stamp)
+        guest = dict(ref, member_id=reader)
+        self.reject('forbidden', self.a, 'grant-entry', guest)
+        self.call(self.b, 'take-object', stamp)
+        self.call(self.b, 'grant-entry', guest)
+        self.reject('forbidden', self.b, 'enter-space', ref)
+        self.reject('not_found', self.b, 'message', dict(message_id=note['message_id']), '')
+        self.call(self.b, 'transfer-grant', dict(ref, shared=True))
+        self.reject('forbidden', self.b, 'grant-entry', dict(ref, member_id=self.bob), 'after')
+        self.call(self.a, 'leave-space', dict(ref, version=1))
+        self.reject('forbidden', self.a, 'grant-entry', dict(ref, member_id=self.bob))
+        self.call(self.c, 'enter-space', ref)
+        self.call(self.c, 'grant-entry', dict(ref, member_id=self.bob))
+        self.call(self.b, 'enter-space', ref)
+        self.assertEqual(self.read(self.b, 'space-messages', **ref)['items'], [])
+        self.assert_ledger(1000)
+
     def test_search_current_descriptions_and_follow_birth_separately(self):
         first, other, last = [self.mint(key) for key in ('first', 'other', 'last')]
         for obj in (first, other, last):

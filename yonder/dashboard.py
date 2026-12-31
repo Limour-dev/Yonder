@@ -1,7 +1,7 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
 from dataclasses import replace
-from . import inbox, moderation, names, notices, polls, promises, spaces
+from . import inbox, moderation, names, notices, polls, promises
 from .common import DAY_MS
 from .parameters import CHAT_PREVIEW, QUERY_PAGE_SIZE
 from .store import wallet
@@ -21,18 +21,7 @@ def account(db, actor, now):
     return identity(db, actor, now) | {
         'outstanding_promises': promises.outstanding(db, actor),
         'pending_poll_count': polls.pending_count(db, actor, now),
-        'pending_space_count': spaces.pending_count(db, actor, now),
     }
-
-
-def collaboration(db, actor, now, identity):
-    """Keep pointers, not originals. Public board and chat options never filter these queues."""
-    first = {}
-    if identity['pending_poll_count']:
-        first['poll'] = polls.first_pending(db, actor, now)
-    if identity['pending_space_count']:
-        first['space'] = spaces.first_pending(db, actor, now)
-    return first
 
 
 def query(call):
@@ -60,8 +49,8 @@ def query(call):
         if limit := data.get('issue_limit', QUERY_PAGE_SIZE):
             board = replace(call, action='issues', data={'before': 0, 'page_size': limit})
             info['issues'] = notices.query(board)
-    if first := collaboration(db, actor, now, info):
-        info['collaboration'] = first
+    if info['pending_poll_count']:
+        info['collaboration'] = dict(poll=polls.first_pending(db, actor, now))
     if 'context_room_id' in data:
         info['context'] = inbox.dm_context(db, actor, data['context_room_id'], now,
                                                 prefetch=data.get('context_prefetch', False))

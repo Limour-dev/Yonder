@@ -3,6 +3,7 @@ from . import store
 from .audit_checks import require
 
 ACTIONS = ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant',
+           'create-space', 'decide-space',
            'enter-space', 'leave-space', 'fix-object', 'unfix-object', 'offer-key', 'withdraw-key')
 
 
@@ -120,9 +121,30 @@ class Interiors:
             request = self.offer(action, actor, obj, data)
             require(store.request_digest(request) == fingerprint, 'key request')
             return
-        if action == 'leave-space':
-            if ref not in self.places:
-                return  # A discussion group, not a physical interior.
+        if action == 'create-space':
+            require(ref == obj == event and data['version'] == 1, 'place creation')
+            # The title was signed but is not repeated in a creation receipt.
+            title, = self.ledger.db.execute('SELECT title FROM spaces WHERE space_id=?', (ref,)).fetchone()
+            request = dict(title=title) if title else {}
+            authority = data.get('authority_id')
+            if authority is not None:
+                require(authority == actor, 'initial grant authority')
+                self.grant(actor, ref)
+            self.places[ref] = None, authority, title
+            self.versions[ref] = 1
+            self.stays[actor, ref] = event, at, 1
+        elif action == 'decide-space':
+            # Historical receipts: only accepting an invitation began a stay.
+            require(obj == ref and self.places[ref][1] is None, 'historical space decision')
+            request = dict(offer_id=data['offer_id'], response=data['response'])
+            if data['response'] == 'accept':
+                if data['kind'] == 'invite':
+                    self.arrive(actor, ref, at)
+                elif data['kind'] == 'maintain':
+                    self.inside(actor, ref)
+                    self.versions[ref] += 1
+        elif action == 'leave-space':
+            require(obj == ref, 'departure location')
             self.inside(actor, ref)
             request['version'] = self.versions[ref]
             del self.stays[actor, ref]
@@ -211,12 +233,11 @@ class Interiors:
         displays = db.execute('SELECT space_id,reference,seq FROM displays')
         require(self.displays == {(s, r): seq for s, r, seq in displays}, 'displays')
         require(self.arrivals == dict(db.execute('SELECT invitation,space_id FROM arrivals')), 'destinations')
-        places = db.execute('''SELECT space_id,object_id,authority_id,title,version,maintainer_id
-                               FROM interiors JOIN spaces USING(space_id)''')
-        require({s: (o, k, t, v, m) for s, o, k, t, v, m in places} ==
-                {s: (*place, self.versions[s], None) for s, place in self.places.items()}, 'interiors')
+        places = db.execute('SELECT space_id,object_id,authority_id,title,version FROM spaces')
+        require({s: (o, k, t, v) for s, o, k, t, v in places} ==
+                {s: (*place, self.versions[s]) for s, place in self.places.items()}, 'interiors')
         grants = db.execute('SELECT bearer,space_id,acquire FROM passages')
         require(self.passages == {(b, s): a for b, s, a in grants}, 'passages')
         stays = db.execute('''SELECT member_id,space_id,membership_id,joined_at,joined_version
-                              FROM space_members JOIN interiors USING(space_id)''')
+                              FROM space_members''')
         require(self.stays == {(m, s): (i, t, v) for m, s, i, t, v in stays}, 'stays')

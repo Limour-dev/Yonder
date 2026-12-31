@@ -33,13 +33,11 @@ def open_interior(call, event):
     db, actor, data = call.db, call.actor, call.data
     obj = data['object_id']
     interiors.require_held(db, actor, obj)
-    if db.execute('SELECT 1 FROM interiors WHERE object_id=?', (obj,)).fetchone():
+    if db.execute('SELECT 1 FROM spaces WHERE object_id=?', (obj,)).fetchone():
         raise Problem('already_open', 'this object already contains a space', 409)
     authority = uid(db)
     create(call, event, payer(call), obj=authority)
-    db.execute('INSERT INTO spaces(space_id,title,version) VALUES (?,?,1)', (event, data.get('title', '')))
-    db.execute('INSERT INTO interiors VALUES (?,?,?)', (event, obj, authority))
-    interiors.grant(db, event, actor)
+    interiors.create(call, event, authority, obj)
     return obj, data | dict(space_id=event, authority_id=authority, cost_g=CREATE_G)
 
 
@@ -175,7 +173,7 @@ def mutate(call, event):
 
 # Use the same facts for a held object's detail and the list of possessions.
 PROPERTIES = '''a.kind IS 5 seal, f.key_id, k.object_id unlocks_id,
-    (SELECT count(*) FROM interiors WHERE authority_id=o.id) grant_count,
+    (SELECT count(*) FROM spaces WHERE authority_id=o.id) grant_count,
     CASE WHEN o.holder IS NOT NULL THEN (SELECT count(*) FROM passages WHERE bearer=o.id) END passage_count'''
 OBJECTS = '''objects o LEFT JOIN accounts a ON a.id=o.id
     LEFT JOIN fastenings f ON f.object_id=o.id LEFT JOIN fastenings k ON k.key_id=o.id'''
@@ -193,6 +191,8 @@ def identity(call):
     if 'space_id' in data:
         ref = data['space_id']
         obj = interiors.inside(db, call.actor, ref)
+        if obj is None:
+            raise missing
     elif 'mark' in data:
         obj = int(data['mark'].split(':')[-1], 16)
         if data['mark'] != mark(call, obj):
@@ -214,7 +214,7 @@ def identity(call):
     if obj == HALL:
         ref = HALL
     else:
-        row = db.execute('''SELECT i.space_id FROM objects o LEFT JOIN interiors i ON i.object_id=o.id
+        row = db.execute('''SELECT i.space_id FROM objects o LEFT JOIN spaces i ON i.object_id=o.id
                             WHERE o.id=?''', (obj,)).fetchone()
         if not row:
             raise missing
@@ -307,7 +307,7 @@ def query(call):
         keyword = data.get('keyword')
         sql = f'''SELECT o.id seq,o.id object_id,i.space_id,{PROPERTIES},d.bio_id,
             EXISTS(SELECT 1 FROM fixed WHERE object_id=o.id) fixed
-            FROM {OBJECTS} LEFT JOIN interiors i ON i.object_id=o.id
+            FROM {OBJECTS} LEFT JOIN spaces i ON i.object_id=o.id
             LEFT JOIN descriptions d ON d.subject_id=o.id
             WHERE {location}=? AND (?=0 OR o.id<?) ORDER BY o.id DESC'''
         rows = db.execute(sql, (space or call.actor, before, before))

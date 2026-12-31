@@ -112,8 +112,8 @@ class Methods(GuildTest):
         source = dict(scope, original_id=first['message_id'])
         self.call(self.a, 'send', dict(source, version=1), 'same')
         self.reject('invalid_fields', self.a, 'send', dict(source, version=1, enclosures=[self.extra]), 'extra')
-        offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', **self.to))
-        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        self.call(self.a, 'grant-entry', scope | self.to)
+        self.call(self.b, 'enter-space', scope)
         self.reject('invalid_reference', self.a, 'send', dict(source, version=2), 'late')
         self.reject('not_found', self.b, 'question', dict(question_id=key(self.form)), '')
 

@@ -15,6 +15,52 @@ from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UN
                     check_database, transfer, uid, utc_now)
 
 
+def convert_spaces(directory: Path):
+    """Offline only: convert a stopped v135 copy, never a live service connection."""
+    from . import audit
+    uri = (directory / store.DB_NAME).resolve().as_uri() + '?mode=rw'
+    with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
+        db.row_factory = sqlite3.Row
+        db.execute('PRAGMA foreign_keys=OFF')  # Replace both parents in one transaction.
+        db.execute('PRAGMA legacy_alter_table=OFF')
+        db.execute('BEGIN EXCLUSIVE')
+        if db.execute('PRAGMA user_version').fetchone()[0] != 135:
+            raise ValueError('expected schema v135')
+        store.check_rules(db)
+        store.check_database(db)
+        # A stay was not a permanent passage. A revocable offer, a nomination
+        # or a limited delegation is not an unconditional grant either.
+        if db.execute('''SELECT 1 FROM spaces WHERE maintainer_id IS NOT NULL
+                         UNION ALL SELECT 1 FROM space_offers
+                         UNION ALL SELECT 1 FROM space_members m
+                         WHERE NOT EXISTS (SELECT 1 FROM interiors i WHERE i.space_id=m.space_id)
+                         LIMIT 1''').fetchone():
+            raise ValueError('unresolved space rights; keep the v135 guild unchanged')
+
+        db.execute('''CREATE TABLE merged (
+            space_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+            room_id INTEGER REFERENCES rooms(id),
+            title TEXT NOT NULL,
+            version INTEGER NOT NULL CHECK (version>0),
+            object_id INTEGER UNIQUE REFERENCES objects(id),
+            authority_id INTEGER,
+            CHECK (space_id<>5 OR (object_id IS NULL AND authority_id IS space_id))
+        ) STRICT''')
+        db.execute('''INSERT INTO merged SELECT space_id,room_id,title,version,object_id,authority_id
+                      FROM spaces LEFT JOIN interiors USING(space_id)''')
+        db.execute('DROP TABLE space_offers')
+        db.execute('DROP TABLE interiors')
+        db.execute('DROP TABLE spaces')
+        # SQLite rewrites every incoming reference to interiors on the second rename.
+        db.execute('ALTER TABLE merged RENAME TO interiors')
+        db.execute('ALTER TABLE interiors RENAME TO spaces')
+        db.execute('CREATE INDEX grant_bearers ON spaces(authority_id,space_id)')
+        store.check_database(db)
+        audit.verify(db)
+        db.execute('PRAGMA user_version=136')
+        db.commit()
+
+
 def install_guards(db):
     for table in ('genesis', 'outages', 'invites', 'reports', 'rulings',
                   'polls', 'poll_voters', 'poll_votes', 'poll_cancellations',
@@ -54,8 +100,8 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=store.INITIAL_FU
                     store.INCOME_POLICY, store.CONTRACT_RULES, public_fund_g, *amounts, now))
         db.execute("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,'{}')",
                    (store.HALL, store.ACTION['found-hall'], store.HALL, now))
-        db.execute("INSERT INTO spaces(space_id,title,version) VALUES (?,'大厅',1)", (store.HALL,))
-        db.execute('INSERT INTO interiors VALUES (?,NULL,?)', (store.HALL, store.HALL))
+        db.execute("INSERT INTO spaces(space_id,title,version,authority_id) VALUES (?,'大厅',1,?)",
+                   (store.HALL, store.HALL))
         letter = uid(db)
         db.execute('INSERT INTO invites VALUES (?,?,NULL,?)', (letter, sha256(bootstrap.encode()).digest(), now // 1000))
         db.execute('INSERT INTO objects(id,holder,deposit) VALUES (?,NULL,?)', (letter, letter))

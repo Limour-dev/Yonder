@@ -60,13 +60,10 @@ class Receipts(GuildTest):
         self.call(self.a, 'delete-clause', dict(original, revision_id=changed['event_id']))
         self.reject('not_found', self.b, 'receipt', first, '')
 
-    def test_offer_edition_and_delivery_follow_current_membership(self):
+    def test_edition_and_delivery_follow_current_membership(self):
         bob = self.read(self.b, 'me')['member_id']
         scope = dict(space_id=self.call(self.a, 'create-space', dict(title='studio'))['space_id'])
-        sent = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', member_id=bob))
-        offer = dict(entry_id=sent['offer_id'])
-        self.reject('not_found', self.a, 'receipt', offer, '')
-        self.assertEqual(self.read(self.b, 'receipt', **offer)['items'], self.read(self.b, 'space-offers')['items'])
+        self.call(self.a, 'grant-entry', dict(scope, member_id=bob))
         posted = self.call(self.a, 'post-issue', dict(scope, title='First', body='private'))
         issue = dict(issue_id=posted['issue_id'])
         self.reject('unknown_action', self.a, 'edit-issue', dict(issue, revision_id=posted['event_id'], title='Next', body='new'))
@@ -76,8 +73,7 @@ class Receipts(GuildTest):
         delivery = dict(event_id=delivered['event_id'])
         first = dict(event_id=posted['event_id'])
         self.reject('not_found', self.b, 'receipt', first, '')
-        self.call(self.b, 'decide-space', dict(offer_id=offer['entry_id'], response='accept'))
-        self.reject('not_found', self.b, 'receipt', offer, '')
+        self.call(self.b, 'enter-space', scope)
         self.assertEqual(self.read(self.b, 'receipt', **first)['body'], 'private')
         letter = self.call(self.a, 'send', dict(scope, version=2, body='inside'))
         message = dict(event_id=letter['event_id'])

@@ -44,7 +44,6 @@ TRANSFER = {7: 'ubi', 15: 'seed_fund', 16: 'allocate', 17: 'reserve', 18: 'honou
 TRANSFER_CODE = {name: code for code, name in TRANSFER.items()}
 CREDENTIAL = ('login', 'recovery')
 SCOPE = ('social', 'trade', 'dismissed')
-OFFER = ('invite', 'maintain', 'backup')
 RULE = ('survey', 'majority')
 CHOICE = ('yes', 'no', 'abstain')
 

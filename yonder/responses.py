@@ -72,7 +72,6 @@ class Identity(Name):
 class Account(Identity):
     outstanding_promises: int
     pending_poll_count: int
-    pending_space_count: int
 
 
 class Wallet(Projection):
@@ -764,21 +763,10 @@ class ArticleReceipt(Receipt, total=False):
 class RevisionWatch(Projection):
     article_id: ID
 
-class Offer(Projection, total=False):
-    offer_id: ID
-    kind: Literal[*codes.OFFER]
-    member_id: ID
-    invitee_id: ID | None
-    expires_at: Time | None
-    offered_at: Time
-    accepted_at: Time | None
-    sent_offer_id: ID | None
-
 
 class Space(Projection):
     space_id: ID
     title: str
-    maintainer_id: ID | None
 
 
 class Membership(Space):
@@ -786,28 +774,20 @@ class Membership(Space):
     joined_at: Time
 
 
-class SpaceOffer(Space, Offer):
-    pass
-
-
 class SpaceResult(Read, Space):
     object_id: NotRequired[ID]
     mark: NotRequired[ObjectMark]
-    can_grant: NotRequired[bool]
+    can_grant: bool
     version: int
     joined_version: int
     member_ids: list[ID]
     room_id: NotRequired[ID]
-    outgoing: NotRequired[list[Offer]]
-    backup: NotRequired[Offer]
 
 
-class SpaceReceipt(Receipt, Offer, total=False):
+class SpaceReceipt(Receipt):
     space_id: ID
-    version: int
-    backup_id: ID
-    response: str
-    closed: bool
+    version: NotRequired[int]
+    authority_id: NotRequired[ID]
 
 
 class Draft(Projection, total=False):
@@ -988,16 +968,8 @@ class PendingPoll(Projection):
     closes_at: Time
 
 
-class PendingSpace(Projection):
-    space_id: ID
-    kind: Literal[*codes.OFFER]
-    offer_id: ID
-    expires_at: Time | None
-
-
 class Collaboration(Projection, total=False):
     poll: PendingPoll
-    space: PendingSpace
 
 class OverviewQueues(Read, Account):
     wallet: Wallet
