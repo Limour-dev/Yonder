@@ -354,7 +354,7 @@ class ClauseId(Empty):
 
 OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, give the event_id of your own still-readable persistent message, draft, article, '
-    'description, notice, signature, delivery, poll or vote reason. Only the complete text travels; '
+    'description, notice, signature, delivery, question or response. Only the complete text travels; '
     'no envelope, attachments, links, consent or permissions. References must fit the new audience. '
     'Private Q/C definitions stay readable in the same conversation, not by later arrivals.'))]
 
@@ -512,7 +512,8 @@ class PollPlan(Body):
 
 
 class Survey(PollPlan):
-    rule: Literal['survey']
+    rule: NotRequired[Annotated[Literal['survey'], Field(description=(
+        'Omit to collect signed originals without choices or a verdict. Survey asks for yes/no/abstain.'))]]
 
 
 class Majority(PollPlan):
@@ -538,16 +539,18 @@ class SpaceMajority(Majority):
     version: Version
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra={'not': {'required': ['body', 'original_id']}})
+@with_config(strict=True, extra='forbid', json_schema_extra={
+    'not': {'required': ['body', 'original_id']},
+    'anyOf': [{'required': [k]} for k in ('choice', 'body', 'original_id')]})
 class PollVote(Empty):
     poll_id: Identifier
-    choice: Literal[*codes.CHOICE]
+    choice: NotRequired[Literal[*codes.CHOICE]]
     body: NotRequired[Original]
     original_id: NotRequired[OriginalId]
 
     @model_validator(mode='after')
-    def optional_reason(self):
-        return one_original(self) if 'original_id' in self else self
+    def response(self):
+        return self if 'choice' in self and 'original_id' not in self else one_original(self)
 
 
 class GroupVote(PollVote):

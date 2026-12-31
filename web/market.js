@@ -240,7 +240,7 @@ function descriptionControls(object_id, label, held) {
   });
   const withdraw = text('button', '撤下说明');
   withdraw.onclick = () => objectWrite('hide-profile', {object_id}, `撤下${label}当前的公开说明？`);
-  panel.append(text('small', '当前说明全会可读，接手的人可以改写或撤下。旧稿保留，仅作者能查。'), draft, publish, withdraw);
+  panel.append(text('small', '当前说明全会可读，接手的人可以改写或撤下。本次不另行公开旧稿。'), draft, publish, withdraw);
   return panel;
 }
 

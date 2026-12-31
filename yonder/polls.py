@@ -1,35 +1,31 @@
-"""Advisory, named votes in fixed groups and opt-in spaces. No settlement or close job."""
+"""One signed response per seat, disclosed at a deadline. No authority follows."""
 
+from contextlib import closing
+from pathlib import Path
 import re
+import sqlite3
 
-from . import originals, spaces
-from .codes import CHOICE, RULE
+from . import originals, spaces, store
+from .codes import ACTION, CHOICE, RULE, label
 from .common import deadline_after, epoch_ms, iso_time
 from .rooms import membership
-from .store import Problem
+from .store import READABLE_RESPONSE, Problem
 
 MISSING = ('not_found', 'check the poll ID and your current membership', 404)
 # A voter snapshot is not an access grant. Rejoining cannot revive an old seat.
-ELECTORATE = ''' FROM poll_seats p LEFT JOIN poll_cancellations c USING(poll_id)
-                 LEFT JOIN poll_votes mine ON mine.poll_id=p.poll_id AND mine.member_id=p.reader
-                 WHERE p.reader={actor}'''
-FOR_READER = ELECTORATE.format(actor='?')
-# Historical cancellations never open other ballots. Leaving now only ends access.
-DISCLOSED = '(c.cancelled_at IS NULL AND p.closes_at<={now})'
-# A proposal and each readable reason are distinct originals with one poll address.
-VISIBLE = f'''WITH seats AS NOT MATERIALIZED (
-    SELECT p.poll_id,p.room_id,p.space_id,p.proposer_id,p.opened_at,p.title,
-           mine.event_id own_vote_id,{DISCLOSED} disclosed{ELECTORATE}
-)
-SELECT poll_id,room_id,space_id,title,'poll' kind,proposer_id author_id,opened_at written_at
-FROM seats WHERE poll_id={{event}}
+FOR_READER = ''' FROM poll_seats p LEFT JOIN poll_votes mine
+                 ON mine.poll_id=p.poll_id AND mine.member_id=p.reader WHERE p.reader=?'''
+# Every path to an expression (including claims inside it) uses the same gate.
+VISIBLE = f'''SELECT poll_id,room_id,space_id,title,'poll' kind,proposer_id author_id,opened_at written_at
+FROM poll_seats WHERE reader={{actor}} AND poll_id={{event}}
 UNION ALL
-SELECT poll_id,room_id,space_id,title,'vote',b.member_id,e.created_at
-FROM seats JOIN poll_votes b USING(poll_id) JOIN events e ON e.id=b.event_id
-WHERE b.event_id={{event}} AND (disclosed OR b.event_id=own_vote_id)'''
-PENDING = ' AND c.cancelled_at IS NULL AND p.closes_at>? AND mine.choice IS NULL'
-SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,c.cancelled_at,p.seq,p.proposer_id,p.title,
-             p.rule,p.quorum,p.opened_at,p.closes_at,mine.choice my_choice,
+SELECT poll_id,room_id,space_id,title,'vote',b.member_id,b.created_at
+FROM poll_seats p JOIN poll_responses b USING(poll_id)
+WHERE p.reader={{actor}} AND b.event_id={{event}} AND {READABLE_RESPONSE}'''
+PENDING = ' AND p.cancelled_at IS NULL AND p.closes_at>? AND mine.event_id IS NULL'
+SUMMARY = '''p.poll_id,p.room_id,p.space_id,p.space_version,p.cancelled_at,p.seq,p.proposer_id,p.title,
+             p.rule,p.quorum,p.opened_at,p.closes_at,mine.event_id my_response_id,
+             (SELECT result->>'choice' FROM events WHERE id=mine.event_id) my_choice,
              CASE WHEN p.room_id IS NOT NULL THEN p.previous_poll_id ELSE
                (SELECT poll_id FROM space_proposals old WHERE old.poll_id=p.previous_poll_id
                 AND old.space_id=p.space_id AND old.reader=p.reader) END previous_poll_id,
@@ -59,19 +55,15 @@ def open_poll(db, actor, data, event, now):
     if previous and not db.execute('SELECT 1' + FOR_READER + f' AND p.{scope}=? AND p.poll_id=?',
                                    (actor, data[scope], previous)).fetchone():
         raise Problem(*MISSING)
-    rule, quorum = data['rule'], data.get('quorum')
-    if rule == 'majority':
-        if quorum is None or quorum > len(voters):
-            raise Problem('invalid_fields', 'set quorum from 1 to the electorate size')
-    elif rule != 'survey' or quorum is not None:
-        raise Problem('invalid_fields', 'choose majority with quorum or survey without quorum')
+    rule, quorum = data.get('rule'), data.get('quorum')
+    if quorum is not None and quorum > len(voters):
+        raise Problem('invalid_fields', 'quorum exceeds the opening roster')
     closes = deadline_after(now, data['duration_seconds'])
     size = originals.save(db, event, data['body'])
-    db.execute(f'''INSERT INTO polls(poll_id,room_id,space_id,space_version,seq,proposer_id,title,body_bytes,
-                                     rule,quorum,opened_at,closes_at,previous_poll_id)
-                   SELECT ?,?,?,?,coalesce(max(seq),0)+1,?,?,?,?,?,?,?,? FROM polls WHERE {scope}=?''',
-               (event, room, space, data.get('version'), actor, data['title'], size, RULE.index(rule), quorum,
-                now, closes, previous, data[scope]))
+    db.execute(f'''INSERT INTO polls(poll_id,room_id,space_id,space_version,seq,title,body_bytes,
+                                     closes_at,previous_poll_id)
+                   SELECT ?,?,?,?,coalesce(max(seq),0)+1,?,?,?,? FROM polls WHERE {scope}=?''',
+               (event, room, space, data.get('version'), data['title'], size, closes, previous, data[scope]))
     db.executemany('INSERT INTO poll_voters VALUES (?,?)', ((event, voter) for voter in voters))
     return event, dict(poll_id=event, closes_at=closes, eligible_count=len(voters), rule=rule,
                        quorum=quorum, previous_poll_id=previous, **{scope: data[scope]})
@@ -81,24 +73,24 @@ def mutate(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action in ('open-poll', 'open-space-poll'):
         return open_poll(db, actor, data, event, now)
-    poll, choice = data['poll_id'], data['choice']
-    row = db.execute('SELECT p.space_id,c.cancelled_at,p.closes_at,mine.choice' + FOR_READER + ' AND p.poll_id=?',
-                     (actor, poll)).fetchone()
+    poll = data['poll_id']
+    row = db.execute('SELECT p.space_id,p.cancelled_at,p.closes_at,p.rule,mine.event_id' + FOR_READER +
+                     ' AND p.poll_id=?', (actor, poll)).fetchone()
     if not row:
         raise Problem(*MISSING)
-    if row['cancelled_at']:
-        raise Problem('poll_cancelled', 'a voter left the space; propose again with the new roster', 409)
+    if row['cancelled_at'] is not None:
+        raise Problem('poll_cancelled', 'this collection was cancelled', 409)
     if bool(row['space_id']) != ('share_with_space' in data):
         raise Problem('invalid_fields', 'confirm named disclosure to the correct electorate')
     if now >= row['closes_at']:
-        raise Problem('poll_closed', 'the voting deadline has passed', 409)
-    if row['choice'] is not None:
-        raise Problem('already_voted', 'your vote is final; check poll', 409)
-    if choice not in ('yes', 'no', 'abstain'):
-        raise Problem('invalid_fields', 'choose yes, no or abstain')
+        raise Problem('poll_closed', 'the response deadline has passed', 409)
+    if row['event_id'] is not None:
+        raise Problem('already_voted', 'your response is final; check poll', 409)
+    if (row['rule'] is not None) != ('choice' in data):
+        raise Problem('invalid_fields', 'send only an original unless the opening specifies a ballot rule')
     size = originals.save(db, event, data['body']) if 'body' in data else None
-    db.execute('INSERT INTO poll_votes VALUES (?,?,?,?,?)', (poll, actor, event, CHOICE.index(choice), size))
-    return poll, dict(poll_id=poll, choice=choice, closes_at=row['closes_at'])
+    db.execute('INSERT INTO poll_votes VALUES (?,?,?,?)', (poll, actor, event, size))
+    return poll, dict(poll_id=poll, choice=data.get('choice'), closes_at=row['closes_at'])
 
 
 def outcome(poll, yes, no, abstain):
@@ -137,7 +129,7 @@ def closing_time(value):
 def personal_page(db, actor, data, now, page):
     closed = data.get('closed', False)
     order, comparison = ('DESC', '<') if closed else ('ASC', '>')
-    stamp = 'coalesce(c.cancelled_at,p.closes_at)' if closed else 'p.closes_at'
+    stamp = 'coalesce(p.cancelled_at,p.closes_at)' if closed else 'p.closes_at'
     sql = f'SELECT {SUMMARY}{FOR_READER}' + (f' AND {stamp}<=?' if closed else PENDING)
     params = (actor, now)
     filters = {'closed': closed}
@@ -158,10 +150,7 @@ def personal_page(db, actor, data, now, page):
 
 
 def describe(item, now):
-    item['rule'] = RULE[item['rule']]
-    if item['my_choice'] is not None:
-        item['my_choice'] = CHOICE[item['my_choice']]
-    item['closed'] = bool(item['cancelled_at']) or now >= item['closes_at']
+    item['closed'] = item['cancelled_at'] is not None or now >= item['closes_at']
     # Do not expose the number of proposals before a member joined.
     hidden = ('room_id', 'room_title', 'seq') if item['space_id'] else (
         'space_id', 'space_title', 'space_version', 'cancelled_at')
@@ -198,36 +187,72 @@ def query(call):
             params += (anchor[0],)
         return summaries(page(db, sql + ' ORDER BY p.seq DESC LIMIT ?', params, cursor='poll_id'), now)
     poll = data['poll_id']
-    fields = SUMMARY + ',p.body_bytes,' + DISCLOSED.format(now='?') + ' disclosed'
-    sql = f'SELECT {fields}{FOR_READER} AND p.poll_id=?'
-    row = db.execute(sql, (now, actor, poll)).fetchone()
+    sql = f'SELECT {SUMMARY},p.body_bytes{FOR_READER} AND p.poll_id=?'
+    row = db.execute(sql, (actor, poll)).fetchone()
     if not row:
         raise Problem(*MISSING)
     result = dict(row)
     describe(result, now)
-    reveal = result.pop('disclosed')
-    sql = '''SELECT member_id,choice,event_id AS vote_id,body_bytes FROM poll_votes
-             WHERE poll_id=? AND (? OR member_id=?)'''
-    params = (poll, reveal, actor)
-
+    originals.detail(db, result, ref='poll_id')
     result['visibility'] = 'named_in_space_after_close' if row['space_id'] else 'named_in_group_after_close'
     result['voter_ids'] = [r[0] for r in db.execute(
         'SELECT member_id FROM poll_voters WHERE poll_id=? ORDER BY member_id', (poll,))]
-    votes = result['votes'] = [dict(r) for r in db.execute(sql + ' ORDER BY member_id', params)]
-    fields = [(result, 'poll_id', 'body')]
-    counts = dict(yes=0, no=0, abstain=0)
+    sql = f'''SELECT b.member_id,b.choice,b.event_id vote_id,b.created_at,b.body_bytes
+              FROM poll_seats p JOIN poll_responses b USING(poll_id)
+              WHERE p.reader=? AND p.poll_id=? AND {READABLE_RESPONSE.format(now='?')} ORDER BY b.member_id'''
+    votes = result['votes'] = [dict(r) for r in db.execute(sql, (actor, poll, now))]
     for vote in votes:
-        vote['choice'] = CHOICE[vote['choice']]
-        counts[vote['choice']] += 1
         if vote['body_bytes'] is None:
             del vote['body_bytes']
-            vote['reason'] = None
+            vote['body'] = None
         else:
-            fields.append((vote, 'vote_id', 'reason'))
-    for item, ref, field in fields:
-        originals.detail(db, item, ref=ref, field=field)
-    if row['cancelled_at']:
+            originals.detail(db, vote, ref='vote_id')
+    if row['cancelled_at'] is not None:
         result.update(outcome='cancelled', visibility='own_vote_only')
-    elif reveal:
+    elif result['closed'] and row['rule'] is not None:
+        counts = dict.fromkeys(CHOICE, 0)
+        for vote in votes:
+            counts[vote['choice']] += 1
         result.update(counts=counts, outcome=outcome(result, **counts))
     return result
+
+
+def convert_offline(directory: Path):
+    """One-off only: remove duplicate projections in an isolated v135 copy."""
+    uri = (directory / store.DB_NAME).resolve().as_uri() + '?mode=rw'
+    with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
+        # SQLite's table replacement procedure: check all references before commit.
+        db.execute('PRAGMA foreign_keys=OFF')
+        db.execute('BEGIN EXCLUSIVE')
+        if db.execute('PRAGMA user_version').fetchone() != (135,) or store.SCHEMA_VERSION != 136:
+            raise ValueError('expected the 135 to 136 transition')
+        store.check_rules(db)
+        store.check_database(db)
+        # Never guess at missing receipt fields or silently choose one of two histories.
+        if db.execute(f'''SELECT 1 FROM polls p JOIN events e ON e.id=p.poll_id
+                WHERE e.actor IS NOT p.proposer_id OR e.created_at IS NOT p.opened_at
+                   OR e.action != CASE WHEN p.room_id IS NULL THEN {ACTION['open-space-poll']}
+                                      ELSE {ACTION['open-poll']} END
+                   OR e.result->>'rule' IS NOT {label('p.rule', RULE)}
+                   OR e.result->>'quorum' IS NOT p.quorum
+                UNION ALL SELECT 1 FROM poll_votes v JOIN events e ON e.id=v.event_id
+                WHERE e.actor IS NOT v.member_id OR e.action!={ACTION['poll-vote']}
+                   OR e.object_id!=v.poll_id OR e.result->>'choice' IS NOT {label('v.choice', CHOICE)}
+                LIMIT 1''').fetchone():
+            raise ValueError('poll and receipt histories disagree')
+
+        schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
+        start = schema.index('CREATE TABLE polls (')
+        ddl = schema[start:schema.index(';', start)]
+        guards = db.execute("SELECT sql FROM sqlite_schema WHERE tbl_name='polls' AND type IN ('index','trigger') AND sql IS NOT NULL").fetchall()
+        db.execute(ddl.replace('CREATE TABLE polls ', 'CREATE TABLE reduced_polls '))
+        db.execute('''INSERT INTO reduced_polls SELECT poll_id,room_id,space_id,space_version,seq,
+                      title,body_bytes,closes_at,previous_poll_id FROM polls''')
+        db.execute('DROP TABLE polls')
+        db.execute('ALTER TABLE reduced_polls RENAME TO polls')
+        for sql, in guards:
+            db.execute(sql)
+        db.execute('ALTER TABLE poll_votes DROP COLUMN choice')
+        store.check_database(db)
+        db.execute('PRAGMA user_version=136')
+        db.commit()

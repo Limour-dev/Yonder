@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {trial, until} from './trial.mjs';
 import {collaborate} from './journey/collaboration.mjs';
+import './journey/original.mjs';
 
 test('Signing an edition freezes the exact words, not a payment', async t => collaborate(await trial(t)));
 

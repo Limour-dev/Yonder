@@ -16,6 +16,8 @@ const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_in
 
 export function explain(action, data, key, result, {sourceMissing}) {
   const {error, hint} = result;
+  if ((action === 'uses' || data.original_id) && ['not_found', 'forbidden', 'invalid_fields'].includes(error))
+    throw Error('无法使用这份原文。请重新核对作者、读取权限、正文中的引用和新的可见范围。');
   if (action === 'send' && data.object_ids && error === 'invalid_fields')
     throw Error('寄物只限长期私信。请核对双方的临时信偏好、引用的信件和物品 ID 是否重复。');
   if (action === 'send' && data.object_ids && error === 'forbidden')

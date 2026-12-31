@@ -6,6 +6,7 @@ import {disclosure, related} from './related.js';
 import {showUnread, chatLine} from './chat.js';
 import {doorway} from './explore.js';
 import {ask} from './questions.js';
+import {newPromise, offerOriginal} from './reuse.js';
 import {nearby} from './presence.js';
 import {revisionInbox} from './revisions.js';
 
@@ -73,6 +74,7 @@ function promiseCard(p, back, linked) {
     }));
   }
   card.append(doorway('探索承诺', 'V', p.promise_id));
+  offerOriginal(card, 'signature', p);
   return card;
 }
 
@@ -99,10 +101,7 @@ function paint(action, page, append = false) {
   const items = $('items');
   if (!append) items.replaceChildren();
   if (!append && action === 'clauses') items.append(socialButton('新建条款', () => compose(() => list(action))));
-  if (!append && action === 'promises') items.append(socialButton('作出独立公开承诺', () => {
-    const statement = prompt('公会见证原文，不产生付款。');
-    if (statement?.trim()) return recordPromise('make-promise', {statement}, () => list(action));
-  }));
+  if (!append && action === 'promises') items.append(socialButton('作出独立公开承诺', () => newPromise({}, () => list(action))));
   items.append(...page.items.map(item => row(action, item)));
   if (!items.children.length) items.append(text('p', action === 'issues' ? '还没有开放的事项。' : '暂无记录。'));
 
@@ -115,7 +114,7 @@ export async function list(action, before) {
   if (action === 'issues' && !before) return renderLobby(await api('lobby'));
   const filters = action === 'closed' ? {closed: true} : relations[action];
   const operation = action in relations ? 'promises' : action === 'closed' ? 'issues' : action;
-  const page = await api(operation, {...filters, before});
+  const page = await (operation === 'promises' ? full : api)(operation, {...filters, before});
   paint(action, page, !!before);
 }
 
@@ -139,7 +138,7 @@ function threadPage(action, query, result, render) {
 async function showIssue(issue_id, space_id) {
   const query = {issue_id};
   const scope = space_id ? {issue_id, space_id} : query;
-  const [issue, promises] = await Promise.all([full('issue', query), api('promises', scope)]);
+  const [issue, promises] = await Promise.all([full('issue', query), full('promises', scope)]);
   const box = $('detail');
   view('detail');
   box.replaceChildren(socialButton('← 告示板', () => list('issues')), text('h2', issue.title),
@@ -151,12 +150,10 @@ async function showIssue(issue_id, space_id) {
   }));
   const trails = text('div', '', 'trails');
   trails.append(doorway('探索事项', 'I', issue_id), nearby(box, {issue_id}, issue.title));
+  offerOriginal(trails, 'issue', issue);
   box.append(trails);
   box.append(text('h3', '相关承诺'), threadPage('promises', scope, promises, p => promiseCard(p, reload, issue_id)),
-  socialButton(space_id ? '在空间内作出承诺' : '作出公开承诺', () => {
-    const statement = prompt('以自己的名义作出声明。公会见证原文，不产生付款。');
-    if (statement?.trim()) return recordPromise('make-promise', {...scope, statement}, reload);
-  }));
+    socialButton(space_id ? '在空间内作出承诺' : '作出公开承诺', () => newPromise(scope, reload)));
 }
 
 for (const id of Object.keys(titles)) {

@@ -14,7 +14,7 @@ DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
 INITIAL_FUND_G = 100
-SCHEMA_VERSION = 135
+SCHEMA_VERSION = 136
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
@@ -88,6 +88,10 @@ def guard_publications(db):
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 
 
+# A snapshot grants no access by itself. Even after close, a historical cancellation
+# keeps every response visible to its author alone (and only with a current seat).
+READABLE_RESPONSE = '(b.member_id=p.reader OR (p.cancelled_at IS NULL AND p.closes_at<={now}))'
+
 def space_histories(db):
     # A letter belongs to the roster at sending; a proposal to the roster at opening.
     # Rejoining starts a new history even if the wall clock hasn't advanced.
@@ -99,9 +103,15 @@ def space_histories(db):
                        JOIN main.space_members s USING(space_id) WHERE item.{version}>=s.joined_version''')
     # A ballot remains readable only during the uninterrupted stay that opened it.
     db.execute('''CREATE TEMP VIEW poll_seats AS
-                  SELECT v.member_id reader,p.* FROM poll_voters v JOIN polls p USING(poll_id)
+                  SELECT v.member_id reader,p.*,e.actor proposer_id,e.created_at opened_at,
+                         e.result->>'rule' rule,e.result->>'quorum' quorum,c.cancelled_at
+                  FROM poll_voters v JOIN polls p USING(poll_id) JOIN events e ON e.id=p.poll_id
+                  LEFT JOIN poll_cancellations c USING(poll_id)
                   WHERE EXISTS (SELECT 1 FROM participants m WHERE m.room_id=p.room_id AND m.member_id=v.member_id)
                      OR EXISTS (SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id)''')
+    db.execute('''CREATE TEMP VIEW poll_responses AS
+                  SELECT v.*,e.created_at,e.result->>'choice' choice
+                  FROM poll_votes v JOIN events e ON e.id=v.event_id''')
 
 
 class Connection(sqlite3.Connection):

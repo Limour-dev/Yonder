@@ -119,7 +119,7 @@ class Relations(GuildTest):
 
         def check(reader, disclosed):
             votes = self.read(reader, 'poll', **key)['votes']
-            self.assertEqual([v['reason'] for v in votes], [self.form] if disclosed else [])
+            self.assertEqual([v['body'] for v in votes], [self.form] if disclosed else [])
             for action, args in [('mentions', dict(targets=[self.k])), ('find', self.query)]:
                 hits = self.read(reader, action, scope=scope, **args)['items']
                 self.assertEqual([hit['source'] for hit in hits], [address('L', poll, 'poll_id')] if disclosed else [])
