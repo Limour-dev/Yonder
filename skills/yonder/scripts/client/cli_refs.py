@@ -22,6 +22,19 @@ def question_scope(target, data):
     target.origin = origins.pop()
 
 
+def intersection(target, data):
+    refs = [data.pop('first'), *data.pop('others')]
+    members = AddressBook().resolve_many([parse_location(ref) for ref in refs])
+    if any(a.kind != 'Q' for a, _ in members):
+        raise InvalidRequest('wrong_reference_type', '请给出两个或更多问题 Q，或各选一列。')
+    if len({a.origin for a, _ in members}) != 1:
+        raise WrongOrigin
+    if len({bool(suffix) for _, suffix in members}) != 1:
+        raise InvalidRequest('invalid_question', '请都用整题，或每题都选一列，如 ⟬Q8:作者⟭ ⟬Q9:读者⟭。')
+    target.origin = members[0][0].origin
+    data['members'] = sorted(set(members))
+
+
 def meeting(target, action, data):
     """Only the place selects a credential. A focus never turns a room into a call."""
     places = ('guild_id', 'space_id', 'room_id')

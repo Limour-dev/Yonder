@@ -1107,6 +1107,114 @@ class Business(SkillCase):
         self.assertIn(first, self.view(mentions['question_id'], '--next'))
         self.assertIn(second, self.view(paper))
 
+    def test_intersection_of_citations_keeps_pairs_and_exact_locations(self):
+        def read(*args, sql=''):
+            return json.loads(self.view(*args, '--format', 'json', body=sql.encode()))
+
+        def publish(title, body):
+            return re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=body.encode()))[0]
+
+        def rows(page):
+            return [dict((b['name'], b['value']) for b in row['bindings']) for row in page['items']]
+
+        guild = self.guild_code
+        a, b = publish('湖', 'a'), publish('海', 'b')
+        books = read('ask', '--in', guild, sql='SELECT 文献, 所引文献 AS 原作 FROM citations')['question_id']
+        places = read('ask', '--in', guild, sql='SELECT 所引位置 AS 原作, 文献 FROM citations')['question_id']
+        self.view('name', books, '原作=Source')
+        self.assertFalse(read('intersect', books, places)['items'])
+        x = publish('水路', f'{a[:-1]}:1⟭ {b}')
+        y = publish('湖畔', a)
+        # Both questions contain x and a, but x cites only a paragraph of a.
+        page = read('intersect', places, books, places, '--limit', '1')
+        q = page['question_id']
+        self.assertTrue(page['has_more'])
+        rest = read(q, '--next')
+        expected = [dict(文献=x, 原作=b), dict(文献=y, 原作=a)]
+        self.assertCountEqual(rows(page) + rows(rest), expected)
+        manual = read('ask', sql=f'SELECT a.文献, a.原作 FROM {books} a JOIN {places} b ON a.文献=b.文献 AND a.原作=b.原作')
+        self.assertCountEqual(rows(manual), expected)
+        with patch('skills.yonder.scripts.client.cli_cq.plan', side_effect=OSError):
+            again = read('intersect', books, places)
+        self.assertEqual(again['question_id'], q)
+        self.assertCountEqual(rows(again), expected)
+        self.assertEqual(rows(read(q, '文献=' + x)), [expected[0]])
+        self.assertCountEqual([row['value'] for row in read(q[:-1] + ':原作⟭')['items']], [a, b])
+        self.assertIn(x, self.view(q, '--evidence'))
+
+    def test_intersection_is_a_living_question_not_a_page_of_answers(self):
+        def read(*args, sql=''):
+            return json.loads(self.view(*args, '--format', 'json', body=sql.encode()))
+
+        guild = self.guild_code
+        books = [read('list', 'articles', guild, '--keyword', word, '--limit', '1')['question_id']
+                 for word in ('上游', '下游', '清晨')]
+        a, b, c = [read('ask', '--save-only', sql=f'SELECT 作者 FROM {q}')['question_id'] for q in books]
+        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
+            saved = read('intersect', c, a, b, '--save-only')
+        self.assertTrue(saved['saved_only'])
+        queries = [call.args[5] for call in send.call_args_list if call.args[4] == 'answers']
+        self.assertTrue(queries and all(q.get('describe_only') for q in queries))
+        self.assertEqual(read('intersect', a, a)['question_id'], a)
+        self.view('publish', 'article', guild, '上游', body=b'river')
+        self.home = self.root / 'B'
+        self.view('publish', 'article', guild, '下游', body=b'water')
+        self.home = self.root / 'A'
+        both = read('intersect', a, b)
+        self.assertFalse(both['items'])
+        self.view('publish', 'article', guild, '下游的清晨', body=b'morning')
+        self.view('publish', 'article', guild, '清晨', body=b'early')
+        all_three = read(saved['question_id'])
+        self.assertEqual(len(all_three['items']), 1)
+        nested = read('intersect', both['question_id'], c)
+        self.assertEqual(nested['items'][0]['bindings'], all_three['items'][0]['bindings'])
+        self.assertIn('JOIN', self.view(saved['question_id'], '?'))
+        counts = [read('ask', sql=f'SELECT 作者, COUNT(*) AS 本 FROM {q} GROUP BY 作者')['question_id'] for q in books]
+        self.assertTrue(read('intersect', *counts[:2])['items'])
+        self.assertFalse(read('intersect', *counts)['items'])
+
+    def test_intersection_requires_matching_roles_or_explicit_columns(self):
+        def read(*args, sql=''):
+            return json.loads(self.view(*args, '--format', 'json', body=sql.encode()))
+
+        guild = self.guild_code
+        self.view('publish', 'article', guild, '湖', body=b'lake')
+        a, b, c = [read('ask', '--in', guild, sql=f'SELECT {role} FROM 发表')['question_id']
+                   for role in ('作者', '作者 AS 记录者', '文献 AS 作者')]
+        self.view('name', b, '记录者=作者')
+        self.assertIn('AS', self.view('intersect', a, b, failed=True))
+        self.assertIn('类型', self.view('intersect', a, c, failed=True))
+        left, right = a[:-1] + ':作者⟭', b[:-1] + ':作者⟭'
+        self.assertIn('每题都选一列', self.view('intersect', a, right, failed=True))
+        both = read('intersect', left, right)
+        self.assertEqual(both['items'][0]['bindings'][0]['name'], '共同')
+        self.assertEqual(read('intersect', right.replace('作者', '记录者'), left)['question_id'], both['question_id'])
+        mail = read('list', 'mail', guild, '--keyword', 'secret')['question_id']
+        self.assertIn('private_question', self.view('intersect', mail, a, failed=True))
+        self.home = self.root / 'B'
+        self.assertIn('unavailable', self.view('intersect', a, b, failed=True))  # Addresses alone grant nothing.
+        self.home = self.root / 'A'
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        self.view('send', peer, body=f'{a} {b}'.encode())
+        self.home = self.root / 'B'
+        self.assertEqual(read('intersect', right, left)['question_id'], both['question_id'])
+
+    def test_intersection_proof_can_retire_the_redundant_wording(self):
+        def read(*args, sql=''):
+            return json.loads(self.view(*args, '--format', 'json', body=sql.encode()))
+
+        guild = self.guild_code
+        self.view('publish', 'article', guild, '湖', body=b'lake')
+        books = read('list', 'articles', guild)['question_id']
+        authors = read('ask', sql=f'SELECT 作者 FROM {books}')['question_id']
+        cited = read('ask', sql=f'SELECT a.作者 FROM {books} a JOIN citations c ON a.文献=c.所引文献')
+        both = read('intersect', authors, cited['question_id'])
+        self.assertTrue(cited['mathematical_id'])
+        self.assertEqual(both['mathematical_id'], cited['mathematical_id'])
+        self.assertNotEqual(both['question_id'], cited['question_id'])
+        self.view('send', guild, '--public', body=both['question_id'].encode())
+        self.assertEqual(read(both['question_id'])['question_id'], read(cited['question_id'])['question_id'])
+
     def test_columns_meet_before_their_authors_do(self):
         def read(*args, mode=(), body=''):
             return json.loads(self.view(*args, '--format', 'json', *mode, body=body.encode()))

@@ -35,6 +35,18 @@ class Addresses(unittest.TestCase):
         self.path = a.address_directory() / a.BOOK
         self.book = a.AddressBook()
 
+    def test_intersection_resolves_local_names_before_choosing_a_guild(self):
+        q = a.Address(1, 2, 'Q', 4)
+        code = self.book.intern([q])[q]
+        self.book.names(q, adopt={'作者': 'Writer'})
+        local = code[:-1] + ':Writer⟭'
+        args = dict(first=local, others=[q.stable + ':作者', q.stable + ':Writer'])
+        _, target = address_request('intersect', args)
+        self.assertEqual(target.origin, q.origin)
+        self.assertEqual(args['members'], [(q, ':Writer'), (q, ':作者')])
+        with self.assertRaises(a.WrongOrigin):
+            address_request('intersect', dict(first=code, others=[q._replace(guild=3).stable]))
+
     def test_one_paper_from_receipt_shelf_letter_and_answer(self):
         paper = a.Address(1, 2, 'D', 4)
         other = paper._replace(guild=5)

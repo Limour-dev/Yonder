@@ -77,11 +77,15 @@ class QuestionReader:
 
     def ask(self, data):
         save = data.pop('save_only', False)
-        question = describe('ask', data)
+        if original := data.get('original'):
+            reading = self.inspect(original)
+            data['bindings'] = reading.filters.get('bindings', [])
+        else:
+            reading = Reading(self, describe('ask', data), {})
         options = {k: data[k] for k in ('page_size', 'before') if k in data}
         if save:
             options['describe_only'] = True
-        status, result = Reading(self, question, {}).relational(options)
+        status, result = reading.relational(options)
         if status == 200 and save:
             result['saved_only'] = True
         return status, result
@@ -150,10 +154,14 @@ class QuestionReader:
 
     def annotate(self, action, data, result, open_page):
         """A fresh search gives the reader a Q to return to."""
-        question = describe(action, data, result)
         options = {k: v for k, v in data.items() if k in OPTIONS}
-        self.notes.store(question.key, question.text, options)
-        key = result.get('question_id', question.key)
+        if action == 'ask' and 'original' in data:
+            # A repeated Q is still the original. Never keep a local copy of a received definition.
+            key = result['question_id']
+        else:
+            question = describe(action, data, result)
+            self.notes.store(question.key, question.text, options)
+            key = result.get('question_id', question.key)
         bookmark = open_page('question', dict(key=key, role=''))
         self.record(answers.AnswerPage(self.origin, action, data, result), key, '', options, bookmark)
 
@@ -185,7 +193,7 @@ class Reading:
             return {}
         return question_exchange.dependencies(self.reader, frames(self.filters), tables=True)
 
-    def columns(self):
+    def columns(self, *, describe_local=False):
         """Inspect the whole signature without evaluating the question or moving its cursor."""
         if self.action != 'ask':
             return answers.domain_columns(self.action, self.filters)
@@ -198,6 +206,12 @@ class Reading:
                 raise InvalidRequest('unavailable', '无法核对原问题的角色。')
             if origin_of(info) != self.reader.origin:
                 raise brief.WrongOrigin
+            columns = info['columns']
+        elif describe_local:
+            # A locally composed question may never have been opened, even for a preview.
+            status, info = self.relational(dict(describe_only=True))
+            if status != 200:
+                raise InvalidRequest(info.get('error', 'invalid_question'), '无法核对原问题的角色和范围。')
             columns = info['columns']
         else:
             return {}

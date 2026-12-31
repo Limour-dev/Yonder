@@ -54,11 +54,53 @@ def common(columns, kind):
     ordered = sorted(columns, key=lambda c: (c.kind == '*', c.ref))
     if not all(c.remote for c in ordered):
         return question.describe('common', dict(inputs=[c.ref for c in ordered], kind=kind))
-    first, *rest = ordered
+    return question.describe('ask', dict(sql=common_sql(ordered)))
+
+
+def common_sql(columns):
+    first, *rest = columns
     field = 'q0.' + first.role
     sql = f'SELECT {field} AS 共同 FROM {first.address.frame()} q0'
-    sql += ''.join(c.join(f'q{i}', field) for i, c in enumerate(rest, 1))
-    return question.describe('ask', dict(sql=sql))
+    return sql + ''.join(c.join(f'q{i}', field) for i, c in enumerate(rest, 1))
+
+
+def intersection(reader, members):
+    """Members are distinct, ordered by full address and original role, never by local spelling."""
+    schemas = {}
+    for address, suffix in members:
+        if address not in schemas:
+            reading = reader.inspect(address)
+            if reading.action not in question.PUBLIC:
+                raise InvalidRequest(*question.PRIVATE)
+            schemas[address] = reading.columns(describe_local=True)
+        fields = schemas[address]
+        roles = [suffix[1:]] if suffix else fields
+        if not roles or any(r not in fields or not r.isidentifier() or not re.fullmatch(r'\w+', r) for r in roles):
+            raise InvalidRequest('invalid_question', '请用原问题的问号菜单核对可选的角色。')
+
+    first, selected = members[0]
+    if selected:
+        columns = [Point(a, s, schemas[a][s[1:]]) for a, s in members]
+        if len({c.kind for c in columns}) != 1:
+            raise InvalidRequest('invalid_question', '所选角色的类型不同。请从每题各选一列同类型的答案。')
+        return common_sql(columns)
+
+    fields = schemas[first]
+    for other in schemas.values():
+        if other.keys() != fields.keys():
+            raise InvalidRequest('invalid_question', '整题的原角色名不同。本地别名不改原名，请先用 SELECT … AS … 对齐，或各选一列。')
+        for role, kind in fields.items():
+            if other[role] != kind:
+                raise InvalidRequest('invalid_question', f'「{role}」的类型不同（{kind}、{other[role]}）。请选同类型的答案。')
+
+    # One alias per whole tuple. Independent column membership would lose co-occurrence.
+    roles = sorted(fields)
+    outputs = ', '.join('q0.' + role for role in roles)
+    sql = f'SELECT {outputs} FROM {first.frame()} q0'
+    for i, (address, _) in enumerate(members[1:], 1):
+        tests = ' AND '.join(f'q{i}.{r} = q0.{r}' for r in roles)
+        sql += f' JOIN {address.frame()} q{i} ON {tests}'
+    return sql
 
 
 def citations(notes, left, right):

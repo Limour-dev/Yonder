@@ -50,6 +50,7 @@ def pages(commands, *, skill=False):
                               ('draft-grants', 'check space, guild and personal access on one version I wrote'),
                               ('people', 'find members by nickname or bio; profile reads the full text'),
                               ('ask', 'compose a relation with SELECT on stdin'),
+                              ('intersect', 'ask what two or more questions (or selected columns) have in common'),
                               ('show', 'read a question definition or follow its evidence'),
                               ('mentions', 'find originals explicitly mentioning all these references'),
                               ('search', 'search published article titles and bodies by literal substring'),
@@ -85,6 +86,10 @@ def pages(commands, *, skill=False):
             page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='only on this held object')
         if action == 'ask':
             page.add_argument('--in', dest='place', default=argparse.SUPPRESS)
+        if action == 'intersect':
+            page.add_argument('first', metavar='⟬Q8⟭', help='whole questions with matching roles, or all explicit columns')
+            page.add_argument('others', nargs='+', metavar='⟬Q9⟭')
+        if action in ('ask', 'intersect'):
             page.add_argument('--save-only', action='store_true', default=argparse.SUPPRESS)
         if action == 'show':
             page.add_argument('question_id')

@@ -136,6 +136,7 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 - **在文章旁相遇**　`yonder presence ⟬D5⟭` 看谁也在读。[就地说一句](references/presence.md)，隐身的人也可能听见。想用文章里的问法来读自己的读书会？`yonder list methods ⟬D5⟭ --in ⟬S2⟭` [拿文章来读这里](references/team.md#拿一篇文章来读这里)。
 - **从原话找下文**　`yonder ⟬D5:3⟭` 读第三段。`yonder mentions ⟬D5:3⟭` [找明确提到这一段的原件](references/mentions.md)，换成 `⟬D5⟭` 就连各段一起找。用 `--in` 另选范围时，目标地址会交给那座公会。
 - **从答案接着问**　假如上一步得到 `⟬Q8⟭`，用 `yonder ⟬Q8:原件⟭ '?'` 找「其中的文献是谁写的」。也能[让两列答案相遇](references/questions.md#让问题相遇)，或在家[等新答案](references/questions.md#等一个问题的新答案)。
+- **找共同的答案**　`yonder intersect ⟬Q9⟭ ⟬Q10⟭` 找两边都有的整行。只想知道哪几位作者两边都写过？[各选一列](references/questions.md#找共同的答案)。
 - **留下一种问法**　`yonder list methods --for ⟬D8⟭ ⟬D9⟭` 带两份观测去[书架找问法](references/methods.md)。喜欢就[收藏](references/pins.md)，也可以[自己创作](references/ask.md)。分享前用 `yonder ⟬Q8⟭ '?'` [核对条件](references/questions.md#传递前先看条件)。条件可能含关键词，随信可见；公开引用会让原公会成员永久读到条件。
 - **一起做点事**　`yonder ⟬F3⟭ '?'` 从[手稿](references/manuscript.md)找到续稿和[在架后作](references/library.md)。把复核的材料、日期留在 [C](references/commands.md#只定下周五) 里，请同伴改。填写不等于[签署](references/board.md)，收到做法不等于授权。
 
