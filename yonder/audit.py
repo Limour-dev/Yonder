@@ -18,7 +18,7 @@ from .outages import validate
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
 ACTIONS = audit_interiors.ACTIONS + DECISIONS + PROMISES + (
     'seed-fund', 'join', 'claim-ubi', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
-    'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
+    'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together', 'make-eternal',
 )
 
 
@@ -87,6 +87,7 @@ class Replay:
         self.income_policy = tuple(db.execute('SELECT daily_g,unclaimed_cap_g FROM genesis').fetchone())
         self.entitlements = {}
         self.promises = PromiseReplay(self)
+        self.eternal = set()
 
     def relocate(self, obj, holder, location):
         # An offer is a decision of the current bearer, never a property of the key.
@@ -213,6 +214,18 @@ class Replay:
             require(actor == obj, 'claim recipient')
             self.move('ubi', event, store.ISSUANCE, actor, data['amount_g'])
             self.entitlements[actor].claim(at, data['amount_g'])
+        elif action == 'make-eternal':
+            # A later withdrawal may have closed the door the payer used. Check
+            # immutable identity and the posting, not today's audience.
+            use = data['use_id']
+            born = self.db.execute('SELECT created_at FROM events WHERE id=?', (obj,)).fetchone()
+            require(actor in self.members and obj <= use < event and obj not in self.eternal
+                    and originals.root(self.db, use) == obj and born and born[0] <= at < born[0] + 30 * DAY_MS
+                    and originals.complete(self.db, obj, data['compact_bytes']), 'eternal original')
+            self.eternal.add(obj)
+            require(data['eternal'] is True and data['cost_g'] == 1 and
+                    fingerprint == store.request_digest(dict(use_id=use, cost_g=1)), 'eternity request')
+            self.move('eternity', use, actor, store.CONSUMED, 1)
         elif action in ('invite', 'introduce'):
             row = self.db.execute('''SELECT issuer,digest,description_hash,coalesce(admission,1) FROM invites
                                      LEFT JOIN letters_of_introduction ON id=invitation WHERE id=?''', (obj,)).fetchone()

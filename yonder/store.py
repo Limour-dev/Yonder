@@ -14,7 +14,7 @@ DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
 INITIAL_FUND_G = 100
-SCHEMA_VERSION = 137
+SCHEMA_VERSION = 138
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
@@ -88,6 +88,12 @@ def guard_publications(db):
                          OR EXISTS (SELECT 1 FROM promises WHERE promise_id IN ({ids}))
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 
+
+# A description edition is private to its author unless current or explicitly archived.
+ARCHIVED = "coalesce(e.result->>'keep_public',0)"
+VISIBLE_DESCRIPTION = f'''FROM description_changes c JOIN events e ON e.id=c.event_id
+    LEFT JOIN descriptions d ON d.bio_id=c.event_id
+    WHERE (e.actor={{actor}} OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
 
 # A snapshot grants no access by itself. Even after close, a historical cancellation
 # keeps every response visible to its author alone (and only with a current seat).

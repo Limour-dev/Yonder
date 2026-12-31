@@ -14,7 +14,8 @@ from . import relations, relation_api as k
 from . import delivery, questions, references, witness
 from . import access, originals
 from .parameters import page_size
-from .store import PUBLIC_ROOM, Problem, request_digest, uid
+from .store import (CONSUMED, PUBLIC_ROOM, READABLE_RESPONSE, VISIBLE_DESCRIPTION,
+                    Problem, request_digest, transfer, uid)
 
 
 class Access(Enum):
@@ -94,32 +95,33 @@ class Invocation:
 
 # Point checks on the named edition, never on its potentially inaccessible root.
 # The public room has no participant rows. main.letters excludes temporary and sealed mail.
-AUTHORED = manuscripts.FOR_READER + f''',
+READABLE = manuscripts.FOR_READER + f''',
     boards AS (SELECT space_id FROM space_members WHERE member_id=?1),
-    named AS (SELECT id,object_id,created_at FROM events WHERE id=?2 AND actor=?1),
-    prose(kind,record_id,size) AS (
-        SELECT 'message',message_id,body_bytes FROM main.letters WHERE message_id=?2 AND sender=?1
+    named AS (SELECT id,object_id,created_at,actor FROM events WHERE id=?2),
+    prose(kind,record_id,size,writer) AS (
+        SELECT 'message',message_id,body_bytes,sender FROM main.letters WHERE message_id=?2
             AND (room_id={PUBLIC_ROOM} OR EXISTS (SELECT 1 FROM participants p
                  WHERE p.room_id=letters.room_id AND member_id=?1))
-        UNION ALL SELECT 'message',message_id,body_bytes FROM discussion WHERE message_id=?2 AND reader=?1 AND sender=?1
-        UNION ALL SELECT 'article',article_id,body_bytes FROM articles WHERE article_id=?2 AND author=?1
-        UNION ALL SELECT 'description',event_id,body_bytes FROM description_changes WHERE event_id=?2
-        UNION ALL SELECT 'draft',draft_id,body_bytes FROM readable_drafts WHERE draft_id=?2 AND author_id=?1
-        UNION ALL SELECT 'issue',issue_id,body_bytes FROM issues WHERE issue_id=(SELECT object_id FROM named)
-            AND revision_id=?2 AND author=?1 AND (space_id IS NULL OR space_id IN boards)
-        UNION ALL SELECT 'signature',promise_id,statement_bytes FROM promises WHERE promise_id=?2 AND issuer=?1
+        UNION ALL SELECT 'message',message_id,body_bytes,sender FROM discussion WHERE message_id=?2 AND reader=?1
+        UNION ALL SELECT 'article',article_id,body_bytes,author FROM articles WHERE article_id=?2
+        UNION ALL SELECT 'description',c.event_id,c.body_bytes,e.actor
+            {VISIBLE_DESCRIPTION.format(actor='?1')} AND c.event_id=?2
+        UNION ALL SELECT 'draft',draft_id,body_bytes,author_id FROM readable_drafts WHERE draft_id=?2
+        UNION ALL SELECT 'issue',issue_id,body_bytes,author FROM issues WHERE issue_id=(SELECT object_id FROM named)
+            AND revision_id=?2 AND (space_id IS NULL OR space_id IN boards)
+        UNION ALL SELECT 'signature',promise_id,statement_bytes,issuer FROM promises WHERE promise_id=?2
             AND (space_id IS NULL OR space_id IN boards)
-        UNION ALL SELECT 'delivery',promise_id,delivery_bytes FROM promises WHERE promise_id=(SELECT object_id FROM named)
-            AND completion_id=?2 AND issuer=?1 AND (space_id IS NULL OR space_id IN boards)
-        UNION ALL SELECT 'poll',poll_id,body_bytes FROM poll_seats
-            WHERE poll_id=?2 AND proposer_id=?1 AND reader=?1
-        UNION ALL SELECT 'vote',v.poll_id,v.body_bytes FROM poll_votes v JOIN poll_seats p USING(poll_id)
-            WHERE v.event_id=?2 AND v.member_id=?1 AND p.reader=?1
+        UNION ALL SELECT 'delivery',promise_id,delivery_bytes,issuer FROM promises WHERE promise_id=(SELECT object_id FROM named)
+            AND completion_id=?2 AND (space_id IS NULL OR space_id IN boards)
+        UNION ALL SELECT 'poll',poll_id,body_bytes,proposer_id FROM poll_seats WHERE poll_id=?2 AND reader=?1
+        UNION ALL SELECT 'vote',b.poll_id,b.body_bytes,b.member_id FROM poll_votes b JOIN poll_seats p USING(poll_id)
+            WHERE b.event_id=?2 AND p.reader=?1 AND {READABLE_RESPONSE.format(now='?3')}
     ) SELECT id event_id,created_at at,kind,record_id,size FROM named CROSS JOIN prose WHERE size IS NOT NULL'''
+AUTHORED = READABLE + ' AND actor=?1 AND writer=?1'
 
 
 def authored(call, event_id):
-    row = call.db.execute(AUTHORED, (call.actor, event_id)).fetchone()
+    row = call.db.execute(AUTHORED, (call.actor, event_id, call.now)).fetchone()
     if not row:
         raise Problem('not_found', 'choose your own readable persistent original', 404)
     return references.Stored(event_id, row['size'], originals.root(call.db, event_id))
@@ -140,10 +142,41 @@ def uses(call):
                            (root, root, call.data['before'] or (1 << 63) - 1))
 
     def visible(row):
-        if item := call.db.execute(AUTHORED, (call.actor, row[0])).fetchone():
+        if item := call.db.execute(AUTHORED, (call.actor, row[0], call.now)).fetchone():
             return {key: item[key] for key in item.keys() if key != 'size'}
 
     return originals.matching_page(rows, visible, 'event_id', limit=page_size(call.data))
+
+
+def lifetime(call):
+    # Never follow a subject to its latest edition, or a root to another audience.
+    db, use = call.db, call.data['use_id']
+    edition = db.execute(READABLE, (call.actor, use, call.now)).fetchone()
+    missing = ('not_found', 'choose a readable persistent original', 404)
+    if not edition:
+        raise Problem(*missing)
+    root = originals.root(db, use)
+    born, = db.execute('SELECT created_at FROM events WHERE id=?', (root,)).fetchone()
+    eternal = originals.is_eternal(db, root)
+    expires = None if eternal else born + originals.LIFETIME
+    if (not eternal and not born <= call.now < expires) or not originals.complete(db, root, edition['size']):
+        raise Problem(*missing)
+    return root, dict(use_id=use, compact_bytes=edition['size'], born_at=born, eternal=eternal,
+                      expires_at=expires, cost_g=0 if eternal else 1)
+
+
+def original_life(call):
+    return lifetime(call)[1]
+
+
+def make_eternal(call, event):
+    # The kernel samples now after BEGIN IMMEDIATE and commits the posting and
+    # unique root event together. The caller can only spend their own wallet.
+    root, life = lifetime(call)
+    if life['eternal']:
+        raise Problem('already_eternal', 'no payment needed', 409)
+    transfer(call.db, event, 'eternity', life['use_id'], call.actor, CONSUMED, life['cost_g'])
+    return root, dict(use_id=life['use_id'], cost_g=life['cost_g'], compact_bytes=life['compact_bytes'], eternal=True)
 
 
 def check_dispatch(call):
@@ -342,6 +375,12 @@ OPERATIONS = {
 
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
+    'original-life': Operation(Access.READ, original_life, q.OriginalLife, r.Lifetime,
+                               'Check a complete readable original. Its 30 days start at the first stable ID, not reuse. '
+                               'An eternal original has no expiry and needs no payment. Temporary and sealed mail are excluded.'),
+    'make-eternal': Operation(Access.WRITE, make_eternal, q.MakeEternal, r.EternalReceipt,
+                              'Irreversibly spend 1 available G for the original behind this exact readable use_id. '
+                              'No publication, ownership or future reading rights. Already eternal: no charge.'),
     'uses': Operation(Access.READ, uses, witness.Event, r.Page[witness.Use],
                       'List your still-readable uses of one original, newest first, including the named event_id. '
                       'Only the author may follow this history. Each use retains its own audience.'),

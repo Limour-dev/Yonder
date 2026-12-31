@@ -140,6 +140,7 @@ class Responses(LegacyCopy, GuildTest):
             with self.assertRaisesRegex(ValueError, 'interrupted'):
                 genesis.convert_offline(self.path)
         genesis.convert_offline(self.path)
+        self.inspect_converted_copy()
         self.assertEqual(snapshot(), before)
         with store.connect(self.path) as db:
             with self.assertRaises(sqlite3.IntegrityError):

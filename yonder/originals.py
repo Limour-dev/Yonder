@@ -6,7 +6,8 @@ from io import BytesIO
 import re
 
 from . import mailbox, parameters, references, statements
-from .common import encode
+from .codes import ACTION
+from .common import DAY_MS, encode
 from .store import Problem, connect
 
 BLOCK = 64 * 1024  # Persisted offset alignment; independent of stream and response budgets.
@@ -228,6 +229,29 @@ def stored_digest(db, event, data, field):
 def root(db, event):
     row = db.execute('SELECT root_id FROM original_uses WHERE event_id=?', (event,)).fetchone()
     return row[0] if row else event
+
+
+LIFETIME = 30 * DAY_MS
+
+
+def is_eternal(db, event):
+    """Internal fact for a root or use, never an access check. Recheck under the
+    same BEGIN IMMEDIATE as reclamation, not when selecting candidates.
+    """
+    return db.execute(f"SELECT 1 FROM events WHERE action={ACTION['make-eternal']} AND object_id=?",
+                      (root(db, event),)).fetchone() is not None
+
+
+def complete(db, original, size):
+    """Check every block boundary without loading the prose into the writer."""
+    rows = db.execute('''SELECT offset,length(content) FROM main.originals
+                         WHERE event_id=? ORDER BY offset''', (original,))
+    end = 0
+    for offset, length in rows:
+        if offset != end or length != min(BLOCK, size - end) or not length:
+            return False
+        end += length
+    return end == size > 0
 
 
 def matches(db, event, body):
