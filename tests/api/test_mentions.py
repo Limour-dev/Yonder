@@ -234,15 +234,15 @@ class Mentions(GuildTest):
         self.reject('not_found', self.c, 'mentions', q, '')
         self.reject('not_found', self.c, 'mentions', dict(q, scope=dict(room_id=room)), '')
         self.assertEqual(len(self.read(self.a, 'unread', room_id=room)['items']), 1)
-        poll = self.call(self.a, 'open-poll', dict(room_id=room, title='vote', body=REMOTE, rule='survey', duration_seconds=30))
-        self.call(self.b, 'poll-vote', dict(poll_id=poll['poll_id'], choice='yes', share_with_group=True, body=REMOTE))
+        msg = self.call(self.a, 'send', dict(room_id=room, body=REMOTE, invite_responses_seconds=30), 'invite')
+        self.call(self.b, 'respond', dict(message_id=msg['message_id'], share_with_group=True, body=REMOTE))
 
         def kinds():
             return [h['kind'] for h in self.read(self.a, 'mentions', targets=[REMOTE], scope=dict(room_id=room))['items']]
 
-        self.assertEqual(kinds(), ['poll', 'message'])
+        self.assertEqual(kinds(), ['message', 'message'])
         self.now = '2030-01-02T03:05:05.000+00:00'
-        self.assertEqual(kinds(), ['vote', 'poll', 'message'])
+        self.assertEqual(kinds(), ['response', 'message', 'message'])
 
     def test_space_history_and_private_manuscript(self):
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']

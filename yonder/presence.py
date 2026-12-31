@@ -47,7 +47,7 @@ class Location:
         if kind in ORIGINALS:
             return require_original(call, ORIGINALS[kind], ref)
         spaces.enter(call, 'G', guild)
-        if kind in ('M', 'L'):
+        if kind == 'M':
             # Check the reader's own history, not the audience of today's conversation.
             mentions.native(call, address)
         elif kind in references.PUBLIC:

@@ -77,25 +77,12 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValidationError):
             send.validate_python(dict(mail_epoch='a' * 64, room_id=identifier, body='text', message_ids=[identifier, identifier]))
 
-    def test_roster_and_ballot_alternatives(self):
-        ref = '0000000000000001'
-        for action, scope in [('open-poll', dict(room_id=ref)), ('open-space-poll', dict(space_id=ref, version=1))]:
-            plan = request_model(action)
-            survey = dict(scope, title='Question', body='text', duration_seconds=1, rule='survey')
-            majority = dict(survey, rule='majority', quorum=1)
-            for data in (dict(scope, title='Question', body='text', duration_seconds=1), survey, majority):
-                self.assertEqual(plan.validate_python(data), data)
-            for data in (dict(survey, quorum=1), dict(survey, rule='majority'), dict(majority, quorum=True)):
-                with self.subTest(action=action, data=data), self.assertRaises(ValidationError):
-                    plan.validate_python(data)
 
     def test_original_queries_keep_their_own_anchors(self):
         ref = '0000000000000001'
         for action, query, invalid in [
-                ('poll', dict(poll_id=ref), dict(vote_id=ref)),
                 ('profile', dict(member_id=ref), dict(bio_id=ref)),
-                ('draft', dict(draft_id=ref), dict(compare_draft_id=False)),
-                ('my-polls', {}, dict(closed=True, closing_by='2030-01-01T10:00:00Z'))]:
+                ('draft', dict(draft_id=ref), dict(compare_draft_id=False))]:
             model = request_model(action)
             self.assertEqual(model.validate_python(query), query)
             with self.subTest(action=action), self.assertRaises(ValidationError):
@@ -287,17 +274,14 @@ class Contract(unittest.TestCase):
         ref = wait['responses']['200']['content']['application/json']['schema']['$ref']
         events = models[ref.split('/')[-1]]['properties']['events']
         self.assertEqual(events['items']['discriminator']['propertyName'], 'kind')
-        for action in ('open-poll', 'open-space-poll'):
-            op = api['paths']['/v1/' + action]['post']
-            for ref in op['requestBody']['content']['application/json']['schema']['anyOf']:
-                schema = models[ref['$ref'].split('/')[-1]]
-                majority = schema['properties']['rule']['const'] == 'majority'
-                self.assertEqual('rule' in schema['required'], majority)
-                self.assertEqual('quorum' in schema['required'], majority)
-                self.assertEqual('quorum' in schema['properties'], majority)
-                self.assertFalse(schema['additionalProperties'])
+        op = api['paths']['/v1/respond']['post']
+        for ref in op['requestBody']['content']['application/json']['schema']['anyOf']:
+            schema = models[ref['$ref'].split('/')[-1]]
+            self.assertIn('message_id', schema['required'])
+            self.assertEqual(set(schema['properties']) - set(schema['required']), {'body', 'original_id'})
+            self.assertFalse(schema['additionalProperties'])
         for action, required in [('space', {'joined_version', 'can_grant', 'member_ids'}),
-                                 ('poll', {'visibility', 'voter_ids', 'votes', 'outcome', 'counts'}),
+                                 ('respond', {'event_id', 'message_id', 'respond_until'}),
                                  ('draft', {'citations', 'common_draft_id', 'path_draft_ids'})]:
             op = api['paths']['/v1/' + action]['post']
             ref = op['responses']['200']['content']['application/json']['schema']['$ref']

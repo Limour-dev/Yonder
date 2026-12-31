@@ -108,10 +108,10 @@ def paused(call):
         return 'share_with_guild' in data
     if action == 'attach-promise':
         return public_place(call, data)
-    if action == 'poll-vote':
-        return call.db.execute('SELECT 1 FROM poll_seats WHERE poll_id=? AND reader=? AND space_id=?',
-                               (data['poll_id'], call.actor, HALL)).fetchone() is not None
-    if action in ('open-space-poll', 'post-issue', 'place-reference', 'place-object'):
+    if action == 'respond':
+        return call.db.execute('SELECT 1 FROM response_readers WHERE message_id=? AND reader=? AND space_id=?',
+                               (data['message_id'], call.actor, HALL)).fetchone() is not None
+    if action in ('post-issue', 'place-reference', 'place-object'):
         return data.get('space_id', HALL) == HALL
     if action == 'fix-object':
         # First fastening mints a unique key, even inside a private space.

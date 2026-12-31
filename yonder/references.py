@@ -20,12 +20,12 @@ ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]
 PROSE_KINDS = b'UDIVHMKAQCZzE'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 # A claim begins at the K frame in compact UTF-8, not in expanded wire text.
-# Include the visible edition: one V, L or profile can have several originals.
+# Include the visible edition: one V or profile can have several originals.
 CLAIM = re.compile(rb'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}')
-CLAIM_SOURCES = frozenset('DMFLUzIHV')
+CLAIM_SOURCES = frozenset('DMFEUzIHV')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
-# A manuscript or poll can be the source of a mention, never an attachment in prose.
-SOURCE_FRAME = re.compile(ADDRESS % (PROSE_KINDS + b'FL'))
+# A manuscript can be the source of a mention, never an attachment in prose.
+SOURCE_FRAME = re.compile(ADDRESS % (PROSE_KINDS + b'F'))
 WIDTH = 55
 MAX_WIDTH = WIDTH + len(':L1000000000000000-1000000000000000')
 INVALID = ('invalid_reference', 'check the object address and audience')
@@ -97,7 +97,7 @@ def from_frame(match):
     if address[0] in CLAIM_SOURCES and CLAIM.fullmatch(locator):
         ref = Reference(address, locator.decode())
         event, _ = ref.position
-        if not event or address[0] in 'DMFI' and event != address[3]:
+        if not event or address[0] in 'DMFIE' and event != address[3]:
             raise Problem(*INVALID)
         return ref
     if kind in (b'Q', b'K'):
@@ -299,7 +299,7 @@ def check(call, body, room=None, *, space=None):
             if count != len(targets):
                 raise Problem(*INVALID)
         for ref in batch:
-            if ref.address[1:3] == origin and ref.position:
+            if ref.address[1:3] == origin and ref.kind != 'E' and ref.position:
                 check_position(db, ref)
     return temporary
 

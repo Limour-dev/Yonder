@@ -59,13 +59,12 @@ FOUNDING = {
     MENTIONED: Builtin('提及', {'出处': '*', '目标': '*'}, (
         'publish-article', 'post-issue', 'create-clause', 'edit-clause',
         'send', 'write-draft', 'relate', 'make-promise', 'back-promise', 'fulfil-promise',
-        'open-poll', 'open-space-poll', 'poll-vote')),
+        'respond')),
     REVISED: Builtin('修订', {'新文献': 'D', '原文献': 'D'}, ('publish-article',)),
 }
 
-RESPONSES = f''' FROM poll_seats p JOIN poll_responses b USING(poll_id)
-                 WHERE p.reader=:actor AND p.room_id IS :room AND p.space_id IS :space
-                 AND {READABLE_RESPONSE.format(now=':now')}'''
+RESPONSES = (READABLE_RESPONSE.format(actor=':actor', now=':now') +
+             ' AND p.room_id IS :room AND p.space_id IS :space')
 # The upper end of the K namespace names derived views, not event IDs.
 # These definitions live in the reader so existing guilds need no backfill.
 BUILTINS = {
@@ -89,10 +88,8 @@ BUILTINS = {
                                 '''SELECT p.promise_id,w.promise_id,p.promise_id,p.issuer,w.issuer FROM promises p
                                    JOIN promises w ON p.subject_promise_id=w.promise_id
                                    WHERE EXISTS (SELECT 1 FROM reviewers r WHERE r.promise_id=p.promise_id)'''),
-    0x7fffffffffffff09: Builtin('回应', {'问题': 'E', '回应人': 'U', '回应': 'E'}, ('poll-vote',),
-                                'SELECT b.event_id,p.poll_id,b.member_id,b.event_id' + RESPONSES),
-    0x7fffffffffffff0a: Builtin('选择', {'回应': 'E', '选项': 'text'}, ('poll-vote',),
-                                'SELECT b.event_id,b.event_id,b.choice' + RESPONSES + ' AND b.choice IS NOT NULL'),
+    0x7fffffffffffff09: Builtin('回应', {'问题': 'E', '回应人': 'U', '回应': 'E'}, ('respond',),
+                                'SELECT b.event_id,p.message_id,b.member_id,b.event_id' + RESPONSES),
 }
 
 

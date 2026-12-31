@@ -7,7 +7,7 @@ from typing import Annotated, Literal
 from pydantic import Field
 
 from . import (dashboard, economy, fund, library, manuscripts, members, memory, mentions, names,
-               inbox, interiors, polls, profiles, relay, social, spaces, wait_sources)
+               inbox, interiors, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
 from . import relations, relation_api as k
@@ -113,9 +113,8 @@ READABLE = manuscripts.FOR_READER + f''',
             AND (space_id IS NULL OR space_id IN boards)
         UNION ALL SELECT 'delivery',promise_id,delivery_bytes,issuer FROM promises WHERE promise_id=(SELECT object_id FROM named)
             AND completion_id=?2 AND (space_id IS NULL OR space_id IN boards)
-        UNION ALL SELECT 'poll',poll_id,body_bytes,proposer_id FROM poll_seats WHERE poll_id=?2 AND reader=?1
-        UNION ALL SELECT 'vote',b.poll_id,b.body_bytes,b.member_id FROM poll_votes b JOIN poll_seats p USING(poll_id)
-            WHERE b.event_id=?2 AND p.reader=?1 AND {READABLE_RESPONSE.format(now='?3')}
+        UNION ALL SELECT 'response',p.message_id,b.body_bytes,b.member_id
+            {READABLE_RESPONSE.format(actor='?1', now='?3')} AND b.event_id=?2
     ) SELECT id event_id,created_at at,kind,record_id,size FROM named CROSS JOIN prose WHERE size IS NOT NULL'''
 AUTHORED = READABLE + ' AND actor=?1 AND writer=?1'
 
@@ -208,8 +207,7 @@ def prose(owner, model, result, description, *, field='body'):
             if body.root != body.event:
                 authored(call, body.root)
             questions.publish_commands(call)
-        if field in call.data:  # A vote need not give a reason.
-            references.check(call, call.data[field])
+        references.check(call, call.data[field])
         for blank in call.data.get('fields', ()):
             references.check(call, blank['value'])
 
@@ -334,6 +332,7 @@ OPERATIONS = {
                       r.Dispatch,
                       'Append to public=true, a space_id at its roster version, or a member_id or room_id '
                       '(the last two require mail_epoch from mail-window; stop on receipt_lost). '
+                      'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
                       'Only keep_public=true keeps this edition guild-readable after replacement or withdrawal.',
                       upload='body', check=check_dispatch, defer=delivery.defer, receipt_view=social.receipt_view),
@@ -360,13 +359,10 @@ OPERATIONS = {
                     'Read a member card: optional bio, available G, days since joining and up to three public excerpts from the last week.', download=True),
     'work-links': read(library, q.WorkLinks, r.Page[r.WorkLink], 'Direct, currently readable work references between you and this member.'),
 
-    'polls': read(polls, q.Polls, r.Page[r.Poll], 'List group polls.'),
-    'space-polls': read(polls, q.SpacePage, r.Page[r.Poll], 'List space polls.'),
-    'open-poll': prose(polls, q.GroupSurvey | q.GroupMajority, r.PollReceipt, 'Collect one named original per group member until close. Omit rule for free responses. Explicit survey and majority ballots are advisory only.'),
-    'open-space-poll': prose(polls, q.SpaceSurvey | q.SpaceMajority, r.PollReceipt, 'Collect one named original per opening seat. Omit rule for free responses. Departures end access, not prior expressions. No later arrivals or rejoining.'),
-    'poll-vote': prose(polls, q.GroupVote | q.SpaceVote, r.PollReceipt, 'Respond once before close. Give an original alone, or for survey and majority a choice with optional text. Confirm named disclosure to the opening audience at close. No authority is granted.'),
-    'poll': read(polls, q.PollQuery, r.PollResult, 'Before close, read only your own response. At close, all responses become visible to remaining voters. An advisory outcome never authorizes action.', download=True),
-    'my-polls': read(polls, q.PendingPolls | q.ClosedPolls, r.PersonalPolls, 'Pending polls by earliest deadline, optionally through closing_by. Use closed for past polls.'),
+    'respond': write(spaces, q.GroupResponse | q.SpaceResponse, r.ResponseReceipt,
+                     'Respond once before respond_until. Confirm named disclosure at that instant to the opening '
+                     'audience still present. Leaving ends access without erasing a response. No authority follows.',
+                     upload='body', check=lambda call: resolve_text(call, 'body')),
     'create-space': write(interiors, q.NewSpace, r.CreatedSpace, 'Start a place and enter it yourself. No cost or exterior object. You receive a passage and can transfer the ability to grant entry.'),
     'leave-space': write(spaces, q.LeaveSpace, r.SpaceReceipt, 'End this stay, not your passages. Returning starts a new discussion history.'),
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the current roster and whether you can grant entry.'),
@@ -393,6 +389,7 @@ OPERATIONS = {
                       'Only the author may follow this history. Each use retains its own audience.'),
     'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
                     'Open an exact event or a visible entry. Your together lists event_ids in order; each step links back by together_id. '
+                    'For an invitation message, page through visible responses (only your own before respond_until). '
                     'Movements and passages describe your act then, not custody or access now. Only paid_ids paid at confirmation. '
                     'Originals keep their own audience. Replaced clauses conflict. An address grants no access.', download=True),
     'history': read(economy, q.History, r.History, 'Your transfers. Filter by event_id, payments or counterparty_id.'),

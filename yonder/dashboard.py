@@ -1,7 +1,7 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
 from dataclasses import replace
-from . import inbox, names, notices, polls, promises
+from . import inbox, names, notices, promises
 from .common import DAY_MS
 from .parameters import CHAT_PREVIEW, QUERY_PAGE_SIZE
 from .store import wallet
@@ -18,7 +18,6 @@ def account(db, actor, now):
     """Identity and personal queues, never credentials."""
     return identity(db, actor, now) | {
         'outstanding_promises': promises.outstanding(db, actor),
-        'pending_poll_count': polls.pending_count(db, actor, now),
     }
 
 
@@ -47,8 +46,6 @@ def query(call):
         if limit := data.get('issue_limit', QUERY_PAGE_SIZE):
             board = replace(call, action='issues', data={'before': 0, 'page_size': limit})
             info['issues'] = notices.query(board)
-    if info['pending_poll_count']:
-        info['collaboration'] = dict(poll=polls.first_pending(db, actor, now))
     if 'context_room_id' in data:
         info['context'] = inbox.dm_context(db, actor, data['context_room_id'], now,
                                                 prefetch=data.get('context_prefetch', False))

@@ -86,7 +86,6 @@ class Identity(Name):
 
 class Account(Identity):
     outstanding_promises: int
-    pending_poll_count: int
 
 
 class Wallet(Projection):
@@ -398,6 +397,7 @@ class Attachment(Marked):
 
 
 class Message(MessageIdentity, total=False):
+    respond_until: Time
     roles: contract.Roles
     attachments: list[Attachment]
     memory_id: ID
@@ -525,6 +525,7 @@ class RoundView(Receipt, total=False):
 
 class Sent(RoundView):
     roles: NotRequired[contract.Roles]
+    respond_until: NotRequired[Time]
     queued: NotRequired[bool]
     sealed: NotRequired[bool]
     newer_mail: NotRequired[bool]
@@ -871,61 +872,9 @@ class DraftReceipt(Receipt, Draft, Grant):
     pass
 
 
-class PollPlan(Projection, total=False):
-    poll_id: ID
-    closes_at: Time
-    rule: Literal[*codes.RULE] | None
-    eligible_count: int
-    quorum: int | None
-    previous_poll_id: ID | None
-    room_id: ID
-    space_id: ID
-
-
-class Poll(PollPlan, total=False):
-    title: str
-    opened_at: Time
-    proposer_id: ID
-    closed: bool
-    vote_count: int
-    my_choice: Literal[*codes.CHOICE] | None
-    my_response_id: ID | None
-    room_title: str
-    space_title: str
-    space_version: int
-    seq: int
-
-
-class Vote(Empty):
-    vote_id: ID
-    member_id: ID
-    created_at: Time
-    choice: Literal[*codes.CHOICE] | None
-    body: Text | None
-
-
-class PollResult(Read, Poll):
-    body: Text
-    voter_ids: list[ID]
-    votes: list[Vote]
-    counts: NotRequired[dict[Literal['yes', 'no', 'abstain'], int]]
-    outcome: NotRequired[Literal['survey', 'no_quorum', 'no_valid_votes', 'tie', 'passed', 'rejected']]
-    visibility: Literal['named_in_space_after_close', 'named_in_group_after_close']
-
-
-class PersonalPolls(Read):
-    items: list[Poll]
-    next_before: contract.Continuation | None
-    closed: bool
-    closing_by: NotRequired[Time]
-
-
-class PollReceipt(Receipt, PollPlan, total=False):
-    choice: Literal[*codes.CHOICE] | None
-
-
-
-
+class ResponseReceipt(Receipt):
+    message_id: ID
+    respond_until: Time
 
 
 class MentionPlace(Projection):
@@ -937,7 +886,7 @@ class MentionPlace(Projection):
 
 class MentionSource(Projection):
     source: str
-    kind: Literal['article', 'draft', 'message', 'issue', 'profile', 'description', 'assertion', 'clause', 'promise', 'delivery', 'poll', 'vote']
+    kind: Literal['article', 'draft', 'message', 'issue', 'profile', 'description', 'assertion', 'clause', 'promise', 'delivery', 'response']
     author_id: ID
     written_at: Time
     title: NotRequired[str]
@@ -971,18 +920,9 @@ class Rules(Projection):
 
 
 
-class PendingPoll(Projection):
-    poll_id: ID
-    closes_at: Time
-
-
-class Collaboration(Projection, total=False):
-    poll: PendingPoll
-
 class OverviewQueues(Read, Account):
     wallet: Wallet
     chat: ChatOverview
-    collaboration: NotRequired[Collaboration]
 
 
 class Desk(OverviewQueues):

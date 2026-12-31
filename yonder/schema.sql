@@ -76,10 +76,10 @@ CREATE TABLE "events" (
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER,
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
-        action IN (0,19,20,31,41,42,47,49,51,52,53,54,58,59,60,62,64,65,66,67,69,70,71,72,83,88,89,
+        action IN (0,19,20,31,41,42,47,49,51,52,53,54,62,64,65,66,67,69,70,71,72,83,88,89,
                    91,92,93,94,95,96,97,98,99,100,101,103,106,107,108,109,110,111,112,113,114,115,116,
                    117,118,120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,
-                   139,140,141,142,143,144)
+                   139,140,141,142,143,144,145)
     ),
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
@@ -332,35 +332,20 @@ CREATE TABLE draft_citations (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX draft_backlinks ON draft_citations(source_id,draft_id);
 
--- One electorate per proposal, independent of chat cursors.
-CREATE TABLE polls (
-    poll_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    room_id INTEGER REFERENCES rooms(id),
-    space_id INTEGER REFERENCES spaces(space_id),
-    space_version INTEGER,
-    seq INTEGER NOT NULL,
-    title TEXT NOT NULL,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    closes_at INTEGER NOT NULL,
-    previous_poll_id INTEGER REFERENCES polls(poll_id),
-    CHECK ((room_id IS NULL) != (space_id IS NULL)),
-    CHECK ((space_version IS NULL) = (space_id IS NULL)),
-    UNIQUE (space_id,seq),
-    UNIQUE (room_id,seq)
-) STRICT;
-CREATE TABLE poll_voters (
-    poll_id INTEGER NOT NULL REFERENCES polls(poll_id),
+-- The invitation is a letter. Its receipt fixes the deadline, not a second clock.
+CREATE TABLE response_audience (
+    message_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     member_id INTEGER NOT NULL REFERENCES identities(id),
-    PRIMARY KEY (poll_id,member_id)
+    PRIMARY KEY (message_id,member_id)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX member_polls ON poll_voters(member_id,poll_id);
-CREATE TABLE poll_votes (
-    poll_id INTEGER NOT NULL,
+CREATE INDEX invited_to_respond ON response_audience(member_id,message_id);
+CREATE TABLE responses (
+    message_id INTEGER NOT NULL,
     member_id INTEGER NOT NULL,
     event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    body_bytes INTEGER CHECK (body_bytes>0),
-    PRIMARY KEY (poll_id,member_id),
-    FOREIGN KEY (poll_id,member_id) REFERENCES poll_voters(poll_id,member_id)
+    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
+    PRIMARY KEY (message_id,member_id),
+    FOREIGN KEY (message_id,member_id) REFERENCES response_audience(message_id,member_id)
 ) STRICT, WITHOUT ROWID;
 -- Current projection only. Events retain the original leases.
 CREATE TABLE name_leases (
@@ -590,15 +575,13 @@ BEGIN SELECT RAISE(ABORT,'immutable signature'); END;
 CREATE VIEW discussion AS
     SELECT s.membership_id,s.member_id reader,m.* FROM space_messages m
     JOIN space_members s USING(space_id) WHERE m.version>=s.joined_version;
-CREATE VIEW space_proposals AS
-    SELECT s.membership_id,s.member_id reader,p.* FROM polls p
-    JOIN space_members s USING(space_id) WHERE p.space_version>=s.joined_version;
-CREATE VIEW poll_seats AS
-    SELECT v.member_id reader,p.*,e.actor proposer_id,e.created_at opened_at,
-           e.result->>'rule' rule,e.result->>'quorum' quorum
-    FROM poll_voters v JOIN polls p USING(poll_id) JOIN events e ON e.id=p.poll_id
-    WHERE EXISTS (SELECT 1 FROM participants m WHERE m.room_id=p.room_id AND m.member_id=v.member_id)
-       OR EXISTS (SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id);
-CREATE VIEW poll_responses AS
-    SELECT v.*,e.created_at,e.result->>'choice' choice
-    FROM poll_votes v JOIN events e ON e.id=v.event_id;
+-- Only uninterrupted readers of the invitation keep their seat. Never filter
+-- the authors of responses by current membership.
+CREATE VIEW response_readers AS
+    SELECT a.message_id,a.member_id reader,m.room_id,NULL space_id,e.result->>'respond_until' respond_until
+    FROM response_audience a JOIN messages m USING(message_id) JOIN events e ON e.id=a.message_id
+    JOIN participants p ON p.room_id=m.room_id AND p.member_id=a.member_id
+    UNION ALL
+    SELECT a.message_id,a.member_id,NULL,d.space_id,e.result->>'respond_until'
+    FROM response_audience a JOIN discussion d ON d.message_id=a.message_id AND d.reader=a.member_id
+    JOIN events e ON e.id=a.message_id;

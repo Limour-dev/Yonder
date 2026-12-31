@@ -384,15 +384,15 @@ class Transport(unittest.IsolatedAsyncioTestCase):
 
     async def test_original_inputs_rejected_before_streaming(self):
 
-        vote = dict(poll_id='0000000000000001', choice='yes', share_with_group=True)
-        for data in (vote, dict(vote, body='not a digest')):
+        answer = dict(message_id='0000000000000001', share_with_group=True)
+        for data in (answer, dict(answer, body='not a digest')):
             prefix = multipart(encode(data), b'').split(b'Content-Disposition: form-data; name="original"')[0]
             blocks = iter([dict(type='http.request', body=prefix, more_body=True)])
 
             async def metadata_only():
                 return next(blocks)
 
-            status, result = await self.put('poll-vote', data, 'vote', b'text', receive=metadata_only)
+            status, result = await self.put('respond', data, 'answer', b'text', receive=metadata_only)
             self.assertEqual((status, result['error']), (400, 'invalid_fields'))
 
         data = dict(query=dict(article_id='0000000000000001', read_session=True), source='a' * 64)

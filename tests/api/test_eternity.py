@@ -195,18 +195,18 @@ class Eternity(GuildTest):
         self.call(self.b, 'make-eternal', pay)
         self.assert_ledger(3000)
 
-    def test_no_special_envelopes_or_undisclosed_votes(self):
+    def test_no_special_envelopes_or_undisclosed_responses(self):
         sealed = self.call(*save(self.a))['event_id']
         self.unavailable(self.a, sealed)
         group = self.call(self.a, 'group', dict(member_ids=[self.bean], title='今天'))
-        plan = dict(room_id=group['room_id'], title='天气', body='下雨吗？', duration_seconds=30)
-        poll = self.call(self.a, 'open-poll', plan)['poll_id']
-        vote = self.call(self.a, 'poll-vote', dict(poll_id=poll, share_with_group=True, body='没有。'))['event_id']
-        self.assertFalse(self.life(self.b, poll)['eternal'])
-        self.unavailable(self.b, vote)
+        plan = dict(room_id=group['room_id'], body='下雨吗？', invite_responses_seconds=30)
+        message = self.call(self.a, 'send', plan)['message_id']
+        answer = self.call(self.a, 'respond', dict(message_id=message, share_with_group=True, body='没有。'))['event_id']
+        self.assertFalse(self.life(self.b, message)['eternal'])
+        self.unavailable(self.b, answer)
         self.now = START + 30_000
-        self.call(self.b, 'make-eternal', decision(vote))
-        self.assertTrue(self.life(self.a, vote)['eternal'])
+        self.call(self.b, 'make-eternal', decision(answer))
+        self.assertTrue(self.life(self.a, answer)['eternal'])
         self.assert_ledger(3000)
 
     def test_private_preservation_is_not_public_activity(self):

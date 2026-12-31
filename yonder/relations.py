@@ -168,7 +168,7 @@ class Walk:
         target, source = wanted.get('目标'), wanted.get('出处')
         if source and source.address[1:3] != self.origin:
             return
-        if source and source.address[0] in 'DFMAI':
+        if source and source.address[0] in 'DFMAIE':
             key = source.address[3]
             events = [key] if key <= ceiling else []
         elif target:
@@ -183,8 +183,6 @@ class Walk:
                 'H': 'SELECT revision_id FROM clauses WHERE clause_id=?',
                 'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL
                         SELECT completion_id FROM promises WHERE promise_id=?1''',
-                'L': '''SELECT poll_id FROM polls WHERE poll_id=?1 UNION ALL
-                        SELECT event_id FROM poll_votes WHERE poll_id=?1''',
             }.get(source.address[0])
             if not sql:
                 return
