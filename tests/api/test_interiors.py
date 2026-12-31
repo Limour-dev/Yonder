@@ -252,7 +252,7 @@ class Interiors(GuildTest):
         self.assertFalse(self.read(self.b, 'key-offers')['items'])
         self.assert_ledger(1000)
 
-    def test_key_offer_does_not_bypass_a_later_trade_restriction(self):
+    def test_existing_key_authority_can_be_used_or_withdrawn(self):
         self.call(self.c, 'join', self.invitation())
         alice = self.read(self.a, 'me')['member_id']
         book = dict(object_id=self.mint('book'))
@@ -261,12 +261,13 @@ class Interiors(GuildTest):
         terms = dict(key_id=key, peer_id=alice, recipient_id=alice, **book)
         ref = dict(release_id=self.call(self.b, 'offer-key', terms)['release_id'])
         self.reject('forbidden', self.c, 'unfix-object', dict(recipient_id=alice, **book, **ref))
-        report = self.call(self.c, 'report', dict(member_id=self.bob, body='report'))
-        self.historical_ruling(report, 'trade')
-        self.reject('restricted', self.a, 'unfix-object', dict(recipient_id=alice, **book, **ref))
+        self.limit_activity(self.b)
         self.call(self.b, 'withdraw-key', ref)
-        self.reject('restricted', self.b, 'offer-key', terms, 'again')
-        self.assertTrue(self.read(self.a, 'objects', hall=True)['items'][0]['fixed'])
+        self.reject('forbidden', self.a, 'unfix-object', dict(recipient_id=alice, **book, **ref))
+        current = self.call(self.b, 'offer-key', terms, 'again')
+        self.call(self.a, 'unfix-object', dict(recipient_id=alice, release_id=current['release_id'], **book))
+        self.assertIn('held', self.read(self.a, 'object', **book))
+        self.assert_ledger(1000)
 
     def test_offers_are_reconciled_even_before_anyone_uses_them(self):
         book = dict(object_id=self.mint('book'))

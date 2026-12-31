@@ -1204,25 +1204,6 @@ class Lease(Empty):
     lease_id: Identifier
 
 
-class Report(MemberId):
-    body: Original
-
-
-class Appeal(Empty):
-    ruling_id: Identifier
-    body: Original
-
-
-class Reports(AccountPage):
-    preview: NotRequired[Preview]
-
-
-class Restrictions(Reports):
-    ruling_id: NotRequired[Identifier]
-
-
-
-
 HISTORY_FILTERS = ('event_id', 'payments', 'counterparty_id')
 
 

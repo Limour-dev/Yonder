@@ -1000,56 +1000,6 @@ class Lobby(OverviewQueues):
     rules: Rules
 
 
-class ReportRecord(Projection):
-    seq: int
-    report_id: ID
-    reporter_id: ID
-    member_id: ID
-    created_at: Time
-    body: NotRequired[Text]
-    body_preview: NotRequired[str]
-    scope: Literal[*codes.SCOPE] | None
-    decided_at: Time | None
-    expires_at: Time | None
-    lifted_at: Time | None
-    active: bool
-
-
-class Restriction(Projection):
-    seq: int
-    ruling_id: ID
-    member_id: ID
-    scope: Literal['social', 'trade']
-    decided_at: Time
-    expires_at: Time
-    appealed_at: Time | None
-    lifted_at: Time | None
-    active: bool
-    reason: NotRequired[Text]
-    reason_preview: NotRequired[str]
-    appeal: NotRequired[Text]
-    appeal_preview: NotRequired[str]
-    lift_reason: NotRequired[Text]
-    lift_reason_preview: NotRequired[str]
-
-
-class Reports(PageInfo):
-    items: list[ReportRecord]
-
-
-class Restrictions(PageInfo):
-    items: list[Restriction]
-
-
-class ReportReceipt(MemberReceipt):
-    report_id: ID
-
-
-class AppealReceipt(Receipt):
-    ruling_id: ID
-    body_bytes: int
-
-
 class Income(Overview):
     daily_g: int
     invite_g: int

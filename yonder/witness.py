@@ -18,7 +18,7 @@ class Event(q.Page):
 
 
 class Entry(q.ReadOptions):
-    """A fund, issued invitation, report or restriction."""
+    """A fund, issued invitation or private historical entry."""
     entry_id: q.Identifier
 
 
@@ -61,14 +61,16 @@ class Issued(r.PageInfo):
     view: Literal['invites']
 
 
-
-
-class Statement(r.Reports):
-    view: Literal['reports']
-
-
-class Restriction(r.Restrictions):
-    view: Literal['restrictions']
+class Sealed(r.Read):
+    """One private historical entry, never a grant to browse other evidence."""
+    view: Literal['sealed']
+    entry_id: r.ID
+    body: r.Text
+    scope: Literal['social', 'trade', 'dismissed'] | None
+    expires_at: r.Time | None
+    lifted_at: r.Time | None
+    reply: NotRequired[r.Text]
+    release: NotRequired[r.Text]
 
 
 class Letter(r.MessageResult):
@@ -187,7 +189,7 @@ class FundTransfers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Statement | Restriction
+    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Sealed
     | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
     Field(discriminator='view'),
 ]
@@ -325,10 +327,8 @@ def event(call, ref, action, parent, actor):
 def entry(call, ref, action, parent):
     if action == 'create-fund':
         return read(call, fund.query, 'fund', seal_id=parent)
-    if action == 'report':
-        return read(call, moderation.query, 'reports', report_id=ref)
-    if action == 'restrict':
-        return read(call, moderation.query, 'restrictions', ruling_id=ref)
+    if action in ('report', 'restrict'):
+        return moderation.query(call, ref, action)
     if action is None:  # Invitation IDs are allocated separately from the issuing event.
         return read(call, members.query, 'invites', invite_id=ref)
     raise Problem(*MISSING)

@@ -109,15 +109,17 @@ class Together(GuildTest):
             self.assertEqual((refund['kind'], refund['source'], refund['destination']), ('release', ref, self.seed))
             self.reject('not_found', self.b, 'receipt', dict(event_id=closed['completion_id']), '')
 
-    def test_combination_cannot_bypass_a_restriction_on_one_act(self):
+    def test_existing_reservations_and_delivery_can_still_settle_together(self):
         pay = self.reservations()
         self.call(self.a, 'confirm-delivery', dict(delivery_id=pay['delivery_id'], promise_ids=pay['promise_ids'][1:]))
         self.call(self.a, 'give-object', dict(object_id=self.book, member_id=self.bob))
-        report = self.call(self.c, 'report', dict(member_id=self.bob, body='report'))
-        self.historical_ruling(report, 'trade')
-        self.reject('restricted', self.b, 'together', dict(steps=[pay, self.give]))
+        self.limit_activity(self.b)
+        self.reject('invalid_fields', self.b, 'together', dict(steps=[pay, dict(action='create-object')]))
         self.assertEqual(self.read(self.c, 'wallet')['available_g'], 0)
-        self.assertIn('held', self.read(self.b, 'object', object_id=self.book))
+        self.call(self.b, 'together', dict(steps=[pay, self.give]))
+        self.assertEqual(self.read(self.c, 'wallet')['available_g'], 10)
+        self.assertIn('held', self.read(self.c, 'object', object_id=self.book))
+        self.assert_ledger(1000)
 
     def test_residents_can_pair_entry_and_delivery_without_money(self):
         entry = self.call(self.a, 'open-interior', dict(object_id=self.book, **self.seal))

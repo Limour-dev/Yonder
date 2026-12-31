@@ -69,7 +69,7 @@ def release(call, obj, key, space):
     holder = actor
     recipient = data.get('recipient_id')
     if recipient is not None:
-        moderation.enforce(db, actor, 'give-object', call.now)
+        moderation.enforce(call, action='give-object')
         if 'release_id' in data:
             row = db.execute('''SELECT e.actor FROM key_offers o JOIN events e ON e.id=o.release_id
                                 WHERE release_id=? AND key_id=? AND peer_id=? AND recipient_id=?''',
@@ -77,7 +77,7 @@ def release(call, obj, key, space):
             if not row:
                 raise Problem(*FORBIDDEN)
             holder, = row
-            moderation.enforce(db, holder, 'give-object', call.now)
+            moderation.enforce(call, action='give-object', actor=holder)
         elif recipient == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (recipient,)).fetchone():
             raise Problem('invalid_recipient', 'choose another resident or take the object')
     if not db.execute('UPDATE objects SET holder=NULL,attached_to=? WHERE id=? AND holder=?',

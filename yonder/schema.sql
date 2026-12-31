@@ -91,7 +91,7 @@ CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
 CREATE INDEX accusation_round ON events(object_id,id) WHERE action IN (141,142,143);
 CREATE INDEX accusation_stance ON events(object_id,actor,id) WHERE action IN (141,142);
 
--- A report is private evidence, not an automatic sanction. Decisions and lifts are final events.
+-- Sealed history only. Keep original scopes and event codes; no new cases.
 CREATE TABLE reports (
     seq INTEGER PRIMARY KEY,
     report_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,

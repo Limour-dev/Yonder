@@ -35,7 +35,7 @@ def credentials(call, sender, recipient):
     if len(pair) != 2:
         raise Problem('not_found', 'choose another member by ID', 404)
     for member in (sender, recipient):
-        moderation.enforce(call.db, member, 'send', call.now)
+        moderation.enforce(call, action='send', actor=member)
     return pair
 
 

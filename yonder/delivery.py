@@ -88,7 +88,7 @@ def deliver(db, row, now, call_type):
     guild = dict(db.execute('SELECT * FROM genesis').fetchone())
     data = json.loads(row['payload'])
     call = call_type(db, row['actor'], credential, False, guild, now, 'send', data, row['request_key'])
-    access.check_write(call)
+    access.check_activity(call)
     call.complete(uid(db), row['request_hash'], send_scheduled)
 
 

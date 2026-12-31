@@ -50,7 +50,6 @@ class PromiseReplay:
                     del request['space_id']
                 self.work[obj] = row['space_id'], None
             else:
-                book.restrictions.check_trade(actor, at)
                 request.update({k: data[k] for k in ('amount_g', 'duration_seconds', 'reviewer_ids', 'work_id', 'recipient_id')})
                 work, amount = data['work_id'], data['amount_g']
                 require(work in self.work and self.work[work][0] is None and self.work[work][1] is not False
