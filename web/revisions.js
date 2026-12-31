@@ -106,7 +106,7 @@ $('inboxRevisions').querySelector('button').onclick = () => run(async () => {
         card.append(heading, text('small', `${new Date(item.published_at).toLocaleString()} · ${proseInput(`⟬U${item.author}⟭`)}`));
         for (const source of item.relations) {
           const from = text('small', '修订自 ');
-          from.append(source.source_status === 'withdrawn' ? '已撤下的文献' : article(source.source_article_id));
+          from.append(article(source.source_article_id));
           card.append(from);
         }
         const mark = socialButton('仅标此篇已读', () => write('mark-revision', {revision_id: item.revision_id}, async () => {

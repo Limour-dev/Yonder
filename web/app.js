@@ -4,7 +4,7 @@ import {GENESIS, LIBRARY, articlePath, choose, libraryURL, preferred} from './gu
 import {ID_PATTERN, INVITE_ALPHABET, INVITE_PATTERN, MAX_G} from './api-generated.js';
 import {active, api, pending, bindErrors, closeSession, loadLobby, member, openSession, run, write} from './runtime.js';
 import {list, listing, renderLobby} from './listings.js';
-import {removeArticle, restoreLibrary} from './library.js';
+import {restoreLibrary} from './library.js';
 import {keepLocation, view} from './account.js';
 import {stopChat} from './live-chat.js';
 import {enterHall, leaveHall} from './presence.js';
@@ -16,7 +16,7 @@ import './market.js';
 for (const input of document.querySelectorAll('input[data-id]')) input.pattern = ID_PATTERN;
 for (const input of document.querySelectorAll('input[data-amount]')) input.max = MAX_G;
 bindNavigation({list, showProfile});
-bindErrors(() => view(null), removeArticle);
+bindErrors(() => view(null));
 
 function displayGuild(origin) {
   const genesis = origin === GENESIS;

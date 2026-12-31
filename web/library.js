@@ -14,7 +14,7 @@ import {offerOriginal, publication} from './reuse.js';
 
 const reader = $('reader'), form = $('articleForm');
 const relationLabels = {revision: '修订'};
-const missingArticle = '文献不存在或已撤下，请核对本公会的文献 ID 或重新搜索。';
+const missingArticle = '暂时读不到这篇文献，请核对本公会的文献 ID 或重新搜索。';
 
 function clearReader() {
   reader.replaceChildren();
@@ -24,17 +24,6 @@ $('articleId').oninput = () => {
   if (active?.readingArticle && !active.exclusive) finish(active);
   clearReader();
 };
-
-export function removeArticle(id) {
-  const selector = `[data-article="${id}"]`;
-  for (const card of $('articles').querySelectorAll(selector)) card.remove();
-  for (const source of reader.querySelectorAll(`.source${selector}`)) {
-    delete source.dataset.article;
-    source.replaceChildren(text('small', '来源已撤下'));
-  }
-  for (const work of reader.querySelectorAll(`.later ${selector}`)) work.remove();
-  if (reader.querySelector(selector)) clearReader();
-}
 
 function beginRead(article = '') {
   active.readingArticle = true;
@@ -107,20 +96,16 @@ function articleHit(item) {
 
 async function backlinks(article_id, panel, before) {
   const page = await api('article-relations', {article_id, before});
-  if (!page) {
-    removeArticle(article_id);
-    return missingArticle;
-  }
+  if (!page) return missingArticle;
   panel.replaceChildren(text('strong', `文献 ${article_id} 的直接修订`));
   panel.append(ask('article-relations', {article_id}, '把修订变成问题'));
   for (const item of page.items) {
     const open = memberLink(item.title || '无题', articlePath(item.article_id), () => readArticle(item.article_id));
     const work = text('div', '');
-    work.dataset.article = item.article_id;
     work.append(open, text('small', item.article_id));
     panel.append(work);
   }
-  if (!page.items.length) panel.append(text('p', '这页没有在架的修订版。'));
+  if (!page.items.length) panel.append(text('p', '这页没有可见的修订版。'));
   if (page.next_before) panel.append(socialButton('更早的修订', () => backlinks(article_id, panel, page.next_before)));
   panel.scrollIntoView();
 }
@@ -135,37 +120,20 @@ async function readParagraph(link, panel) {
   const article_id = link.article_id;
   panel.replaceChildren();
   const article = await full('article', {article_id, paragraph: link.paragraph});
-  if (!article) {
-    removeArticle(article_id);
-    return missingArticle;
-  }
-  panel.dataset.article = article_id;
+  if (!article) return missingArticle;
   panel.append(text('small', `${article.title || '无题'} · ${article_id} · 第 ${article.paragraph} 段`), text('pre', article.body));
   panel.append(doorway('引用与探索', 'D', article_id, link.paragraph));
   panel.scrollIntoView();
-}
-
-function historicalNote(note) {
-  const parts = [note.number ? `原注 [${note.number}]` : '原发言出处', relationLabels[note.relation] ?? ''];
-  if (note.article_id) parts.push(note.article_status === 'withdrawn' ? `已撤下 ${note.article_id}` :
-    `⟬D${note.article_id}${note.paragraph ? ':' + note.paragraph : ''}⟭`);
-  return text('small', proseInput(parts.join(' ')));
 }
 
 function declaration(link) {
   const id = link.source_article_id;
   const note = text('section', '', 'declaration');
   note.append(text('strong', `${relationLabels[link.relation]} · ${id}`));
-  if (link.source_status === 'withdrawn') {
-    removeArticle(id);
-    note.append(text('small', '来源已撤下'));
-  } else {
-    const source = text('div', '', 'source');
-    source.dataset.article = id;
-    source.append(memberLink(`查看来源 · ${link.source_title || '无题'}`, articlePath(id), () => readArticle(id)),
-      text('small', `作者 ${link.source_author_id}`));
-    note.append(source);
-  }
+  const source = text('div', '', 'source');
+  source.append(memberLink(`查看来源 · ${link.source_title || '无题'}`, articlePath(id), () => readArticle(id)),
+    text('small', `作者 ${link.source_author_id}`));
+  note.append(source);
   return note;
 }
 
@@ -191,10 +159,7 @@ async function readArticle(article_id) {
   navigate(path, catalogueKey);
   beginRead(article_id);
   const item = await full('article', {article_id});
-  if (!item) {
-    removeArticle(article_id);
-    return missingArticle;
-  }
+  if (!item) return missingArticle;
   const card = text('article', '', 'panel entry paper');
   document.title = `${item.title || '无题'} · Yonder`;
   card.append(memberLink('← 返回书目', LIBRARY, () => restoreCatalogue(catalogueKey)));
@@ -218,8 +183,7 @@ async function readArticle(article_id) {
   offerOriginal(actions, 'article', item);
   card.append(actions, passages(item), later);
   for (const link of item.relations) card.append(declaration(link));
-  for (const note of item.historical_notes) card.append(historicalNote(note));
-  if (item.author !== member) card.append(socialButton('与作者的往来', () => showProfile(item.author, item.author, null, true)));
+  if (item.author !== member) card.append(socialButton('与作者的往来', () => showProfile(item.author, item.author, true)));
   for (const source of item.draft_sources) card.append(text('small', '手稿出处'), draftLink(source));
   show(card);
 }
@@ -312,7 +276,7 @@ form.onsubmit = event => {
       $('articleSources').replaceChildren();
       form.hidden = true;
       await findArticles({scope: 'mine'});
-      return `文献发布收据 ${receipt.article_id}。当前在架文献见下方列表。`;
+      return `文献发布收据 ${receipt.article_id}。`;
     });
   });
 };

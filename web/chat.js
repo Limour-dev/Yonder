@@ -12,7 +12,7 @@ import {offerOriginal} from './reuse.js';
 import {ask} from './questions.js';
 import {revisionInbox} from './revisions.js';
 import {nearby} from './presence.js';
-export {showUnread, chatLine, showProfile, thread, newConversation, inbox};
+export {showUnread, chatLine, showProfile, inbox};
 
 let totalUnread = 0;
 function showUnread(count) {
@@ -22,7 +22,7 @@ function showUnread(count) {
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'});
 
-function chatLine(item, origin, room) {
+function chatLine(item, room) {
   const {sender, name, profile_published, sent_at, body, preview, truncated, message_id} = item;
   const line = text('div', '', 'chatLine');
   const meta = text('div', '', 'messageMeta');
@@ -125,7 +125,7 @@ function chatLine(item, origin, room) {
   return line;
 }
 
-function profileCard(item, origin) {
+function profileCard(item) {
   const {member_id, name, bio, bio_preview, skills, bio_updated_at, object_id, mark} = item;
   const card = text('article', '', 'panel entry');
   card.append(text('strong', name), text('small', member_id));
@@ -145,8 +145,8 @@ function profileCard(item, origin) {
     if (!bio_preview) offerOriginal(card, 'profile', item);
   } else card.append(text('pre', '未发布公开档案'));
   if (member_id !== member) {
-    const dm = text('button', origin ? `私聊${origin.role}` : '私聊');
-    dm.onclick = () => run(() => newConversation('dm', member_id, origin));
+    const dm = text('button', '私聊');
+    dm.onclick = () => run(() => newConversation('dm', member_id));
     const actions = text('div', '', 'row');
     actions.append(dm);
     card.append(actions);
@@ -189,12 +189,12 @@ async function cooperation(panel, member_id) {
 $('findCooperation').onsubmit = event => {
   event.preventDefault();
   const id = $('partnerId').value;
-  run(() => showProfile(id, id, null, true));
+  run(() => showProfile(id, id, true));
 };
 
-async function showProfile(member_id, name, origin, withRecords = false) {
+async function showProfile(member_id, name, withRecords = false) {
   const profile = withRecords ? await api('profile', {member_id, preview: true}) : await full('profile', {member_id});
-  const card = profileCard(profile ?? {member_id, name}, origin);
+  const card = profileCard(profile ?? {member_id, name});
   $('people').replaceChildren(card);
   $('morePeople').hidden = $('bioForm').hidden = true;
   view('community');
@@ -234,7 +234,6 @@ $('editBio').onclick = () => run(async () => {
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bioSkills').value = profile?.skills?.join(' ') ?? '';
   $('bio').value = editable(profile?.bio?.faded ? '' : profile?.bio ?? '');
-  $('shareRecord').checked = Boolean(profile?.share_record);
   $('hideBio').hidden = !profile;
   view('community');
   $('people').replaceChildren();
@@ -243,10 +242,8 @@ $('editBio').onclick = () => run(async () => {
 });
 function publishProfile(event, profile) {
   event.preventDefault();
-  const share = $('shareRecord').checked;
-  // A change to tags or consent alone must not rewrite a CLI author's line endings.
+  // A change to tags alone must not rewrite a CLI author's line endings.
   const data = {};
-  if (share) data.share_record = true;
   const tags = $('bioSkills').value.trim();
   if (tags) data.skills = [...new Set(tags.split(/[\s,，]+/).filter(Boolean))];
   run(async () => {
@@ -256,7 +253,7 @@ function publishProfile(event, profile) {
       $('bioForm').reset();
       $('bioForm').onsubmit = null;
       await findPeople();
-      return `档案发布收据 ${receipt.event_id} · 结案统计${receipt.share_record ? '已' : '未'}公开。`;
+      return `档案发布收据 ${receipt.event_id}`;
     });
   });
 }
@@ -369,27 +366,16 @@ function mention(item, passage = '') {
 }
 
 // Bind each draft to its audience. Never carry private text into a public composer.
-function composer(action, {room_id, recipient = '', origin} = {}) {
+function composer(action, {room_id, recipient = ''} = {}) {
   const form = $('compose');
   $('dmSay').hidden = true;
   $('dmSay').open = false;
   $('myNote').value = '';
-  // Keep an unfinished clarification only while changing views of the same conversation.
-  const contact = origin && room_id ? `${room_id}:${origin.role}` : '';
-  if (!contact || form.dataset.contact !== contact || $('conversations').hidden) {
-    form.reset();
-  }
-  form.dataset.contact = contact;
+  form.reset();
   form.dataset.room = room_id ?? '';
   view('conversations');
   $('groupForm').reset();
   messages.replaceChildren(older);
-  $('proposal').replaceChildren();
-  const context = $('contactContext');
-  context.replaceChildren();
-  if (origin) {
-    context.append(text('small', origin.role));
-  }
   $('groupForm').hidden = action !== 'group';
   $('compose').hidden = action === 'group';
   $('thread').hidden = action === 'dm' || action === 'group';
@@ -398,7 +384,6 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   $('encloseObjects').value = '';
   $('recipient').required = action === 'dm';
   $('recipient').value = recipient;
-  $('recipient').readOnly = Boolean(origin);
   $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
   const insert = ref => {
     const input = $('chatBody');
@@ -423,7 +408,7 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
   form.onsubmit = event => {
     event.preventDefault();
     const data = {body: $('chatBody').value};
-    if (action === 'dm') data.member_id = origin ? recipient : $('recipient').value;
+    if (action === 'dm') data.member_id = $('recipient').value;
     if (action === 'send') data.room_id = room_id;
     if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
     if (action === 'chat') data.public = true;
@@ -438,23 +423,18 @@ function composer(action, {room_id, recipient = '', origin} = {}) {
       data.body = proseInput(data.body);
       return write('send', data, async receipt => {
         $('chatBody').value = '';
-        await Promise.all([thread(action === 'chat' ? null : receipt.room_id, {origin}), inbox()]);
+        await Promise.all([thread(action === 'chat' ? null : receipt.room_id), inbox()]);
       });
     });
   };
 }
 
-async function newConversation(kind, recipient = '', origin) {
-  if (origin) {
-    hold('compose', 'groupForm');
-    const [page] = await Promise.all([api('messages', {member_id: recipient, preview: true}), inbox()]);
-    if (page.room) return renderThread(page, {origin});
-  }
-  composer(kind, {recipient, origin});
+async function newConversation(kind, recipient = '') {
+  composer(kind, {recipient});
   roomHeading(kind, kind === 'group' ? '新建群聊' : '发起私聊');
   $('audience').textContent = kind === 'group' ? '加入同伴。名单对全群可见，创建后不可变更。'
-    : origin ? '暂无双方私聊。发送第一条消息后才会创建会话。' : '请核对成员 ID，不要使用昵称。';
-  if (!origin) await inbox();
+    : '请核对成员 ID，不要使用昵称。';
+  await inbox();
 }
 $('groupForm').onsubmit = event => {
   event.preventDefault();
@@ -478,25 +458,25 @@ messages.addEventListener('scroll', () => {
 });
 
 // History pages arrive newest first; keep the original order for polling and read receipts.
-function historyRows(items, origin, room) {
-  return items.map(item => chatLine(item, origin, room)).reverse();
+function historyRows(items, room) {
+  return items.map(item => chatLine(item, room)).reverse();
 }
 
-async function thread(room_id, {unread = false, before, origin} = {}) {
+async function thread(room_id, {unread = false, before} = {}) {
   stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
   if (!before) hold('compose', 'groupForm');
   const target = room_id ? {room_id} : {};
   const page = unread ? await full('unread', target) : await api('messages', {...target, before, preview: true});
-  renderThread(page, {unread, before, origin});
+  renderThread(page, {unread, before});
 }
 
-function renderThread(page, {unread, before, origin}) {
+function renderThread(page, {unread, before}) {
   const {room, items} = page;
   const {room_id} = room;
   if (!before) {
     if (!room_id) remember('public', {items});
     const peer = room.kind === 'dm' ? room.members.find(m => m.member_id !== member).member_id : '';
-    composer(room_id ? 'send' : 'chat', {room_id, origin, recipient: peer});
+    composer(room_id ? 'send' : 'chat', {room_id, recipient: peer});
     roomHeading(room.kind, roomTitle(room), room);
     const audience = $('audience');
     if (room_id) audience.append(nearby(audience, {room_id}, roomTitle(room)));
@@ -513,14 +493,14 @@ function renderThread(page, {unread, before, origin}) {
           faded: '这句话消逝了。'}[outcome] ?? '递达不确定，请勿重发。') +
           (seconds ? ` 剩余 ${seconds} 秒` : '');
       }, true);
-      audience.append(socialButton('回看往来', () => showProfile(peer, peer, null, true)));
+      audience.append(socialButton('回看往来', () => showProfile(peer, peer, true)));
     }
   }
   const height = before ? messages.scrollHeight : 0;
   older.hidden = !page.next_before;
-  older.onclick = () => run(() => thread(room_id, {before: page.next_before, origin}));
-  if (unread) messages.append(...items.map(item => chatLine(item, origin, room)));
-  else older.after(...historyRows(items, origin, room));
+  older.onclick = () => run(() => thread(room_id, {before: page.next_before}));
+  if (unread) messages.append(...items.map(item => chatLine(item, room)));
+  else older.after(...historyRows(items, room));
   if (before) messages.scrollTop += messages.scrollHeight - height;
   if (!items.length && !before) {
     const empty = text('p', '', 'emptyChat');
@@ -528,16 +508,16 @@ function renderThread(page, {unread, before, origin}) {
       unread ? '可刷新历史查看完整对话。' : '写下第一条消息，开始对话吧。');
     messages.append(empty);
   }
-  $('latest').onclick = () => run(() => thread(room_id, {origin}));
+  $('latest').onclick = () => run(() => thread(room_id));
   $('loadUnread').hidden = !room_id;
   if (room_id) unreadCount(room);
-  $('loadUnread').onclick = () => run(() => thread(room_id, {unread: true, origin}));
+  $('loadUnread').onclick = () => run(() => thread(room_id, {unread: true}));
   function confirmPrefix(prefix) {
     $('ack').hidden = !prefix.length;
     $('ack').textContent = `确认前 ${prefix.length} 条已读，继续查看`;
     const data = {room_id, message_ids: prefix.map(m => m.message_id)};
     $('ack').onclick = () => run(() => write('read-chat', data, async () => {
-      await Promise.all([thread(room_id, {unread: true, origin}), inbox()]);
+      await Promise.all([thread(room_id, {unread: true}), inbox()]);
     }));
   }
   confirmPrefix(unread ? items : []);
@@ -551,9 +531,9 @@ function renderThread(page, {unread, before, origin}) {
     if (unread) {
       if ($('ack').hidden) confirmPrefix(added);
       else if (!messages.querySelector(':scope > small')) messages.append(text('small', '以下新来信不在本次确认范围内'));
-      messages.append(...added.map(item => chatLine(item, origin, next.room)));
+      messages.append(...added.map(item => chatLine(item, next.room)));
     } else {
-      messages.append(...historyRows(added, origin, next.room));
+      messages.append(...historyRows(added, next.room));
     }
     if (atBottom) scrollToLatest();
   });
@@ -565,7 +545,7 @@ $('talk').onclick = $('openChat').onclick = () => run(async () => {
   view('conversations');
   const old = preview('public');
   roomHeading('public', '公屏');
-  for (const id of ['proposal', 'contactContext', 'inbox']) $(id).replaceChildren();
+  $('inbox').replaceChildren();
   for (const id of ['moreRooms', 'groupForm', 'compose', 'older', 'loadUnread', 'ack', 'latest']) $(id).hidden = true;
   $('thread').hidden = false;
   messages.replaceChildren(older, ...historyRows(old?.items ?? []));

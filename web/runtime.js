@@ -7,10 +7,9 @@ import {explain} from './errors.js';
 
 export {active, api, finish, hold, member, notice, pageRead, pending, preview, remember, run, socialButton, write};
 
-let closePreview, invalidateSource;
-export function bindErrors(onUnauthorized, onMissingSource) {
+let closePreview;
+export function bindErrors(onUnauthorized) {
   closePreview = onUnauthorized;
-  invalidateSource = onMissingSource;
 }
 
 export async function openSession(value, password) {
@@ -212,9 +211,7 @@ async function request(action, data, key, upload) {
       pages.clear();
       if (op.preview && !$('pageStatus').hidden) closePreview();
     }
-    return explain(action, data, key, result, {
-      sourceMissing: invalidateSource,
-    });
+    return explain(action, data, result);
   }
   if (key && (response.status !== 200 || result?.error || result?.outcome === 'unknown')) throw Error('未收到有效收据');
   return result;

@@ -82,20 +82,21 @@ body:has(#conversations:not([hidden])) {
 .participant .avatar { grid-row: span 2; }
 .participant strong { font-size: 15px; text-align: left; }
 #audience > small { display: block; border-top: 1px solid var(--line); padding: 14px 0; }
-#conversations :is(#audience, #proposal) button { background: var(--input); width: 100%; margin-bottom: 8px; }
-#conversations :is(#audience, #proposal) button:hover { background: #464957; }
+#conversations #audience button { background: var(--input); width: 100%; margin-bottom: 8px; }
+#conversations #audience button:hover { background: #464957; }
 
 /* Only the transcript scrolls during a conversation. */
 .chatMain, #thread { display: flex; flex-direction: column; min-height: 0; }
 .chatMain { grid-area: 3 / 1; overflow: auto; }
 #thread { flex: 1 0 auto; }
-.threadInfo, #contactContext:not(:empty) { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; }
-.threadInfo { justify-content: space-between; padding: 6px var(--pad) 10px; }
+.threadInfo {
+  display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap;
+  justify-content: space-between; padding: 6px var(--pad) 10px;
+}
 #liveChat::before { content: ''; display: inline-block; margin: 0 8px 2px 0; width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
 #thread :is(#loadUnread, #older) { font-size: 13px; color: var(--accent); padding: 3px 8px; }
 #thread #loadUnread { background: #878eff18; }
-#contactContext:not(:empty), #peerNote:not(:empty) { padding: 9px 14px; margin: 10px var(--pad) 0; background: #22242e; border-left: 3px solid var(--accent); white-space: pre-wrap; }
-#contactContext small { flex: 1 1 180px; }
+#peerNote:not(:empty) { padding: 9px 14px; margin: 10px var(--pad) 0; background: #22242e; border-left: 3px solid var(--accent); white-space: pre-wrap; }
 #peerNote:empty { display: none; }
 #peerNote:not(:empty) { margin-block: 0 8px; color: #dddfff; max-height: 15vh; overflow: auto; font-size: 14px; }
 #messages {

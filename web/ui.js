@@ -21,14 +21,13 @@ async function readFile(id) {
 }
 
 export const objects = {D: '文献', U: '居民', I: '事项', V: '承诺', H: '条款', M: '消息', K: '关系', A: '声明', Q: '问题', Z: '自由标记', z: '唯一物标记'};
-const frame = /\0\{([DUIVHCPMKAQZz]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([^{}:\0]+))?\}/g;
+const frame = /\0\{([DUIVHMKAQZz]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([^{}:\0]+))?\}/g;
 let inspect;
 export function bindObjects(open) { inspect = open; }
 
 // Escape literal brackets before turning the original's frames into editable addresses.
 export function editable(value) {
-  return value.replace(/[⟬⟭]/g, '$&$&').replace(frame, (raw, kind) =>
-    objects[kind] ? `⟬${raw.slice(2, -1)}⟭` : raw.slice(1));
+  return value.replace(/[⟬⟭]/g, '$&$&').replace(frame, raw => `⟬${raw.slice(2, -1)}⟭`);
 }
 
 export function position(kind, part) {
@@ -47,11 +46,10 @@ export function prose(node, value, attachments = []) {
   for (const match of value.matchAll(frame)) {
     const [raw, kind, source, guild, id, paragraph] = match;
     const place = position(kind, paragraph);
-    const open = inspect && objects[kind];
-    const label = kind === 'z' && live.delete(raw.slice(2, -1)) ? '随信唯一物' : objects[kind] ?? '存档';
-    const badge = text(open ? 'button' : 'span', `${label} · ${id}${place}`, 'objectRef');
+    const label = kind === 'z' && live.delete(raw.slice(2, -1)) ? '随信唯一物' : objects[kind];
+    const badge = text(inspect ? 'button' : 'span', `${label} · ${id}${place}`, 'objectRef');
     badge.title = editable(raw);
-    if (open) {
+    if (inspect) {
       badge.type = 'button';
       badge.onclick = () => inspect(kind, source, guild, id, badge, paragraph);
     }
