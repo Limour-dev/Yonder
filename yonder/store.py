@@ -14,7 +14,7 @@ DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
 INITIAL_FUND_G = 100
-SCHEMA_VERSION = 138
+SCHEMA_VERSION = 139
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
@@ -91,6 +91,12 @@ def guard_publications(db):
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 
 
+# A description edition is private to its author unless current or explicitly archived.
+ARCHIVED = "coalesce(e.result->>'keep_public',0)"
+VISIBLE_DESCRIPTION = f'''FROM description_changes c JOIN events e ON e.id=c.event_id
+    LEFT JOIN descriptions d ON d.bio_id=c.event_id
+    WHERE (e.actor={{actor}} OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
+
 # A snapshot grants no access by itself. Even after close, a historical cancellation
 # keeps every response visible to its author alone (and only with a current seat).
 READABLE_RESPONSE = '(b.member_id=p.reader OR (p.cancelled_at IS NULL AND p.closes_at<={now}))'
@@ -123,13 +129,12 @@ class Connection(sqlite3.Connection):
 
 
 @contextmanager
-def connect(directory: Path, *, readonly=False, protection=None):
+def connect(directory: Path, *, readonly=False):
     path = directory / DB_NAME
     mode = 'ro' if readonly else 'rw'
     uri = path.resolve().as_uri() + '?mode=' + mode
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None, factory=Connection)) as db:
         db.row_factory = sqlite3.Row
-        db.protection = protection
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
         actual = db.execute('PRAGMA user_version').fetchone()[0]

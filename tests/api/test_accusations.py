@@ -48,12 +48,18 @@ class CollectiveWill(GuildTest):
         for who, expected in zip((self.a, self.c, third), [(10, 1, 5), (20, 2, 20), (30, 3, 60)]):
             receipt = self.call(who, 'accuse', accusation)
             self.check(*expected)
+        self.reject('restricted', self.b, 'send', dict(public=True, body='大厅'))
+        msg = self.call(self.a, 'send', dict(self.ref, body='还好吗？'))['message_id']
+        self.assertEqual(self.read(self.b, 'message', message_id=msg)['body'], '还好吗？')
+        self.call(self.b, 'make-eternal', dict(use_id=msg, cost_g=1))
+        self.call(self.b, 'accuse', dict(member_id=self.read(self.a, 'me')['member_id'], amount_g=2))
         for who, expected in zip(supporters, [(28, 2, 28), (26, 1, 13), (24, 0, 12), (0, 0, 0)]):
             last = self.call(who, 'support', support)
             self.check(*expected)
             self.assertEqual(self.read(who, 'wallet')['available_g'], 48)
         self.assertEqual(last['ended_by'], 'people')
-        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 50)
+        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 47)
+        self.call(self.b, 'send', dict(public=True, body='大厅'))
         self.assertEqual(self.read(supporters[0], 'my-stance', **self.ref)['my_net_g'], 0)
         self.reject('no_accusations', supporters[0], 'support', support, 'future')
         fresh = self.call(self.a, 'accuse', accusation, 'new')

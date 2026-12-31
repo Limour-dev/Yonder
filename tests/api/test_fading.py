@@ -11,17 +11,12 @@ class Fading(GuildTest):
         super().setUp()
         self.now = epoch_ms(self.now) + 357
         self.peer = self.read(self.b, 'me')['member_id']
-        self.protected = set()
 
     def clock(self):
         return self.now
 
-    def protection(self, db, root):
-        self.assertTrue(db.in_transaction)
-        return root in self.protected
-
     def step(self):
-        return originals.reclaim(self.path, clock=self.clock, protection=self.protection, budget=1)
+        return originals.reclaim(self.path, clock=self.clock, budget=1)
 
     def drain(self):
         for _ in range(100):
@@ -30,7 +25,7 @@ class Fading(GuildTest):
         self.assertFalse(self.step())
         with store.connect(self.path, readonly=True) as db:
             store.check_database(db)
-        self.assert_ledger(1000)
+        self.assert_ledger(1000 + getattr(self, 'claimed', 0))
 
     def test_one_birth_many_audiences_and_a_new_inscription(self):
         text = '夏日' + REMOTE + '\n\n' + '岸' * originals.BLOCK
@@ -87,7 +82,7 @@ class Fading(GuildTest):
             db.execute('''CREATE TRIGGER interrupt_cleanup BEFORE DELETE ON originals
                           BEGIN SELECT RAISE(ABORT, 'power loss'); END''')
         with self.assertRaisesRegex(sqlite3.IntegrityError, 'power loss'):
-            originals.reclaim(self.path, clock=self.clock, protection=self.protection)
+            originals.reclaim(self.path, clock=self.clock)
         with store.connect(self.path) as db:
             self.assertEqual(db.execute('SELECT state FROM original_lives').fetchone()[0], 'waiting')
             self.assertTrue(db.execute('SELECT 1 FROM original_references').fetchone())
@@ -136,14 +131,17 @@ class Fading(GuildTest):
         self.assert_ledger(1000)
 
     def test_guest_downloads_and_protection_use_the_root(self):
+        self.now += DAY_MS
+        self.call(self.a, 'claim-ubi', dict(amount_g=1))
+        self.claimed = 1
         ids = []
         for key in ('first', 'second'):
             mid = self.call(self.a, 'send', dict(public=True, body='风声'), key)['message_id']
             aid = self.call(self.a, 'publish-article', dict(original_id=mid, share_with_guild=True), key)['article_id']
             self.call(self.a, 'article-access', dict(article_id=aid, share_with_guests=True), key)
             ids.append(aid)
-        self.protected.add(int(mid, 16))
-        policy = dict(clock=self.clock, protection=self.protection)
+        self.call(self.a, 'make-eternal', dict(use_id=aid, cost_g=1))
+        policy = dict(clock=self.clock)
         old = guest_library.article(self.path, ids[0], **policy)
         self.now += 30 * DAY_MS
         with self.assertRaises(store.Problem):
@@ -152,8 +150,7 @@ class Fading(GuildTest):
         self.drain()
         self.assertEqual([row['article_id'] for row in guest_library.catalogue(self.path, '风', **policy)['items']], ids[1:])
         self.assertEqual(guest_library.article(self.path, ids[1], **policy).read(self.path, 0), '风声'.encode())
-        page = service.invoke(self.path, self.b, 'article', dict(article_id=ids[1]), clock=self.clock,
-                              connection=store.connect(self.path, readonly=True, protection=self.protection))
+        page = self.read(self.b, 'article', article_id=ids[1])
         self.assertEqual(page['body'], '风声')
 
     def test_consent_cannot_be_given_to_missing_words(self):

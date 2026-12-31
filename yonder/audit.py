@@ -20,6 +20,7 @@ UNPROVEN = ('restrict', 'dismiss-report', 'appeal-restriction', 'lift-restrictio
 ACTIONS = audit_interiors.ACTIONS + UNPROVEN + PROMISES + ACCUSATIONS + (
     'seed-fund', 'join', 'claim-ubi', 'report', 'set-duty', 'invite', 'revoke-invite', 'introduce', 'meet',
     'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
+    'make-eternal',
 )
 
 
@@ -121,6 +122,7 @@ class Replay:
         self.promises = PromiseReplay(self)
         self.rounds = {}
         self.last_contribution = 0
+        self.eternal = set()
 
     def relocate(self, obj, holder, location):
         # An offer is a decision of the current bearer, never a property of the key.
@@ -292,6 +294,18 @@ class Replay:
             require(actor == obj, 'claim recipient')
             self.move('ubi', event, store.ISSUANCE, actor, data['amount_g'])
             self.entitlements[actor].claim(at, data['amount_g'])
+        elif action == 'make-eternal':
+            # A later withdrawal may have closed the door the payer used. Check
+            # immutable identity and the posting, not today's audience.
+            use = data['use_id']
+            born = self.db.execute('SELECT created_at FROM events WHERE id=?', (obj,)).fetchone()
+            require(actor in self.members and obj <= use < event and obj not in self.eternal
+                    and originals.root(self.db, use) == obj and born and born[0] <= at < originals.expiry(born[0])
+                    and originals.complete(self.db, obj, data['compact_bytes']), 'eternal original')
+            self.eternal.add(obj)
+            require(data['eternal'] is True and data['cost_g'] == 1 and
+                    fingerprint == store.request_digest(dict(use_id=use, cost_g=1)), 'eternity request')
+            self.move('eternity', use, actor, store.CONSUMED, 1)
         elif action in ('invite', 'introduce'):
             row = self.db.execute('''SELECT issuer,digest,description_hash,coalesce(admission,1) FROM invites
                                      LEFT JOIN letters_of_introduction ON id=invitation WHERE id=?''', (obj,)).fetchone()

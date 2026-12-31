@@ -52,6 +52,10 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
             self.assertEqual(error.exception.code, 'not_found')
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.a, 'uses', event_id=note['message_id'])
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.b, 'original-life', use_id=note['message_id'])
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            await self.write(self.b, 'make-eternal', use_id=note['message_id'], cost_g=1)
         self.assertEqual(self.counts(), before)
 
     async def test_unique_objects_never_enter_a_disappearing_mailbox(self):

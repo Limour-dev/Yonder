@@ -16,8 +16,7 @@ from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UN
 
 
 def convert_offline(directory: Path):
-    """Only on a stopped v135 copy. Never accept either partial v136 schema."""
-    from . import audit
+    """Stopped copies only. No conversion from either divergent trial schema."""
     from .codes import ACTION, CHOICE, RULE, label
     uri = (directory / store.DB_NAME).resolve().as_uri() + '?mode=rw'
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None)) as db:
@@ -25,6 +24,17 @@ def convert_offline(directory: Path):
         db.execute('PRAGMA foreign_keys=OFF')  # Replace both parents in one transaction.
         db.execute('PRAGMA legacy_alter_table=OFF')
         db.execute('BEGIN EXCLUSIVE')
+        if db.execute('PRAGMA user_version').fetchone()[0] == 137:
+            store.check_rules(db)
+            store.check_database(db)
+            if db.execute('SELECT 1 FROM rulings LIMIT 1').fetchone():
+                raise ValueError('unresolved historical rulings; retain v137')
+            if db.execute('''SELECT 1 FROM original_uses u LEFT JOIN original_uses s ON s.event_id=u.source_id
+                             WHERE u.root_id<>coalesce(s.root_id,u.source_id) OR NOT EXISTS (
+                             SELECT 1 FROM originals WHERE event_id=u.root_id AND offset=0) LIMIT 1''').fetchone():
+                raise ValueError('unresolved original provenance')
+            upgrade(db)
+            return
         if db.execute('PRAGMA user_version').fetchone()[0] != 135:
             raise ValueError('expected schema v135')
         store.check_rules(db)
@@ -81,12 +91,31 @@ def convert_offline(directory: Path):
         for sql, in guards:
             db.execute(sql)
         db.execute('ALTER TABLE poll_votes DROP COLUMN choice')
-        widen_ledger(db, schema)
-        store.check_database(db)
-        audit.verify(db)
-        db.execute('DROP INDEX IF EXISTS duty_changes')
-        db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
-        db.commit()
+        upgrade(db)
+
+
+def upgrade(db):
+    from . import audit
+    schema = Path(__file__).with_name('schema.sql').read_text(encoding='utf8')
+    widen_ledger(db, schema)
+    # Do not infer a deadline for any pre-policy root. Install only schema, not births.
+    if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='original_lives'").fetchone():
+        db.execute('DROP TRIGGER new_use')
+        uses = Path(__file__).with_name('uses.sql').read_text(encoding='utf8')
+        sql = ''
+        for line in uses[:uses.index('CREATE TABLE original_uses')].splitlines(True):
+            sql += line
+            if sqlite3.complete_statement(sql):
+                db.execute(sql)
+                sql = ''
+        db.execute(uses[uses.index('CREATE TRIGGER new_use'):uses.index('CREATE TRIGGER fixed_use')])
+        db.execute('DROP VIEW letters')
+        db.execute(uses[uses.index('CREATE VIEW letters'):])
+    db.execute('DROP INDEX IF EXISTS duty_changes')
+    store.check_database(db)
+    audit.verify(db)
+    db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
+    db.commit()
 
 
 def widen_ledger(db, schema):
@@ -116,6 +145,8 @@ def widen_ledger(db, schema):
     for line in schema.splitlines():
         if line.startswith('CREATE INDEX accusation_'):
             db.execute(line.replace('CREATE INDEX', 'CREATE INDEX IF NOT EXISTS'))
+        if line.startswith('CREATE UNIQUE INDEX eternal_originals'):
+            db.execute(line.replace('INDEX', 'INDEX IF NOT EXISTS'))
 
 
 def install_guards(db):

@@ -74,7 +74,7 @@ CREATE TABLE "events" (
     id INTEGER NOT NULL UNIQUE,
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER REFERENCES credentials(id),
-    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 143 AND action NOT IN (29,50,57)), -- codes.ACTIONS
+    action INTEGER NOT NULL CHECK (action BETWEEN 0 AND 144 AND action NOT IN (29,50,57)), -- codes.ACTIONS
     request_key TEXT,
     request_hash BLOB CHECK (length(request_hash)=32),
     object_id INTEGER NOT NULL,
@@ -90,6 +90,8 @@ CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
 -- One seek to the current round; one more to the speaker's latest net within it.
 CREATE INDEX accusation_round ON events(object_id,id) WHERE action IN (141,142,143);
 CREATE INDEX accusation_stance ON events(object_id,actor,id) WHERE action IN (141,142);
+-- This internal index names the root; the posting names only the edition read.
+CREATE UNIQUE INDEX eternal_originals ON events(object_id) WHERE action=144;
 
 -- Sealed history only. Keep original scopes and event codes; no new cases.
 CREATE TABLE reports (
@@ -420,7 +422,7 @@ CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
 CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    kind INTEGER NOT NULL CHECK (kind IN (7,15,16,17,18,19,20,21,22,23,24)), -- codes.TRANSFER
+    kind INTEGER NOT NULL CHECK (kind IN (7,15,16,17,18,19,20,21,22,23,24,25)), -- codes.TRANSFER
     reference INTEGER NOT NULL,
     source INTEGER NOT NULL REFERENCES accounts(id),
     destination INTEGER NOT NULL REFERENCES accounts(id),

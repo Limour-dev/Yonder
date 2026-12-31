@@ -36,12 +36,12 @@ ACTIONS = (
     'place-reference', 'take-reference',
     'offer-key', 'withdraw-key',
     'together',
-    'accuse', 'support', 'clear-accusations',  # 141–143
+    'accuse', 'support', 'clear-accusations', 'make-eternal',  # 141–144
 )
 ACTION = {name: index for index, name in enumerate(ACTIONS)}
 ACCOUNT = ('wallet', 'reward', 'deposit', 'bounty', 'issuance', 'public_fund', 'consumed', 'official_reward', 'promise')
 TRANSFER = {7: 'ubi', 15: 'seed_fund', 16: 'allocate', 17: 'reserve', 18: 'honour', 19: 'release',
-            20: 'create', 21: 'invite', 22: 'accuse', 23: 'support', 24: 'clear-accusations'}
+            20: 'create', 21: 'invite', 22: 'accuse', 23: 'support', 24: 'clear-accusations', 25: 'eternity'}
 TRANSFER_CODE = {name: code for code, name in TRANSFER.items()}
 CREDENTIAL = ('login', 'recovery')
 SCOPE = ('social', 'trade', 'dismissed')

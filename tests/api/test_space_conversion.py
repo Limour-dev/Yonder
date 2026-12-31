@@ -9,6 +9,10 @@ from .guild import GuildTest
 
 
 class LegacyCopy:
+    def inspect_converted_copy(self):
+        with closing(sqlite3.connect(self.path / store.DB_NAME)) as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone(), (store.SCHEMA_VERSION,))
+
     def old_copy(self, *, occupied=False):
         # Split the two v135 parent tables. Preserve every real interior, including the hall.
         with closing(sqlite3.connect(self.path / store.DB_NAME)) as db:
@@ -103,6 +107,7 @@ class Conversion(LegacyCopy, GuildTest):
         self.assertEqual(before, self.snapshot())
         genesis.convert_offline(self.path)
         self.assertEqual(before, self.snapshot())
+        self.inspect_converted_copy()
         with store.connect(self.path, readonly=True) as db:
             parents = {r['table'] for r in db.execute('PRAGMA foreign_key_list(displays)')}
             self.assertEqual(parents, {'events', 'spaces'})

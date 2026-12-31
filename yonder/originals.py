@@ -25,8 +25,8 @@ INLINE = frozenset(('create-clause', 'edit-clause', 'relate', 'propose-record'))
 UNAVAILABLE = ('not_found', 'original unavailable', 404)
 
 
-def survives(born, now, eternal):
-    return now < born + LIFETIME or eternal
+def expiry(born):
+    return born + LIFETIME
 
 
 def root(db, event):
@@ -68,12 +68,7 @@ def record(call, event, digest, receipt):
 
 
 def available(db, event, now, *, evidence=False):
-    """Call after authorization. A hold preserves bytes, never a right to republish.
-
-    protection(db, root_id) must read the authoritative fact in this snapshot.
-    Without that integration reads grant only the natural window; reclamation
-    requires an explicit fact reader. No receipt, title or use is a protection.
-    """
+    """After authorization. A hold preserves evidence, never a right to republish."""
     original = root(db, event)
     row = db.execute('SELECT born,state FROM original_lives WHERE root_id=?', (original,)).fetchone()
     if not row:
@@ -81,13 +76,13 @@ def available(db, event, now, *, evidence=False):
     born, state = row
     if state in ('clearing', 'gone'):
         return False
-    if now < born + LIFETIME:
+    if now < expiry(born):
         return True
     if evidence and state == 'held':
         action, = db.execute('SELECT action FROM events WHERE id=?', (event,)).fetchone()
         if action in SIGNED:
             return True
-    return db.protection is not None and survives(born, now, db.protection(db, original))
+    return is_eternal(db, original)
 
 
 def install(db):
@@ -114,28 +109,28 @@ def check_stream(db, event, clock):
         raise Problem(*UNAVAILABLE)
 
 
-def reclaim(directory, *, clock, protection, budget=32):
-    """One isolated writer turn. No service scheduler calls this function.
+def due(db, now):
+    return db.execute('''SELECT root_id,born,state FROM original_lives
+        WHERE state IN ('waiting','clearing') AND born<=? ORDER BY born,root_id LIMIT 1''',
+                      (now - LIFETIME,)).fetchone()
+
+def reclaim(directory, *, clock=utc_now, budget=32):
+    """One isolated writer turn.
 
     Return whether work was found. Each turn visits just one due root; releasing
     the lock between turns bounds both the WAL and interruption costs. SQLite
     can reuse freed pages without a database-wide VACUUM.
     """
-    if not callable(protection) or not 1 <= budget <= 256:
-        raise ValueError('require protection lookup and bounded batch')
-    with connect(directory, protection=protection) as db:
+    if not 1 <= budget <= 256:
+        raise ValueError('require bounded batch')
+    with connect(directory) as db:
         db.execute('BEGIN IMMEDIATE')
         now = epoch_ms(clock())
-        row = db.execute('''SELECT root_id,born,state FROM original_lives
-            WHERE state IN ('waiting','clearing') AND born<=? ORDER BY born,root_id LIMIT 1''',
-                         (now - LIFETIME,)).fetchone()
+        row = due(db, now)
         if not row:
             return False
-        event, born, state = row
-        eternal = protection(db, event)
-        if type(eternal) is not bool:
-            raise ValueError('unverified protection')
-        if survives(born, now, eternal):
+        event, _, state = row
+        if is_eternal(db, event):
             if state != 'waiting':
                 raise ValueError('protection changed after expiry')
             db.execute("UPDATE original_lives SET state='held' WHERE root_id=?", (event,))
@@ -206,7 +201,6 @@ class Source:
     size: int
     mailbox: str | None = None
     clock: object = utc_now
-    protection: object = None
 
     def chunks(self, directory):
         position = 0
@@ -220,7 +214,7 @@ class Source:
         offset = self.span.start
         end = offset + self.span.size
         while offset < end:
-            with connect(directory, readonly=True, protection=self.protection) as db:
+            with connect(directory, readonly=True) as db:
                 if self.mailbox:
                     db.execute('ATTACH DATABASE ? AS live', (self.mailbox,))
                     db.executescript(mailbox.VIEWS)
@@ -250,7 +244,7 @@ class Source:
     def _block(self, directory, position):
         # One short read per block: slow receivers cannot pin a WAL snapshot.
         offset = self.span.start + position
-        with connect(directory, readonly=True, protection=self.protection) as db:
+        with connect(directory, readonly=True) as db:
             db.execute('BEGIN')
             check_stream(db, self.span.event, self.clock)
             row = mailbox.original_block(db, self.mailbox, self.span.event, offset - offset % BLOCK)
@@ -285,7 +279,7 @@ def project(db, result, wanted=None):
     if wanted is not None:
         for span in _visible(result):
             if span.name == wanted and not faded(db, span.event):
-                return Source(span, span.wire_size(db), mailbox.original_store(db, span.event), db.text_clock, db.protection)
+                return Source(span, span.wire_size(db), mailbox.original_store(db, span.event), db.text_clock)
         raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
     # Avoid a second trip for short notes, but never expand an entire inbox of large texts.
     remaining = INLINE_BYTES
@@ -381,6 +375,28 @@ def text_digest(db, event):
 def stored_digest(db, event, data, field):
     size = Span(event, 0, data[field]).wire_size(db)
     return stream_digest(data, field, size, wire_blocks(db, event))
+
+
+
+
+def is_eternal(db, event):
+    """Internal fact for a root or use, never an access check. Recheck under the
+    same BEGIN IMMEDIATE as reclamation, not when selecting candidates.
+    """
+    return db.execute(f"SELECT 1 FROM events WHERE action={ACTION['make-eternal']} AND object_id=?",
+                      (root(db, event),)).fetchone() is not None
+
+
+def complete(db, original, size):
+    """Check every block boundary without loading the prose into the writer."""
+    rows = db.execute('''SELECT offset,length(content) FROM main.originals
+                         WHERE event_id=? ORDER BY offset''', (original,))
+    end = 0
+    for offset, length in rows:
+        if offset != end or length != min(BLOCK, size - end) or not length:
+            return False
+        end += length
+    return end == size > 0
 
 
 def same_words(db, event, body):

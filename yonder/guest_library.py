@@ -12,23 +12,23 @@ PUBLIC = '''FROM guest_articles g CROSS JOIN articles a ON a.article_id=g.articl
 FIELDS = 'a.article_id,a.published_at*1000 published_at,a.title'
 
 
-def article(directory, article_id, *, clock=utc_now, protection=None):
+def article(directory, article_id, *, clock=utc_now):
     if not valid_id(article_id):
         return None
-    with connect(directory, readonly=True, protection=protection) as db:
+    with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
         row = db.execute(f'SELECT {FIELDS},a.body_bytes {PUBLIC} WHERE g.article_id=?', (int(article_id, 16),)).fetchone()
         if not row or not originals.available(db, row['article_id'], epoch_ms(clock())):
             return None
         span = originals.Span(row['article_id'], 0, row['body_bytes'])
-        return originals.Source(span, span.size, clock=clock, protection=protection)
+        return originals.Source(span, span.size, clock=clock)
 
 
-def catalogue(directory, keyword='', before=None, limit=QUERY_PAGE_SIZE, *, clock=utc_now, protection=None):
+def catalogue(directory, keyword='', before=None, limit=QUERY_PAGE_SIZE, *, clock=utc_now):
     if type(keyword) is not str or '\x00' in keyword or (before is not None and not valid_id(before)):
         raise ValueError('invalid catalogue query')
     ceiling = int(before, 16) - 1 if before else (1 << 63) - 1
-    with connect(directory, readonly=True, protection=protection) as db:
+    with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
         now = epoch_ms(clock())
         edge = db.execute('''SELECT article_id FROM guest_articles WHERE article_id<=?

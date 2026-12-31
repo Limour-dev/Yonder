@@ -48,6 +48,23 @@ class Read(Origin, total=False):
     expires_in: Annotated[int, Field(gt=0, le=TTL)]
 
 
+class Lifetime(Read):
+    use_id: ID
+    compact_bytes: int
+    born_at: Time
+    eternal: bool
+    faded: bool
+    expires_at: Time | None
+    cost_g: int
+
+
+class EternalReceipt(Receipt):
+    use_id: ID
+    compact_bytes: int
+    cost_g: int
+    eternal: Literal[True]
+
+
 class Lease(Projection):
     lease_id: ID
     renew_from: Time

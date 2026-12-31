@@ -4,7 +4,7 @@ import json
 from . import interiors, originals, rooms
 from .common import DAY_MS
 from .parameters import page_size
-from .store import PUBLIC_ROOM, Problem, balance, object_mark
+from .store import ARCHIVED, PUBLIC_ROOM, VISIBLE_DESCRIPTION, Problem, balance, object_mark
 
 PROFILES = '''SELECT p.seq,p.member_id,coalesce(n.name,p.member_id) name,p.bio_id,p.body_bytes,p.skills,
                      p.response,p.share_record,'self' bio_source,e.created_at bio_updated_at
@@ -70,10 +70,7 @@ def member_card(db, actor, peer, now):
 
 # Consent belongs to a particular signed edition, never to its subject or the
 # underlying text. A receipt without that declaration grants nothing extra.
-ARCHIVED = "coalesce(e.result->>'keep_public',0)"
-VISIBLE = f'''FROM description_changes c JOIN events e ON e.id=c.event_id
-    LEFT JOIN descriptions d ON d.bio_id=c.event_id
-    WHERE (e.actor=? OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
+VISIBLE = VISIBLE_DESCRIPTION.format(actor='?')
 
 
 def edition(call):

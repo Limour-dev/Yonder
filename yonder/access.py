@@ -55,10 +55,11 @@ def check_replay(call):
 def check_activity(call):
     """New effects only, including each joint act, deferred dispatch and live speech.
 
-    Connect enforce_activity here with current local state from this snapshot.
     Historical terms are independent; they are not evidence of an accusation.
     """
+    from .economy import restricted_by_accusations
     moderation.enforce(call)
+    enforce_activity(call, limited=restricted_by_accusations(call.db, call.actor))
 
 
 # A group creates an audience without the invitees opting in. Existing private

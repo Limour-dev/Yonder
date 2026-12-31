@@ -20,7 +20,6 @@ class Transaction:
         self._on_commit = on_commit
         self._changes = set()
         self.mailbox = db.mailbox
-        self.protection = db.protection
         self._schema = None
         self.execute = db.execute
         self.executemany = db.executemany
