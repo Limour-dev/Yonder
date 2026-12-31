@@ -18,7 +18,12 @@ class Original(Empty):
     owner: NotRequired[Literal['message', 'space-message']]
 
 
-Text = str | Original
+class Faded(Empty):
+    """The original has faded. Its address, provenance and envelope remain."""
+    faded: Literal[True]
+
+
+Text = str | Original | Faded
 
 
 @with_config(ConfigDict(strict=True, extra='forbid'))
@@ -260,7 +265,7 @@ class MutualRecord(Projection):
     record_id: ID
     proposer: ID
     peer_id: ID
-    summary: str
+    summary: str | Faded
     skills: list[str]
     review: str | None
     published: bool
@@ -313,7 +318,7 @@ Directory = TypeAliasType('Directory', Page[Profile] | TagPage)
 class PublicExcerpt(Projection):
     message_id: ID
     sent_at: Time
-    preview: str
+    preview: str | Faded
     truncated: bool
 
 
@@ -390,7 +395,7 @@ class Message(MessageIdentity, total=False):
     seq: int
     body: Text
     body_preview: str
-    preview: str
+    preview: str | Faded
     truncated: bool
     profile_published: bool
 
@@ -820,7 +825,7 @@ class Draft(Projection, total=False):
     continued: bool
     cited: bool
     has_articles: bool
-    preview: str
+    preview: str | Faded
     truncated: bool
     excerpt: str
     matched_paragraph: int | None

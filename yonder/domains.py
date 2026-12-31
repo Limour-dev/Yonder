@@ -118,9 +118,9 @@ AUTHORED = manuscripts.FOR_READER + f''',
     ) SELECT id event_id,created_at at,kind,record_id,size FROM named CROSS JOIN prose WHERE size IS NOT NULL'''
 
 
-def authored(call, event_id):
+def authored(call, event_id, *, history=False):
     row = call.db.execute(AUTHORED, (call.actor, event_id)).fetchone()
-    if not row:
+    if not row or not history and not originals.available(call.db, event_id, call.now):
         raise Problem('not_found', 'choose your own readable persistent original', 404)
     return references.Stored(event_id, row['size'], originals.root(call.db, event_id))
 
@@ -134,7 +134,7 @@ def uses(call):
     ref = call.data['event_id']
     # Having read two acts is not consent to see their association. Only the writer
     # may follow this private history, and each result must still be readable today.
-    authored(call, ref)
+    authored(call, ref, history=True)
     root = originals.root(call.db, ref)
     rows = call.db.execute(f'''SELECT event_id FROM ({originals.USES}) WHERE event_id<? ORDER BY event_id DESC''',
                            (root, root, call.data['before'] or (1 << 63) - 1))

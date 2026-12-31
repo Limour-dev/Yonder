@@ -1,0 +1,189 @@
+"""Time passes without a scanner. Only synthetic guilds run the eraser."""
+import sqlite3
+from yonder import guest_library, originals, questions, service, store
+from yonder.common import DAY_MS, encode, epoch_ms, hex_id
+from .guild import GuildTest
+from .test_mentions import REMOTE, address
+
+
+class Fading(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.now = epoch_ms(self.now) + 357
+        self.peer = self.read(self.b, 'me')['member_id']
+        self.protected = set()
+
+    def clock(self):
+        return self.now
+
+    def protection(self, db, root):
+        self.assertTrue(db.in_transaction)
+        return root in self.protected
+
+    def step(self):
+        return originals.reclaim(self.path, clock=self.clock, protection=self.protection, budget=1)
+
+    def drain(self):
+        for _ in range(100):
+            if not self.step():
+                break
+        self.assertFalse(self.step())
+        with store.connect(self.path, readonly=True) as db:
+            store.check_database(db)
+        self.assert_ledger(1000)
+
+    def test_one_birth_many_audiences_and_a_new_inscription(self):
+        text = '夏日' + REMOTE + '\n\n' + '岸' * originals.BLOCK
+        mid = self.call(self.a, 'send', dict(member_id=self.peer, body=text))['message_id']
+        self.now += 29 * DAY_MS
+        self.assertEqual(self.read(self.b, 'message', message_id=mid, paragraph=1)['body'], '夏日' + REMOTE)
+        space = self.call(self.a, 'create-space')['space_id']
+        draft = self.call(self.a, 'write-draft', dict(original_id=mid, space_id=space, share_with_future=True))['draft_id']
+        article = self.call(self.a, 'publish-article', dict(original_id=draft, share_with_guild=True))['article_id']
+        issue = self.call(self.a, 'post-issue', dict(title='风', original_id=article))['issue_id']
+        self.call(self.a, 'send', dict(describe='self', original_id=issue), 'profile')
+        public = dict(scope='guild', targets=[REMOTE])
+        self.assertTrue(self.read(self.b, 'mentions', **public)['items'])
+        new = self.call(self.a, 'send', dict(member_id=self.peer, body=text), 'new')['message_id']
+        self.now += DAY_MS - 1
+        args = dict(article_id=article)
+        handle = self.read(self.b, 'article', **args)['body']['source']
+        stream = service.invoke(self.path, self.b, 'article', args, source=handle, clock=self.clock)
+        chunks = stream.chunks(self.path)
+        self.assertTrue(next(chunks))
+        self.assertFalse(self.step())
+        self.now += 1
+        with self.assertRaises(store.Problem):
+            next(chunks)
+        with self.assertRaises(store.Problem):
+            service.invoke(self.path, self.b, 'article', args, source=handle, clock=self.clock)
+        self.reject('not_found', self.a, 'send', dict(original_id=article, public=True), 'late')
+        for action, query in [('article', args), ('draft', dict(draft_id=draft)), ('message', dict(message_id=mid)),
+                              ('issue', dict(issue_id=issue))]:
+            self.assertEqual(self.read(self.a, action, **query)['body'], {'faded': True})
+        self.assertEqual(self.read(self.b, 'article', **args, paragraph=2)['body'], {'faded': True})
+        self.assertFalse(self.read(self.b, 'mentions', **public)['items'])
+        for action in ('people', 'search'):
+            self.assertFalse(self.read(self.b, action, keyword='夏日')['items'])
+        self.assertEqual([m['message_id'] for m in self.read(self.a, 'messages', member_id=self.peer,
+                         keyword='夏日', preview=True)['items']], [new])
+        self.assertEqual(self.read(self.a, 'messages', member_id=self.peer, preview=True)['items'][1]['body'], {'faded': True})
+        self.assertTrue(self.step())
+        with store.connect(self.path) as db:
+            self.assertGreater(db.execute('SELECT count(*) FROM originals WHERE event_id=?', (int(mid, 16),)).fetchone()[0], 1)
+        self.drain()
+        with store.connect(self.path) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM originals WHERE event_id=?', (int(mid, 16),)).fetchone())
+            self.assertEqual(originals.root(db, int(issue, 16)), int(mid, 16))
+        later = self.call(self.a, 'send', dict(public=True, body='秋分'), 'later')
+        self.assertNotEqual(later['message_id'], mid)
+        self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
+        self.assertIn('source', self.read(self.b, 'message', message_id=new)['body'])
+
+    def test_interrupted_cleanup_rolls_back_the_whole_turn(self):
+        mid = self.call(self.a, 'send', dict(public=True, body='一封信' + REMOTE))['message_id']
+        self.now += 30 * DAY_MS
+        with store.connect(self.path) as db:
+            db.execute('''CREATE TRIGGER interrupt_cleanup BEFORE DELETE ON originals
+                          BEGIN SELECT RAISE(ABORT, 'power loss'); END''')
+        with self.assertRaisesRegex(sqlite3.IntegrityError, 'power loss'):
+            originals.reclaim(self.path, clock=self.clock, protection=self.protection)
+        with store.connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT state FROM original_lives').fetchone()[0], 'waiting')
+            self.assertTrue(db.execute('SELECT 1 FROM original_references').fetchone())
+            db.execute('DROP TRIGGER interrupt_cleanup')
+        self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
+        self.drain()
+
+    def test_authority_survives_but_prose_does_not(self):
+        self.call(self.c, 'join', self.invitation())
+        method = encode(['search', {'keyword': 'private phrase'}]).decode()
+        key = dict(question_id=hex_id(questions.identity(method)))
+        target = address('Q', self.read(self.b, 'me') | key, 'question_id')
+        sent = self.call(self.a, 'send', dict(member_id=self.peer, body='交给你' + target, object_ids=[self.seed],
+                                              enclosures=[method]))
+        self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
+        envelope = dict(message_id=sent['message_id'])
+        self.now += 31 * DAY_MS
+        for _ in range(2):
+            self.reject('not_found', self.b, 'question', key, '')
+            self.reject('not_found', self.c, 'message', envelope, '')
+            self.reject('not_found', self.c, 'message', dict(message_id='7fffffffffffffff'), '')
+            item = self.read(self.b, 'message', **envelope)
+            self.assertEqual(item['body'], {'faded': True})
+            self.assertEqual(item['attachments'][0]['object_id'], self.seed)
+            self.drain()
+        with store.connect(self.path, readonly=True) as db:
+            self.assertNotIn('private phrase', db.execute('SELECT header FROM letter_details').fetchone()[0])
+            self.assertFalse(db.execute('SELECT 1 FROM enclosures').fetchone())
+        self.call(self.b, 'take-object', dict(object_id=self.seed, **envelope))
+        self.call(self.b, 'create-object', dict(seal_id=self.seed))
+        self.assert_ledger(1000)
+
+    def test_preserve_the_signature_not_the_publication(self):
+        text = '等雨停了' + REMOTE
+        mid = self.call(self.a, 'send', dict(public=True, body=text))['message_id']
+        space = self.call(self.a, 'create-space')['space_id']
+        signed = self.call(self.a, 'make-promise', dict(space_id=space, original_id=mid))['promise_id']
+        self.now += 40 * DAY_MS
+        self.drain()
+        self.assertFalse(self.read(self.b, 'messages', keyword='雨')['items'])
+        self.assertFalse(self.read(self.b, 'mentions', scope='guild', targets=[REMOTE])['items'])
+        self.assertEqual(self.read(self.a, 'promise', promise_id=signed)['statement'], text)
+        self.reject('not_found', self.b, 'promise', dict(promise_id=signed), '')
+        self.reject('not_found', self.a, 'send', dict(public=True, original_id=signed), 'reuse')
+        self.call(self.a, 'fulfil-promise', dict(promise_id=signed, body='雨停了'))
+        self.assert_ledger(1000)
+
+    def test_guest_downloads_and_protection_use_the_root(self):
+        ids = []
+        for key in ('first', 'second'):
+            mid = self.call(self.a, 'send', dict(public=True, body='风声'), key)['message_id']
+            aid = self.call(self.a, 'publish-article', dict(original_id=mid, share_with_guild=True), key)['article_id']
+            self.call(self.a, 'article-access', dict(article_id=aid, share_with_guests=True), key)
+            ids.append(aid)
+        self.protected.add(int(mid, 16))
+        policy = dict(clock=self.clock, protection=self.protection)
+        old = guest_library.article(self.path, ids[0], **policy)
+        self.now += 30 * DAY_MS
+        with self.assertRaises(store.Problem):
+            old.read(self.path, 0)
+        self.assertIsNone(guest_library.article(self.path, ids[0], **policy))
+        self.drain()
+        self.assertEqual([row['article_id'] for row in guest_library.catalogue(self.path, '风', **policy)['items']], ids[1:])
+        self.assertEqual(guest_library.article(self.path, ids[1], **policy).read(self.path, 0), '风声'.encode())
+        page = service.invoke(self.path, self.b, 'article', dict(article_id=ids[1]), clock=self.clock,
+                              connection=store.connect(self.path, readonly=True, protection=self.protection))
+        self.assertEqual(page['body'], '风声')
+
+    def test_consent_cannot_be_given_to_missing_words(self):
+        first = self.call(self.a, 'send', dict(member_id=self.peer, body='你好'))
+        answer = self.call(self.b, 'send', dict(room_id=first['room_id'], body='你好'))
+        ended = self.call(self.a, 'resolve-chat', dict(message_id=answer['message_id']))
+        proposal = self.call(self.a, 'propose-record', dict(resolution_id=ended['resolution_id'], summary='一起'))
+        decision = dict(record_id=proposal['record_id'])
+        clause = self.call(self.a, 'create-clause', dict(title='书', template='读完{书}'))['clause_id']
+        ref = dict(clause_id=clause, revision_id=clause)
+        self.now += 30 * DAY_MS
+        self.reject('not_found', self.b, 'approve-record', decision)
+        self.reject('not_found', self.b, 'fill-clause', dict(ref, fields=[]), '')
+        self.drain()
+        self.assertEqual(self.read(self.a, 'records', member_id=self.peer, pending=True)['items'][0]['summary'], {'faded': True})
+        self.assertEqual(self.read(self.a, 'clause', clause_id=clause)['template'], {'faded': True})
+
+    def test_inline_claims_and_scalar_indexes(self):
+        relation = self.call(self.a, 'define-relation', dict(title='称作', roles=[
+            dict(name='所指', kind='U'), dict(name='名字', kind='text')]))
+        ref = address('U', self.read(self.b, 'me'), 'member_id')
+        key = dict(relation_id=relation['relation_id'])
+        claim = self.call(self.a, 'relate', dict(**key, bindings=[dict(name='所指', value=ref), dict(name='名字', value="'雾'")]))
+        self.assertTrue(self.read(self.b, 'find', **key)['items'])
+        self.now += 30 * DAY_MS
+        self.assertFalse(self.read(self.b, 'find', **key)['items'])
+        self.assertFalse(self.read(self.b, 'mentions', targets=[ref])['items'])
+        self.assertEqual(self.read(self.a, 'assertion', assertion_id=claim['assertion_id'])['statement'], {'faded': True})
+        self.drain()
+        with store.connect(self.path) as db:
+            for table in ('claims', 'original_references'):
+                self.assertFalse(db.execute(f'SELECT 1 FROM {table}').fetchone())
+            self.assertEqual(db.execute('SELECT statement FROM assertions').fetchone()[0], '')

@@ -40,6 +40,7 @@ class Call:
         obj, receipt = write(self, event)
         result = self.origin | receipt | {'event_id': event, 'at': self.now}
         mailbox.record(self, event, digest, obj, encode(result).decode())
+        originals.record(self, event, digest, receipt)
         return result
 
     def page(self, db, sql, params, *, cursor='seq', limit=None):
@@ -56,11 +57,14 @@ def invoke(intent, connection, *, access, clock, on_commit, live):
     data = intent.prepare()
     fingerprint = access.fingerprint(intent.handle)
     with connection as db:
+        connection_db = db
+        originals.install(db)
         if op.writing:
             db = Transaction(db, on_commit)
         else:
             mailbox.snapshot(db)
         now = epoch_ms(clock())
+        originals.bind(connection_db, clock, now)
         actor, credential, registered = access.authenticate(db, fingerprint, intent.action)
         guild = dict(db.execute('SELECT * FROM genesis').fetchone())
         call = Call(db, actor, credential, registered, guild, now, intent.action, data, intent.key)

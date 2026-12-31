@@ -14,6 +14,8 @@ def record(db, row):
     item.update(mailbox.lifetime(db, item['record_id']))
     del item['seq']
     item.update(published=bool(item['published']), skills=json.loads(item['skills']))
+    if originals.faded(db, item['record_id']):
+        item.update(summary={'faded': True}, review=None)
     return item
 
 
@@ -71,6 +73,8 @@ def mutate(db, actor, action, data, event):
             return key, dict(record_id=key, state='withdrawn')
         if row['peer_id'] != actor or blocked(db, actor, row['proposer']):
             raise Problem('state_changed', 'only the other participant can approve a pending proposal', 409)
+        if originals.faded(db, key):
+            raise Problem(*originals.UNAVAILABLE)
         mailbox.decide(db, key, publish=True)
         return key, dict(record_id=key, state='published')
 

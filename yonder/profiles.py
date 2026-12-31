@@ -194,8 +194,12 @@ def mutate(call, event):
             and previous['keep_public'] == result['keep_public']
             and json.loads(previous['skills']) == skills
             and (json.loads(previous['response']) if previous['response'] else None) == terms
-            and originals.matches(db, previous['event_id'], data['body'])):
-        return subject, result | dict(unchanged=True)
+            and originals.same_words(db, previous['event_id'], data['body'])):
+        # Unchanged presentation is not shared identity. Only explicit reuse can
+        # be a no-op; a fresh inscription still gets its own edition and clock.
+        result['unchanged'] = True
+        if 'original_id' in data:
+            return subject, result
     size = originals.save(db, event, data['body'])
     db.execute('''INSERT INTO description_changes(event_id,subject_id,body_bytes,skills,share_record,response)
                   VALUES (?,?,?,?,?,?)''', (event, subject, size, json.dumps(skills), record, json.dumps(terms) if terms else None))

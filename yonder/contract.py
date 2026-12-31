@@ -55,6 +55,9 @@ node rechecks access; only the delivered letter gets a message_id. temporary gov
 after delivery. Subscribe to self for unread conditional deliveries, not immediate self mail.
 Use messages with mailbox=true for chronological correspondence, optionally unread_only=true.
 Decrypt entries carrying memory_id and search locally. Delivered letters cannot be recalled.
+Persistent is a store, not a promise of eternal text. Ordinary prose fades exactly 30 days after
+its first guild event, including when reused. A faded field is {{"faded":true}}, not a download.
+The envelope still identifies the act. Signed terms and delivery evidence remain with their own audience.
 Only immediate, persistent DMs between residents accept object_ids. The objects stay in the letter
 until the recipient calls take-object with both message_id and object_id. Marks in prose never transfer
 custody. For read-chat supply message_ids from one conversation, or one

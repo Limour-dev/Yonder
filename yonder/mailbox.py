@@ -73,10 +73,10 @@ VIEWS = '''
 CREATE TEMP VIEW resolutions AS SELECT * FROM main.resolutions UNION ALL SELECT * FROM live.resolutions;
 CREATE TEMP VIEW collaborations AS SELECT * FROM main.collaborations UNION ALL SELECT * FROM live.collaborations;
 CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
-CREATE TEMP VIEW text_blocks AS SELECT * FROM main.text_blocks UNION ALL SELECT * FROM live.originals;
-CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures UNION ALL SELECT * FROM live.enclosures;
-CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions UNION ALL SELECT * FROM live.mentions;
-CREATE TEMP VIEW text_claims AS SELECT * FROM main.text_claims UNION ALL SELECT * FROM live.claims;
+CREATE TEMP VIEW text_blocks AS SELECT * FROM main.text_blocks WHERE text_available(event_id) UNION ALL SELECT * FROM live.originals;
+CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id) UNION ALL SELECT * FROM live.enclosures;
+CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions WHERE text_available(event_id) UNION ALL SELECT * FROM live.mentions;
+CREATE TEMP VIEW text_claims AS SELECT * FROM main.text_claims WHERE text_available(event_id) UNION ALL SELECT * FROM live.claims;
 CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.messages m WHERE EXISTS (
     SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
 );

@@ -3,11 +3,14 @@ from dataclasses import dataclass
 from codecs import getincrementaldecoder, utf_8_decode
 from hashlib import sha256
 from io import BytesIO
+from functools import lru_cache
+import json
 import re
 
 from . import mailbox, parameters, references, statements
-from .common import encode
-from .store import Problem, connect
+from .codes import ACTION
+from .common import DAY_MS, encode, epoch_ms
+from .store import Problem, connect, request_digest, utc_now
 
 BLOCK = 64 * 1024  # Persisted offset alignment; independent of stream and response budgets.
 INLINE_BYTES = 64 * 1024  # Total original bytes to embed in one response.
@@ -15,6 +18,152 @@ SEARCH_WINDOW_CHARS = 160
 LEFT_CONTEXT = 48  # Characters before a match, including across storage blocks.
 INVALID = ('invalid_text', 'expected nonblank UTF-8 without NUL')
 USES = 'SELECT ? event_id UNION ALL SELECT event_id FROM original_uses WHERE root_id=?'
+
+LIFETIME = 30 * DAY_MS
+SIGNED = frozenset(ACTION[k] for k in ('make-promise', 'back-promise', 'fulfil-promise'))
+INLINE = frozenset(('create-clause', 'edit-clause', 'relate', 'propose-record'))
+UNAVAILABLE = ('not_found', 'original unavailable', 404)
+
+
+def survives(born, now, eternal):
+    return now < born + LIFETIME or eternal
+
+
+def root(db, event):
+    row = db.execute('SELECT root_id FROM original_uses WHERE event_id=?', (event,)).fetchone()
+    return row[0] if row else event
+
+
+def parcel_proof(event, fingerprint, envelope, size):
+    # Bind the custody-bearing part of the signed input independently of the prose.
+    custody = {k: v for k, v in envelope.items() if k != 'enclosures'}
+    return request_digest([event, fingerprint.hex(), custody, size])
+
+
+def record(call, event, digest, receipt):
+    """In the event transaction. Never infer a birth from encountering old bytes."""
+    db = call.db
+    if db.schema != 'main':
+        return
+    signed = ACTION[call.action] in SIGNED
+    if 'original_id' in call.data:
+        if signed:
+            db.execute("UPDATE original_lives SET state='held' WHERE root_id=? AND state='waiting'",
+                       (root(db, event),))
+        return
+    # Memories (including sealed mail) and moderation evidence have their own rules.
+    if not signed and call.action not in INLINE:
+        if call.action not in ('send', 'send-space', 'write-draft', 'publish-article', 'post-issue',
+                               'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote') or receipt.get('sealed'):
+            return
+        if not db.execute('SELECT 1 FROM originals WHERE event_id=? AND offset=0', (event,)).fetchone():
+            return
+    proof = None
+    if receipt.get('object_ids'):
+        header, size = db.execute('''SELECT header,body_bytes FROM letter_details JOIN messages USING(message_id)
+                                     WHERE message_id=?''', (event,)).fetchone()
+        proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
+    db.execute('INSERT INTO original_lives VALUES (?,?,?,?)',
+               (event, call.now, 'held' if signed else 'waiting', proof))
+
+
+def available(db, event, now, *, evidence=False):
+    """Call after authorization. A hold preserves bytes, never a right to republish.
+
+    protection(db, root_id) must read the authoritative fact in this snapshot.
+    Without that integration reads grant only the natural window; reclamation
+    requires an explicit fact reader. No receipt, title or use is a protection.
+    """
+    original = root(db, event)
+    row = db.execute('SELECT born,state FROM original_lives WHERE root_id=?', (original,)).fetchone()
+    if not row:
+        return True  # Outside this lifecycle, including pre-policy commitments.
+    born, state = row
+    if state in ('clearing', 'gone'):
+        return False
+    if now < born + LIFETIME:
+        return True
+    if evidence and state == 'held':
+        action, = db.execute('SELECT action FROM events WHERE id=?', (event,)).fetchone()
+        if action in SIGNED:
+            return True
+    return db.protection is not None and survives(born, now, db.protection(db, original))
+
+
+def install(db):
+    # Mailbox connections compose these views with their own shorter-lived store.
+    if not db.mailbox and not hasattr(db, 'text_clock'):
+        for name in ('text_blocks', 'mentions', 'text_claims'):
+            db.execute(f'CREATE TEMP VIEW {name} AS SELECT * FROM main.{name} WHERE text_available(event_id)')
+        db.execute('CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id)')
+
+
+def bind(db, clock, now):
+    """One snapshot for prose, search and relational inference. Never cache across calls."""
+    db.text_clock = clock
+    check = lru_cache(maxsize=256)(lambda event: available(db, event, now, evidence=True))
+    db.create_function('text_available', 1, check)
+
+
+def faded(db, event):
+    return not db.execute('SELECT text_available(?)', (event,)).fetchone()[0]
+
+
+def check_stream(db, event, clock):
+    if not available(db, event, epoch_ms(clock()), evidence=True):
+        raise Problem(*UNAVAILABLE)
+
+
+def reclaim(directory, *, clock, protection, budget=32):
+    """One isolated writer turn. No service scheduler calls this function.
+
+    Return whether work was found. Each turn visits just one due root; releasing
+    the lock between turns bounds both the WAL and interruption costs. SQLite
+    can reuse freed pages without a database-wide VACUUM.
+    """
+    if not callable(protection) or not 1 <= budget <= 256:
+        raise ValueError('require protection lookup and bounded batch')
+    with connect(directory, protection=protection) as db:
+        db.execute('BEGIN IMMEDIATE')
+        now = epoch_ms(clock())
+        row = db.execute('''SELECT root_id,born,state FROM original_lives
+            WHERE state IN ('waiting','clearing') AND born<=? ORDER BY born,root_id LIMIT 1''',
+                         (now - LIFETIME,)).fetchone()
+        if not row:
+            return False
+        event, born, state = row
+        eternal = protection(db, event)
+        if type(eternal) is not bool:
+            raise ValueError('unverified protection')
+        if survives(born, now, eternal):
+            if state != 'waiting':
+                raise ValueError('protection changed after expiry')
+            db.execute("UPDATE original_lives SET state='held' WHERE root_id=?", (event,))
+        else:
+            if state == 'waiting':
+                db.execute("UPDATE original_lives SET state='clearing' WHERE root_id=?", (event,))
+                # The replay envelope used to include a second copy of any private methods.
+                db.execute("""UPDATE letter_details SET header=json_remove(header,'$.parcel.enclosures')
+                              WHERE message_id=? AND json_type(header,'$.parcel.enclosures') IS NOT NULL""", (event,))
+            # Delete positions (and their claims) before block zero: its normal
+            # cascade would otherwise remove an entire reference index at once.
+            n = db.execute('''DELETE FROM original_references WHERE rowid IN
+                (SELECT rowid FROM original_references WHERE event_id=? LIMIT ?)''', (event, budget)).rowcount
+            if n < budget:
+                n += db.execute('''DELETE FROM enclosures WHERE message_id=? AND question_id IN
+                    (SELECT question_id FROM enclosures WHERE message_id=? LIMIT ?)''',
+                                (event, event, budget - n)).rowcount
+            if n < budget:
+                n += db.execute('''DELETE FROM originals WHERE event_id=? AND offset IN
+                    (SELECT offset FROM originals WHERE event_id=? ORDER BY offset DESC LIMIT ?)''',
+                                (event, event, budget - n)).rowcount
+            if n < budget:
+                db.execute("UPDATE assertions SET statement='' WHERE assertion_id=?", (event,))
+                db.execute("UPDATE collaborations SET summary='',review=NULL WHERE record_id=?", (event,))
+                db.execute("UPDATE clauses SET template='' WHERE revision_id=?", (event,))
+                db.execute("UPDATE original_lives SET state='gone' WHERE root_id=?", (event,))
+        db.commit()
+        return True
 
 
 @dataclass(frozen=True)
@@ -56,6 +205,8 @@ class Source:
     span: Span
     size: int
     mailbox: str | None = None
+    clock: object = utc_now
+    protection: object = None
 
     def chunks(self, directory):
         position = 0
@@ -69,12 +220,15 @@ class Source:
         offset = self.span.start
         end = offset + self.span.size
         while offset < end:
-            with connect(directory, readonly=True) as db:
+            with connect(directory, readonly=True, protection=self.protection) as db:
                 if self.mailbox:
                     db.execute('ATTACH DATABASE ? AS live', (self.mailbox,))
                     db.executescript(mailbox.VIEWS)
                     db.mailbox = self.mailbox
                 mailbox.snapshot(db)
+                check_stream(db, self.span.event, self.clock)
+                if self.mailbox:
+                    bind(db, self.clock, epoch_ms(self.clock()))
                 raw = portion(db, self.span.event, end, offset, max(4, BLOCK // 16)).encode()
                 expanded = references.expand(db, self.span.event, offset, raw)
             offset += len(raw)
@@ -96,7 +250,9 @@ class Source:
     def _block(self, directory, position):
         # One short read per block: slow receivers cannot pin a WAL snapshot.
         offset = self.span.start + position
-        with connect(directory, readonly=True) as db:
+        with connect(directory, readonly=True, protection=self.protection) as db:
+            db.execute('BEGIN')
+            check_stream(db, self.span.event, self.clock)
             row = mailbox.original_block(db, self.mailbox, self.span.event, offset - offset % BLOCK)
         if row:
             length = min(self.size - position, parameters.STREAM_CHUNK_BYTES)
@@ -128,8 +284,8 @@ def project(db, result, wanted=None):
     """A name selects a span in this result; it never grants access to its event."""
     if wanted is not None:
         for span in _visible(result):
-            if span.name == wanted:
-                return Source(span, span.wire_size(db), mailbox.original_store(db, span.event))
+            if span.name == wanted and not faded(db, span.event):
+                return Source(span, span.wire_size(db), mailbox.original_store(db, span.event), db.text_clock, db.protection)
         raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
     # Avoid a second trip for short notes, but never expand an entire inbox of large texts.
     remaining = INLINE_BYTES
@@ -137,6 +293,8 @@ def project(db, result, wanted=None):
     def visit(value):
         nonlocal remaining
         if isinstance(value, Span):
+            if faded(db, value.event):
+                return {'faded': True}
             size = value.wire_size(db)
             if size <= remaining:
                 remaining -= size
@@ -225,14 +383,11 @@ def stored_digest(db, event, data, field):
     return stream_digest(data, field, size, wire_blocks(db, event))
 
 
-def root(db, event):
-    row = db.execute('SELECT root_id FROM original_uses WHERE event_id=?', (event,)).fetchone()
-    return row[0] if row else event
-
-
-def matches(db, event, body):
+def same_words(db, event, body):
     if isinstance(body, references.Stored):
         return root(db, event) == body.root
+    if faded(db, event):
+        return False
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     try:
         for raw in wire_blocks(db, event):
@@ -407,10 +562,15 @@ def portion(db, event, size, offset, count):
 
 def preview(db, item, characters, *, ref='message_id'):
     span = Span(item[ref], 0, item.pop('body_bytes'))
+    if faded(db, span.event):
+        item.update(preview={'faded': True}, truncated=False)
+        return
     item['preview'], item['truncated'] = span.render(db, characters)
 
 
 def prefix(db, event, size, field):
+    if faded(db, event):
+        return {field: {'faded': True}}
     text, clipped = Span(event, 0, size).render(db, SEARCH_WINDOW_CHARS)
     return {field + '_preview': text + '…'} if clipped else {field: text}
 
@@ -440,7 +600,7 @@ def message_window(db, anchor, direction, adjacent):
 
 def message_detail(db, item, data, *, space=False):
     # Only scan the one authorized original, and only on a located read.
-    if not (number := data.get('paragraph')):
+    if not (number := data.get('paragraph')) or faded(db, item['message_id']):
         return detail(db, item, space=space)
     for index, (start, end) in enumerate(paragraphs(db, item['message_id']), 1):
         if index == number:

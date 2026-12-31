@@ -85,7 +85,9 @@ class Mentions(GuildTest):
         alice = self.read(self.a, 'me')['member_id']
         publish = dict(describe='self', body='渡口', skills=['船工'], share_record=True)
         first = self.call(self.a, 'send', publish)
-        self.assertTrue(self.call(self.a, 'send', publish, 'same')['unchanged'])
+        rewrite = self.call(self.a, 'send', publish, 'same')
+        self.assertTrue(rewrite['unchanged'])  # Same presentation, independent edition.
+        self.assertNotEqual(first['event_id'], rewrite['event_id'])
         self.call(self.a, 'send', dict(describe='self', body='桥'), 'edit')
         self.call(self.a, 'hide-profile')
         self.call(self.a, 'hide-profile', {}, 'again')
@@ -98,7 +100,8 @@ class Mentions(GuildTest):
         self.assertFalse(active['share_record'])
         self.assertFalse(withdrawal['published'])
         self.assertNotIn('body', withdrawal)
-        edit, old = self.read(self.a, 'story', object_id=alice, before=page['next_before'])['items']
+        edit, repeated, old = self.read(self.a, 'story', object_id=alice, before=page['next_before'])['items']
+        self.assertEqual(repeated['event_id'], rewrite['event_id'])
         self.assertEqual(edit['body'], '桥')
         self.assertEqual(old['body'], active['body'])
         self.assertEqual(old['skills'], ['船工'])
