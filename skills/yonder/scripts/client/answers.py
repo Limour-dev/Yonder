@@ -30,6 +30,8 @@ SELECTIONS = {
 
 def domain_columns(action, filters):
     if action == 'common':
+        if filters.get('include_row'):
+            return domain_columns('search', {})
         return {'共同': filters['kind']}
     if action in TABLES:
         return TABLES[action]
@@ -206,6 +208,16 @@ def common(reader, data):
         status, reading = reader.resolve(hex_id(address.object_id))
         if status != 200:
             yield status, reading
+            return
+        if data.get('include_row') and matches is not None:
+            # Keep the matching source rows, without ever sending the private column.
+            for status, rows in reading.projection():
+                if status != 200:
+                    yield status, rows
+                    return
+                selected = (Answer(row.values, row.source, (*row.witnesses, *matches[row.values[role]])).record()
+                            for row in rows if row.values[role] in matches)
+                yield 200, dict(node_id=hex_id(reader.origin[0]), guild_id=hex_id(reader.origin[1]), items=selected)
             return
         # Reuse the projection, including its deduplication, access checks and
         # witnesses. A public source need only return this column, not its texts.

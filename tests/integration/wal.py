@@ -16,10 +16,10 @@ def main():
         with connect(path, readonly=True) as reader, connect(path) as writer:
             if args.pin_reader:
                 reader.execute('BEGIN')
-            count = lambda: reader.execute('SELECT count(*) FROM issues').fetchone()[0]
+            count = lambda: reader.execute('SELECT count(*) FROM articles').fetchone()[0]
             initial = count()
             for i in range(args.posts):
-                invoke(path, a, 'post-issue', dict(title='Map', body=str(i)), str(i))
+                invoke(path, a, 'publish-article', dict(share_with_guild=True, title='Map', body=str(i)), str(i))
             print('passive:', tuple(writer.execute('PRAGMA wal_checkpoint(PASSIVE)').fetchone()))
             if count() != initial + (0 if args.pin_reader else args.posts):
                 raise AssertionError('inconsistent read snapshot')

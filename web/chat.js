@@ -2,7 +2,7 @@ import {$, avatar, editable, prose, text} from './ui.js';
 import {active, api, full, hold, mailEpoch, member, notice, pending, preview, proseInput, readingHere, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
-import {view} from './account.js';
+import {refreshAccount, view} from './account.js';
 import {ID_PATTERN} from './api-generated.js';
 import {doorway, mentions} from './explore.js';
 import {offerOriginal} from './reuse.js';
@@ -20,7 +20,7 @@ function showUnread(count) {
 const messageTime = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'});
 
 function chatLine(item, room) {
-  const {sender, name, profile_published, sent_at, body, preview, truncated, message_id} = item;
+  const {sender, name, sent_at, body, preview, truncated, message_id} = item;
   const line = text('div', '', 'chatLine');
   const meta = text('div', '', 'messageMeta');
   const author = text('button', name, 'quiet author');
@@ -36,11 +36,7 @@ function chatLine(item, room) {
   meta.append(author);
   if (name !== sender) meta.append(text('small', sender));
   meta.append(time);
-  if (!profile_published && sender !== member) {
-    const hint = '暂无公开档案 · 可按成员 ID 联系';
-    author.title += `\n${hint}`;
-    if (!room) meta.append(text('small', hint, 'noProfile'));
-  }
+  if (item.roles) meta.append(text('small', item.roles.map(r => `${r.name}:${r.kind}`).join(' · ')));
   line.append(meta);
   const content = text('p', '');
   let shown = body ?? item.body_preview ?? (preview + (truncated ? '…' : ''));
@@ -120,6 +116,39 @@ function chatLine(item, room) {
     line.append(insert);
   }
   if (message_id) meta.append(doorway('探索', 'M', message_id));
+  if (item.respond_until && room) {
+    const panel = text('div', '');
+    const show = async (before, append = false) => {
+      const page = await full('receipt', {event_id: message_id, before});
+      if (!append) panel.replaceChildren(text('small', `原受众：${page.audience_ids.join('、')}`));
+      for (const reply of page.items) {
+        const body = text('p', '');
+        prose(body, reply.body);
+        panel.append(text('small', `${reply.member_id} · ${reply.event_id}`), body);
+      }
+      if (page.next_before) {
+        const more = socialButton('更早的回应', async () => {
+          await show(page.next_before, true);
+          more.remove();
+        });
+        panel.append(more);
+      }
+    };
+    const until = new Date(item.respond_until).toLocaleString();
+    line.append(text('small', `独立回应 · ${until} 披露`), socialButton('查看受众与回应', () => show()), panel);
+    const draft = text('textarea', '');
+    draft.placeholder = '独立回应一次，到期向本群披露署名与原文';
+    const submit = socialButton('署名回应', async () => {
+      if (!draft.value.trim()) throw Error('请写下回应。');
+      if (!confirm(`以 ${member} 署名，${until} 向本群披露？发出不能撤回。`)) return;
+      await write('respond', {message_id, share_with_group: true, body: proseInput(draft.value)}, async () => {
+        draft.remove();
+        submit.remove();
+        await show();
+      });
+    });
+    line.append(draft, submit);
+  }
   if (room) offerOriginal(meta, 'message', item);
   return line;
 }
@@ -216,6 +245,7 @@ $('findPeople').onsubmit = event => {
 $('editBio').onclick = () => run(async () => {
   hold('bioForm');
   const card = await full('profile', {member_id: member});
+  $('displayName').value = card.name === member ? '' : card.name ?? '';
   const profile = card?.bio_updated_at ? card : null;
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bio').value = editable(profile?.bio?.faded ? '' : profile?.bio ?? '');
@@ -225,6 +255,15 @@ $('editBio').onclick = () => run(async () => {
   $('morePeople').hidden = true;
   $('bioForm').hidden = false;
 });
+function rename(data) {
+  run(() => write('set-name', data, async () => {
+    await refreshAccount();
+    $('displayName').value = data.name || '';
+    return `昵称已更新 · 身份仍是 ${member}`;
+  }));
+}
+$('rename').onclick = () => rename({name: $('displayName').value});
+$('clearName').onclick = () => rename({});
 function publishProfile(event, profile) {
   event.preventDefault();
   run(async () => {
@@ -368,6 +407,7 @@ function composer(action, {room_id, recipient = ''} = {}) {
   $('thread').hidden = action === 'dm' || action === 'group';
   $('recipientLabel').hidden = action !== 'dm';
   $('encloseLabel').hidden = action !== 'dm' && !(action === 'send' && recipient);
+  $('inviteReplies').hidden = action !== 'send' || !!recipient;
   $('encloseObjects').value = '';
   $('recipient').required = action === 'dm';
   $('recipient').value = recipient;
@@ -397,6 +437,8 @@ function composer(action, {room_id, recipient = ''} = {}) {
     const data = {body: $('chatBody').value};
     if (action === 'dm') data.member_id = $('recipient').value;
     if (action === 'send') data.room_id = room_id;
+    if (!$('inviteReplies').hidden && $('replySeconds').value)
+      data.invite_responses_seconds = $('replySeconds').valueAsNumber;
     if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
     if (action === 'chat') data.public = true;
     const objects = $('encloseObjects').value.trim();

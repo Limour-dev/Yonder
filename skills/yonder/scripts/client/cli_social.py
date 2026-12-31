@@ -19,6 +19,16 @@ def delay(value):
             return seconds
     raise argparse.ArgumentTypeError('请用正整数和 s、m、h 或 d，例如 5h。')
 
+def role_option(command):
+    def role(value):
+        name, _, kind = value.partition(':')
+        if not name.isidentifier() or not kind:
+            raise argparse.ArgumentTypeError('expected NAME:TYPE')
+        return dict(name=name, kind=kind)
+
+    command.add_argument('--define', dest='roles', type=role, action='append', default=argparse.SUPPRESS,
+                         metavar='NAME:TYPE', help='define an ordered role on this original; repeat for each role')
+
 def conversations(commands, *, skill=False):
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', allow_abbrev=False, help='send stdin to one member (server-readable)')
@@ -50,6 +60,25 @@ def conversations(commands, *, skill=False):
         destination.add_argument('--describe', metavar='self|OBJECT_ID', default=argparse.SUPPRESS,
                                  help='replace a guild-visible description of yourself or a directly held object')
         send.add_argument('--version', type=int, default=argparse.SUPPRESS, help='reviewed roster version for --space')
+    for command in (chat, dm, send):
+        role_option(command)
+    if skill:
+        role_option(space)
+    for command in ([send, space] if skill else [send]):
+        command.add_argument('--invite-responses', dest='invite_responses_seconds', type=int,
+                             default=argparse.SUPPRESS, metavar='SECONDS', help='invite independent signed replies in a group or space; disclose at deadline')
+    answer = commands.add_parser('respond', help='sign one response on stdin for disclosure at the announced deadline')
+    answer.add_argument('message_id')
+    original_option(answer)
+    audience = answer.add_mutually_exclusive_group(required=True)
+    for kind in ('group', 'space'):
+        audience.add_argument('--share-with-' + kind, action='store_true', default=argparse.SUPPRESS)
+    rename = commands.add_parser('set-name', help='choose a non-exclusive display name or clear it')
+    if skill:
+        rename.add_argument('guild_id')
+    choice = rename.add_mutually_exclusive_group(required=True)
+    choice.add_argument('--name', default=argparse.SUPPRESS)
+    choice.add_argument('--clear', action='store_true', default=argparse.SUPPRESS)
     for command in rosters:
         command.add_argument('space_id')
         command.add_argument('--version', type=int, help='current roster version from space')
@@ -168,6 +197,7 @@ def publishing(commands, *, skill=False):
                                 allow_abbrev=False)
     share.add_argument('title', nargs='?', default=argparse.SUPPRESS)
     original_option(share)
+    role_option(share)
     share.add_argument('--revision-of', action=ArticleRelation, const='revision', default=argparse.SUPPRESS,
                        metavar='ARTICLE_ID', help='revise your own published work; repeatable')
     share.add_argument('--from-draft', dest='draft_sources', action='append', default=argparse.SUPPRESS, metavar='⟬F3:2⟭',

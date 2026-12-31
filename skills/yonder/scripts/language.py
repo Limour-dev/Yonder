@@ -44,6 +44,7 @@ FORMS = {
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
     'message-context': Form('read', 'M', ('--context',)),
     'send-space': Form('send', 'S'),
+    'respond': Form('respond', 'M'), 'set-name': Form('set-name', 'G'),
     'read-chat': Form('ack', 'RM'), 'mark-revision': Form('ack', 'D', ('--revision',)),
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),

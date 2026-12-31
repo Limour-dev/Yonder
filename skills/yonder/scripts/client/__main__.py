@@ -138,6 +138,8 @@ def request(data, output):
     try:
         data = data.copy()
         data.pop('output_format', None)
+        if action == 'set-name':
+            data.pop('clear', None)
         if action == 'publish-profile' and data.keys() & {
                 'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id', 'temporary',
                 'object_ids', 'message_ids', 'resolve_through_id', 'version'}:

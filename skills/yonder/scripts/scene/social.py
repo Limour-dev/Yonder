@@ -101,10 +101,20 @@ def original(item):
     after = item.get('after_message_id')
     if after:
         yield f'收到 {after} 后的来信，不一定与本轮有关。'
+    if item.get('roles'):
+        yield '角色　' + '　'.join(f"{p['name']}:{p['kind']}" for p in item['roles'])
     yield from letter(item)
+    if until := item.get('respond_until'):
+        flag = '--share-with-space' if item.get('space_id') else '--share-with-group'
+        yield f"{when(until)} 披露 · 每人一次 respond {item['message_id']} {flag}"
+        if 'audience_ids' in item:
+            yield '原受众　' + '、'.join(item['audience_ids'])
+            for reply in item.get('items', []):
+                yield f"{reply['member_id']} · {reply['event_id']}"
+                yield reply['body'] if isinstance(reply['body'], str) else '原文已消逝'
     if not back or 'outline' in item or item.get('selection'):
         return
-    if item.get('profile_published') is False:
+    if item.get('sender'):
         yield f"看署名者的简卡 yonder {item['sender']}　翻旧信 list messages {item['sender']}"
     if after:
         yield f"查后续来信目录 list messages --after-incoming {item['message_id']}"
@@ -250,6 +260,8 @@ def chat_receipt(action, r):
             return
         code = r['room_id']
         yield f"已发送 {r['message_id']} → {code}"
+        if until := r.get('respond_until'):
+            yield f"{when(until)} 披露 · 受众与回应 yonder {r['event_id']}"
         if r.get('object_ids'):
             yield '  已放入信中，只有收信人可取，不能撤回：' + '、'.join(r['object_ids'])
         if 'remaining_seconds' in r:

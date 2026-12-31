@@ -121,7 +121,7 @@ def exchange(port, origin, public, identity, action, data, key, **options):
     # another window or reserve a second delivery while confirming this one.
     letter = action == 'send' and key and bool(data.keys() & {'public', 'space_id', 'describe', 'mail_epoch'})
     replayable = letter or (key and action in WRITES and action not in {
-        'send', 'resolve-chat', 'read-chat', 'propose-record', 'approve-record', 'withdraw-record',
+        'send', 'resolve-chat', 'read-chat',
         'join', 'rotate', 'recover'})
     uncertain = False
     deadline = monotonic() + 15

@@ -250,6 +250,9 @@ class CommandForm(Original):
     @property
     def wire(self):
         values = self.fixed | {'取_' + k: v for k, v in self.sources.items()}
+        # The guild is already named by the command's origin, not a prose attachment.
+        if self.operation == 'make-promise' and values.get('对象') == Address(*self.origin, 'G', self.origin[1]).frame():
+            values['对象'] = '公会'
         if self.writing:
             values['写入'] = self.writing
         return values | {'复用': '原文'} if self.reuse else values
@@ -257,6 +260,8 @@ class CommandForm(Original):
     @classmethod
     def unpack(cls, origin, operation, values):
         fixed = dict(values)
+        if operation == 'make-promise' and fixed.get('对象') == '公会':
+            fixed['对象'] = Address(*origin, 'G', origin[1]).frame()
         sources = {k[2:]: fixed.pop(k) for k in values if k.startswith('取_')}
         reuse = fixed.pop('复用', None) == '原文'
         writing = fixed.pop('写入', '')
@@ -264,7 +269,8 @@ class CommandForm(Original):
 
     def enclosed_questions(self):
         # A column is an explicit dependency. A Q buried in prose is not.
-        if any(m[1][0] not in 'UDVZz' for v in (*self.fixed.values(), self.writing) for m in text_refs.FRAME.finditer(v)):
+        content = (v for k, v in self.wire.items() if not k.startswith('取_'))
+        if any(m[1][0] not in 'UDVZz' for v in content for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return set(question.frames(dict(self.sources)))
 

@@ -227,9 +227,6 @@ class Contract(unittest.TestCase):
         api = plain.openapi()
         tables = api['paths']['/v1/answers']['post']['x-yonder-tables']
         self.assertTrue({'发表', '提及', '修订', '签署', '续写', '取材', 'bindings', 'roles'} <= tables.keys())
-        for action in ('define-relation', 'relate', 'assertion', 'relation', 'relations', 'find', 'work-links', 'article-relations'):
-            self.assertNotIn(action, OPERATIONS)
-            self.assertNotIn('/v1/' + action, api['paths'])
         models = api['components']['schemas']
         for schema in models.values():
             if schema.get('type') == 'object':

@@ -47,7 +47,7 @@ class Contract(unittest.TestCase):
     def check_changes(self, root, document, api, command, target):
         # Additional operations don't require either client to release in lockstep.
         api['paths']['/new'] = {'post': {'operationId': 'new', 'security': [{'MemberProof': []}]}}
-        body = api['paths']['/v1/post-issue']['post']['requestBody']['content']['application/json']['schema']
+        body = api['paths']['/v1/publish-article']['post']['requestBody']['content']['application/json']['schema']
         models = api['components']['schemas']
         body.update(models[body.pop('$ref').split('/')[-1]])
         api['paths']['/v1/me']['post']['tags'] = ['account']
@@ -67,7 +67,7 @@ class Contract(unittest.TestCase):
         models['Nonce'] = models.pop(schema['$ref'].split('/')[-1])
         schema['$ref'] = '#/components/schemas/Nonce'
         models['Nonce']['properties']['challenge']['pattern'] = '^changed$'
-        post = api['paths']['/v1/post-issue']
+        post = api['paths']['/v1/publish-article']
         api['paths']['/alternate-upload'] = {'put': post.pop('put')}
         form = api['paths']['/alternate-upload']['put']['requestBody']['content']['multipart/form-data']
         parts = models[form['schema']['$ref'].split('/')[-1]]['properties']
@@ -173,13 +173,13 @@ class Published(SerialClientCase):
         self.assertEqual(set(query['properties']), {'article_id'})
         self.assertIn('text/plain', guest['responses']['200']['content'])
         self.assertNotIn('security', guest)
-        write = paths['/v1/post-issue']['post']
+        write = paths['/v1/publish-article']['post']
         self.assertEqual(write['security'], [{'MemberProof': []}])
         self.assertTrue(write['parameters'][0]['required'])
         schema = write['requestBody']['content']['application/json']['schema']
-        issue = document['components']['schemas'][schema['$ref'].split('/')[-1]]
-        self.assertNotIn('body', issue['required'])
-        self.assertCountEqual([choice['required'] for choice in issue['oneOf']], [['body'], ['original_id']])
+        article = document['components']['schemas'][schema['$ref'].split('/')[-1]]
+        self.assertNotIn('body', article['required'])
+        self.assertCountEqual([choice['required'] for choice in article['oneOf']], [['body'], ['original_id']])
         for path in ('/v1/challenge/', '/v1/%63hallenge', '/v1/challenge?extra=1'):
             self.assertEqual(self.http(path, headers={'Content-Type': 'application/json'}, data=b'{}')[0], 404)
         status, _, raw = self.http('/v1/me', headers={'Content-Type': 'application/json'}, data=b'{"a":1,"a":2}')

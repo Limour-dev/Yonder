@@ -388,6 +388,13 @@ def lines(action, r):
         yield from unread(r, r['guild_id'])
     elif action == 'messages':
         yield from conversation(r)
+    elif action == 'set-name':
+        yield '昵称已更新 · 凭据 ' + r['event_id']
+    elif action == 'respond':
+        yield f"已署名回应 {r['message_id']} · 凭据 {r['event_id']} · {when(r['respond_until'])} 披露"
+    elif action == 'response':
+        yield f"{r['member_id']} 对 {r['message_id']} 的署名回应 · {when(r['at'])}"
+        yield r['body'] if isinstance(r['body'], str) else '原文已消逝'
     elif action == 'message':
         yield from original(r)
     elif action == 'message-context':

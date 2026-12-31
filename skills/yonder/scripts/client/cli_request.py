@@ -11,7 +11,7 @@ class InvalidRequest(ValueError):
 
 
 TEXT = {
-    'publish-profile', 'publish-article', 'write-draft', 'fulfil-promise',
+    'publish-profile', 'publish-article', 'write-draft', 'fulfil-promise', 'respond',
 }
 
 

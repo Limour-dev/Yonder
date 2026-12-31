@@ -31,7 +31,7 @@ function subscribe(root, owner, room, host) {
 
 test('A hall visit follows the page, not a sheet, and can be declined or ended', async t => {
   const {guild, root, cli, clients: [a,b]} = await trial(t, [], ['firefox', 'firefox']);
-  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
   cli(['claim-ubi', '--amount', '31'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   cli(['join', 'B', `${root}/B.invite`]);
@@ -46,7 +46,7 @@ test('A hall visit follows the page, not a sheet, and can be declined or ended',
   await b.login('B');
   await b.check(`q('online').textContent === '离线'`);
   await b.click('#hallPeople');
-  await waitFor(b, `document.querySelector('.present').textContent === 'A'`);
+  await waitFor(b, `document.querySelector('.present').textContent === 'A · ${alice}'`);
   await b.click('dialog .trails button:nth-child(2)');
   await waitFor(b, `q('online').textContent === '在线'`);
   await b.evaluate(`document.querySelector('dialog[open] select').selectedIndex = 1;
@@ -96,6 +96,29 @@ test('Scrolling up prepends older messages without moving the current reading po
   await until(async () => (await evaluate(`q('messages').querySelectorAll('.chatLine').length === 40`)).value);
   await check(`q('older').hidden && Math.abs(first.getBoundingClientRect().top - topBefore) < 2 &&
     [...q('messages').querySelectorAll('.chatLine > p')].every((p,i) => p.textContent === '消息 ' + (i+1))`);
+});
+
+test('Names may coincide; independent responses remain signed by member ID', async t => {
+  const {cli, root, guild, login, click, evaluate, check} = await trial(t);
+  const a = cli(['join', 'River', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '31'], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  const b = cli(['join', 'River', `${root}/B.invite`]);
+  assert.notEqual(a.member_id, b.member_id);
+  const group = cli(['group', 'Study', b.member_id], '', 'A');
+  const msg = cli(['send', group.room_id, '--invite-responses', '3600'], 'Where next?', 'A');
+  await login('B');
+  await click('#editBio');
+  await evaluate(`q('displayName').value = 'Brook'`);
+  await click('#rename');
+  await check(`q('name').textContent === 'Brook'`);
+  await click('#talk');
+  await click('#inbox button');
+  await evaluate(`q('messages').querySelector('textarea').value = 'To the hills'`);
+  await click('#messages textarea + button');
+  await check(`q('messages').textContent.includes('To the hills') && q('messages').textContent.includes('${b.member_id}')`);
+  const invite = cli(['read', `E:${msg.node_id}:${msg.guild_id}:${msg.event_id}`], '', 'A');
+  assert.deepEqual(invite.items[0].result.items, []);
 });
 
 test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offline', async t => {

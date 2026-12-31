@@ -13,7 +13,7 @@ article article-access claim-ubi draft drafts desk
 mail-window object objects story movements fund fund-history take-object place-object give-object create-object create-fund group hide-profile history inbox invite invites join
 passages authorities transfer-grant displays place-reference take-reference grant-entry space enter-space leave-space open-interior fix-object unfix-object
 lobby me message messages people profile publish-article uses receipt read-chat
-accusations my-stance accuse support clear-accusations original-life make-eternal revoke-invite search send ubi unread wait say quiet wallet
+accusations my-stance accuse support clear-accusations original-life make-eternal revoke-invite search send set-name respond ubi unread wait say quiet wallet
 promises promise make-promise fulfil-promise withdraw-promise
 answers mentions hear heard presence
 question register-question spaces create-space write-draft draft-access draft-grants

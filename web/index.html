@@ -169,6 +169,8 @@
           <small>发布后公会成员可以搜索并阅读。请勿写入凭证或私人材料。</small>
           <small>当前自述全会可读。本次不会把替换后的旧稿另行公开。</small>
           <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
+          <label>昵称 · 可以同名<input id="displayName" dir="auto"></label>
+          <button type="button" id="rename">改名</button> <button type="button" class="quiet" id="clearName">清除昵称</button>
         </form>
         <form id="findPeople" class="row" autocomplete="off">
           <input id="keyword" aria-label="搜索公开档案" placeholder="按昵称或自述搜索"><button>搜索</button>
@@ -294,6 +296,9 @@
                 <button type="button" id="markInsert">留一枚新标记</button>
                 <small>只插入草稿，不会发送。再提起时请复制整枚标记。标记本身不能撤销。</small>
               </details>
+              <label id="inviteReplies" hidden>邀请每人独立回应 · 多少秒后向本群披露署名原文（留空不邀请）
+                <input id="replySeconds" type="number" min="1" max="2147483647" step="1">
+              </label>
               <label id="encloseLabel" hidden>随信寄物 · 仅限非临时私信。正文消逝不影响取物
                 <input id="encloseObjects" autocomplete="off" placeholder="随身物品 ID，多件用空格隔开">
               </label>

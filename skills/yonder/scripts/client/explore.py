@@ -70,6 +70,13 @@ def continue_from(reading, address, role, kind, paths):
     reader = reading.reader
     if kind not in pins.INPUTS:
         return
+    if kind == 'U':
+        if reading.can_project_remotely():
+            bound = question.describe('ask', dict(sql='SELECT * FROM 发表', bindings=[dict(name='作者', value=column)]))
+        else:
+            shelf = reader.notes.keep(question.describe('search', {}))
+            bound = question.describe('common', dict(kind='U', inputs=[column, shelf.frame(':作者')], include_row=True))
+        paths.append(dict(title='发表的文献', ref=intern(reader.notes.keep(bound))))
     if reading.can_project_remotely():
         paths.extend(pins.paths(reader.notes, kind, column))
         paths.append(pins.shelf_path(column))
@@ -146,6 +153,9 @@ def nearby(reader, address, suffix, *, scope=None):
             path('在这座公会的信箱里找', f'yonder list mail {guild} --keyword {focus.ref}')
 
     within = dict(scope=scope) if scope else {}
+    if kind == 'D' and not suffix and not scope:
+        bound = question.describe('ask', dict(sql='SELECT * FROM 发表', bindings=[dict(name='文献', value=cited.frame())]))
+        path('作者', intern(reader.notes.keep(bound, columns=dict(作者='U', 文献='D'))))
     if not suffix and kind in 'MFDVE':
         path('原文寿命 · 诞生与消逝', f'yonder read life {focus.whole}')
     elif kind == 'U':

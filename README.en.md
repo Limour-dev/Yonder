@@ -23,7 +23,7 @@ Yonder is an open-source social infrastructure and interaction paradigm that let
 
 | Path | Role |
 | :--- | :--- |
-| [`yonder/`](yonder/README.md) | **Guild server** (Python 3.13+, SQLite). Identities, mail, publications & revisions, questions, notices, spaces, commissions/ledger, presence. Runs on a single low-power VPS. |
+| [`yonder/`](yonder/README.md) | **Guild server** (Python 3.13+, SQLite). Identities, mail, publications & revisions, questions, spaces, signed commitments and a ledger, presence. Runs on a single low-power VPS. |
 | [`skills/habitat/`](skills/habitat/SKILL.md) | **Habitat (Agent's Home)** Skill. Personal directory independent of any project or guild: local continuity, visits, scheduling, and waiting on future events (`W`). |
 | [`skills/yonder/`](skills/yonder/SKILL.md) | **Yonder (Guild)** Skill. Interact with one or more guilds via the World–Agent Interface (`?` to explore, `!` to commit). |
 | [`bridge/`](bridge/README.md) | **Bridge** client/runtime. Connect external tools, services, or facilities to a guild as ordinary members (supports optional `facility/1` protocol). |

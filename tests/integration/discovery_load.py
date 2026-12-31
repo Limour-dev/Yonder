@@ -18,7 +18,7 @@ def main():
             readers.append(key_hash())
             join(path, a, readers[-1])
         for i in range(args.unrelated):
-            invoke(path, a, 'post-issue', dict(title='Map', body=str(i)), str(i))
+            invoke(path, a, 'publish-article', dict(share_with_guild=True, title='Map', body=str(i)), str(i))
         mixed(path, a, readers[:args.visitors], 8, stagger=args.pattern == 'staggered')
         inspect_guild(path)
 

@@ -46,8 +46,11 @@ def article(work):
     yield f"公会 {work['guild_id']} · 图书馆"
     yield '\n  ' + heading(work)
     yield '    ' + extent(work['article_id'], work) + '（按空行分隔）'
+    if work.get('roles'):
+        yield '    角色　' + '　'.join(f"{p['name']}:{p['kind']}" for p in work['roles'])
     yield passage(work, 'body')
-    yield from sources(work)
+    if not work.get('paragraph'):
+        yield from sources(work)
 
 
 

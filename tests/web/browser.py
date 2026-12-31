@@ -10,7 +10,7 @@ PAGES = {
     'declarations': COMMONS,
 }
 CROSS_PAGE = {'journey'}
-TOPICS = CROSS_PAGE.union(*PAGES.values())
+TOPICS = CROSS_PAGE.union({'static'}, *PAGES.values())
 SUITES = {f'tests/web/{topic}.mjs': {topic} for topic in TOPICS}
 SUITES.update({f'web/{page}.js': topics | CROSS_PAGE for page, topics in PAGES.items()})
 

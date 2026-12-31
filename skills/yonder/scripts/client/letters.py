@@ -14,6 +14,7 @@ from .cli_request import InvalidRequest
 @dataclass(frozen=True, kw_only=True)
 class Correspondence:
     """Only a private conversation can carry a reply, a read mark or a delivery condition."""
+    roles: list[dict] | None = None
     after_seconds: int | None = None
     on_sender_id: str | None = None
     unless_sender_id: str | None = None
@@ -41,6 +42,7 @@ class ToMember(Correspondence):
 @dataclass(frozen=True)
 class ToRoom(Correspondence):
     room_id: str
+    invite_responses_seconds: int | None = None
     action = 'send'
     recipient = 'room_id'
 
@@ -48,21 +50,29 @@ class ToRoom(Correspondence):
 @dataclass(frozen=True)
 class ToSpace:
     space_id: str
+    roles: list[dict] | None = None
     version: int | None = None
+    invite_responses_seconds: int | None = None
     action = 'send-space'
     recipient = 'space_id'
 
     def fields(self):
         # None means the roster the writer saw, not the latest one.
-        return dict(space_id=self.space_id, version=self.version)
+        data = dict(space_id=self.space_id, version=self.version)
+        if self.roles:
+            data['roles'] = self.roles
+        if self.invite_responses_seconds is not None:
+            data['invite_responses_seconds'] = self.invite_responses_seconds
+        return data
 
 
 @dataclass(frozen=True)
 class ToGuild:
+    roles: list[dict] | None = None
     action = 'chat'
 
     def fields(self):
-        return {}
+        return dict(roles=self.roles) if self.roles else {}
 
 
 AUDIENCES = {kind.action: kind for kind in (ToMember, ToRoom, ToSpace, ToGuild)}
@@ -82,6 +92,8 @@ class Letter:
             if status != 200:
                 return status, me
             if self.to.member_id in ('me', me['member_id']):
+                if self.to.roles:
+                    raise InvalidRequest('invalid_fields', '自寄信不向公会定义角色。')
                 if self.original_id:
                     raise InvalidRequest('invalid_fields', '自寄信须在本地加密，不能直接复用原文。')
                 if self.to.object_ids:
@@ -111,6 +123,8 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
     recipient = {}
     if action == 'chat' or (action == 'dm' and fields['member_id'] == 'me'):
         guilds.destination(target, fields)
+        if action == 'dm':
+            recipient['member_id'] = fields.pop('member_id')
     else:
         if 'guild_id' in fields:
             raise WrongOrigin

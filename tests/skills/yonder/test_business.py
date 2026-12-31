@@ -129,6 +129,39 @@ class Business(SkillCase):
         self.assertNotIn(seal, self.view('list', 'objects', guild))
         self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
 
+    def test_definition_and_claim_keep_distinct_authors(self):
+        guild = self.guild_code
+        definition = self.view('publish', 'article', guild, 'Read', '--define', '读者:U', body=b'Who read it?')
+        table = re.search('⟬D[0-9]+⟭', definition)[0]
+        self.assertIn('读者:U', self.view(table))
+        self.home = self.root / 'B'
+        reader = self.cli('B', '--brief', 'me')['member_id']
+        claim = self.view('publish', 'article', guild, 'Read it', body=f'{table}（读者：{reader}）'.encode())
+        source = re.search('⟬D[0-9]+⟭', claim)[0]
+        self.home = self.root / 'A'
+        facts = self.view('ask', body=f'SELECT * FROM {table}'.encode())
+        self.assertIn(source[:-1] + ':1⟭', facts)
+        self.assertIn(reader, facts)
+
+    def test_invitation_and_response_by_stable_address(self):
+        guild = self.guild_code
+        self.view('set-name', guild, '--name', 'River')
+        peer = self.cli('B', '--brief', 'me')['member_id']
+        group = self.cli('A', '--brief', 'group', 'Study', peer)['room_id']
+        sent = json.loads(self.view('send', group, '--invite-responses', '3600', '--format', 'json', body=b'Where?'))
+        self.assertIn('respond_until', sent)
+        self.home = self.root / 'B'
+        self.assertIn('--share-with-group', self.view(sent['message']))
+        reply = self.view('respond', sent['message'], '--share-with-group', body=b'To the hills')
+        event = re.search('⟬E[0-9]+⟭', reply)[0]
+        self.assertIn('To the hills', self.view(event))
+        self.home = self.root / 'A'
+        hidden = self.skill_command('--home', self.home, '--port', self.port, event)
+        self.assertNotEqual(hidden.returncode, 0)
+        self.assertIn(b'not_found', hidden.stdout)
+        self.assertNotIn(b'To the hills', hidden.stdout)
+        self.view('set-name', guild, '--clear')
+
     def test_a_review_can_become_a_translation_before_anyone_signs(self):
         def inspect(ref, *args, mode='?'):
             return json.loads(self.view(ref, *args, '--format', 'json', *([mode] if mode else [])))
@@ -936,12 +969,12 @@ class Business(SkillCase):
 
     def test_reader_unifies_already_registered_questions_with_permuted_leaves(self):
         guild = self.guild_code
-        k = json.loads(self.view('list', 'articles', guild, '--format', 'json'))['question_id']
+        k = '发表'
         queries = [f'SELECT r.关系 FROM roles r JOIN {k} p ON p.作者=p.作者',
                    f'SELECT r.关系 FROM {k} p JOIN roles r ON p.作者=p.作者 AND r.关系=r.关系']
         for sql, home in zip(queries, ['A', 'B']):
             self.home = self.root / home
-            key = json.loads(self.view('ask', '--format', 'json', body=sql.encode()))['question_id']
+            key = json.loads(self.view('ask', '--in', guild, '--format', 'json', body=sql.encode()))['question_id']
             self.view('send', guild, '--public', body=key.encode())
         with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 2)
@@ -951,10 +984,10 @@ class Business(SkillCase):
 
     def test_shared_questions_merge_without_rewriting_the_letter(self):
         def ask(sql):
-            return json.loads(self.view('ask', '--format', 'json', body=sql.encode()))['question_id']
+            return json.loads(self.view('ask', '--in', guild, '--format', 'json', body=sql.encode()))['question_id']
 
         guild = self.guild_code
-        k = json.loads(self.view('list', 'articles', guild, '--format', 'json'))['question_id']
+        k = '发表'
         one = ask(f'SELECT 作者 FROM {k}')
         two = ask(f'SELECT b.作者 FROM {k} a JOIN {k} b ON a.作者=b.作者')
         self.assertNotEqual(one, two)
@@ -1618,7 +1651,7 @@ class Business(SkillCase):
         works = next(p['ref'] for p in onward if p['title'] == '发表的文献')
         self.assertIn(work, self.view(works))
         self.assertIn('private_question', self.view('send', peer, body=works.encode(), failed=True))
-        self.assertNotIn('共同的人', self.view(books, letter, '?'))
+        self.assertIn('invalid_question', self.view(books, letter, '?', failed=True))
 
     def test_questions_follow_the_world_and_travel_without_answers(self):
         guild = self.guild_code
@@ -1661,7 +1694,9 @@ class Business(SkillCase):
         mail = ask('list', 'mail', guild, '--keyword', 'secret')['question_id']
         self.assertIn('private_question', self.view('ask', body=f'SELECT * FROM {mail}'.encode(), failed=True))
         sender = mail[:-1] + ':发件人⟭'
-        self.assertIn('private_question', self.view(k, '作者=' + sender, failed=True))
+        batch = self.skill_command('--home', self.home, '--port', self.port, k, '作者=' + sender)
+        self.assertNotEqual(batch.returncode, 0)
+        self.assertIn('private_question', batch.stdout.decode())
         self.assertIn('private_question', self.view('send', guild, '--public', body=mail.encode(), failed=True))
 
     def test_private_question_matches_passages_without_sending_the_selection(self):

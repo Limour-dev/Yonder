@@ -25,7 +25,7 @@ create-object create-fund
 passages authorities transfer-grant open-interior fix-object unfix-object offer-key withdraw-key key-offers grant-entry enter-space
 displays place-reference take-reference
 publish-article read-chat recover relay
-revoke-invite revoke-recovery rotate save-memory send
+revoke-invite revoke-recovery rotate save-memory send set-name respond
 unblock watch-article write-draft
 '''.split())
 

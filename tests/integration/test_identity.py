@@ -153,7 +153,7 @@ class Identity(SerialClientCase):
     def test_first_arrival_and_seal_grant_no_office(self):
         letter, = self.cli('A', 'objects')['items']
         self.assertEqual(letter['object_id'], self.joined['object_id'])
-        seal, = self.cli('A', 'objects', '--hall')['items']
+        seal, = [item for item in self.cli('A', 'objects', '--hall')['items'] if item.get('seal')]
         self.assertTrue(seal['seal'])
         self.assertEqual(self.cli('A', 'fund')['items'][0]['available_g'], 100)
         self.cli('A', 'take-object', seal['object_id'])

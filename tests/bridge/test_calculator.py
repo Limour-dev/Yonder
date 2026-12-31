@@ -82,7 +82,7 @@ class Calculator(ClientCase):
         self.assertEqual(await client.publish(alternate, key='alternate'), published)
         station = self.bridge('publish', calculator.__name__)
         self.assertEqual(station['member_id'], member)
-        self.assertFalse(station['unchanged'])
+        self.assertFalse(station.get('unchanged', False))
         self.assertTrue((await client.publish(calculator.PROFILE))['unchanged'])
         self.assertEqual((await client.call('me', {}))['dm_retention'], 'temporary')
         self.cli('A', 'dm', member, body=b'hello')

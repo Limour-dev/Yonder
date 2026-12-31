@@ -143,6 +143,7 @@ async function readArticle(article_id) {
   if (item.author === member) actions.append(guestButton(item));
   offerOriginal(actions, 'article', item);
   card.append(actions, passages(item));
+  if (item.roles) card.append(text('small', item.roles.map(r => `${r.name}:${r.kind}`).join(' · ')));
   for (const link of item.relations) card.append(revisionSource(link));
   for (const source of item.draft_sources) card.append(text('small', '手稿出处'), draftLink(source));
   show(card);

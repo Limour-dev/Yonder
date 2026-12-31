@@ -110,7 +110,7 @@ def structured(action, status, result):
     if write:
         out = fields(result, 'queued sealed remaining_seconds resolution_id message_count '
                      'newer_mail object_id authority_id key_id release_id recipient_id peer_id issuer cost_g draft_id article_id promise_id '
-                     'event_ids delivery_id watch_id paid_ids state published keep_public expires_at')
+                     'event_ids delivery_id watch_id paid_ids state published keep_public expires_at respond_until')
         out.update(fields(result, 'outcome seconds'))
         out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
                    durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')

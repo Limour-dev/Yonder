@@ -454,7 +454,7 @@ class Snapshot:
                 for i, (row, path) in enumerate(self.iterate(action, data)):
                     yield -i, list(row.values()), dict(sources=path)
             fields = {name: kind for name, (kind, _) in SEARCHES[action][2].items()}
-            graph.head = graph.atom(encode([action, data]).decode(), fields, records)
+            graph.head = graph.atom(encode([action, data]).decode(), fields, records, located=action == 'mentions')
             return graph
 
         def literal(value):

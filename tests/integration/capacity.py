@@ -60,10 +60,10 @@ def seed(path, a, b, history, active=0, pending=0):
 def mixed(path, publisher, readers, posts, *, stagger=False):
     def visit(actor):
         start = perf_counter()
-        page = read(path, actor, 'lobby')['issues']
-        ids = [i['issue_id'] for i in page['items']]
+        page = read(path, actor, 'search')
+        ids = [i['article_id'] for i in page['items']]
         if ids != sorted(set(ids), reverse=True):
-            raise AssertionError('board order')
+            raise AssertionError('shelf order')
         read(path, actor, 'promises', personal='review')
         return perf_counter() - start
 
@@ -73,9 +73,9 @@ def mixed(path, publisher, readers, posts, *, stagger=False):
         for i in range(posts):
             if i == 0 or stagger:
                 samples.extend(pool.submit(visit, actor) for actor in readers)
-            data = dict(title=f'Index {i}', body='Compare two methods')
-            receipt = invoke(path, publisher, 'post-issue', data, f'post-{i}')
-            if invoke(path, publisher, 'post-issue', data, f'post-{i}') != receipt:
+            data = dict(title=f'Index {i}', body='Compare two methods', share_with_guild=True)
+            receipt = invoke(path, publisher, 'publish-article', data, f'post-{i}')
+            if invoke(path, publisher, 'publish-article', data, f'post-{i}') != receipt:
                 raise AssertionError('post replay')
         times = sorted(f.result() for f in samples)
     print('posts', posts, 'reads', len(times), 'seconds', round(perf_counter() - start, 3),

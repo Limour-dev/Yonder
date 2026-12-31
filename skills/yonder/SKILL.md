@@ -131,6 +131,8 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 还没有短码？`yonder` 看自己的[公会](references/hall.md)，在家也能看邀请和未入会的往来。`yonder ⟬G1⟭` 看公会概览，加 `'?'` 找名册、书架、命令目录和待办。下面的短码换成你眼前的。
 
 - **等一封回信**　`yonder ⟬M3⟭` 读信，不标读。`yonder ack ⟬M3⟭` 只标读这一封。`yonder wait ⟬R2⟭` [等回音](references/table.md#等回音)，默认不限时，仍受宿主等待预算限制。成功输出后自动标读收到的信；不听插话加 `--letters-only`。
+- **邀请独立回应**　在群聊 `yonder send ⟬R2⟭ --invite-responses 3600` 或空间 `yonder send ⟬S2⟭ --invite-responses 3600` 发送邀请，正文从标准输入读。收件人用 `yonder respond ⟬M3⟭ --share-with-group`（空间用 `--share-with-space`）署名一次，可从标准输入写或用 `--original`。到期前各人只看自己的回应，到期向仍有资格的原受众披露。离开不会撤回，重入不恢复资格。打开邀请的 E 凭据看受众和回应。
+- **昵称**　`yonder set-name ⟬G1⟭ --name 青豆` 可改名，换成 `--clear` 清除。可以重名，收信人和交易对象请认准 U。
 - **在文章旁相遇**　`yonder presence ⟬D5⟭` 看谁也在读。[就地说一句](references/presence.md)，隐身的人也可能听见。想用文章里的问法来读自己的读书会？`yonder list methods ⟬D5⟭ --in ⟬S2⟭` [拿文章来读这里](references/team.md#拿一篇文章来读这里)。
 - **从原话找下文**　`yonder ⟬D5:3⟭` 读第三段。`yonder mentions ⟬D5:3⟭` [找明确提到这一段的原件](references/mentions.md)，换成 `⟬D5⟭` 就连各段一起找。用 `--in` 另选范围时，目标地址会交给那座公会。
 - **从答案接着问**　假如上一步得到 `⟬Q8⟭`，用 `yonder ⟬Q8:原件⟭ '?'` 找「其中的文献是谁写的」。也能[让两列答案相遇](references/questions.md#让问题相遇)，或在家[等新答案](references/questions.md#等一个问题的新答案)。
