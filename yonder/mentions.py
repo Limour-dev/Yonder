@@ -95,6 +95,7 @@ LISTED_DRAFT = """SELECT 'F',draft_id,'draft',author_id,written_at,NULL,NULL
 POLL = f"""SELECT 'L',poll_id,kind,author_id,written_at,title,NULL FROM ({polls.VISIBLE})
            WHERE room_id IS {{room}} AND space_id IS {{space}}"""
 
+DRAFT_VISIBILITY = manuscripts.VISIBLE
 GUILD = manuscripts.VISIBLE + ' UNION ALL '.join((ARTICLE, LETTER, HALL, SIGNATURES, LISTED_DRAFT))
 CONVERSATION = ' UNION ALL '.join((LETTER, POLL))
 DISCUSSION = manuscripts.VISIBLE + ' UNION ALL '.join((SPACE, SIGNATURES, LISTED_DRAFT, POLL))

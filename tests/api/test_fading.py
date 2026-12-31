@@ -194,16 +194,6 @@ class Fading(GuildTest):
         page = self.read(self.b, 'article', article_id=ids[1])
         self.assertEqual(page['body'], '风声')
 
-    def test_consent_cannot_be_given_to_missing_words(self):
-        first = self.call(self.a, 'send', dict(member_id=self.peer, body='你好'))
-        answer = self.call(self.b, 'send', dict(room_id=first['room_id'], body='你好'))
-        ended = self.call(self.a, 'resolve-chat', dict(message_id=answer['message_id']))
-        proposal = self.call(self.a, 'propose-record', dict(resolution_id=ended['resolution_id'], summary='一起'))
-        decision = dict(record_id=proposal['record_id'])
-        self.now += 30 * DAY_MS
-        self.reject('not_found', self.b, 'approve-record', decision)
-        self.drain()
-        self.assertEqual(self.read(self.a, 'records', member_id=self.peer, pending=True)['items'][0]['summary'], {'faded': True})
 
     def test_inline_claims_and_scalar_indexes(self):
         relation = self.call(self.a, 'publish-article', dict(body='称作', share_with_guild=True, roles=[

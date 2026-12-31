@@ -399,7 +399,7 @@ class Questions(GuildTest):
         member = self.read(self.b, 'me')['member_id']
         letter = self.call(self.a, 'send', dict(member_id=member, body='quiet'))
         private = search('mentions', targets=[address('M', letter, 'message_id')], scope={'room_id': letter['room_id']})
-        public = search('people', skill='browser')
+        public = search('people', keyword='browser')
         self.reject('private_question', self.a, 'register-question', dict(definitions=[public, private]))
         self.reject('not_found', self.a, 'question', dict(question_id=hex_id(questions.identity(public))))
         for text in (search('send', body='test'), search('search', page_size=3), search('search', read_session=True)):

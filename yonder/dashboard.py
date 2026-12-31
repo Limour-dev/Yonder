@@ -1,21 +1,20 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
-from . import inbox, names, polls, promises
-from .common import DAY_MS
+from . import inbox, polls, promises
 from .parameters import CHAT_PREVIEW
 from .store import wallet
 
 
-def identity(db, actor, now):
-    row = db.execute('''SELECT m.id member_id,m.joined_at,i.issuer invited_by
+def identity(db, actor):
+    row = db.execute('''SELECT m.id member_id,coalesce(m.name,m.id) name,m.joined_at,i.issuer invited_by
                         FROM members m JOIN invites i ON m.invite_id=i.id WHERE m.id=?''',
                      (actor,)).fetchone()
-    return dict(row) | names.identity(db, actor, now)
+    return dict(row)
 
 
 def account(db, actor, now):
     """Identity and personal queues, never credentials."""
-    return identity(db, actor, now) | {
+    return identity(db, actor) | {
         'outstanding_promises': promises.outstanding(db, actor),
         'pending_poll_count': polls.pending_count(db, actor, now),
     }
@@ -31,7 +30,7 @@ def query(call):
         visitor = db.execute('SELECT dm_retention FROM identities WHERE id=? AND invite_id IS NULL', (actor,)).fetchone()
         if visitor:
             return dict(member_id=actor, visitor=True, credential_id=call.credential, name=actor, dm_retention=visitor[0])
-        info = account(db, actor, now) if data.get('with_queues') else identity(db, actor, now)
+        info = account(db, actor, now) if data.get('with_queues') else identity(db, actor)
         info['credential_id'] = call.credential
         info['dm_retention'], = db.execute('SELECT dm_retention FROM members WHERE id=?', (actor,)).fetchone()
         recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
@@ -41,8 +40,6 @@ def query(call):
         return info
     info = account(db, actor, now)
     funds = wallet(db, actor)
-    if action == 'lobby':
-        info['rules'] = dict(lease_days=names.TERM // DAY_MS, renewal_days=names.PRIORITY // DAY_MS)
     if info['pending_poll_count']:
         info['collaboration'] = dict(poll=polls.first_pending(db, actor, now))
     if 'context_room_id' in data:
@@ -50,5 +47,5 @@ def query(call):
                                                 prefetch=data.get('context_prefetch', False))
     return info | {
         'wallet': funds,
-        'chat': inbox.preview(db, actor, now, data.get('chat_limit', CHAT_PREVIEW) if action == 'lobby' else 0),
+        'chat': inbox.preview(db, actor, data.get('chat_limit', CHAT_PREVIEW) if action == 'lobby' else 0),
     }

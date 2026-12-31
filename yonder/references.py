@@ -157,12 +157,6 @@ PUBLIC = {
     'U': 'SELECT 1 FROM members WHERE id=target.value',
     'D': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['publish-article']}",
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',
-<<<<<<< HEAD
-    'K': 'SELECT 1 FROM relations WHERE relation_id=target.value',
-    'A': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['relate']}",
-=======
-    'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
->>>>>>> prune/relations
     'Q': '''SELECT 1 FROM questions WHERE question_id=target.value AND json_extract(definition,'$[0]')!='command'
             UNION ALL SELECT 1 FROM question_aliases WHERE alias_id=target.value''',
 }

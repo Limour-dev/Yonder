@@ -65,17 +65,8 @@ class EternalReceipt(Receipt):
     eternal: Literal[True]
 
 
-class Lease(Projection):
-    lease_id: ID
-    renew_from: Time
-    expires_at: Time
-    can_renew: NotRequired[bool]
-    reminder: NotRequired[Literal['expires_soon', 'renewal_open'] | None]
-
-
 class Name(Projection):
     name: DisplayName
-    name_lease: Lease | None
 
 
 class Identity(Name):
@@ -205,9 +196,6 @@ class DescriptionChange(Projection):
     current: bool
     published: bool
     body: NotRequired[Text]
-    skills: NotRequired[list[str]]
-    share_record: NotRequired[bool]
-    response: NotRequired[contract.ResponseTerms]
 
 
 class Story(PageInfo):
@@ -236,7 +224,7 @@ class Join(MemberReceipt, Name, Marked):
     ticket: NotRequired[bool]
 
 
-class NameReceipt(Receipt, Name):
+class NameReceipt(MemberReceipt, Name):
     pass
 
 
@@ -276,60 +264,15 @@ class Recovery(Receipt):
     recovery_id: ID
 
 
-class MutualRecord(Projection):
-    retention: contract.Retention
-    expires_at: NotRequired[Time]
-    record_id: ID
-    proposer: ID
-    peer_id: ID
-    summary: str | Faded
-    skills: list[str]
-    review: str | None
-    published: bool
 
 
-MutualRecords = Page[MutualRecord]
 
-
-class RecordReceipt(Receipt):
-    retention: contract.Retention
-    expires_at: NotRequired[Time]
-    record_id: ID
-    state: Literal['pending', 'published', 'withdrawn']
-
-
-class DirectoryMember(Projection):
+class DirectoryEntry(Projection):
     member_id: ID
     name: DisplayName
-    response: NotRequired[contract.ResponseTerms]
-
-class Profile(Projection):
-    bio_source: Literal['self']
-    bio_updated_at: Time
-    member_id: ID
-    name: DisplayName
-    bio_id: NotRequired[ID]
+    bio_updated_at: NotRequired[Time]
     bio: NotRequired[Text]
     bio_preview: NotRequired[str]
-    skills: NotRequired[list[str]]
-    share_record: bool
-    seq: int
-    response: NotRequired[contract.ResponseTerms]
-    collaborations: NotRequired[int]
-
-
-class SkillTag(Projection):
-    skill: str
-    members: int
-    profiles: NotRequired[list[DirectoryMember]]
-
-
-class TagPage(Read):
-    items: list[SkillTag]
-    next_before: contract.TagContinuation | None
-
-
-Directory = TypeAliasType('Directory', Page[Profile] | TagPage)
 
 
 class PublicExcerpt(Projection):
@@ -339,20 +282,14 @@ class PublicExcerpt(Projection):
     truncated: bool
 
 
-class CardDetails(Read, Marked):
+class MemberCard(Read, Marked, DirectoryEntry):
+    bio_id: NotRequired[ID]
     available_g: int
     membership_days: Annotated[int, Field(ge=0)]
     public: Annotated[list[PublicExcerpt], Field(max_length=3)]
     dm_room_id: NotRequired[ID]
 
 
-class MemberCard(CardDetails):
-    member_id: ID
-    name: DisplayName
-
-
-class PublishedProfile(CardDetails, Profile):
-    pass
 
 
 class ContactCard(Read):
@@ -362,12 +299,11 @@ class ContactCard(Read):
     dm_room_id: NotRequired[ID]
 
 
-ProfileResult = TypeAliasType('ProfileResult', PublishedProfile | MemberCard | ContactCard)
+ProfileResult = TypeAliasType('ProfileResult', MemberCard | ContactCard)
 
 
 class SelfPublication(MemberReceipt, total=False):
     published: bool
-    share_record: bool
     keep_public: bool
     unchanged: bool
 
@@ -414,7 +350,6 @@ class Message(MessageIdentity, total=False):
     body_preview: str
     preview: str | Faded
     truncated: bool
-    profile_published: bool
 
 
 class MessageResult(Read, Message, total=False):
@@ -460,7 +395,6 @@ class Conversation(Projection, total=False):
     member_id: ID
     as_of: Time
     resolution_id: ID
-    pending_records: int
     skipped: int
     next_after_id: ID | None
     through_id: ID
@@ -528,7 +462,6 @@ class Sent(RoundView):
     queued: NotRequired[bool]
     sealed: NotRequired[bool]
     newer_mail: NotRequired[bool]
-    response: NotRequired[contract.ResponseTerms]
     read_seq: NotRequired[int]
     message_id: NotRequired[ID]
     room_id: NotRequired[ID]
@@ -944,11 +877,6 @@ class Mentions(PageInfo):
     targets: list[str]
 
 
-class Rules(Projection):
-    lease_days: int
-    renewal_days: int
-
-
 
 
 class PendingPoll(Projection):
@@ -970,7 +898,7 @@ class Desk(OverviewQueues):
 
 
 class Lobby(OverviewQueues):
-    rules: Rules
+    pass
 
 
 class Income(Overview):

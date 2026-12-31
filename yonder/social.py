@@ -1,5 +1,4 @@
 """Message history and atomic delivery to an authorized conversation."""
-import json
 
 from . import correspondence, mailbox, originals, post, profiles, references, spaces, statements
 from .parameters import page_size
@@ -13,17 +12,13 @@ HEADERS = '''SELECT m.seq,m.message_id,m.sender,m.sent_at
              FROM letters m WHERE m.room_id=?'''
 
 
-def round_state(db, room, peer):
-    result = correspondence.current(db, room)
-    row = db.execute('SELECT response FROM profiles WHERE member_id=?', (peer,)).fetchone()
-    if row and row[0]:
-        result['response'] = json.loads(row[0])
-    return result
+def round_state(db, room, after):
+    ref = correspondence.current(db, room).get('resolution_id')
+    if ref and ref != after:
+        return dict(kind='resolution', room_id=room, resolution_id=ref, position=dict(after=ref))
 
 
 def query(call):
-    if call.action == 'records':
-        return correspondence.directory(call.db, call.actor, call.data, call.page)
     if call.action == 'message':
         return read_message(call)
     if call.action == 'message-context':
@@ -62,7 +57,7 @@ def read_message(call):
             return item
         room_id = message_room(db, actor, mid)
     place = conversation(db, actor, room_id)
-    item = find_message(db, room_id, mid, call.now, where=where, args=args)
+    item = find_message(db, room_id, mid, where=where, args=args)
     return scope | place | {'public': room_id == PUBLIC_ROOM} | originals.message_detail(db, item, data)
 
 
@@ -79,11 +74,11 @@ def message_context(call):
         return window
     room_id = message_room(db, actor, mid)
     place = conversation(db, actor, room_id)
-    anchor = find_message(db, room_id, mid, call.now)
+    anchor = find_message(db, room_id, mid)
 
     def adjacent(earlier, limit):
         seek = ' AND m.seq<? ORDER BY m.seq DESC' if earlier else ' AND m.seq>? ORDER BY m.seq'
-        rows = db.execute(MESSAGES + seek + ' LIMIT ?', (call.now, room_id, anchor['seq'], limit))
+        rows = db.execute(MESSAGES + seek + ' LIMIT ?', (room_id, anchor['seq'], limit))
         return [message(db, row) for row in rows]
 
     return place | originals.message_window(db, anchor, direction, adjacent)
@@ -118,10 +113,10 @@ def history(call):
     else:
         room_id = data.get('room_id', PUBLIC_ROOM)
 
-    room = history_room(db, actor, room_id, call.now)
+    room = history_room(db, actor, room_id)
     headers = scope.get('headers_only')
     preview = data.get('preview') and not headers
-    sql, params = (HEADERS, [room_id]) if headers else (MESSAGES, [call.now, room_id])
+    sql, params = (HEADERS if headers else MESSAGES), [room_id]
     if where:
         sql += where
         params.extend(args)
@@ -142,11 +137,11 @@ def history(call):
     return scope | {'room': room} | result
 
 
-def history_room(db, actor, room_id, now):
+def history_room(db, actor, room_id):
     room = {'kind': 'public'}
     if room_id != PUBLIC_ROOM:
         room = membership(db, actor, room_id, count_unread=True)
-        room['members'] = roster(db, room_id, now)
+        room['members'] = roster(db, room_id)
     return room
 
 
@@ -169,7 +164,7 @@ def search(db, rows, keyword, limit, headers, preview):
 
 
 def receipt_view(call, result):
-    if 'record_id' in result or call.action in ('resolve-chat', 'read-chat'):
+    if call.action in ('resolve-chat', 'read-chat'):
         result.update(mailbox.lifetime(call.db, result['event_id']))
     if 'resolution_id' in result:
         room = result['room_id']
@@ -243,8 +238,6 @@ def send_to_room(call, event):
     receipt.update(mailbox.delivery(db, call.now))
     if boundary is not None:
         receipt.update(close_round(call, room_id, boundary, event))
-    if peer is not None:
-        receipt.update(round_state(db, room_id, peer))
     if read_seq is not None:
         receipt['read_seq'] = read_seq
     return room_id, receipt
@@ -277,7 +270,7 @@ def close_round(call, room_id, boundary, event):
     if call.db.execute('SELECT 1 FROM letters WHERE room_id=? AND seq>? AND sender<>? LIMIT 1',
                        (room_id, boundary, call.actor)).fetchone():
         return {'newer_mail': True}
-    _, state = correspondence.mutate(call.db, call.actor, 'resolve-chat', dict(room_id=room_id, message_id=event), event)
+    _, state = correspondence.resolve(call.db, call.actor, event, event, room_id)
     return state
 
 
@@ -316,8 +309,8 @@ def mutate(call, event):
     db, actor, action, data = call.db, call.actor, call.action, call.data
     if action == 'read-chat':
         return read_chat(call)
-    if action in ('resolve-chat', 'propose-record', 'approve-record', 'withdraw-record'):
-        return correspondence.mutate(db, actor, action, data, event)
+    if action == 'resolve-chat':
+        return correspondence.resolve(db, actor, data['message_id'], event, data.get('room_id'))
     if action in ('block', 'unblock'):
         peer = data['member_id']
         if peer == actor or not reachable(db, actor, peer):

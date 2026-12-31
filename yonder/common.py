@@ -53,17 +53,14 @@ def deadline_after(start, seconds):
 
 
 def normalize_name(raw):
-    """Keep display case but reserve one key across width, case and spacing variants."""
+    """Normalize display text without letting a nickname masquerade as an ID."""
     if any(not c.isprintable() and c != '\u3000' for c in raw):
         raise ValueError('use printable characters')
     name = ' '.join(unicodedata.normalize('NFKC', raw).split())
-    key = name.casefold()
-    if (not name or ID.fullmatch(key) or
+    if (not name or ID.fullmatch(name.casefold()) or
             any('\ufe00' <= c <= '\ufe0f' or '\U000e0100' <= c <= '\U000e01ef' or c == '\u034f' for c in name)):
         raise ValueError('use a nonblank nickname, not a member ID or invisible variant')
-    return key, name
-
-
+    return name
 
 
 def encode(value):

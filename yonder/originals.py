@@ -21,7 +21,6 @@ USES = 'SELECT ? event_id UNION ALL SELECT event_id FROM original_uses WHERE roo
 
 LIFETIME = 30 * DAY_MS
 SIGNED = frozenset(ACTION[k] for k in ('make-promise', 'back-promise', 'fulfil-promise'))
-INLINE = frozenset(('propose-record',))
 UNAVAILABLE = ('not_found', 'original unavailable', 404)
 
 
@@ -50,7 +49,7 @@ def record(call, event, digest, receipt):
         if signed:
             db.execute("UPDATE original_lives SET state='held' WHERE root_id=? AND state='waiting'",
                        (root(db, event),))
-    elif signed or call.action in INLINE or 'body' in call.data:
+    elif signed or 'body' in call.data:
         proof = None
         if receipt.get('object_ids'):
             header, size = db.execute('''SELECT header,body_bytes FROM letter_details JOIN messages USING(message_id)
@@ -157,7 +156,6 @@ def reclaim(directory, *, clock=utc_now, budget=32):
                     (SELECT offset FROM originals WHERE event_id=? ORDER BY offset DESC LIMIT ?)''',
                                 (event, event, budget - n)).rowcount
             if n < budget:
-                db.execute("UPDATE collaborations SET summary='',review=NULL WHERE record_id=?", (event,))
                 db.execute("UPDATE original_lives SET state='gone' WHERE root_id=?", (event,))
         db.commit()
         return True

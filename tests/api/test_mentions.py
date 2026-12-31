@@ -18,7 +18,7 @@ class Mentions(GuildTest):
         self.call(self.c, 'join', self.invitation())
         text = '我怕打雷。'
         letter = self.call(self.a, 'send', dict(member_id=bob, body=text))['message_id']
-        bio = self.call(self.a, 'send', dict(describe='self', original_id=letter, skills=['翻译'], keep_public=True), 'bio')
+        bio = self.call(self.a, 'send', dict(describe='self', original_id=letter, keep_public=True), 'bio')
         self.call(self.a, 'hide-profile')
         equal = self.call(self.a, 'send', dict(describe=self.seed, body=text, keep_public=True), 'copy')
         note = dict(describe=self.seed, original_id=bio['event_id'], keep_public=True)
@@ -31,7 +31,6 @@ class Mentions(GuildTest):
         self.assertEqual(uses['total'], 2)
         first, second = uses['items']
         self.assertEqual((first['member_id'], second['object_id']), (alice, self.seed))
-        self.assertNotIn('skills', first)
         self.assertEqual(first['event_id'], bio['event_id'])
         self.assertEqual(second['event_id'], linked['event_id'])
         self.assertEqual(self.read(self.c, 'receipt', event_id=linked['event_id'])['items'], [second])
@@ -82,9 +81,9 @@ class Mentions(GuildTest):
         self.assertFalse(self.read(self.b, 'movements', member_id=alice)['items'])
         self.assert_ledger(1000)
 
-    def test_return_to_an_old_description_without_republishing_old_terms(self):
+    def test_return_to_an_old_description_after_withdrawal(self):
         alice = self.read(self.a, 'me')['member_id']
-        publish = dict(describe='self', body='渡口', skills=['船工'], share_record=True)
+        publish = dict(describe='self', body='渡口')
         first = self.call(self.a, 'send', publish)
         rewrite = self.call(self.a, 'send', publish, 'same')
         self.assertTrue(rewrite['unchanged'])  # Same presentation, independent edition.
@@ -97,17 +96,14 @@ class Mentions(GuildTest):
         page = self.read(self.a, 'story', member_id=alice, page_size=2)
         active, withdrawal = page['items']
         self.assertEqual(active['event_id'], restored['event_id'])
-        self.assertNotIn('skills', active)
-        self.assertFalse(active['share_record'])
         self.assertFalse(withdrawal['published'])
         self.assertNotIn('body', withdrawal)
         edit, repeated, old = self.read(self.a, 'story', object_id=alice, before=page['next_before'])['items']
         self.assertEqual(repeated['event_id'], rewrite['event_id'])
         self.assertEqual(edit['body'], '桥')
         self.assertEqual(old['body'], active['body'])
-        self.assertEqual(old['skills'], ['船工'])
-        self.assertTrue(old['share_record'])
-        self.assertFalse(self.read(self.b, 'people', skill='船工')['items'])
+        self.assertFalse(self.read(self.b, 'people', keyword='桥')['items'])
+        self.assertEqual(self.read(self.b, 'people', keyword='渡口')['items'][0]['member_id'], alice)
 
     def test_one_original_on_a_resident_a_letter_a_space_and_a_seal(self):
         alice = self.read(self.a, 'me')['member_id']

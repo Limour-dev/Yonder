@@ -256,7 +256,7 @@ OPERATIONS = {
     'desk': read(dashboard, q.ReadOptions | q.DeskWithContext, r.Desk,
                  'Your work, queues and inbox. Supply all three context IDs to open a DM.', download=True),
     'lobby': read(dashboard, q.Lobby, r.Lobby,
-                  'Explore rules and chat alongside your queues. Set chat_limit to zero to omit the preview.'),
+                  'Explore chat alongside your queues. Set chat_limit to zero to omit the preview.'),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
     'invite': authenticated(q.Invitation, r.Invite, 'Admission costs three days of UBI. Deposit a held object or pay 1 G more to create one. Optional seal_id pays. Grant arrival at space_id (default hall), or set outside=true for no passage. With ticket=true arrive using the deposited object’s reusable passage instead of granting personal entry. Submit SHA256 hex of a random invitation code.'),
     'introduce': authenticated(q.Introduction, r.Invite, 'Offer correspondence without granting admission.'),
@@ -272,9 +272,7 @@ OPERATIONS = {
     'recover': authenticated(q.Recovery, r.Credential, 'Sign with the recovery key to replace the member key.',
                              target=q.RecoveryTarget),
     'revoke-recovery': authenticated(q.RevokeRecovery, r.Recovery, 'Revoke the indicated recovery key.'),
-    'lease-name': write(names, q.Name, r.NameReceipt, 'Reserve a printable nickname; IDs remain stable.'),
-    'renew-name': write(names, q.Lease, r.NameReceipt, 'Renew during the priority window returned by me.'),
-    'release-name': write(names, q.Lease, r.NameReceipt, 'Release your current nickname.'),
+    'set-name': write(names, q.Name, r.NameReceipt, 'Set your non-exclusive display name, or omit name to clear it. Always address residents by member_id.'),
 
     'watch-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Watch direct revisions.'),
     'unwatch-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Stop watching direct revisions.'),
@@ -310,7 +308,7 @@ OPERATIONS = {
     'mail-window': read(inbox, q.ReadOptions, r.MailWindow, 'Capture mail_epoch once per new private delivery intent. Preserve it with the key across retries, even after a restart.'),
     'group': write(social, q.Group, r.RoomReceipt, 'Create a fixed group including yourself.'),
     'send': Operation(Access.WRITE, questions.with_enclosures(social.send),
-                      q.PublicLetter | q.DirectMessage | q.SendToRoom | q.SendSpace | q.PublishProfile | q.ObjectProfile,
+                      q.PublicLetter | q.DirectMessage | q.SendToRoom | q.SendSpace | q.Describe,
                       r.Dispatch,
                       'Append to public=true, a space_id at its roster version, or a member_id or room_id '
                       '(the last two require mail_epoch from mail-window; stop on receipt_lost). '
@@ -318,10 +316,6 @@ OPERATIONS = {
                       'Only keep_public=true keeps this edition guild-readable after replacement or withdrawal.',
                       upload='body', check=check_dispatch, defer=delivery.defer, receipt_view=social.receipt_view),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
-    'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
-    'approve-record': write(social, q.RecordDecision, r.RecordReceipt, 'Publish this reviewed cooperation record to guild members. Neither participant can withdraw it after approval.'),
-    'withdraw-record': write(social, q.RecordDecision, r.RecordReceipt, 'Either participant can remove a pending proposal before approval.'),
-    'records': read(social, q.Records, r.MutualRecords, 'Published collaborations of a member, or pending proposals between you and that member.'),
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
     'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
@@ -335,7 +329,7 @@ OPERATIONS = {
                                       'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Messages mentioning temporary letters stay temporary.'),
     'hide-profile': write(profiles, q.HideProfile, r.Publication,
                           'Withdraw the current description of yourself or a directly held object. Past editions remain readable by their authors.'),
-    'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.', check=references.check_keyword),
+    'people': read(profiles, q.People, r.Page[r.DirectoryEntry], 'Browse current self-descriptions or search by nickname and current self-description.', check=references.check_keyword),
     'profile': read(profiles, q.ProfileQuery, r.ProfileResult,
                     'Read a member card: optional bio, available G, days since joining and up to three public excerpts from the last week.', download=True),
 

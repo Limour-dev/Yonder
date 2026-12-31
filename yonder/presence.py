@@ -101,7 +101,7 @@ def find(call, snapshot):
             continue
         locations = [visit for visit in places if visit.visible(call, owner)]
         if locations or 'presence_id' in call.data:
-            yield dict(presence_id=turn, member_id=owner, name=names.display(db, owner, call.now), places=locations)
+            yield dict(presence_id=turn, member_id=owner, name=names.display(db, owner), places=locations)
 
 
 @dataclass(frozen=True, slots=True)

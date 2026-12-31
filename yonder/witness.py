@@ -37,11 +37,6 @@ class Transfers(r.History):
     view: Literal['history']
 
 
-class Collaboration(r.PageInfo):
-    items: list[r.MutualRecord]
-    view: Literal['records']
-
-
 class Allocation(r.PageInfo):
     items: list[r.PublicFund]
     view: Literal['fund']
@@ -166,7 +161,7 @@ class FundTransfers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Completion | Description | Transfers | Collaboration | Allocation | Issued
+    Completion | Description | Transfers | Allocation | Issued
     | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
     Field(discriminator='view'),
 ]
@@ -268,8 +263,8 @@ def event(call, ref, action, parent, actor):
         return read(call, social.query, 'message', message_id=ref)
     elif call.db.execute('SELECT 1 FROM description_changes WHERE event_id=?', (ref,)).fetchone():
         return read(call, profiles.edition, 'story', event_id=ref)
-    elif action == 'propose-record' or action is None:  # Temporary records have no durable event.
-        return read(call, social.query, 'records', record_id=ref)
+    elif action is None:
+        raise Problem(*MISSING)
     elif actor == call.actor and action in ('accuse', 'support', 'clear-accusations'):
         receipt, = call.db.execute('SELECT result FROM events WHERE id=?', (ref,)).fetchone()
         return dict(json.loads(receipt), view='accusation', action=action)

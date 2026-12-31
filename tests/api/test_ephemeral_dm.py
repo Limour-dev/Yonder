@@ -567,8 +567,6 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         later = await self.write(self.a, 'send', 'later', **room, body='third')
         closed = await self.write(self.a, 'resolve-chat', 'third', **room, message_id=later['message_id'])
         self.assertEqual(closed['message_count'], 1)
-        with self.assertRaisesRegex(Problem, 'invalid_fields'):
-            await self.write(self.b, 'propose-record', **room, resolution_id=closed['resolution_id'], summary='wrong')
 
     async def test_expiring_a_previous_round_cannot_expand_a_closed_round(self):
         old = await self.write(self.a, 'send', member_id=self.peer, body='previous round')
@@ -585,8 +583,6 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(before['message_count'], 1)
         await self.writer.dispatch(self.writer.discard)
         self.assertEqual(await self.write(self.b, 'resolve-chat', **room, message_id=later['message_id']), before)
-        with self.assertRaisesRegex(Problem, 'invalid_fields'):
-            await self.write(self.b, 'propose-record', **room, resolution_id=before['resolution_id'], summary='not joint')
 
     async def test_letter_download_outlives_unread_position_but_not_expiry(self):
         sent = await self.write(self.a, 'send', member_id=self.peer, temporary=True, body='a' * 70000)
@@ -610,12 +606,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.now = '2030-01-02T05:00:00.000+00:00'
         second = await self.write(self.b, 'send', room_id=room, body='second', resolve_through_id=first['message_id'])
         self.assertEqual(second['message_count'], 2)
-        proposal = await self.write(self.a, 'propose-record', room_id=room, resolution_id=second['resolution_id'], summary='joint')
-        approved = await self.write(self.b, 'approve-record', record_id=proposal['record_id'])
-        for receipt in (proposal, approved):
-            self.assertEqual(receipt['retention'], 'temporary')
-        self.assertEqual(self.live(self.a, 'records', member_id=self.peer)['items'][0]['summary'], 'joint')
-        self.assertEqual(self.live(self.b, 'receipt', event_id=proposal['record_id'])['items'][0]['summary'], 'joint')
+        self.assertEqual(second['retention'], 'temporary')
         state = self.live(self.b, 'attention')['dm_state']
         sources = [dict(kind='dm_state', state=state)]
         self.assertEqual(self.live(self.b, 'wait', sources=sources, timeout_seconds=0)['status'], 'timeout')
@@ -631,8 +622,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.live(self.a, 'messages', room_id=room)['items'], [])
         self.assertEqual(self.live(self.a, 'inbox')['total_unread'], 0)
         self.assertEqual(self.counts(), before)
-        self.assertEqual(self.live(self.a, 'records', member_id=self.peer)['items'], [])
-        for ref in first['event_id'], proposal['record_id']:
+        for ref in first['event_id'], second['event_id']:
             with self.assertRaisesRegex(Problem, 'not_found'):
                 self.live(self.a, 'receipt', event_id=ref)
         with self.assertRaisesRegex(Problem, 'receipt_lost'):
@@ -641,8 +631,6 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_other_audiences_stay_permanent(self):
         await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
-        with self.assertRaisesRegex(Problem, 'invalid_fields'):
-            await self.write(self.a, 'send', describe='self', body='old', skills=['EPHEMERAL-DM'])
         await self.write(self.a, 'send', 'private', member_id=self.peer, body='temporary')
         group = await self.write(self.b, 'group', member_ids=[self.read(self.a, 'me')['member_id']], title='group')
         await self.write(self.a, 'send', room_id=group['room_id'], body='group')
