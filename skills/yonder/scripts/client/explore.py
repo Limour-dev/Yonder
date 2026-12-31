@@ -1,12 +1,11 @@
 """Offer a few paths from this original. Opening a path is a separate decision."""
 
 from . import answers, brief, pins, question
-from .relation import BUILTINS, EFFECTS, MENTIONED, PUBLISHED, REVISED, column_scope, known
 from .addresses import Address, AddressBook
-from .cli_forms import ESTABLISHES, JOINT, Steps, applications, command_code, intern, preview, roles_for
+from .cli_forms import JOINT, Steps, applications, command_code, intern, preview, roles_for
 from .cli_request import InvalidRequest
 from .common import hex_id
-from .connections import Focus, column_paths
+from .connections import Focus
 
 
 def shortcuts(kind):
@@ -62,8 +61,6 @@ def command(form):
         result['help'] += f' 若家里已获许可，可安排届时实施。{advance.value}。'
     else:
         result['help'] += ' 家里只能提前准备这条命令，不能代为实施。'
-    result['paths'] = [dict(title='可能建立 · ' + r.title, ref=intern(r.address(form.origin)))
-                       for r in ESTABLISHES.get(form.operation, ())]
     return result
 
 
@@ -76,15 +73,6 @@ def continue_from(reading, address, role, kind, paths):
     if reading.can_project_remotely():
         paths.extend(pins.paths(reader.notes, kind, column))
         paths.append(pins.shelf_path(column))
-    scope = column_scope(kind, reading.filters)
-    for title, relation, name in column_paths(kind, BUILTINS.values(), scope):
-        query = relation.along(name, column, scope)
-        paths.append(dict(title=title, ref=intern(reader.notes.keep(query))))
-    args = dict(focus=column, kind=kind)
-    if scope:
-        args['scope'] = scope
-    menu = question.describe('directions', args)
-    paths.append(dict(title='按关系和角色接着问', ref=intern(reader.notes.keep(menu))))
 
 
 def describe_question(reader, address, suffix, result):
@@ -95,9 +83,6 @@ def describe_question(reader, address, suffix, result):
     result['question_id'] = intern(Address(*reader.origin, 'Q', int(canonical, 16)))
     result['expression'] = action
     fields = reading.columns()
-    if source := reading.relation:
-        result['title'] = source.title
-        result['paths'].append(dict(title='依据关系', ref=intern(source.address(reader.origin))))
     definition = dict(question_id=key, filters=args, answer_roles=answers.role_refs(address, fields),
                       columns=[dict(name=name, kind=kind) for name, kind in fields.items()])
     local = brief.References(reader.origin).shorten(definition, 'show')
@@ -116,8 +101,6 @@ def describe_question(reader, address, suffix, result):
             result['paths'].append(dict(title='留空这些角色', ref=command + '= '.join(names) + "= '?'"))
     if reading.offers_evidence():
         result['paths'].append(dict(title='逐份核对依据', ref=f"yonder {local['question_id']} --evidence"))
-    if action == 'promises' and args.get('include_spaces'):
-        result['help'] = '可填 告示=告示短码，只找展示在那里的承诺。'
     if suffix and fields and suffix[1:] not in fields:
         raise InvalidRequest(*question.INVALID)
     if fields:
@@ -125,7 +108,7 @@ def describe_question(reader, address, suffix, result):
     if fields and (suffix or len(fields) == 1):
         role = suffix[1:] if suffix else next(iter(fields))
         continue_from(reading, address, role, fields[role], result['paths'])
-        result.setdefault('help', '想找交集或联系，把另一列短码也放在问号前。')
+        result.setdefault('help', '想找交集，把另一列短码也放在问号前。')
         source = dict(focus=address.frame(':' + role), kind=fields[role])
         if any(applications(reader.origin, **source)):
             menu = question.describe('choices', source)
@@ -153,8 +136,6 @@ def nearby(reader, address, suffix, *, scope=None):
     def offer(title, action, **args):
         path(title, intern(reader.notes.keep(question.describe(action, args))))
 
-    def follow(title, relation, role):
-        path(title, intern(reader.notes.keep(relation.about(role, cited, suffix))))
 
     def backlinks():
         for target in focus.mentions():
@@ -163,10 +144,6 @@ def nearby(reader, address, suffix, *, scope=None):
         if focus.kind in 'DZ' and not within:
             guild = intern(Address(*reader.origin, 'G', reader.origin[1]))
             path('在这座公会的信箱里找', f'yonder list mail {guild} --keyword {focus.ref}')
-        if focus.has_prose:
-            follow('这里提到了什么', MENTIONED, '出处')
-        if focus.participates:
-            offer('实际参与的关系', 'relations', focus=cited.frame(), **within)
 
     within = dict(scope=scope) if scope else {}
     if not suffix and kind in 'MFDVE':
@@ -184,7 +161,7 @@ def nearby(reader, address, suffix, *, scope=None):
         result['help'] = '尚未核实物件。以下是问法和做法，不代表持有、可以进入或有权交付。'
     if pins.accepts(cited.kind, suffix):
         paths.extend(pins.paths(reader.notes, cited.kind, cited.frame(suffix)))
-        if cited.kind not in 'KQ' and subject.origin:
+        if cited.kind != 'Q' and subject.origin:
             paths.append(pins.shelf_path(cited.frame(suffix)))
     if suffix:
         path('整件', focus.whole)
@@ -192,22 +169,6 @@ def nearby(reader, address, suffix, *, scope=None):
         path('当时的交谈（自寄信除外）', f'yonder {focus.whole} --context')
     if kind == 'Q':
         return describe_question(reader, address, suffix, result)
-    if kind == 'K':
-        relation = known(reader.notes, key)
-        if relation.roles:
-            names = AddressBook().names(address)
-            result.update(title=relation.title, columns=[f'{names.label(n)}:{t}' for n, t in relation.roles.items()])
-        else:
-            result['help'] = '本机尚未见过定义。打开关系可核对角色与出处。'
-        if suffix and relation.roles and relation is not EFFECTS:
-            query = reader.notes.keep(relation.search())
-            return describe_question(reader, query, suffix, result)
-        if relation is EFFECTS or suffix:
-            return result
-        if key in BUILTINS:
-            follow('可能建立这类事实的命令', EFFECTS, '关系')
-        else:
-            path('发表声明', command_code(reader.notes, 'relate', {'关系': address.frame()}))
     if suffix:
         backlinks()
         if kind == 'D':
@@ -217,42 +178,35 @@ def nearby(reader, address, suffix, *, scope=None):
     if kind in question.SCOPES:
         paths.extend(pins.guides(reader.notes, address))
     if kind in question.PLACES:
-        path('这里提到过什么', intern(reader.notes.keep(MENTIONED.search(scope=question.scope_of(address)))))
         path('这里的交谈', f'yonder list messages {focus.whole}')
         if kind in 'GS':
-            board = dict(space_id=hex_id(key)) if kind == 'S' else {}
-            offer('告示板', 'issues', **board)
-            offer('这里的承诺', 'promises', **board)
+            place = dict(space_id=hex_id(key)) if kind == 'S' else {}
+            offer('这里的承诺', 'promises', **place)
+            offer('这里的物件', 'objects', **(place or dict(hall=True)))
     if kind == 'G':
         path('我收藏的问法', f'yonder list pins {focus.whole}')
-        for relation in (PUBLISHED, MENTIONED, REVISED, EFFECTS):
-            path(relation.title, intern(relation.address(reader.origin)))
-        for title, action in [('名册', 'people'), ('书架', 'search'), ('已有条款', 'clauses'),
-                              ('关系目录', 'relations'), ('未读修订', 'revision-updates')]:
+        for title, action in [('名册', 'people'), ('书架', 'search'), ('未读修订', 'revision-updates')]:
             offer(title, action)
         offer('我尚未结束的承诺', 'promises', personal='issued', outstanding=True, include_spaces=True)
         offer('命令目录', 'choices')
         offer('等我确认的邀请', 'promises', personal='review')
         offer('等待我确认的交付', 'reviews')
-    for title, relation, role in focus.directions(BUILTINS.values()):
-        follow(title, relation, role)
     for link in focus.followups(kind):
         offer(link.title, link.action, **{link.field: hex_id(key)})
     backlinks()
-    if kind in 'UYRGDFISV':
+    if kind in 'UYRGDFSV':
         code = focus.whole
         path('此刻在哪里' if kind in 'UY' else '谁也在这里', 'yonder presence ' + code)
         if kind == 'Y':
             path('只说给这一轮听', 'yonder say ' + code)
-        elif kind in 'GDFISV':
+        elif kind in 'GDFSV':
             path('在这里说一句，隐身的人也可能听见', 'yonder say ' + code)
     if kind in brief.ORIGINAL_KINDS:
         offer('若是我写的整份原文，能用在哪里', 'choices', focus=address.frame(), reuse=True)
-    if kind not in 'GK' and any(roles_for(kind)):
+    if kind != 'G' and any(roles_for(kind)):
         offer('相关命令与角色', 'choices', focus=subject.frame())
-    if kind != 'K':  # Claims require a resident definition; receipts can play unrelated roles.
-        for op, title, name in shortcuts(kind):
-            path(title + ' · ' + name, command_code(reader.notes, op, {name: subject.frame()}))
+    for op, title, name in shortcuts(kind):
+        path(title + ' · ' + name, command_code(reader.notes, op, {name: subject.frame()}))
     if not paths:
         result['help'] = '类型说明　yonder help ' + focus.whole
     return result

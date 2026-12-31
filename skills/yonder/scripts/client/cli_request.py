@@ -11,8 +11,7 @@ class InvalidRequest(ValueError):
 
 
 TEXT = {
-    'publish-profile', 'publish-article', 'open-poll', 'open-space-poll', 'write-draft',
-    'post-issue', 'fulfil-promise',
+    'publish-profile', 'publish-article', 'write-draft', 'fulfil-promise',
 }
 
 
@@ -46,9 +45,6 @@ def retry_key(action, data, key):
 
 
 def needs_input(action, data):
-    """Never read a body for a plain vote."""
-    if action == 'poll-vote':
-        return data.pop('with_reason') or 'choice' not in data
     return action in TEXT and 'original_id' not in data
 
 

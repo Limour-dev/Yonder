@@ -7,9 +7,8 @@ import unittest
 from unittest.mock import Mock
 
 from skills.yonder.scripts import future
-from skills.yonder.scripts.client import cli_forms, question, question_exchange
+from skills.yonder.scripts.client import cli_forms, question, question_exchange, relation
 from skills.yonder.scripts.client.addresses import Address, WrongOrigin, address_scope
-from skills.yonder.scripts.client.api_generated import PAGE_LIMIT
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.common import hex_id
 from skills.yonder.scripts.client.marks import Marks, NoNextPage
@@ -77,46 +76,31 @@ class Readings(unittest.TestCase):
         self.assertEqual(calls[-1]['page_size'], 1)
         self.assertEqual(question_exchange.enclosures(self.reader, [(self.address, '')]), ['["search",{"keyword":"湖"}]'])
 
-    def test_one_private_read_follows_each_source_once_and_keeps_the_first_witness(self):
+    def test_binding_and_reopening_preserve_the_original_question_and_source_column(self):
+        notes = self.reader.notes
+        shelf = notes.keep(self.query)
+        original = Address(1, 2, 'D', 4)
+        column = notes.keep(question.describe('mentions', dict(targets=[original.frame()])))
+        role = cli_forms.intern(column)[:-1] + ':原件⟭'
+        bound = relation.bind(notes, shelf, ['文献=' + role])
+        reading = self.reader.inspect(bound)
+        self.assertEqual(reading.filters, dict(sql=question.application(shelf),
+                                              bindings=[dict(name='文献', value=column.frame(':原件'))]))
+        self.assertEqual(reading.without(['文献']), shelf)
+        self.assertRaises(InvalidRequest, relation.bind, notes, shelf, ['文献=' + role] * 2)
+        foreign = cli_forms.intern(Address(1, 3, 'M', 4))
+        self.assertRaises(WrongOrigin, relation.bind, notes, shelf, ['文献=' + foreign])
+        self.reader.send.assert_not_called()
+
+    def test_a_private_mail_column_never_becomes_a_public_search_parameter(self):
         mail = self.reader.notes.keep(question.describe('messages', dict(mailbox=True, keyword='燕子')))
-        papers = question.describe('find', dict(relation_id=hex_id(1), bindings=[
-            dict(name='作者', value=mail.frame(':发件人'))]))
+        papers = question.describe('ask', dict(sql='SELECT * FROM ' + self.reader.notes.keep(self.query).frame(),
+                                              bindings=[dict(name='作者', value=mail.frame(':发件人'))]))
         self.reader.notes.keep(papers)
         _, reading = self.reader.resolve(papers.key)
-
-        def replies(first):
-            def page(rows, cursor=None):
-                return dict(node_id=hex_id(1), guild_id=hex_id(2), items=rows, next_before=cursor)
-
-            def work(n):
-                source = Address(1, 2, 'D', n).frame()
-                return dict(source=source, bindings=[dict(name='作者', value=Address(1, 2, 'U', n).frame()),
-                                                   dict(name='文献', value=source)])
-
-            people = range(first, first + PAGE_LIMIT)
-            letters = [dict(message_id=hex_id(n), sender=hex_id(n), body='燕子') for n in people]
-            relation = dict(roles=[dict(name='作者'), dict(name='文献')])
-            yield 200, page(letters, 70)
-            yield 200, page([dict(message_id=hex_id(71), sender=hex_id(71), body='燕子')])
-            public = dict(relation=relation, question_id=hex_id(99))
-            yield 200, page([work(n) for n in people], 80) | public
-            yield 200, page([work(first), work(71)]) | public
-
-        self.reader.send.side_effect = replies(1)
-        _, result = reading.read('作者', False, self.bookmark, all_pages=True)
-        self.assertEqual([row['value'] for row in result['items']],
-                         [Address(1, 2, 'U', n).frame() for n in (*range(1, PAGE_LIMIT + 1), 71)])
-        self.assertEqual(result['items'][0]['witnesses'], [Address(1, 2, 'M', 1).frame()])
-        self.assertEqual(result['question_id'], papers.key)
-        self.assertIsNone(result['next_before'])
-        calls = self.reader.send.call_args_list
-        self.assertEqual([c.args[1] for c in calls], ['messages', 'messages', 'find', 'find'])
-        self.assertTrue(all('keyword' not in c.args[2] for c in calls))
-        self.assertTrue(all(not c.args[2]['bindings'] for c in calls[2:]))
-        self.reader.send.side_effect = replies(2)
-        _, observed = reading.observe()
-        self.assertEqual(next(observed.rows()).values['作者'], Address(1, 2, 'U', 2).frame())
-        self.assertEqual(self.reader.send.call_count, 8)
+        with self.assertRaises(InvalidRequest):
+            reading.observe()
+        self.reader.send.assert_not_called()
 
     def test_continuing_a_local_role_counts_distinct_values_not_source_rows(self):
         local = question.describe('search', dict(draft_id=hex_id(3)))

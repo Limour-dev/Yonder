@@ -15,7 +15,6 @@ from skills.yonder.scripts.client import addresses as a
 from skills.yonder.scripts.client import answers, brief, cli_objects, cli_output, desk, letters, mail, text_refs
 from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.common import hex_id
-from skills.yonder.scripts.client.encounter import Encounter
 from skills.yonder.scripts.client.handoff import Delivery, Output
 from skills.yonder.scripts.client.marks import Marks
 from skills.yonder.scripts.client.__main__ import address_request, run
@@ -144,17 +143,29 @@ class Addresses(unittest.TestCase):
     def test_only_the_record_can_identify_an_edition_or_a_person(self):
         key = '0000000000000003'
         refs = brief.References((1, 2))
-        rows = [dict(restricted=True, revision_id=key), dict(clause_id=key, revision_id=key),
+        rows = [dict(restricted=True, revision_id=key),
                 dict(article_id=key, revision_id=key)]
-        quote, clause, paper = refs.shorten(dict(items=rows))['items']
-        self.assertEqual(quote['revision_id'], clause['revision_id'])
-        self.assertTrue(clause['revision_id'].startswith('⟬E'))
+        quote, paper = refs.shorten(dict(items=rows))['items']
+        self.assertTrue(quote['revision_id'].startswith('⟬E'))
         self.assertEqual(paper['revision_id'], paper['article_id'])
         self.assertTrue(paper['revision_id'].startswith('⟬D'))
         name = '0000000000000007'
         result = refs.shorten(dict(sender=key, name=name, unknown_member_id=key, fields=[dict(name=key)]))
         self.assertEqual((result['name'], result['unknown_member_id'], result['fields'][0]['name']), (name, key, key))
         self.assertEqual(refs.shorten(dict(sender=key, name=key))['name'], result['sender'])
+
+    def test_names_are_never_destinations_even_when_they_match(self):
+        other = USER._replace(object_id=USER.object_id + 1)
+        codes = self.book.intern([USER, other])
+        for field in ('member_id', 'recipient_id', 'peer_id', 'reviewer_ids'):
+            def data(value):
+                return {field: [value] if field.endswith('_ids') else value}
+            with self.assertRaises(InvalidRequest):
+                brief.Target().expand(data('林舟'))
+            for member in (USER, other):
+                target = data(codes[member])
+                brief.Target().expand(target)
+                self.assertEqual(target, data(hex_id(member.object_id)))
 
     def test_only_the_open_question_names_its_columns_and_projection(self):
         refs = brief.References((1, 2))
@@ -193,13 +204,6 @@ class Addresses(unittest.TestCase):
         self.assertIn('正文可提及 ' + raw['message_id'] + ':2', original)
         self.assertEqual(message['body'], '⟬⟬D5⟭⟭ {' + USER.stable + '}')
 
-    def test_first_encounter_keeps_old_codes_and_clause_kind(self):
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS.removesuffix('YZ'))):
-            clause = USER._replace(tag='H')
-            old = self.book.intern([clause])[clause]
-        turn = USER._replace(tag='Y')
-        new = self.book.intern([turn])[turn]
-        self.assertEqual(self.book.lookup([old, new]), {old: clause, new: turn})
 
     def test_mark_can_travel_without_a_member_directory(self):
         status, result = run(dict(action='mark'))
@@ -215,8 +219,7 @@ class Addresses(unittest.TestCase):
     def test_an_existing_free_mark_cannot_be_claimed_by_an_identical_object_number(self):
         free = a.Address(1, 2, 'Z', 3)
         obj = free._replace(tag='O')
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS)):
-            old = self.book.intern([free, obj])
+        old = self.book.intern([free, obj])
         paired = free._replace(tag='z')
         status, page = run(dict(action='read', refs=[free.stable, paired.stable]))
         self.assertEqual(status, 200)
@@ -251,9 +254,8 @@ class Addresses(unittest.TestCase):
         with self.assertRaises(a.WrongType):
             address_request('give-object', dict(object_id=codes[USER], member_id=codes[USER]))
 
-    def test_offline_mark_upgrades_a_book_without_renumbering(self):
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS.removesuffix('Z'))):
-            old = self.book.intern([USER])[USER]
+    def test_offline_mark_never_renumbers_existing_addresses(self):
+        old = self.book.intern([USER])[USER]
         mark = a.Address.mark()
         code = self.book.intern([mark])[mark]
         self.assertIsNone(mark.origin)
@@ -261,15 +263,6 @@ class Addresses(unittest.TestCase):
         with self.book.database() as db, self.assertRaises(sqlite3.IntegrityError):
             db.execute("DELETE FROM refs WHERE kind='Z'")
 
-    def test_new_kinds_preserve_existing_numbers_and_guards(self):
-        with patch.object(a, 'SCHEMA', a.SCHEMA.replace(a.TAGS, a.KINDS.replace('KA', ''))):
-            old = self.book.intern([USER])[USER]
-        relation = USER._replace(tag='K')
-        code = self.book.intern([relation])[relation]
-        self.assertEqual(self.book.lookup([old, code]), {old: USER, code: relation})
-        with self.book.database() as db:
-            with self.assertRaises(sqlite3.IntegrityError):
-                db.execute('DELETE FROM refs')
 
     def test_receipts_are_read_by_address_not_by_local_history(self):
         visits = Mock()
@@ -282,68 +275,6 @@ class Addresses(unittest.TestCase):
             self.assertEqual((status, action), (200, view))
             visit.send.assert_called_with(visit.member, 'receipt', {key: hex_id(5)}, '')
 
-    def test_a_list_leads_back_to_an_edition_but_only_the_original_can_guard_an_edit(self):
-        visit = Mock()
-        visit.paths.home, visit.scope = Path.home() / 'member', b'alice'
-        visit.marks = Marks(visit.paths.home, visit.scope, lambda _: 'morning')
-        clause = dict(clause_id=hex_id(3), revision_id=hex_id(4))
-        visits = Mock()
-        visits.at.return_value = visit
-        edition = a.Address(1, 2, 'E', 4).stable
-        output = Output('scene')
-        Encounter(visit, 'clauses', {}, output).record(dict(items=[clause]))
-        Delivery('clauses', 200, {}, output).receive()
-        edit = dict(clause_id=clause['clause_id'])
-        with self.assertRaises(InvalidRequest):
-            visit.marks.revise('edit-clause', edit)
-        visit.send.side_effect = [(409, dict(error='state_changed')), (200, clause | dict(view='clause'))]
-        self.assertEqual(cli_objects.original(visits, edition, output)[0], 409)
-        self.assertFalse(output.seen)
-        status, reply, action = cli_objects.original(visits, edition, output)
-        self.assertEqual((status, action), (200, 'clause'))
-        with self.assertRaises(InvalidRequest):
-            visit.marks.revise('edit-clause', edit)
-        Delivery('read', status, reply, output).receive()
-        with self.assertRaises(InvalidRequest):
-            Marks(visit.paths.home, visit.scope, lambda _: 'evening').revise('edit-clause', edit)
-        visit.marks.revise('edit-clause', edit)
-        self.assertEqual(edit, clause)
-
-    def test_only_delivered_originals_choose_an_edition_in_a_partial_batch(self):
-        visits = Mock()
-        visit = visits.at.return_value
-        visit.marks = Marks(Path.home() / 'member', b'alice', lambda _: 'morning')
-        first = dict(clause_id=hex_id(3), revision_id=hex_id(4))
-        second = dict(clause_id=hex_id(5), revision_id=hex_id(6))
-        visit.send.side_effect = [(200, first), (200, second)]
-        items = [dict(action='read', ref=a.Address(1, 2, 'H', i).stable) for i in (3, 5)]
-        output = Output('scene')
-        # The second original fails locally after its edit condition has already been captured.
-        observe = visit.marks.observe
-
-        def fail_second(action, result, seen):
-            observe(action, result, seen)
-            if result is second:
-                raise ValueError
-
-        with patch.object(Marks, 'observe', lambda _, *args: fail_second(*args)):
-            status, result = cli_objects.execute(visits, None, items, output)
-        self.assertEqual(status, 207)
-        self.assertEqual([c.args[1] for c in visit.send.call_args_list], ['clause', 'clause'])
-        delivery = Delivery('read', status, result, output)
-        stream = BytesIO()
-        with patch.object(stream, 'flush', side_effect=BrokenPipeError):
-            self.assertEqual(delivery.present(stream, BytesIO()), 1)
-        edit = dict(clause_id=first['clause_id'])
-        with self.assertRaises(InvalidRequest):
-            visit.marks.revise('edit-clause', edit)
-        # A partial result exits nonzero even when the successful item reached its reader.
-        self.assertEqual(delivery.present(BytesIO(), BytesIO()), 1)
-        visit.marks.revise('edit-clause', edit)
-        self.assertEqual(edit, first)
-        with self.assertRaises(InvalidRequest):
-            visit.marks.revise('edit-clause', dict(clause_id=second['clause_id']))
-        self.assertEqual(visit.send.call_count, 2)
 
     def test_minimal_receipt_settles_only_the_write_once(self):
         output = Output('scene')

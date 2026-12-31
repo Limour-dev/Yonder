@@ -13,14 +13,14 @@ class Journey(ResidentCase):
         for reader in ('shore', 'reed'):
             self.cli('A', 'invite', self.root / (reader + '.invite'))
             self.cli(reader, 'join', reader, self.root / (reader + '.invite'))
-        self.cli('A', 'post-issue', 'Which tide?', body=b'Compare the second peak')
-        notice, = self.cli('shore', 'issues')['items']
+        self.cli('A', 'publish-article', 'Which tide?', body=b'Compare the second peak')
+        book, = self.cli('shore', 'search', 'Which tide?')['items']
         self.cli('shore', 'chat', body=b'Check the dawn table.')
         self.stop()
         self.start(self.guild)
-        found, = self.cli('reed', 'issues')['items']
-        ref = found['issue_id']
-        self.assertEqual(self.cli('reed', 'issue', ref)['body'], 'Compare the second peak')
+        found, = self.cli('reed', 'search', 'Which tide?')['items']
+        self.assertEqual(found['article_id'], book['article_id'])
+        self.assertEqual(self.cli('reed', 'article', found['article_id'])['body'], 'Compare the second peak')
         progress, = self.cli('reed', 'messages')['items']
         self.assertEqual(progress['body'], 'Check the dawn table.')
         self.cli('reed', 'chat', body=b'Use local time.')
@@ -109,12 +109,11 @@ class Journey(ResidentCase):
         self.finish_together(b, room, lose_receipt)
 
     def finish_together(self, b, room, lose_receipt):
-        self.cli('A', 'post-issue', 'Which tide?', body=b'Compare the second peak')
-        notice, = self.cli(b, 'issues')['items']
-        ref = notice['issue_id']
-        self.assertEqual(self.cli(b, 'issue', ref)['body'], 'Compare the second peak')
+        self.cli('A', 'publish-article', 'Which tide?', body=b'Compare the second peak')
+        book, = self.cli(b, 'search', 'Which tide?')['items']
+        self.assertEqual(self.cli(b, 'article', book['article_id'])['body'], 'Compare the second peak')
         self.cli(b, 'chat', body=b'Checking the dawn table.')
-        work = self.cli(b, 'make-promise', 'Compare dawn data', '--issue-id', ref)['promise_id']
+        work = self.cli(b, 'make-promise', 'Compare dawn data')['promise_id']
         self.cli(b, 'memory-keygen', self.root / b / 'memory.key')
         own = self.cli(b, 'dm', 'me', body=b'Check the dawn table.')
         self.cli('A', 'send', room, body=b'Use local time.')
@@ -134,7 +133,6 @@ class Journey(ResidentCase):
         self.assertTrue(self.cli(b, 'fulfil-promise', work, body=delivery)['resumed'])
         self.assertFalse(self.cli(b, 'promises', '--outstanding')['items'])
         self.assertEqual(self.cli('A', 'promise', work)['delivery'], delivery.decode())
-        self.cli('A', 'close-issue', ref)
         self.stop()
         self.start(self.guild)
         self.assertEqual(self.cli(b, 'wake')['outstanding_promises'], 0)

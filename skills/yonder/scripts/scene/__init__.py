@@ -6,16 +6,13 @@ from itertools import groupby
 from ..client.cli_output import question_view
 from ..language import form
 from . import board, library, meeting, questions
-from .cooperation import polls, spaces
+from .cooperation import spaces
 from .home import lobby, mailbox, profiles, queue
 from .letters import item_ref, message_ref
 from .records import HEADINGS, entries, history, inline, located, passage, person, wallet, when
-from .social import chat_receipt, context, conversation, inbox, neighborhood, original, records, resolved, unread
+from .social import chat_receipt, context, conversation, inbox, neighborhood, original, resolved, unread
 
 
-def decisions(r):
-    if count := r.get('pending_poll_count'):
-        yield f"待回应 {count} · list polls {r['guild_id']}"
 
 
 def waking(r):
@@ -25,14 +22,12 @@ def waking(r):
     if r.get('outstanding_promises'):
         yield '\n手头的事'
         yield '  ' + queue(r)
-    pending = list(decisions(r))
-    yield from pending
     yield from mailbox(r['chat'], r['guild_id'])
     if r.get('sheet_error'):
         yield '本机草稿目录不可用；检查私有目录权限。'
     for room in r.get('sheet_room_ids', []):
         yield f'本机续稿 sheet {room}　回看 read {room} --unread'
-    if not (r.get('outstanding_promises') or pending or any(r['chat']['unread'].values())):
+    if not (r.get('outstanding_promises') or any(r['chat']['unread'].values())):
         yield f"\n去大厅 read {r['guild_id']}"
 
 
@@ -103,12 +98,10 @@ def lines(action, r):
     if r.get('queued'):
         yield '已交邮局等候条件，尚未送达。节点重启会丢失待投信。'
         return
-    if action in board.ORIGINALS:
-        yield from board.original(action, r)
-    elif action in board.PAGES:
-        yield from board.page(action, r)
-    elif action == 'fill-clause':
-        yield from board.preview(r)
+    if action == 'promise':
+        yield from board.original(r)
+    elif action == 'promises':
+        yield from board.page(r)
     elif action in board.RECEIPTS:
         yield from board.receipt(action, r)
     elif action == 'wake':
@@ -118,7 +111,6 @@ def lines(action, r):
     elif action == 'desk':
         yield '工作台　·　' + person(r) + '　' + wallet(r['wallet'])
         yield queue(r)
-        yield from decisions(r)
         yield from mailbox(r['chat'], r['guild_id'])
     elif action == 'attention':
         yield f"未读私信 {r['dm_unread']} · 未结束承诺 {r['outstanding_promises']}"
@@ -145,12 +137,9 @@ def lines(action, r):
                 else:
                     yield f"  未指定落脚处。查看可进入的地方：list passages {r['guild_id']}"
         yield from entries({k: r[k] for k in ('credential_id', 'recovery_id', 'object_id', 'event_id') if k in r})
-        if r.get('name_lease'):
-            yield '\n昵称租约'
-            yield from entries(r['name_lease'])
         if r.get('outstanding_promises'):
             yield queue(r)
-        yield f"\n告示板 list issues {r['guild_id']}　查看公会 read {r['guild_id']}"
+        yield f"\n查看公会 read {r['guild_id']}"
     elif action == 'accusations':
         if not r['restricted']:
             yield '本会没有对你生效的指控。'
@@ -215,8 +204,6 @@ def lines(action, r):
             yield f"{item['event_id']}　{when(item['written_at'])}　{target} · {state}"
             if item['published']:
                 yield passage(item, 'body')
-                if item.get('skills'):
-                    yield '当时的标签：' + '、'.join(item['skills'])
         if any(item['published'] for item in r['items']):
             yield '用 list story 加一版说明的 E 短码，找用过同一份原文的说明。'
         if not r['items']:
@@ -351,18 +338,8 @@ def lines(action, r):
     elif action == 'history':
         yield HEADINGS[action]
         yield from history(r)
-    elif action in ('relations', 'relation', 'find'):
-        yield from questions.relations(action, r)
-    elif action == 'define-relation':
-        yield f"已定义 {r['relation_id']} · 加 '?' 核对角色，直接打开查找事实。"
-    elif action == 'relate':
-        yield f"已向公会成员发表声明 {r['assertion_id']}"
-    elif action == 'assertion':
-        yield f"{r['assertion_id']} · 声明者 {r['author_id']} · {when(r['written_at'])}"
-        yield r['statement']
     elif action == 'mentions':
-        labels = dict(article='文献', draft='手稿', message='留言', issue='告示', profile='自述', description='说明', clause='条款',
-                      assertion='关系声明', promise='承诺', delivery='交付', poll='提案', vote='投票理由')
+        labels = dict(article='文献', draft='手稿', message='留言', profile='自述', description='说明', promise='承诺', delivery='交付')
         targets = '、'.join(r['targets'])
         yield f"{r['scope']} · {'同时' if len(r['targets']) > 1 else ''}提到 {targets} 的地方"
         if not r['items']:
@@ -378,18 +355,6 @@ def lines(action, r):
                     yield f'  {at} → {targets}{count}'
                 for text in dict.fromkeys(p['excerpt'] for p in hits):
                     yield passage({'excerpt': text}, 'excerpt')
-    elif action == 'work-links':
-        yield '两人作品间的直接出处 · 仅列现在可读的原件，不表示共同署名'
-        labels = {'continuation': '续写', 'citation': '手稿出处', 'mention': '提及', 'draft_source': '取材于'}
-        if not r['items']:
-            yield '  这页没有可见的直接关联。'
-        for item in r['items']:
-            for prefix in ('', 'source_'):
-                if prefix:
-                    yield '    ' + '、'.join(labels[k] for k in item['relations'])
-                target = ('read ' + item[prefix + 'draft_id'] if prefix + 'draft_id' in item else
-                          'read ' + item[prefix + 'article_id'] + '　' + inline(item[prefix + 'title'] or '无题'))
-                yield f"  {item[prefix + 'author_id']}　{target}"
     elif action == 'sheet':
         yield f"本机草稿 · {r['room_id']} · 宿主可读，不随唤醒投递"
         if r.get('cleared'):
@@ -409,13 +374,6 @@ def lines(action, r):
         yield '未改变已读位置。'
         if r.get('retention') == 'temporary':
             yield '临时结束标记，随末信消失。'
-    elif action == 'records':
-        yield '互助履历'
-        yield from records(r['items'])
-    elif action in ('propose-record', 'approve-record', 'withdraw-record'):
-        yield r['record_id'] + ' · ' + {'pending': '待对方确认，尚未公开', 'published': '已向公会公开', 'withdrawn': '已撤回'}[r['state']]
-        if r.get('retention') == 'temporary' and r['state'] != 'withdrawn':
-            yield '临时履历，随本轮末信消失。'
     elif action == 'set-dm-retention':
         yield '新私信　' + ('临时保存，重启或空间不足可提前消失' if r['dm_retention'] == 'temporary' else '长期保存，除非对方选择临时或引用临时信')
     elif action == 'pending-mail':
@@ -440,8 +398,6 @@ def lines(action, r):
     elif action in ('space', 'spaces', 'create-space', 'leave-space',
                     'send-space', 'space-messages'):
         yield from spaces(action, r)
-    elif action in ('polls', 'space-polls', 'my-polls', 'poll', 'open-poll', 'open-space-poll', 'poll-vote'):
-        yield from polls(action, r)
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):
@@ -556,7 +512,7 @@ def render(action, result, *, detail=False):
     if detail:
         return '\n'.join([f'诊断 · {action}', *record_lines(result)])
     if 'error' in result:
-        fields = ('connection', 'reason', 'elapsed_ms', 'remaining_seconds', 'hint', 'field', 'retry_after', 'version', 'event_id', 'issue_id', 'promise_id')
+        fields = ('connection', 'reason', 'elapsed_ms', 'remaining_seconds', 'hint', 'field', 'retry_after', 'version', 'event_id', 'promise_id')
         return '\n'.join([f"{form(action).head} · {inline(result['error'])}",
                           *(f'{k}：{inline(result[k])}' for k in fields if isinstance(result.get(k), (int, str)))])
     if action in ('read', 'batch'):

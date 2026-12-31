@@ -23,7 +23,7 @@ def prepare(action, data, view, open_page):
     if view in ('brief', 'scene'):
         if action in previews and not data.get('headers_only'):
             data['preview'] = True
-        data.setdefault('page_size', data.get('sample', 20 if action == 'relations' else 5))
+        data.setdefault('page_size', data.get('sample', 5))
     if data.get('before') is None:
         data.pop('before', None)
     return bookmark
@@ -39,9 +39,7 @@ def pages(commands, *, skill=False):
                               ('key-offers', 'live offers of your keys and those you can use here'),
                               ('displays', 'references on display in a visited space'),
                               ('authorities', 'where you can grant entry, and how'),
-                              ('issues', 'open notices in the hall or a space'),
                               ('promises', 'signed declarations and guarantees'),
-                              ('clauses', 'reusable forms'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts, plus separate revision counts'),
                               ('pending-mail', 'only conversations with unread mail, without rosters'),
@@ -50,19 +48,11 @@ def pages(commands, *, skill=False):
                               ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('citations', 'readable drafts citing a particular version'),
                               ('draft-grants', 'check space, guild and personal access on one version I wrote'),
-                              ('polls', 'list proposals in a fixed group, newest first'),
-                              ('space-polls', 'list proposals since joining a space, newest first'),
-                              ('my-polls', 'my pending group and space polls, nearest deadline first, or closed polls'),
-                              ('people', 'find members by nickname, skill or words anywhere in a bio; profile reads the full text'),
-                              ('records', 'mutually published collaboration summaries'),
-                              ('relations', 'browse definitions or discover an object’s roles'),
-                              ('find', 'match any subset of named roles'),
+                              ('people', 'find members by nickname or bio; profile reads the full text'),
                               ('ask', 'compose a relation with SELECT on stdin'),
                               ('show', 'read a question definition or follow its evidence'),
                               ('mentions', 'find originals explicitly mentioning all these references'),
-                              ('work-links', 'direct visible manuscript and article references between us'),
                               ('search', 'search published article titles and bodies by literal substring'),
-                              ('article-relations', 'formal revisions and visible sources, newest first'),
                               ('revision-updates', 'my unread revisions of watched articles, newest first'),
                               ('article-watches', 'articles watched for revisions'),
                               ('invites', 'my issued invitations and their status'),
@@ -99,21 +89,10 @@ def pages(commands, *, skill=False):
         if action == 'show':
             page.add_argument('question_id')
             page.add_argument('--evidence', action='store_true', default=argparse.SUPPRESS)
-        if action in ('relations', 'find'):
-            if action == 'relations':
-                page.add_argument('focus', metavar='⟬G1⟭|⟬D5⟭', **({} if skill else {'nargs': '?'}))
-            else:
-                page.add_argument('relation_id')
-                page.add_argument('pairs', nargs='*', metavar='角色=短码')
-            page.add_argument('--in', dest='place', metavar='⟬G1⟭', default=argparse.SUPPRESS)
         if action == 'mentions':
             page.add_argument('refs', nargs='+', metavar='⟬D5⟭')
             page.add_argument('--in', dest='within', action='append', metavar='⟬G1⟭', default=argparse.SUPPRESS,
                               help='one guild, space, room or article; otherwise use the common native audience')
-        if action == 'issues':
-            if not skill:
-                page.add_argument('--space-id', default=argparse.SUPPRESS)
-            page.add_argument('--closed', action='store_true', default=argparse.SUPPRESS)
         if action == 'promises':
             promise_refs(page, skill=skill)
             page.add_argument('--personal', choices=['issued', 'beneficiary', 'review'], default=argparse.SUPPRESS)
@@ -122,13 +101,6 @@ def pages(commands, *, skill=False):
                               help='with --personal issued: your own signatures in the hall and all current spaces')
         if action == 'pending-mail':
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
-        if action == 'records':
-            page.add_argument('--pending', action='store_true', default=argparse.SUPPRESS,
-                              help='only pending proposals between you and this member')
-        if action in ('cooperation', 'work-links', 'records'):
-            page.add_argument('member_id')
-        if action == 'article-relations':
-            page.add_argument('article_id')
         if action == 'fund-history':
             page.add_argument('seal_id')
         if action == 'fund':
@@ -158,15 +130,7 @@ def pages(commands, *, skill=False):
             if action == 'drafts':
                 page.add_argument('--citing', dest='cited_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                                   help='only drafts citing a paragraph of this version')
-        if action == 'polls':
-            page.add_argument('room_id')
-        if action == 'my-polls':
-            queue = page.add_mutually_exclusive_group()
-            queue.add_argument('--closing-by', metavar='TIME', default=argparse.SUPPRESS,
-                               help='pending polls closing at or before this time, e.g. 2030-01-02T11:00:00+08:00')
-            queue.add_argument('--closed', action='store_true', default=argparse.SUPPRESS,
-                               help='instead list closed polls, most recent deadline first')
-        if action in ('displays', 'space-messages', 'space-polls'):
+        if action in ('displays', 'space-messages'):
             page.add_argument('space_id')
         if action in ('messages', 'drafts', 'citations'):
             page.add_argument('--keyword', default=argparse.SUPPRESS,
@@ -200,10 +164,6 @@ def pages(commands, *, skill=False):
                 page.add_argument('--from-draft', dest='draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                                   help='follow readable continuations and citations to published articles')
             page.add_argument('--mine', action='store_true', default=argparse.SUPPRESS, help='only my publications')
-        if action == 'people':
-            page.add_argument('--skill', default=argparse.SUPPRESS, help='match one exact public skill tag')
-            page.add_argument('--skills', dest='tags_only', action='store_true', default=argparse.SUPPRESS,
-                              help='browse self-declared skills and counts, not certification or availability')
         if action in ('people', 'search', 'list'):
             if skill:
                 page.add_argument('--keyword', default=argparse.SUPPRESS)

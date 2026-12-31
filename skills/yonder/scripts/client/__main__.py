@@ -60,7 +60,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     cli_social.publishing(commands, skill=skill)
     cli_member.economy(commands, skill=skill)
     cli_pages.pages(commands, skill=skill)
-    name = commands.add_parser('name', help='choose local role names for a relation or question')
+    name = commands.add_parser('name', help='choose local role names for a question')
     name.add_argument('object_id')
     name.add_argument('labels', nargs='*', metavar='角色=本地名称')
     pin = commands.add_parser('pin', help='keep a question role or a personal guide to a place')
@@ -83,12 +83,10 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     if skill:
         commands.choices['join'].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
         commands.choices['lobby'].add_argument('guild_id')
-        commands.choices['issues'].add_argument('destination', metavar='⟬G1⟭|⟬S2⟭')
     desk.commands(commands)
     formats = ('me', 'object', 'wake', 'wait', 'dm', 'send', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
-               'ask', 'show', 'name', 'pin', 'pins', 'methods', 'relations', 'relation', 'find', 'relate', 'define-relation', 'assertion',
-               'mark', 'read', 'search', 'article-relations', 'mentions', 'chat', 'unread', 'read-chat', 'mark-revision',
-               'people', 'profile', 'resolve-chat', 'records', 'propose-record', 'approve-record', 'withdraw-record')
+               'ask', 'show', 'name', 'pin', 'pins', 'methods', 'mark', 'read', 'search', 'mentions',
+               'chat', 'unread', 'read-chat', 'mark-revision', 'people', 'profile', 'resolve-chat')
     if skill:
         formats += ('send-space', 'publish-profile')
     for name in formats:
@@ -100,8 +98,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         command = commands.choices[action]
         command.add_argument('--retry', dest='key',
                              default=None, help='explicit request ID instead of local recovery; reuse on retries only')
-    prose = cli_request.TEXT | letters.AUDIENCES.keys() | {
-        'poll-vote', 'make-promise', 'back-promise', 'create-clause', 'edit-clause', 'fill-clause'}
+    prose = cli_request.TEXT | letters.AUDIENCES.keys() | {'make-promise', 'back-promise'}
     for name in prose & commands.choices.keys():
         commands.choices[name].add_argument('--literal', action='store_true', default=argparse.SUPPRESS,
                                            help='treat the entire prose input as literal text')
@@ -211,7 +208,7 @@ def prepare_expression(expr, data, visits):
         raise
     roll = visits.roll
     reader = visit.reader(local=True)
-    if address.kind in 'KQ' and 'then' in expr:
+    if address.kind == 'Q' and 'then' in expr:
         from .crossings import starting_point
         point = starting_point(reader, original, implicit_column=True)
         following = reader.command(reading.Original.resolve(expr['then']).address)
@@ -259,8 +256,8 @@ def prepare_expression(expr, data, visits):
     if blanks := expr.get('blanks'):
         names = brief.AddressBook().names(address)
         address = reader.inspect(address).without([names.role(name) for name in blanks])
-    elif expr['pairs'] or expr.get('place'):
-        address = relation.bind(reader.notes, address, expr['pairs'], expr.get('place'), expr.get('page_size', 5))
+    elif expr['pairs']:
+        address = relation.bind(reader.notes, address, expr['pairs'], expr.get('page_size', 5))
     data['refs'] = [reading.Original(address, suffix)]
     if 'page_size' in expr:
         data['question_limit'] = expr['page_size']
@@ -295,14 +292,8 @@ def expand_fields(action, data, target):
     if 'keyword' in data:
         data['keyword'] = text_refs.expand(data['keyword'], private=bool(data.get('mailbox')), references_only=True)
     literal = data.pop('literal', False)
-    for field in ('statement', 'template'):
-        if field in data:
-            data[field] = text_refs.expand(data[field], verbatim=literal)
-    for blank in data.get('fields', ()):
-        blank['value'] = text_refs.expand(blank['value'], verbatim=literal)
-    for field in ('source', 'clause', 'backing'):
-        if isinstance(data.get(field), dict):
-            target.expand(data[field], 'clause')
+    if 'statement' in data:
+        data['statement'] = text_refs.expand(data['statement'], verbatim=literal)
     return literal
 
 
@@ -312,16 +303,13 @@ def address_request(action, data):
         cli_refs.mentions(target, data)
     if action == 'ask' and 'sql' not in data:
         data['sql'] = text_refs.expand_sql(read_input(sys.stdin.buffer).decode().strip())
-    if action in ('relations', 'find', 'ask', 'relate', 'define-relation'):
-        cli_refs.relations(target, action, data)
-        if 'sql' in data:
-            action = 'ask'
+    if action == 'ask':
+        cli_refs.question_scope(target, data)
     if action == 'messages' and (data.get('unread_only') or data.get('own_letters')):
         data['mailbox'] = True
     # For speech and visits G is itself a place, not just a credential selector.
     if action not in ('presence', 'say'):
         guilds.destination(target, data)
-    cli_tasks.prepare(action, data)
     if action == 'together':
         for step in data['steps']:
             target.expand(step, step['action'])
@@ -408,7 +396,7 @@ def execute(data, output, roll, first_reply):
     else:
         if action == 'name':
             subject = brief.AddressBook().lookup([data['object_id']])[data['object_id']]
-            if subject.kind not in 'KQ':
+            if subject.kind != 'Q':
                 raise brief.WrongType
         select = desk.locate(action, data, structured=output.structured)
         action, target = address_request(action, data)
@@ -446,8 +434,6 @@ def execute(data, output, roll, first_reply):
     if member:
         if required_origin:
             session.current_origin()
-        if action == 'fill-clause':
-            session.marks.revise(action, data)
         if action == 'memory-keygen':
             if not required_origin:
                 raise brief.WrongOrigin
@@ -580,7 +566,6 @@ def perform(encounter, key, literal, select):
         return memory_client.mail(home, scope, member, send, data)
     if action == 'lobby':
         if output.view in ('scene', 'brief'):
-            data.setdefault('issue_limit', 3 if output.view == 'scene' else 0)
             if output.view == 'brief':
                 data.setdefault('chat_limit', 0)
         return send(member, action, data, '')
@@ -645,17 +630,6 @@ def perform(encounter, key, literal, select):
         if text_output is not None and reply[0] == 200:
             return export_text(reply[1], text_output)
         return reply
-    if 'accepts_follow_up' in data:
-        data['accepts_follow_up'] = data['accepts_follow_up'] == 'yes'
-    if action == 'publish-profile':
-        terms = {k: data.pop(k) for k in ('first_response', 'discussion', 'accepts_follow_up') if k in data}
-        if terms:
-            data['response'] = terms
-    if action == 'publish-profile' and 'skills' in data:
-        tags = [tag for arg in data['skills'] for tag in arg.replace(',', ' ').replace('，', ' ').split()]
-        if not tags:
-            return 400, dict(error='invalid_fields', hint='--skill browser；多个用空格、逗号或重复 --skill')
-        data['skills'] = list(dict.fromkeys(tags))
     if action in COMMAND_WRITES:
         return cli_writes.write(session, action, data, key, literal, sys.stdin.buffer, output.receipts)
     if text_output is not None:
@@ -673,8 +647,6 @@ def perform(encounter, key, literal, select):
                                 base, result['draft_id'], lineterm='')
             result['diff'] = '\n'.join(diff)
         return status, result
-    if action == 'find':
-        return session.reader().fetch(action, data)
     return send(member, action, data, key)
 
 

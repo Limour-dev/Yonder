@@ -6,7 +6,6 @@ from types import MappingProxyType
 from .addresses import Address, WrongOrigin
 from .cli_forms import INVALID, CommandForm, Steps, fill, intern, multiple, revise
 from .cli_request import InvalidRequest
-from .relation import bound_address
 
 ANSWER = re.compile(r'\{这次\.([^{}]+)\}')
 
@@ -59,7 +58,7 @@ def now(form, pairs):
     if missing := filled.vacant:
         raise InvalidRequest('incomplete_command', '尚未填写：' + '、'.join(sorted(missing)))
     if cmd.consent and not confirmed:
-        raise InvalidRequest('confirmation_required', f"{filled.effect()} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
+        raise InvalidRequest('confirmation_required', f"{cmd.effect} 核对后请在末尾亲自写 确认={cmd.consent} '!'。")
     return _member_request(filled)
 
 
@@ -132,23 +131,13 @@ def _member_request(form):
         if field == 'sql':
             request[field] = value.strip()
             continue
-        if field == 'relation_id':
-            request[field] = bound_address(form.origin, value, 'K').stable
-            continue
         value = int(value) if kind == 'number' else form.local(name)
         if field == 'target':
-            field = {'I': 'issue_id', 'V': 'subject_promise_id', 'G': 'guild_id', 'S': 'space_id'}[value[1]]
+            field = {'V': 'subject_promise_id', 'G': 'guild_id', 'S': 'space_id'}[value[1]]
         if multiple(field):
             value = value.split(',')
-        elif field == 'role':
-            value = value.split(',')
-        elif field == 'pairs':
-            value = value.splitlines()
         request[field] = value
-    if operation in ('poll-vote', 'space-vote'):
-        request.update(action='poll-vote', with_reason=False)
-        request['share_with_group' if operation == 'poll-vote' else 'share_with_space'] = True
-    elif operation in ('publish-article', 'revise'):
+    if operation in ('publish-article', 'revise'):
         request.update(action='publish-article', share_with_guild=True)
         if operation == 'revise':
             origin = form.origin
@@ -156,8 +145,6 @@ def _member_request(form):
             request['relations'] = [dict(source_article_id=code, relation='revision') for code in request.pop('original')]
     elif operation in ('write-draft', 'continue-draft'):
         request.update(action='write-draft', share_with_future=True)
-    elif operation == 'publish-profile':
-        request['skills'] = request['skills'].splitlines()
     elif operation == 'describe-object':
         request['action'] = 'publish-profile'
     elif operation == 'ask':

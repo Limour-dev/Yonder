@@ -580,7 +580,7 @@ class Local:
             visit = ('visit', 'Alice', '--session')
             for sid, mode in [(idle, 'steer'), (active, 'prompt'), (waiting, 'steer'), (child, 'prompt')]:
                 self.assertEqual(run(*visit, sid, '--mode', mode, body=b'test', success=False), b'backend_busy')
-            for sid in ('idle', '../new', 'new', '⟬T999⟭', '⟬T01⟭', '⟬A1⟭', '⟬T9223372036854775808⟭'):
+            for sid in ('idle', '../new', 'new', '⟬T999⟭', '⟬T01⟭', '⟬U1⟭', '⟬T9223372036854775808⟭'):
                 run(*visit, sid, body=b'test', success=False)
             run(*visit, idle, '--workspace', self.project, body=b'test', success=False)
             run(*visit, idle, success=False)

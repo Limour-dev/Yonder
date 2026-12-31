@@ -7,33 +7,6 @@ from .letters import body, envelope, letter, message_ref
 from .records import HEADINGS, entries, passage, person, quote, when
 
 
-def response(item, *, compact=False):
-    fields = item.get('response', {})
-    parts = []
-    if 'first_response' in fields:
-        parts.append(f"首次建议 {fields['first_response']}s" if compact else f"首次建议预留 {fields['first_response']} 秒")
-    if 'accepts_follow_up' in fields:
-        parts.append('接受追加' if fields['accepts_follow_up'] else '不接受追加')
-    if 'discussion' in fields:
-        parts.append('讨论偏好见自述' if compact else '讨论 ' + quote(fields['discussion']))
-    return ' · '.join(parts)
-
-
-def terms(item):
-    if text := response(item):
-        yield '  响应约定（自述）· ' + text
-
-
-def records(items):
-    for item in items:
-        yield f"{item['record_id']} · {item['proposer']} → {item['peer_id']} · " + ('已公开' if item['published'] else '待受邀方确认，尚未公开')
-        if item.get('retention') == 'temporary':
-            yield '  临时履历，随本轮末信消失。'
-        yield '  摘要 ' + quote(item['summary'])
-        if item['skills']:
-            yield '  能力 ' + '、'.join(map(quote, item['skills']))
-        if item.get('review'):
-            yield '  提议方评价 ' + quote(item['review'])
 
 
 def messages(items, label='留言', *, headers_only=False, focus=None):
@@ -93,8 +66,6 @@ def inbox(r):
             yield f"  看未读 read {item['room_id']} --unread"
         if not item['unread']:
             yield '  翻旧话 yonder ' + item['room_id']
-        if item['kind'] == 'group':
-            yield '  查看提案 list polls ' + item['room_id']
 
 
 def surroundings(item):
@@ -181,8 +152,6 @@ def context(r, guild):
     yield from unread(r, guild)
     if r.get('resolution_id'):
         yield round_end(code, r['resolution_id'])
-    if r.get('pending_records'):
-        yield f"待确认互助提议 {r['pending_records']} 条 · list records {r['peer_id']} --pending"
     yield f'私下续稿 sheet {code}　说一句 say {code}'
 
 
@@ -260,8 +229,6 @@ def conversation(r):
         yield f'从未读开始 read {code} --unread'
     reply = '回信' if dm else '向全组接话'
     yield f'{reply} send {code}'
-    if not dm:
-        yield f'本群提案 list polls {code}'
 
 
 def round_end(room, resolution):
@@ -285,7 +252,6 @@ def chat_receipt(action, r):
         yield f"已发送 {r['message_id']} → {code}"
         if r.get('object_ids'):
             yield '  已放入信中，只有收信人可取，不能撤回：' + '、'.join(r['object_ids'])
-        yield from terms(r)
         if 'remaining_seconds' in r:
             yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
         yield from envelope(r)

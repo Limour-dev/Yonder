@@ -4,18 +4,14 @@ from .records import inline, passage, when
 
 
 TITLES = {
-    'ask': '派生问题', 'find': '查找事实', 'choices': '命令与角色', 'effects': '可能建立', 'reviews': '等待我确认的交付',
-    'directions': '按关系和角色接着问',
-    'bridges': '按两边的角色挑一种关系', 'common': '只在本机寻找共同项',
-    'relations': '关系目录', 'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
-    'issues': '告示板', 'clauses': '格式条款', 'revision-updates': '未读修订',
-    'article-relations': '文献修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
+    'ask': '问题', 'choices': '命令与角色', 'reviews': '等待我确认的交付', 'common': '只在本机寻找共同项',
+    'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
+    'revision-updates': '未读修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
     'story': '说明的故事', 'movements': '我经手的迁移',
 }
 FILTER_NAMES = {
-    'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'skill': '能力', 'personal': '与我的关系',
-    'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'issue_id': '展示于', 'subject_promise_id': '引据',
-    'relation_id': '依据关系',
+    'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'personal': '与我的关系',
+    'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'subject_promise_id': '引据',
     'object_id': '唯一物', 'event_id': '用过同一份原文', 'oldest': '从最早开始',
     'kind': '类型',
     'reuse': '复用自己的整份原文',
@@ -33,8 +29,6 @@ def bindings(pairs):
 def wording(question):
     labels = FILTER_NAMES | SELECTIONS.get(question['expression'], {})
     for name, value in question['filters'].items():
-        if name == 'relation_id' and question.get('paths'):
-            continue  # The definition already links to K.
         if name == 'bindings':
             if value:
                 yield '  ' + bindings(value)
@@ -153,20 +147,7 @@ def page(view, result):
             more = q
             yield '　'.join(filter(None, [q, conditions, *roles]))
             if view == 'page':
-                return  # The bookshelf, mailbox, relation, etc. have their own views.
-    if view == 'table' and result.get('search_action') in ('directions', 'bridges'):
-        yield '以下是问法，不表示已有答案。'
-        for row in result['items']:
-            relation, title, *roles, query = (p['value'] for p in row['bindings'])
-            name = title[1:-1].replace("''", "'")
-            parts = [inline(r[1:-1]) for r in roles]
-            label = '作为' + parts[0] if len(parts) == 1 else f'左作{parts[0]}，右作{parts[1]}'
-            yield f'  {relation} {inline(name)} · {label}　{query}'
-        if not result['items']:
-            yield '  暂未找到接得上的角色。'
-        if result.get('next_before'):
-            yield f'翻页　yonder {q} --next'
-        return
+                return  # The bookshelf, mailbox, etc. have their own views.
     if view != 'projection' and result.get('columns'):
         yield '　'.join(f"{c['name']}:{c['kind']}" for c in result['columns'])
     for row in result['items']:
@@ -177,23 +158,3 @@ def page(view, result):
         yield '  暂未找到符合条件的记录。'
     if result.get('next_before'):
         yield f'翻页　yonder {more} --next'
-
-
-def relations(action, result):
-    if action == 'relations' and 'focus' in result:
-        yield f"{result['focus']} · 查找范围 {result['scope']}"
-    for info in result['items'] if action == 'relations' else [result.get('relation', result)]:
-        who = '公会记录' if not info.get('creator_id') else '定义者 ' + info['creator_id']
-        roles = '，'.join(f"{v['name']}:{v['kind']}" for v in info['roles'])
-        yield f"{info['relation_id']} {inline(info['title'])}（{roles}） · {who}"
-        for path in info.get('paths', ()):
-            yield f"  作为{inline(path['name'])}　{path['question_id']}"
-    if action == 'relation':
-        yield f"查找：yonder {result['relation_id']} {result['roles'][0]['name']}=短码　任意角色均可留空。"
-    if action == 'find':
-        yield f"范围 {result['scope']}"
-        author = '声明者' if result['relation']['creator_id'] else '作者'
-        for row in result['items']:
-            yield from answer(row, author=author)
-    if not result.get('items', [result]):
-        yield '  未找到可见的记录。'

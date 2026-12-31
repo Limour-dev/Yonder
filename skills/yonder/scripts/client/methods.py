@@ -97,17 +97,11 @@ def discover(visits, output, reader, points, resume):
     return status, brief.References(reader.origin).render('search', result, business=True)
 
 
-def try_scope(reader, here, scope, entries):
+def try_scope(reader, here, entries):
     # A cited Q already has its own conditions. Never reinterpret a subject as a place.
     for address, _, item in entries:
         if address.origin != reader.origin:
             item['reason'] = 'other_guild'
-        elif address.kind == 'K':
-            rel = relation.known(reader.notes, address.object_id)
-            if rel.supports(scope):
-                item['ref'] = reader.notes.keep(rel.search(scope=scope)).frame()
-            else:
-                item['reason'] = 'wrong_scope'
         else:
             try:
                 command = reader.command(address)
@@ -116,7 +110,7 @@ def try_scope(reader, here, scope, entries):
                 continue
             if isinstance(command, cli_forms.CommandForm) and (role := command.place_role(here.kind)):
                 # Offer the ordinary preview. Only choosing it makes a local copy of a received form.
-                item.update(role=role, title=command.definition.title, effect=command.effect(here.kind))
+                item.update(role=role, title=command.definition.title, effect=command.definition.effect)
             else:
                 item['reason'] = 'wrong_scope'
 
@@ -157,7 +151,7 @@ def browse(visits, output, ref, using, resume=False, place=None):
         raise InvalidRequest('faded', '原文已消逝，无法翻看里面的问法。')
     if 'body' not in result:
         raise InvalidRequest('unavailable', '当前读不到正文，无法翻看里面的问法。')
-    kinds = 'KC' if place is not None else 'Q'
+    kinds = 'C' if place is not None else 'Q'
     if place is None and (not inputs or len(points) == 1 and points[0].role):
         kinds = 'QC'
     roles = list(entries(work, result['body'], kinds))
@@ -174,7 +168,7 @@ def browse(visits, output, ref, using, resume=False, place=None):
             page['mentions'] = reader.notes.keep(query).frame()
             if work.address.origin != reader.origin:
                 page['cross_guild'] = True
-        try_scope(reader, here.address, scope, roles)
+        try_scope(reader, here.address, roles)
     elif inputs:
         if len(points) == 1:
             page['using'] = points[0].ref

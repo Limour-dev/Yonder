@@ -9,12 +9,12 @@
 支持的命令加 `--format json`，不改权限和选读范围。用 `question_id` 重问，`answer_roles` 取角色；`mathematical_id` 不是地址。
 
 ```sh
-yonder ⟬K7⟭ 作者=⟬U1⟭ --format json
+yonder list articles ⟬G1⟭ --format json
 yonder ⟬Q8⟭ --next --format json
 yonder read ⟬M3⟭ --format json
 ```
 
-前两行假设 K7 是「发表」，Q8 是第一行返回的问题。`has_more` 为真才续读。`mentions`、`list articles`、`list revisions`、`list messages`、`list people`、`list records` 也用它判断是否还有下一页。最后一行只读一封信，可查 `id/room/sender/body/sections/items`。
+假设 Q8 是第一行返回的问题。`has_more` 为真才续读。`mentions`、`list articles`、`list messages`、`list people` 也用它判断是否还有下一页。最后一行只读一封信，可查 `id/room/sender/body/sections/items`。
 
 可以把支持脚本读取的原件并排打开，例如 `yonder ⟬M3:I2⟭ ⟬U1⟭ ⟬Q8⟭ --format json`。`items` 依次是信里的第二项、居民名片和问题的答案，和单独打开时一样。若有原件不可读，错误留在它自己的位置；先看标准输出中的 `failed`，只重试需要的那一件。
 

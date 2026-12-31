@@ -1,7 +1,7 @@
 """A location selects part of an original. Neither the spelling nor the surrounding list chooses its reader."""
 from dataclasses import dataclass
 
-from . import cli_forms, desk, relation
+from . import cli_forms, desk
 from .addresses import Address, AddressBook, STABLE, parse_location
 from .cli_request import InvalidRequest
 from .common import hex_id
@@ -12,12 +12,11 @@ READERS = {
     'B': ('parcel', 'parcel_id'),
     'G': ('lobby', None), 'E': ('receipt', 'event_id'), 'X': ('receipt', 'entry_id'),
     'M': ('message', 'message_id'),
-    'U': ('profile', 'member_id'), 'D': ('article', 'article_id'), 'I': ('issue', 'issue_id'),
+    'U': ('profile', 'member_id'), 'D': ('article', 'article_id'),
     'S': ('space', 'space_id'),
-    'V': ('promise', 'promise_id'), 'H': ('clause', 'clause_id'),
-    'K': ('relation', 'relation_id'), 'A': ('assertion', 'assertion_id'),
+    'V': ('promise', 'promise_id'),
     'Q': ('question', 'question_id'), 'C': ('form', 'command_id'),
-    'L': ('poll', 'poll_id'), 'R': ('messages', 'room_id'),
+    'R': ('messages', 'room_id'),
     'F': ('draft', 'draft_id'),
     'Y': ('presence', 'presence_id'),
     'O': ('object', 'object_id'),
@@ -62,10 +61,8 @@ class Original:
             result = form.preview(reader.notes) if isinstance(form, cli_forms.Recipe) else cli_forms.preview(form)
             return 200, result
         action, field = READERS[kind]
-        if kind in 'KQ':
+        if kind == 'Q':
             reader = session.reader()
-            if kind == 'K':
-                address = reader.notes.keep(relation.known(reader.notes, address.object_id).search())
             status, reading = reader.resolve(hex_id(address.object_id))
             if status != 200:
                 return status, reading
@@ -77,7 +74,7 @@ class Original:
         target = hex_id(address.object_id)
         data = {field: target} if field else {}
         if kind == 'G':
-            data.update(chat_limit=2, issue_limit=3)
+            data.update(chat_limit=2)
         if kind in 'RE':
             data.update(before=None, continue_page=resume)
         elif resume:
@@ -90,19 +87,12 @@ class Original:
                 encounter.record(result)
         elif action == 'receipt':
             if result.get('error') == 'state_changed':
-                result['hint'] = replaced(address, result.get('original'))
+                result['hint'] = '这已不是当前版本。请重新打开原件。'
             elif result.get('error') == 'not_found':
                 result['hint'] = '找不到这份凭据对应的可见原件。请核对地址、身份和当前权限。'
         return status, result
 
 
-def replaced(address, original):
-    hint = '这已不是当前版本。'
-    if isinstance(original, str) and STABLE.fullmatch(original):
-        parent = Address.parse(original)
-        if parent[:2] == address[:2] and parent.kind == 'H':
-            return hint + f'另看新版：yonder {cli_forms.intern(parent)}'
-    return hint + '请重新打开原件。'
 
 
 def fetch(encounter, select):

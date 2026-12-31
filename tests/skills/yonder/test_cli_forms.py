@@ -89,7 +89,7 @@ class CommandForms(unittest.TestCase):
                                                               body=f'{person}，请读{book}。'))
 
     def test_a_question_keeps_its_subject_when_a_reader_reuses_a_name(self):
-        k = Address(1, 2, 'K', 1)
+        k = Address(1, 2, 'Q', 1)
         code = cli_forms.intern(k)
         book = AddressBook()
         book.names(k, adopt={'文献': 'Work'})
@@ -193,6 +193,28 @@ class CommandForms(unittest.TestCase):
             cli_forms.compose(article, dm, '正文', '凭据')
         self.assertNotIn('event_id', plan.rest(receipt).text())
 
+    def test_funding_and_confirmation_require_independent_decisions(self):
+        def ref(tag, i):
+            return cli_forms.intern(Address(1, 2, tag, i))
+
+        work, recipient, reviewer = ref('V', 3), ref('U', 4), ref('U', 5)
+        form = cli_forms.CommandForm(self.reader.origin, 'back-promise', {})
+        draft = cli_forms.write(form, '为{受益人}保管{金额} G。')
+        funded = cli_forms.fill(draft, ['工作承诺=' + work, '受益人=' + recipient, '确认人=' + reviewer,
+                                       '金额=12', '期限秒=600'])
+        self.assertRaises(InvalidRequest, decisions.now, funded, [])
+        request = decisions.now(funded, ['确认=出资'])
+        self.assertEqual(request['statement'], f'为{recipient}保管12 G。')
+        self.assertEqual((request['amount_g'], request['recipient_id'], request['reviewer_ids']), (12, recipient, [reviewer]))
+        check = cli_forms.CommandForm(self.reader.origin, 'confirm-delivery', {})
+        delivery, backing = ref('E', 6), ref('V', 7)
+        check = cli_forms.fill(check, ['交付凭据=' + delivery, '资金承诺=' + backing])
+        for args in ([], ['确认=出资']):
+            self.assertRaises(InvalidRequest, decisions.now, check, args)
+        result = decisions.now(check, ['确认=确认交付'])
+        self.assertEqual((result['delivery_id'], result['promise_ids']), (delivery, [backing]))
+        self.reader.send.assert_not_called()
+
     def test_confirmation_never_belongs_to_the_form(self):
         fund = cli_forms.CommandForm(self.reader.origin, 'create-fund', {'公会': Address(1, 2, 'G', 2).frame()})
         with self.assertRaises(InvalidRequest):
@@ -258,22 +280,14 @@ class CommandForms(unittest.TestCase):
                 cli_forms.Recipe.unpack(self.reader.origin, values)
         self.reader.notes.store.assert_not_called()
 
-    def test_a_shared_verb_does_not_promise_the_wrong_effect(self):
-        def titles(form):
-            return {r.title for r in cli_forms.effects(form)}
-        self.assertEqual(titles('send-space'), {'提及', '发言'})
-        self.assertEqual(titles('publish-profile'), {'提及', '自述能力'})
-        self.assertEqual(titles('describe-object'), {'提及'})
-
-    def test_a_recipe_does_not_establish_its_enclosed_commands_relations(self):
-        letter = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame()})
-        recipe = cli_forms.Recipe(self.reader.origin, {'准备': letter})
-        self.reader.send.return_value = 200, dict(definition=recipe.text())
-        args = dict(bindings=[dict(name='命令', value=recipe.address.frame())])
-        status, page = self.reader.fetch('effects', args)
-        self.assertEqual(status, 200)
-        self.assertEqual(page['items'], [])
-        self.reader.notes.store.assert_not_called()
+    def test_an_agreement_can_travel_partly_filled_without_a_signature(self):
+        form = cli_forms.CommandForm(self.reader.origin, 'make-promise', {})
+        draft = cli_forms.write(form, '我在{日期}归还{书}。')
+        partial = cli_forms.revise(draft, ['日期=明天'], [])
+        self.assertIn('书', partial.vacant)
+        self.assertIn('对象', partial.vacant)
+        self.assertRaises(InvalidRequest, decisions.now, partial, [])
+        self.reader.send.assert_not_called()
 
     def test_two_recipes_carry_the_same_question_once(self):
         definition = '["search",{}]'

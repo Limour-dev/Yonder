@@ -6,7 +6,7 @@ from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownRefer
 from .cli_request import InvalidRequest
 
 
-CROSS_GUILD = 'UDIVHKAQCZ'
+CROSS_GUILD = 'UDVQCZ'
 SPECIAL = re.compile('[⟬⟭]')
 FRAME = re.compile(r'\x00\{([^{}]{52})(:' + SUFFIX + r')?\}')
 
@@ -38,7 +38,7 @@ def expand_chunks(chunks, *, verbatim=False, private=False, parcels=(), referenc
                 codes[code] = None
                 parts.append(code)
                 start = match.end()
-            elif pos + 1 == len(text) or (text[pos] == '⟬' and (len(text)-pos < 60 or text.startswith(('⟬Q', '⟬K'), pos)) and '⟭' not in text[pos:]):
+            elif pos + 1 == len(text) or (text[pos] == '⟬' and (len(text)-pos < 60 or text.startswith('⟬Q', pos)) and '⟭' not in text[pos:]):
                 start = pos
                 break
             else:
@@ -169,15 +169,11 @@ def references(text, kinds):
             yield Address.parse(match[1]), (match[2] or '')[1:]
 
 
-CLAIM = re.compile(r'（[^：，（）\s\x00]+：')
-
-
 def openings(text):
-    """A Q role, a bare relation (not the head of a claim), or an enclosed command."""
+    """A Q role or an enclosed command."""
     for match in FRAME.finditer(text):
         kind, suffix = match[1][0], match[2]
-        if (kind == 'Q' and suffix or kind == 'C'
-                or kind == 'K' and not suffix and not CLAIM.match(text, match.end())):
+        if kind == 'Q' and suffix or kind == 'C':
             yield Address.parse(match[1]), (suffix or '')[1:]
 
 

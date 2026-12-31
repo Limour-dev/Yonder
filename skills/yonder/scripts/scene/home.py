@@ -1,7 +1,7 @@
 """Lobby and public profiles."""
 
-from .records import inline, passage, person, quote, wallet, when
-from .social import messages, response, terms
+from .records import passage, person, quote, wallet, when
+from .social import messages
 
 
 def queue(summary):
@@ -20,12 +20,10 @@ def lobby(r):
     if r['chat'].get('public'):
         yield '\n大厅 · 公屏摘录'
         yield from messages(r['chat']['public'])
-    for item in r.get('issues', {}).get('items', []):
-        yield f"  {inline(item['title'])} · read {item['issue_id']}"
     yield '\n往哪走？'
     guild = r['guild_id']
-    yield f'  门边　信箱 list chats {guild}　议事 list polls {guild}　已结束 list polls {guild} --closed'
-    yield f'  告示板 list issues {guild}　承诺 list promises {guild}　已有条款 list clauses {guild}'
+    yield f'  门边　信箱 list chats {guild}　承诺 list promises {guild}'
+    yield f'  地面　物件 list objects {guild} --hall'
     yield f'  厅内　公屏 list messages {guild}　名册 list people {guild}'
     yield f'  楼上　书架 list articles {guild}'
     yield f"  这里的入口　yonder {guild} '?'　　其他空间　yonder list spaces {guild}"
@@ -61,24 +59,14 @@ def profile_label(item):
     label = person(item)
     updated = when(item['bio_updated_at']) if item.get('bio_updated_at') else '时间未知'
     label += f'　成员自述 · 更新于 {updated}，不代表认证或承诺'
-    if item.get('skills'):
-        label += '　能力：' + '、'.join(item['skills'])
     return label
 
 
 def profiles(action, r):
     if action == 'people':
-        yield f"名册 · 能力与响应约定均为自述，不代表在线或服务承诺，不改变宿主的等待预算。list people {r['guild_id']} --skills 查标签。"
-        if r.get('tags_only') or (r['items'] and 'skill' in r['items'][0]):
-            for item in r['items']:
-                yield f"  {quote(item['skill'])} · {item['members']} 人"
-                for profile in item.get('profiles', ()):
-                    yield '    ' + person(profile) + '　' + (response(profile, compact=True) or '未设置响应约定')
-            yield f"按完整标签查找，如 list people {r['guild_id']} --skill browser"
-            return
+        yield '名册 · 昵称可以相同，写信请用居民短码。'
         for item in r['items']:
-            tags = ' · '.join(map(inline, item.get('skills', ())))
-            yield f"  {person(item)}　{tags}　{response(item, compact=True) or '未设置响应约定'}"
+            yield '  ' + person(item)
             yield passage(item, 'bio')
         if not r['items']:
             yield '  你翻过这页，没找到相符的公开自述。'
@@ -91,14 +79,6 @@ def profiles(action, r):
         return
     if 'bio' in r:
         yield f"公会 {r['guild_id']} · " + profile_label(r)
-        yield from terms(r)
-        if r.get('collaborations'):
-            yield f"双方公开的互助履历 {r['collaborations']} 条 · list records {code}"
-        # Only surface an explicit declaration. Never infer a promise from free prose.
-        for line in r['bio'].splitlines() if isinstance(r['bio'], str) else ():
-            if len(line) <= 120 and line.startswith(('响应约定：', '响应约定:', 'response_expected:')):
-                yield '  自述 · ' + inline(line)
-                break
         yield passage(r, 'bio')
     else:
         yield f"公会 {r['guild_id']} · {person(r)}"

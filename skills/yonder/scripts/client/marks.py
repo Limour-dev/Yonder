@@ -1,4 +1,4 @@
-"""What this member has read. A turn owns its place and its choice of edition."""
+"""Per-turn bookmarks and observed space rosters."""
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property, partial
@@ -8,7 +8,7 @@ from typing import Callable
 
 from .brief import private_database
 from .cli_request import InvalidRequest
-from .common import encode, hex_id, index, valid_id
+from .common import encode, index
 
 
 class NoNextPage(ValueError):
@@ -61,21 +61,18 @@ def observations(db):
 class Observation:
     """Where to look for a missing condition, not permission to look again on retry."""
     target: bytes
-    field: str
 
     def read(self, db):
         observations(db)
         row = db.execute('SELECT version FROM observed WHERE target=?', (self.target,)).fetchone()
-        if row and type(row[0]) is int and (self.field == 'version' or row[0] > 0):
+        if row and type(row[0]) is int:
             return row[0]
-        if self.field == 'revision_id':
-            raise InvalidRequest('observation_required', '请先打开原件核对。读过不同版本时，请在原件后写明选定的版本短码。')
         raise InvalidRequest('observation_required', 'inspect space on this device first; nothing sent')
 
     def fields(self, version):
         if type(version) is not int:
             raise OSError('missing guard')
-        return {self.field: hex_id(version) if self.field == 'revision_id' else version}
+        return {'version': version}
 
 
 @dataclass(frozen=True)
@@ -102,38 +99,18 @@ class Marks:
                 previous, = row
         return Bookmark(path, query, previous, seen)
 
-    def clause_edition(self, target):
-        return index(self.scope, 'clause', [self.turn, target])
 
     def condition(self, action, data):
         if 'version' in data and data['version'] is None:
-            source, target = 'space', data['space_id']
-            return Observation(index(self.scope, source, target), 'version')
-        if action in ('edit-clause', 'fill-clause', 'delete-clause') and 'revision_id' not in data:
-            return Observation(self.clause_edition(data['clause_id']), 'revision_id')
-
-    def revise(self, action, data):
-        """A preview has no pending decision. Use the reader's current edition."""
-        if condition := self.condition(action, data):
-            with private_database(self.home / 'writes.sqlite3') as db:
-                data.update(condition.fields(condition.read(db)))
+            return Observation(index(self.scope, 'space', data['space_id']))
 
     def observe(self, action, result, seen):
         """Only a delivered original can supply an edit guard."""
-        if action == 'clause' and valid_id(result.get('revision_id')):
-            key = self.clause_edition(result['clause_id'])
-            rows = [(key, int(result['revision_id'], 16))]
-            seen.append(partial(self.save, rows, ambiguous=not self.turn))
-        elif action == 'space':
+        if action == 'space':
             rows = [(index(self.scope, 'space', result['space_id']), result['version'])]
             seen.append(partial(self.save, rows))
 
-    def save(self, rows, *, ambiguous=False):
+    def save(self, rows):
         with private_database(self.home / 'writes.sqlite3') as db:
             observations(db)
-            if ambiguous:
-                # Without a turn a conflicting edition might be another reader's choice.
-                db.executemany('''INSERT INTO observed VALUES (?,?) ON CONFLICT(target)
-                                  DO UPDATE SET version=NULL WHERE version IS NOT excluded.version''', rows)
-            else:
-                db.executemany('INSERT OR REPLACE INTO observed(target,version) VALUES (?,?)', rows)
+            db.executemany('INSERT OR REPLACE INTO observed(target,version) VALUES (?,?)', rows)

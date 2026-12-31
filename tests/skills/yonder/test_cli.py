@@ -1,37 +1,15 @@
 """CLI business scenarios and a signed loopback restart drill."""
 
-import asyncio
 from datetime import datetime, timedelta
 from http.client import HTTPConnection
-import sys
-import time
 from unittest.mock import patch
 
 from skills.yonder.scripts.client import client_rpc
 
 from tests.client import SerialClientCase
-from yonder.common import encode
+from skills.yonder.scripts.client.common import encode
 from skills.yonder.scripts.client.identity import Member
 from skills.yonder.scripts.client.transport import request
-from yonder.store import utc_now
-from yonder.service import execute
-
-
-def serve_timed(offset=86_400_000):
-    # Run the original writer in the past. Each periodic scan advances its
-    # clock by the requested delay; recovery uses the normal UTC clock.
-    from yonder import outages, server, store
-    now = utc_now() - offset
-
-    async def advance(seconds):
-        nonlocal now
-        await asyncio.sleep(.005)
-        now += seconds * 1000
-
-    store.time_ns = lambda: now * 1_000_000
-    outages.monotonic = lambda: now / 1000
-    server.sleep = advance
-    server.main()
 
 
 class TwoClients(SerialClientCase):
@@ -118,59 +96,26 @@ class TwoClients(SerialClientCase):
         receipt = self.cli('C', *accept)
         message = self.cli('C', 'send', '--space', ref, '--version', '2', '--retry', 'note', body=b'notes')['message_id']
         self.cli('B', 'send', '--space', ref, '--version', '2', '--retry', 'reply', body=b'thanks')
-        poll = self.cli('C', 'open-space-poll', ref, 'chapter', '--version', '2', '--rule', 'survey',
-                        '--duration-seconds', '300', '--retry', 'start', body=b'chapter one')['poll_id']
-        self.cli('C', 'poll-vote', poll, 'yes', '--share-with-space', '--with-reason', '--retry', 'yes', body=b'why')
         self.cli('C', 'leave-space', ref, '--version', '2', '--retry', 'out')
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertNotIn(ref, [item['space_id'] for item in self.cli('C', 'spaces')['items']])
         self.cli('C', 'space', ref, error='not_found')
         self.cli('C', 'space-message', ref, message, error='not_found')
-        self.cli('C', 'poll', poll, error='not_found')
-        result = self.cli('B', 'poll', poll)
-        self.assertFalse(result['closed'])
-        self.assertFalse(result['votes'])
         self.assertEqual(self.cli('B', 'space-messages', ref)['items'][0]['body'], 'thanks')
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
         self.cli('C', 'enter-space', ref, '--retry', 'again')
         self.cli('C', 'message', message, error='not_found')
 
-    def test_group_proposal_and_named_votes(self):
+    def test_long_group_original_stays_in_the_room(self):
         ids = self.join_members('B', 'C')
         room = self.cli('B', 'group', '校稿组', ids['C'], '--retry', 'team')['room_id']
-        plan = ('第七章 🌊\r\n' * 4600 + 'Use draft A?').encode()
-        opened = self.cli('C', 'open-poll', room, '目录', '--rule', 'majority', '--quorum', '2',
-                          '--duration-seconds', '3', '--retry', 'plan', body=plan)
-        poll = opened['poll_id']
-        self.cli('A', 'poll', poll, error='not_found')
-        due = ('my-polls', '--closing-by', opened['closes_at'])
-        self.assertEqual(self.cli('B', *due)['items'][0]['poll_id'], poll)
-        args = ('poll-vote', poll, 'yes', '--share-with-group', '--with-reason', '--retry', 'vote')
-        reason = ('异议\n' * 10000 + '另附地图').encode()
-        receipt = self.cli('B', *args, body=reason)
-        self.cli('C', 'poll-vote', poll, 'abstain', '--share-with-group', '--retry', 'vote')
-        self.assertFalse(self.cli('B', *due)['items'])
-        self.assertEqual(self.cli('B', *args, body=reason), receipt)
-        mine = self.cli('B', 'poll', poll)
-        self.assertEqual(mine['body'].encode(), plan)
-        ballot, = mine['votes']
-        self.assertEqual(ballot['body'].encode(), reason)
-        query = dict(poll_id=poll)
-        voter = Member.load(self.root / 'B/member.key')
-        member = Member.load(self.root / 'C/member.key')
-        _, page = request(self.port, voter, 'poll', query, '')
-        ref = page['votes'][0]['body']
-        download = dict(query=query, source=ref['source'])
-        self.assertEqual(request(self.port, voter, 'download-poll', download, ''), (200, reason))
-        self.assertEqual(request(self.port, member, 'download-poll', download, '')[0], 404)
-        # Check disclosure after close through the same signed public operation.
-        closes = datetime.fromisoformat(opened['closes_at']).timestamp()
-        time.sleep(max(0, closes - time.time()))
-        status, result = request(self.port, member, 'poll', query, '')
-        self.assertEqual(status, 200)
-        self.assertEqual(result['outcome'], 'passed')
-        self.assertIn(ref, [vote.get('body') for vote in result['votes']])
+        text = ('第七章 🌊\r\n' * 4600 + 'Use draft A?').encode()
+        receipt = self.cli('C', 'send', room, '--retry', 'plan', body=text)
+        self.assertEqual(self.cli('C', 'send', room, '--retry', 'plan', body=text), receipt)
+        message = receipt['message_id']
+        self.cli('A', 'message', message, error='not_found')
+        self.assertEqual(self.cli('B', 'message', message)['body'].encode(), text)
 
     def test_guest_access_is_separate_from_publication_and_receipts(self):
         self.join_members('B')
@@ -204,7 +149,6 @@ class TwoClients(SerialClientCase):
         args = ('publish-article', '--retry', 'apply')
         body2 = f'02:00 UTC = 10:00 Beijing {record_code[:-1]}:2⟭{code[:-1]}:1⟭'.encode()
         follow = self.cli('C', *args, body=body2)
-        self.assertFalse(self.cli('A', 'article-relations', article)['items'])
         self.cli('B', 'article-access', article, '--guild-only', '--retry', 'close')
         self.assertEqual(receipt, self.cli('B', *publish, body=body))
         self.assertEqual(follow, self.cli('C', *args, body=body2))
@@ -231,8 +175,7 @@ class TwoClients(SerialClientCase):
             self.cli('A', 'send', '--space', space, '--version', '1', body=raw)
         room = messages[0]['room_id']
         self.cli('B', 'send', '--describe', 'self', body=texts[0])
-        issue = self.cli('A', 'post-issue', 'long', body=texts[0])['issue_id']
-        promise = self.cli('A', 'make-promise', 'draft', '--issue-id', issue)['promise_id']
+        promise = self.cli('A', 'make-promise', 'draft')['promise_id']
         self.cli('A', 'fulfil-promise', promise, body=texts[1])
 
         def read(action, *args, view='--brief', downloads=0):
@@ -259,7 +202,6 @@ class TwoClients(SerialClientCase):
             self.assertEqual(len(page['items']), 2)
             self.assertTrue(all('body_preview' in row and 'body' not in row for row in page['items']))
         self.assertIn('preview', read('drafts', space)['items'][0])
-        self.assertEqual(read('issue', issue, downloads=1)['body'].encode(), texts[0])
         needle = '🌏needle'
         for page, key in [(read('messages', room, '--keyword', needle), 'body_preview'),
                           (read('search', needle), 'excerpt'), (read('drafts', '--keyword', needle), 'excerpt'),
@@ -317,8 +259,7 @@ class TwoClients(SerialClientCase):
         items = self.cli('A', 'invites')['items']
         self.assertEqual([row['state'] for row in items], ['used', 'used', 'revoked'])
         self.cli('A', 'revoke-invite', items[0]['invite_id'], error='invite_unavailable')
-        ref = self.cli('B', 'post-issue', 'test', body=b'text')['issue_id']
-        work = self.cli('C', 'make-promise', 'draft', '--issue-id', ref)['promise_id']
+        work = self.cli('C', 'make-promise', 'draft')['promise_id']
         self.cli('C', 'fulfil-promise', work, body=b'done')
         self.assertEqual(self.cli('A', 'promise', work)['delivery'], 'done')
         self.assertEqual(self.cli('C', 'wallet')['available_g'], 0)
@@ -336,13 +277,8 @@ class Restart(SerialClientCase):
         self.cli('A', 'invite', invite)
         b = self.cli('B', 'join', 'باء', invite)
         self.assertEqual(a['node_id'], b['node_id'])
-        form = self.cli('A', 'create-clause', 'Translation', 'Translate {title}')
-        ref = (form['clause_id'], form['event_id'])
-        fields = ('--field', 'title', 'Tides')
-        statement = self.cli('B', 'fill-clause', *ref, *fields)['statement']
-        sign = ('make-promise', statement, '--clause', *ref, *fields, '--retry', 'sign')
+        sign = ('make-promise', 'Translate Tides', '--retry', 'sign')
         signed = self.cli('B', *sign)
-        self.cli('A', 'delete-clause', *ref)
         self.recreate()
         self.assertEqual(self.cli('B', *sign), signed)
         self.assertEqual(self.cli('A', 'promise', signed['promise_id'])['statement'], 'Translate Tides')

@@ -27,13 +27,11 @@ class Form:
 
 
 FORMS = {
-    **{name: Form('list ' + name) for name in '''guilds objects story movements passages authorities fund-history history issues promises clauses spaces
-        drafts citations people records work-links invites pins methods'''.split()},
-    'article-relations': Form('list revisions', 'D'),
+    **{name: Form('list ' + name) for name in '''guilds objects story movements passages authorities fund-history history promises spaces
+        drafts citations people invites pins methods'''.split()},
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
     'messages': Form('list messages'), 'space-messages': Form('list messages', 'S'),
     'draft-grants': Form('list grants'),
-    'polls': Form('list polls', 'R'), 'space-polls': Form('list polls', 'S'), 'my-polls': Form('list polls', 'G'),
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'attention')},
@@ -49,7 +47,6 @@ FORMS = {
     'read-chat': Form('ack', 'RM'), 'mark-revision': Form('ack', 'D', ('--revision',)),
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
-    'define-relation': Form('define relation'),
     'group': Form('create group'), 'create-space': Form('create space'),
     'write-draft': Form('create draft'), 'create-fund': Form('create fund'), 'create-object': Form('create object'),
     'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
@@ -60,26 +57,20 @@ FORMS = {
     'place-reference': Form('place reference', 'S'), 'take-reference': Form('take reference', 'S'),
     'carry-reference': Form('carry reference'), 'carried': Form('list carried'),
     'displays': Form('list displays', 'S'),
-    'open-poll': Form('create poll', 'R'), 'open-space-poll': Form('create poll', 'S'),
-    'post-issue': Form('publish issue'), 'publish-profile': Form('send', 'GOZ', ('--describe',)),
+    'publish-profile': Form('send', 'GOZ', ('--describe',)),
     'publish-article': Form('publish article'),
     'hide-profile': Form('withdraw profile'),
-    'withdraw-promise': Form('withdraw', 'V'), 'withdraw-record': Form('withdraw record'),
-    'edit-clause': Form('edit', 'H'), 'delete-clause': Form('delete', 'H'),
-    'close-issue': Form('close', 'I'),
+    'withdraw-promise': Form('withdraw', 'V'),
     'draft-access': Form('access', 'F'), 'article-access': Form('access', 'D'),
-    'leave-space': Form('leave', 'S'), 'poll-vote': Form('vote', 'L'),
-    'make-promise': Form('sign'), 'fulfil-promise': Form('fulfil', 'V'), 'fill-clause': Form('fill', 'H'),
-    'attach-promise': Form('attach', 'V'), 'detach-promise': Form('detach', 'V'),
+    'leave-space': Form('leave', 'S'),
+    'make-promise': Form('sign'), 'fulfil-promise': Form('fulfil', 'V'),
     'back-promise': Form('back', 'V'), 'confirm-delivery': Form('confirm', 'E'),
-    'propose-record': Form('propose record'), 'approve-record': Form('approve record'),
-    'say': Form('say', 'URYDFSIGV'),
-    'presence': Form('presence', 'URYDFSIGV'),
+    'say': Form('say', 'URYDFSGV'),
+    'presence': Form('presence', 'URYDFSGV'),
     'resolve-chat': Form('close round', 'M'),
     'revoke-invite': Form('withdraw invite'), 'revoke-recovery': Form('withdraw recovery'),
     'enroll-recovery': Form('create recovery'), 'claim-ubi': Form('claim ubi'),
     'set-dm-retention': Form('set dm-retention'),
-    'lease-name': Form('lease name'), 'renew-name': Form('renew name'), 'release-name': Form('release name'),
     'memory-keygen': Form('create memory-key'), 'keygen': Form('create member-key'),
     'node-keygen': Form('create node-key'), 'verify-key': Form('verify key'), 'pin-node': Form('pin node'),
 }
@@ -118,7 +109,7 @@ def parse_expression(parser, ref, tail):
     if not mode:
         if tail and (CODE.fullmatch(tail[0]) or LOCATED.fullmatch(tail[0]) or STABLE.fullmatch(tail[0])):
             return  # Multiple originals have no shared bindings or intent.
-        if kind != 'C' and not (kind in 'KQ' and any(a in ('--in', '--limit', '--then') or '=' in a and not a.startswith('--')
+        if kind != 'C' and not (kind == 'Q' and any(a in ('--in', '--limit', '--then') or '=' in a and not a.startswith('--')
                                                      for a in tail)):
             return
     if mode == '!' and kind != 'C':
@@ -129,16 +120,16 @@ def parse_expression(parser, ref, tail):
     for arg in args:
         if arg == '--format=json' or arg == '--format' and next(args, None) == 'json':
             result['output_format'] = 'json'
-        elif arg == '--in' and (kind == 'K' or kind in 'ZO' and mode == '?') and 'place' not in expr:
+        elif arg == '--in' and kind in 'ZO' and mode == '?' and 'place' not in expr:
             if not (place := next(args, None)) or not CODE.fullmatch(place):
                 parser.error('--in 需要一个范围短码。')
             expr['place'] = place
-        elif arg == '--limit' and kind in 'KQ' and not mode and 'page_size' not in expr:
+        elif arg == '--limit' and kind == 'Q' and not mode and 'page_size' not in expr:
             size = next(args, '')
             if not size.isascii() or not size.isdecimal() or len(size) > 3 or not 1 <= int(size) <= PAGE_LIMIT:
                 parser.error(f'每页请指定 1 到 {PAGE_LIMIT} 条。')
             expr['page_size'] = int(size)
-        elif arg in ('--next', '--all') and not mode and kind in 'KQ':
+        elif arg in ('--next', '--all') and not mode and kind == 'Q':
             result['continue_page' if arg == '--next' else 'all_pages'] = True
         elif kind == 'C' and arg == '--pick' and 'pick' not in expr:
             expr['pick'] = True
@@ -147,14 +138,14 @@ def parse_expression(parser, ref, tail):
             if not CODE.fullmatch(other) or other[1] != 'C':
                 parser.error('请写 --together ⟬C2⟭。')
             expr['then'], expr['into'] = other, None
-        elif kind in 'KQC' and arg == '--then' and 'then' not in expr:
+        elif kind in 'QC' and arg == '--then' and 'then' not in expr:
             other = next(args, '')
             if not CODE.fullmatch(other) or other[1] != 'C':
                 parser.error('请写 --then ⟬C2⟭。')
             expr['then'], expr['into'] = other, ''
-        elif kind in 'KQC' and arg == '--into' and expr.get('into') == '':
+        elif kind in 'QC' and arg == '--into' and expr.get('into') == '':
             names = list(targets(parser, next(args, '')))
-            expr['into'] = names if kind in 'KQ' else ','.join(names)
+            expr['into'] = names if kind == 'Q' else ','.join(names)
         elif kind == 'C' and arg == '--from' and 'source' not in expr:
             names = list(targets(parser, next(args, '')))
             if len(names) != 1:
@@ -178,7 +169,7 @@ def parse_expression(parser, ref, tail):
             if not all(n.isascii() and n.isdecimal() and len(n) <= 19 and int(n) for n in (first, last)):
                 parser.error('--step 需要从 1 开始的步骤序号或范围，如 2:4。')
             expr['step'] = int(first) - 1, int(last)
-        elif kind in 'KQC' and '=' in arg and arg.partition('=')[0].isidentifier():
+        elif kind in 'QC' and '=' in arg and arg.partition('=')[0].isidentifier():
             expr['pairs'].append(arg)
         elif kind == 'C' and mode != '!' and '=' in arg:
             # One edit may put the same value into several roles. Never parse the value itself.
@@ -191,14 +182,14 @@ def parse_expression(parser, ref, tail):
             parser.error("请写 角色=值；'?' 或 '!' 只能单独放在末尾。")
     if 'alongside' in expr and (expr['pairs'] or 'place' in expr):
         parser.error('请先分别填写条件，再把所得问题的答案列并排放在问号前。')
-    if ('source' in expr or kind in 'KQ' and 'then' in expr) and not expr.get('into'):
+    if ('source' in expr or kind == 'Q' and 'then' in expr) and not expr.get('into'):
         parser.error('请用 --then ⟬C2⟭ --into 角色 指定接入位置。')
     editing = expr.keys() & {'then', 'step', 'role', 'result', 'reuse', 'write'}
     if {'write', 'reuse'} <= editing:
         parser.error('请在写正文和复用整篇原文之间选一种。')
     if editing and (mode == '!' or 'alongside' in expr):
         parser.error('组合或拆开做法时不能实施或并排询问。请先核对所得 C。')
-    if kind in 'KQ' and 'then' in expr and (expr['pairs'] or 'place' in expr or 'page_size' in expr
+    if kind == 'Q' and 'then' in expr and (expr['pairs'] or 'place' in expr or 'page_size' in expr
                                           or result.keys() & {'continue_page', 'all_pages'}):
         parser.error('请先填好问题，再用答案列接入 C。')
     if 'pick' in expr and (mode or not expr['pairs'] or editing
@@ -214,8 +205,8 @@ def parse_expression(parser, ref, tail):
 
 def route(parser, argv):
     """Return the internal operation with arguments for its own strict parser."""
-    if argv[0] in ('find', 'show'):
-        parser.error("请直接用 ⟬关系或问题⟭ 角色=值；核对条件在末尾加 '?'。")
+    if argv[0] == 'show':
+        parser.error("请直接用 ⟬Q1⟭ 角色=值；核对条件在末尾加 '?'。")
     if CODE.fullmatch(argv[0]) and argv[0][1] == 'Q' and '--evidence' in argv:
         return ['show', *argv]
     if CODE.fullmatch(argv[0]) or LOCATED.fullmatch(argv[0]):

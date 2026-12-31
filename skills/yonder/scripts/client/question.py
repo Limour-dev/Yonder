@@ -6,23 +6,18 @@ import json
 from . import text_refs
 from .addresses import Address
 from .cli_request import InvalidRequest
-from .api_generated import SEARCHES
 from .common import encode, hex_id
 
 
 # Public searches can be interned. The rest are repeatable on this member's device only.
-PUBLIC = {'ask', *SEARCHES}
+PUBLIC = {'ask', 'mentions', 'people', 'promises', 'search'}
 TABLES = {
     'choices': {'命令': 'C', '名称': 'text', '角色': 'text', '类型': 'text'},
-    'directions': {'关系': 'K', '名称': 'text', '作为': 'text', '接着问': 'Q'},
-    'bridges': {'关系': 'K', '名称': 'text', '左角色': 'text', '右角色': 'text', '接着问': 'Q'},
     'common': {'共同': '*'},
-    'effects': {'命令': 'C', '关系': 'K'},
     'reviews': {'工作承诺': 'V', '资金承诺': 'V', '交付凭据': 'E', '确认此项': 'C'},
 }
 LOCAL = {*TABLES, 'history', 'fund', 'objects', 'story', 'movements', 'fund-history', 'messages', 'space-messages', 'inbox',
-         'pending-mail', 'spaces', 'drafts', 'draft-grants', 'polls', 'space-polls', 'my-polls',
-         'records', 'work-links', 'revision-updates', 'article-watches', 'invites'}
+         'pending-mail', 'spaces', 'drafts', 'draft-grants', 'revision-updates', 'article-watches', 'invites'}
 OPTIONS = {'page_size', 'headers_only', 'preview'}
 PRIVATE = ('private_question', '问题或上游条件只在本机可用，不能传出。')
 INVALID = ('invalid_question', '请核对问题、角色和查找范围。')
@@ -70,8 +65,8 @@ class Question:
 def local_only(action, data):
     place = data.get('scope', 'guild')
     return (action not in PUBLIC or place != 'guild' and 'article_id' not in place
-            or bool(data.keys() & {'draft_id', 'space_id', 'include_spaces', 'personal', 'tags_only'})
-            or any(frames(data, 'MFL')))
+            or bool(data.keys() & {'draft_id', 'space_id', 'include_spaces', 'personal'})
+            or any(frames(data, 'MF')))
 
 
 # G, S and R name places. A book can also delimit a search, but is not an audience.
@@ -98,11 +93,9 @@ def describe(action, data, result=None):
     if action == 'messages' and args.get('member_id') and not args.get('mailbox') and result.get('room'):
         del args['member_id']
         args['room_id'] = result['room']['room_id']
-    if action == 'find':
-        args['bindings'] = sorted(args.get('bindings', []), key=lambda p: p['name'])
     if action == 'mentions':
         args['targets'] = sorted(set(args['targets']))
-    if action in ('find', 'mentions', 'relations') and result.get('scope'):
+    if action == 'mentions' and result.get('scope'):
         place = Address.parse(result['scope'][2:-1])
         if place.kind in SCOPES:
             args['scope'] = scope_of(place)

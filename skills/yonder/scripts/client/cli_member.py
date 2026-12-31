@@ -54,8 +54,7 @@ def membership(commands, *, skill):
     commands.add_parser('me', help='show my membership')
     commands.add_parser('attention', help='count unread DMs and outstanding promises')
     commands.add_parser('desk', help='work, queues and inbox without private memory or public content')
-    lobby = commands.add_parser('lobby', help='membership, wallet, notices and chat previews')
-    lobby.add_argument('--issue-limit', type=int, default=argparse.SUPPRESS, help='number of notices; 0 skips the board')
+    lobby = commands.add_parser('lobby', help='membership, wallet and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS,
                        help=f'0..{CHAT_LIMIT} previews (default 0 in brief, otherwise {CHAT_DEFAULT})')
     if not skill:
@@ -65,12 +64,6 @@ def membership(commands, *, skill):
 
 
 def economy(commands, *, skill=False):
-    lease = commands.add_parser('lease-name', help='claim an available ordinary nickname for free; see lobby for the lease period')
-    lease.add_argument('name')
-    release = commands.add_parser('release-name', help='give up my nickname immediately')
-    renew = commands.add_parser('renew-name', help='extend my nickname during the renewal window shown in me')
-    for command in (release, renew):
-        command.add_argument('lease_id', help='current name_lease.lease_id from me')
     for action, description in [('enroll-recovery', 'register a fresh offline recovery file'),
                                 ('recover', 'consume recovery file into a fresh member home')]:
         command = commands.add_parser(action, help=description)
