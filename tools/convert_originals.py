@@ -1,4 +1,4 @@
-"""Offline, transactional v130–133 -> v134 conversion. Never starts or authorizes a node."""
+"""Offline, transactional v130–134 -> v135 conversion. Never starts or authorizes a node."""
 import argparse
 from contextlib import closing
 from pathlib import Path
@@ -54,11 +54,19 @@ def events(db, sql, version):
         statements(db, sql[sql.index('CREATE TABLE key_offers ('):sql.index('-- The first space')])
 
 
-def descriptions(db, sql):
-    db.execute('ALTER TABLE profiles RENAME TO old_profiles')
-    statements(db, sql[sql.index('CREATE TABLE descriptions ('):sql.index('CREATE TABLE rooms (')])
-    db.execute('''INSERT INTO descriptions(seq,member_id,bio_id,body_bytes,skills,share_record,response)
-                  SELECT seq,member_id,bio_id,body_bytes,skills,share_record,response FROM old_profiles''')
+def descriptions(db, sql, version):
+    if version == 134:
+        db.execute('DROP VIEW profiles')
+        db.execute('ALTER TABLE descriptions RENAME TO old_profiles')
+        subject = 'coalesce(member_id,object_id)'
+    else:
+        db.execute('ALTER TABLE profiles RENAME TO old_profiles')
+        subject = 'member_id'
+    statements(db, sql[sql.index('CREATE TABLE description_changes ('):sql.index('CREATE TABLE rooms (')])
+    # Old nodes retained only current editions. Never infer a missing text from a receipt.
+    db.execute(f'''INSERT INTO description_changes SELECT bio_id,{subject},body_bytes,skills,share_record,response
+                   FROM old_profiles''')
+    db.execute(f'INSERT INTO descriptions SELECT seq,{subject},bio_id FROM old_profiles')
     # A withdrawn profile may have held the greatest directory position.
     db.execute("""UPDATE sqlite_sequence SET seq=(SELECT seq FROM sqlite_sequence WHERE name='old_profiles')
                   WHERE name='descriptions' AND EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='old_profiles')""")
@@ -78,8 +86,8 @@ def convert(directory):
         db.execute('PRAGMA legacy_alter_table=ON')
         db.execute('BEGIN EXCLUSIVE')
         version = db.execute('PRAGMA user_version').fetchone()[0]
-        if store.SCHEMA_VERSION != 134 or version not in (130, 131, 132, 133):
-            raise ValueError('expected schema 130–133 and server 134')
+        if store.SCHEMA_VERSION != 135 or not 130 <= version <= 134:
+            raise ValueError('expected schema 130–134 and server 135')
         store.check_rules(db)
         store.check_database(db)
         sql = Path(store.__file__).with_name('schema.sql').read_text(encoding='utf8')
@@ -87,15 +95,15 @@ def convert(directory):
             signatures(db, sql)
         if version < 133:
             events(db, sql, version)
-        descriptions(db, sql)
+        descriptions(db, sql, version)
         store.check_database(db)
         store.space_histories(db)
         audit.verify(db)
-        db.execute('PRAGMA user_version=134')
+        db.execute('PRAGMA user_version=135')
         db.commit()
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('directory', type=Path, help='stopped, isolated v130–133 directory; back up before conversion')
+    parser.add_argument('directory', type=Path, help='stopped, isolated v130–134 directory; back up before conversion')
     convert(parser.parse_args().directory)

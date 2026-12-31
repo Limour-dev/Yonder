@@ -27,7 +27,7 @@ class Form:
 
 
 FORMS = {
-    **{name: Form('list ' + name) for name in '''guilds objects passages authorities fund-history history reports restrictions issues promises clauses spaces
+    **{name: Form('list ' + name) for name in '''guilds objects story movements passages authorities fund-history history reports restrictions issues promises clauses spaces
         drafts citations people records work-links invites pins methods'''.split()},
     'article-relations': Form('list revisions', 'D'),
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),

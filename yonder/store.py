@@ -14,7 +14,7 @@ DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
 INITIAL_FUND_G = 100
-SCHEMA_VERSION = 134
+SCHEMA_VERSION = 135
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
@@ -77,10 +77,7 @@ def guard_publications(db):
     actions = ('fulfil-promise', 'send', 'send-space', 'publish-article', 'write-draft', 'make-promise', 'back-promise')
     immutable = ','.join(str(ACTION[name]) for name in actions)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
-        # A holder can remove the current description, never edit a letter or a reused root.
-        guard = f'id IN ({ids}) AND action IN ({immutable})'
-        if op == 'DELETE':
-            guard += ' AND NOT EXISTS (SELECT 1 FROM descriptions WHERE bio_id=events.id)'
+        guard = f'id IN ({ids}) AND (action IN ({immutable}) OR id IN (SELECT event_id FROM description_changes))'
         db.execute(f'''CREATE TEMP TRIGGER immutable_publication_{op} BEFORE {op} ON main.originals
                        WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')

@@ -4,9 +4,9 @@ Run one Yonder guild on Linux with Python 3.13+ and a local filesystem. The whee
 
 ## Guild compatibility
 
-Schema 134 lets a description follow a held object. Existing self-descriptions retain their authors, originals, directory positions and visibility. Never edit version numbers, reinitialize an existing directory or serve a copy as a second writer. Keep older nodes on matching code.
+Schema 135 keeps each change to a description. Only the current edition is guild-visible; past editions and withdrawals are private to their respective authors. Conversion starts with surviving editions, preserving their authors, originals, directory positions and visibility. Never edit version numbers, reinitialize an existing directory or serve a copy as a second writer. Keep older nodes on matching code.
 
-For v130–133 only, from this checkout, `python3 -m tools.convert_originals DIRECTORY` converts a stopped database in place in one transaction, without granting writer authority. Back up the complete stopped directory first. Rehearse only on an authorized isolated copy. Check the converted originals, audiences, credential continuity and ledger before any separately authorized cutover. The tool checks integrity, foreign keys and ledger replay before committing; failure rolls back. There is no online upgrade or dual format.
+For v130–134 only, from this checkout, `python3 -m tools.convert_originals DIRECTORY` converts a stopped database in place in one transaction, without granting writer authority. Back up the complete stopped directory first. Rehearse only on an authorized isolated copy. Check the converted originals, audiences, credential continuity and ledger before any separately authorized cutover. The tool checks integrity, foreign keys and ledger replay before committing; failure rolls back. There is no online upgrade or dual format.
 
 ## Install and start a guild
 

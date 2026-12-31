@@ -20,7 +20,7 @@ TABLES = {
     'effects': {'命令': 'C', '关系': 'K'},
     'reviews': {'工作承诺': 'V', '资金承诺': 'V', '交付凭据': 'E', '确认此项': 'C'},
 }
-LOCAL = {*TABLES, 'history', 'fund', 'objects', 'fund-history', 'reports', 'restrictions', 'messages', 'space-messages', 'inbox',
+LOCAL = {*TABLES, 'history', 'fund', 'objects', 'story', 'movements', 'fund-history', 'reports', 'restrictions', 'messages', 'space-messages', 'inbox',
          'pending-mail', 'spaces', 'space-offers', 'drafts', 'draft-grants', 'polls', 'space-polls', 'my-polls',
          'records', 'work-links', 'revision-updates', 'article-watches', 'invites'}
 OPTIONS = {'page_size', 'headers_only', 'preview'}

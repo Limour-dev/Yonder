@@ -11,6 +11,59 @@ def address(kind, receipt, field, suffix=''):
 
 
 class Mentions(GuildTest):
+    def test_story_is_not_a_custody_log_or_a_public_archive(self):
+        alice = self.read(self.a, 'me')['member_id']
+        bob = self.read(self.b, 'me')['member_id']
+        obj = dict(object_id=self.seed)
+        mark = self.read(self.a, 'object', **obj)['mark']
+        space = self.call(self.a, 'open-interior', dict(**obj, seal_id=self.seed))['space_id']
+        self.call(self.a, 'enter-space', dict(space_id=space))
+        first = self.call(self.a, 'send', dict(describe=self.seed, body='渡口 ' + REMOTE))
+        self.call(self.a, 'give-object', dict(**obj, member_id=bob))
+        self.assertEqual(self.read(self.a, 'story', space_id=space), self.read(self.b, 'story', mark=mark))
+        self.reject('forbidden', self.b, 'story', dict(space_id=space), '')
+        self.reject('not_found', self.b, 'send', dict(describe='self', original_id=first['event_id']))
+        self.call(self.b, 'send', dict(describe=self.seed, body='新港'))
+        current, old = self.read(self.a, 'story', **obj)['items']
+        self.assertEqual((current['author_id'], old['author_id']), (bob, alice))
+        self.assertTrue(current['current'])
+        self.assertFalse(old['current'])
+        self.assertEqual(old['body'], '渡口 ' + REMOTE)
+        self.assertIsNone(self.read(self.b, 'story', **obj, page_size=1)['next_before'])
+        self.assertFalse(self.read(self.b, 'mentions', scope='guild', targets=[REMOTE])['items'])
+        self.call(self.b, 'hide-profile', obj)
+        self.assertEqual(self.read(self.a, 'story', **obj)['items'], [old])
+        self.assertFalse(self.read(self.b, 'movements', **obj)['items'])
+        move, take = self.read(self.a, 'movements', **obj)['items']
+        self.assertEqual((move['action'], move['member_id'], take['action']), ('give-object', bob, 'take-object'))
+        self.assertIn(space, [m['space_id'] for m in self.read(self.a, 'movements', member_id=alice)['items']])
+        self.assertFalse(self.read(self.b, 'movements', member_id=alice)['items'])
+        self.assert_ledger(1000)
+
+    def test_return_to_an_old_description_without_republishing_old_terms(self):
+        alice = self.read(self.a, 'me')['member_id']
+        publish = dict(describe='self', body='渡口', skills=['船工'], share_record=True)
+        first = self.call(self.a, 'send', publish)
+        self.assertTrue(self.call(self.a, 'send', publish, 'same')['unchanged'])
+        self.call(self.a, 'send', dict(describe='self', body='桥'), 'edit')
+        self.call(self.a, 'hide-profile')
+        self.call(self.a, 'hide-profile', {}, 'again')
+        self.assertFalse(self.read(self.b, 'story', member_id=alice)['items'])
+        restored = self.call(self.a, 'send', dict(describe='self', original_id=first['event_id']), 'return')
+        page = self.read(self.a, 'story', member_id=alice, page_size=2)
+        active, withdrawal = page['items']
+        self.assertEqual(active['event_id'], restored['event_id'])
+        self.assertNotIn('skills', active)
+        self.assertFalse(active['share_record'])
+        self.assertFalse(withdrawal['published'])
+        self.assertNotIn('body', withdrawal)
+        edit, old = self.read(self.a, 'story', object_id=alice, before=page['next_before'])['items']
+        self.assertEqual(edit['body'], '桥')
+        self.assertEqual(old['body'], active['body'])
+        self.assertEqual(old['skills'], ['船工'])
+        self.assertTrue(old['share_record'])
+        self.assertFalse(self.read(self.b, 'people', skill='船工')['items'])
+
     def test_one_original_on_a_resident_a_letter_a_space_and_a_seal(self):
         alice = self.read(self.a, 'me')['member_id']
         bob = self.read(self.b, 'me')['member_id']

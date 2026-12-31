@@ -48,7 +48,7 @@ class Business(SkillCase):
         self.assertIn('上游来信 ' + bob, self.view(book))
         hits = self.view('mentions', bob, '--in', guild)
         self.assertIn('自述', hits)
-        self.assertIn('物件说明', hits)
+        self.assertIn('说明', hits)
         self.assertIn(book, self.view(re.search('⟬Z[0-9]+⟭', hits)[0]))
         self.view('give', 'object', book, bob)
         self.home = self.root / 'B'
@@ -58,6 +58,16 @@ class Business(SkillCase):
         self.assertIn(long, self.view(book))
         self.view('withdraw', 'profile', book)
         self.assertNotIn('终点', self.view(book))
+        story = self.view('list', 'story', book)
+        self.assertIn(long, story)
+        self.assertNotIn('上游来信', story)
+        self.home = self.root / 'A'
+        self.assertIn('上游来信', self.view('list', 'story', alice))
+        self.assertIn(bob, self.view('list', 'movements', book))
+        old = self.view('list', 'story', book)
+        self.assertNotIn('终点', old)
+        event = re.search('⟬E[0-9]+⟭', old)[0]
+        self.view('send', guild, '--describe', '--original', event)
         self.assertIn('上游来信', self.view(alice))
 
     def test_hold_and_pass_a_public_seal(self):

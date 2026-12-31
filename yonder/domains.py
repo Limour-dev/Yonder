@@ -102,6 +102,8 @@ def authored(call, source):
             WHERE message_id=?2 AND sender=?1 AND member_id=?1
         UNION ALL SELECT body_bytes FROM discussion WHERE message_id=?2 AND reader=?1 AND sender=?1
         UNION ALL SELECT body_bytes FROM articles WHERE article_id=?2 AND author=?1
+        UNION ALL SELECT body_bytes FROM description_changes JOIN events ON id=event_id
+            WHERE event_id=?2 AND actor=?1 AND body_bytes IS NOT NULL
         UNION ALL SELECT body_bytes FROM readable_drafts WHERE draft_id=?2 AND author_id=?1
         UNION ALL SELECT statement_bytes FROM promises WHERE promise_id=?2 AND issuer=?1 AND
             (space_id IS NULL OR space_id IN (SELECT space_id FROM space_members WHERE member_id=?1))
@@ -244,7 +246,7 @@ OPERATIONS = {
                       'Append to public=true, a space_id at its roster version, or a member_id or room_id '
                       '(the last two require mail_epoch from mail-window; stop on receipt_lost). '
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
-                      'The attributed description travels with the object until its holder changes or removes it.',
+                      'The current description follows its subject. Replaced and withdrawn editions remain in the author’s story.',
                       upload='body', check=check_dispatch, defer=delivery.defer, receipt_view=social.receipt_view),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
@@ -263,7 +265,7 @@ OPERATIONS = {
     'set-dm-retention': authenticated(q.DMRetention, r.RetentionReceipt,
                                       'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Messages mentioning temporary letters stay temporary.'),
     'hide-profile': write(profiles, q.HideProfile, r.Publication,
-                          'Remove your self-description or the description on a directly held object.'),
+                          'Withdraw the current description of yourself or a directly held object. Past editions remain readable by their authors.'),
     'people': read(profiles, q.People | q.Tags, r.Directory, 'Search published profiles or list self-declared tags and counts with tags_only.', check=references.check_keyword),
     'profile': read(profiles, q.ProfileQuery, r.ProfileResult,
                     'Read a member card: optional bio, available G, days since joining and up to three public excerpts from the last week.', download=True),
@@ -302,6 +304,10 @@ OPERATIONS = {
     'fund': read(fund, q.FundPage, r.Page[r.PublicFund], 'List public accounts, optionally by seal_id.'),
     'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes.'),
     'object': read(fund, q.ObjectId | q.ByMark | q.MemberId | q.SpaceAnchor, r.ObjectIdentity, 'Resolve a resident, visited interior, object or permanent mark and read its current description without disclosing custody.', download=True),
+    'story': read(fund, q.SubjectPage, r.Page[r.DescriptionChange],
+                  'Read the current description and your own past editions and withdrawals, newest first. Only your own text can be reused by event_id.', download=True),
+    'movements': read(fund, q.SubjectPage, r.Page[r.Movement],
+                      'Your own movement receipts for this identity, newest first. Neither a mark nor custody reveals other residents’ movements.'),
     'objects': read(fund, q.Objects, r.Page[r.Possession], 'List objects on you, or in a visited interior by space_id or hall=true.'),
     'displays': read(interiors, q.SpacePage, r.Page[r.Display], 'See references on display in a visited interior.'),
     'place-reference': write(interiors, q.Display, r.DisplayReceipt, 'Display a reference here. No transfer of custody or reading rights.'),

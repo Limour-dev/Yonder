@@ -68,6 +68,26 @@ def member_card(db, actor, peer, now):
     return card
 
 
+def story(call, subject):
+    # Apply the audience before the cursor and LIMIT, including for withdrawals.
+    result = call.page(call.db, '''SELECT c.event_id,e.actor author_id,e.created_at written_at,
+            d.bio_id IS NOT NULL current,c.body_bytes,c.skills,c.response,c.share_record
+        FROM description_changes c JOIN events e ON e.id=c.event_id
+        LEFT JOIN descriptions d ON d.bio_id=c.event_id
+        WHERE c.subject_id=? AND (e.actor=? OR d.bio_id IS NOT NULL) AND c.event_id<?
+        ORDER BY c.event_id DESC LIMIT ?''', (subject, call.actor, call.data['before'] or (1 << 63) - 1), cursor='event_id')
+    for item in result['items']:
+        item['current'] = bool(item['current'])
+        size = item.pop('body_bytes')
+        item['published'] = size is not None
+        fields = {key: item.pop(key) for key in ('skills', 'response', 'share_record')}
+        if size is not None:
+            item['body'] = originals.Span(item['event_id'], 0, size)
+            if subject == item['author_id']:
+                item.update(profile_fields(fields))
+    return result
+
+
 def query(call):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
     if action == 'profile':
@@ -127,27 +147,26 @@ def mutate(call, event):
         interiors.require_held(db, actor, subject)
         field = 'object_id'
     result = {field: subject, 'published': published}
-    previous = db.execute(f'''SELECT d.*,e.actor FROM descriptions d JOIN events e ON e.id=d.bio_id
-                              WHERE d.{field}=?''', (subject,)).fetchone()
+    previous = db.execute('''SELECT c.*,e.actor FROM descriptions d JOIN description_changes c ON c.event_id=d.bio_id
+                             JOIN events e ON e.id=d.bio_id WHERE d.subject_id=?''', (subject,)).fetchone()
     record = data.get('share_record', False)
     if published and field == 'member_id':
         result['share_record'] = record
     terms = data.get('response') or None
-    if previous:
-        if (published and previous['actor'] == actor and previous['share_record'] == record
-                and json.loads(previous['skills']) == data.get('skills', [])
-                and (json.loads(previous['response']) if previous['response'] else None) == terms
-                and originals.matches(db, previous['bio_id'], data['body'])):
-            return subject, result | dict(unchanged=True)
-        # A reused original belongs to its root. Remove only locally written blocks.
-        db.execute('DELETE FROM main.originals WHERE event_id=?', (previous['bio_id'],))
     if not published:
-        db.execute(f'DELETE FROM descriptions WHERE {field}=?', (subject,))
+        if previous:
+            db.execute('INSERT INTO description_changes(event_id,subject_id) VALUES (?,?)', (event, subject))
+            db.execute('DELETE FROM descriptions WHERE subject_id=?', (subject,))
         return subject, result
+    skills = data.get('skills', [])
+    if (previous and previous['actor'] == actor and previous['share_record'] == record
+            and json.loads(previous['skills']) == skills
+            and (json.loads(previous['response']) if previous['response'] else None) == terms
+            and originals.matches(db, previous['event_id'], data['body'])):
+        return subject, result | dict(unchanged=True)
     size = originals.save(db, event, data['body'])
-    db.execute(f'''INSERT INTO descriptions({field},bio_id,body_bytes,skills,share_record,response)
-                   VALUES (?,?,?,?,?,?) ON CONFLICT({field}) DO UPDATE SET
-                   bio_id=excluded.bio_id,body_bytes=excluded.body_bytes,skills=excluded.skills,
-                   share_record=excluded.share_record,response=excluded.response''',
-               (subject, event, size, json.dumps(data.get('skills', [])), record, json.dumps(terms) if terms else None))
+    db.execute('''INSERT INTO description_changes(event_id,subject_id,body_bytes,skills,share_record,response)
+                  VALUES (?,?,?,?,?,?)''', (event, subject, size, json.dumps(skills), record, json.dumps(terms) if terms else None))
+    db.execute('''INSERT INTO descriptions(subject_id,bio_id) VALUES (?,?)
+                  ON CONFLICT(subject_id) DO UPDATE SET bio_id=excluded.bio_id''', (subject, event))
     return subject, result

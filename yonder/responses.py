@@ -152,6 +152,27 @@ class Description(Projection):
     body: Text
 
 
+class DescriptionChange(Projection):
+    event_id: ID
+    author_id: ID
+    written_at: Time
+    current: bool
+    published: bool
+    body: NotRequired[Text]
+    skills: NotRequired[list[str]]
+    share_record: NotRequired[bool]
+    response: NotRequired[contract.ResponseTerms]
+
+
+class Movement(Projection):
+    event_id: ID
+    at: Time
+    action: str
+    space_id: NotRequired[ID]
+    member_id: NotRequired[ID]
+    message_id: NotRequired[ID]
+
+
 class ObjectIdentity(Read, Marked):
     member_id: NotRequired[ID]
     space_id: NotRequired[ID]

@@ -1,6 +1,6 @@
 // Open a fresh authorized read every time. Never park originals in previews or history.
 import {$, editable, text} from './ui.js';
-import {api, notice, proseInput, run, socialButton} from './runtime.js';
+import {api, full, notice, proseInput, run, socialButton} from './runtime.js';
 import {sheet, closeSheets} from './sheet.js';
 
 export function carry(actions, kind, id, part, item = {}) {
@@ -123,7 +123,7 @@ export function disclosure(label, load) {
 }
 
 export async function relatedPage(panel, action, scope, render, empty, before) {
-  const page = await api(action, {...scope, before, page_size: 5});
+  const page = await (action === 'story' ? full : api)(action, {...scope, before, page_size: 5});
   panel.replaceChildren(...page.items.map(item => render(item)));
   if (!page.items.length) panel.append(text('small', empty));
   const read = async cursor => { await relatedPage(panel, action, scope, render, empty, cursor); };

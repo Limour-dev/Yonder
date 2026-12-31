@@ -82,7 +82,7 @@ PORTS = {
     'social': {'spaces': 'message message_context send'},
     'profiles': {'interiors': 'require_held'},
     'members': {'fund': 'deposit collect', 'interiors': 'admit'},
-    'fund': {'moderation': 'enforce'},
+    'fund': {'moderation': 'enforce', 'profiles': 'story'},
     'pledges': {'fund': 'payer'},
     'transitions': {'names': 'due expire', 'delivery': 'pump', 'kernel': 'Call'},
     'delivery': {'social': 'check_pending send'},

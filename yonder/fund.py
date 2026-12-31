@@ -1,6 +1,6 @@
 """A public account has the same ID as its seal. Only custody authorizes new spending."""
-from . import interiors, moderation, originals
-from .codes import ACTION, TRANSFER
+from . import interiors, moderation, originals, profiles
+from .codes import ACTION, ACTIONS, TRANSFER
 from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, object_mark, transfer, uid
 
 
@@ -200,8 +200,8 @@ def identity(call):
         obj = data.get('member_id', data.get('object_id'))
     result = dict(object_id=obj, mark=mark(call, obj))
     description = db.execute('''SELECT bio_id,body_bytes,actor,created_at FROM descriptions d
-                                JOIN events e ON e.id=d.bio_id WHERE d.object_id=? OR d.member_id=?''',
-                             (obj, obj)).fetchone()
+                                JOIN description_changes c ON c.event_id=d.bio_id JOIN events e ON e.id=d.bio_id
+                                WHERE d.subject_id=?''', (obj,)).fetchone()
     if description:
         event, size, author, written = description
         result['description'] = dict(author_id=author, written_at=written, body=originals.Span(event, 0, size))
@@ -250,10 +250,46 @@ def key_offers(call):
         AND (?2=0 OR k.release_id<?2) ORDER BY k.release_id DESC LIMIT ?''', (call.actor, call.data['before']))
 
 
+def movements(call, subject):
+    # Read only the resident's own receipts, never infer a route from present custody.
+    if subject == call.actor:
+        # Being offered or acquiring a passage is not an arrival.
+        moved = f'''action={ACTION['leave-space']}
+            OR (action={ACTION['enter-space']} AND NOT coalesce(result->>'acquire_only',0))
+            OR (action IN ({ACTION['join']},{ACTION['create-space']}) AND result->>'space_id' IS NOT NULL)
+            OR (action={ACTION['decide-space']} AND result->>'kind'='invite' AND result->>'response'='accept')'''
+    else:
+        # A fastening can move just the key. Letters may move several subjects at once.
+        moved = f'''(action IN ({ACTION['give-object']},{ACTION['place-object']},{ACTION['take-object']},
+                    {ACTION['invite']},{ACTION['revoke-invite']},{ACTION['decline-invite']},{ACTION['join']})
+                    AND result->>'object_id'=?2)
+            OR (action IN ({ACTION['fix-object']},{ACTION['unfix-object']}) AND
+                (result->>'key_id'=?2 OR (object_id=?2 AND
+                 (result->>'place' OR result->>'take' OR result->>'recipient_id' IS NOT NULL))))
+            OR (action={ACTION['send']} AND ?2 IN (SELECT value FROM json_each(result,'$.object_ids')))'''
+    result = call.page(call.db, f'''SELECT id event_id,created_at at,action,result->>'space_id' space_id,
+            coalesce(result->>'recipient_id',result->>'member_id') member_id,result->>'message_id' message_id
+            FROM events WHERE actor=?1 AND (?3=0 OR id<?3) AND ({moved}) ORDER BY id DESC LIMIT ?''',
+            (call.actor, subject, call.data['before']), cursor='event_id')
+    for item in result['items']:
+        item['action'] = ACTIONS[item['action']]
+        if item['action'] in ('place-object', 'take-object') and not item['message_id'] and not item['space_id']:
+            item['space_id'] = HALL
+        for field in ('space_id', 'message_id', 'member_id'):
+            if item[field] is None:
+                del item[field]
+    return result
+
+
 def query(call):
     db, data = call.db, call.data
-    if call.action == 'object':
-        return identity(call)
+    if call.action in ('object', 'story', 'movements'):
+        card = identity(call)
+        if call.action == 'story':
+            return profiles.story(call, card['object_id'])
+        if call.action == 'movements':
+            return movements(call, card['object_id'])
+        return card
     before, seal = data['before'], data.get('seal_id')
     if call.action == 'key-offers':
         return key_offers(call)

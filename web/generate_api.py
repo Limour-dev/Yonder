@@ -10,7 +10,7 @@ OUTPUT = Path(__file__).with_name('api-generated.js')
 SUPPORTED = set('''
 challenge end-session guest-article guest-catalogue protocol
 article article-access article-relations claim-ubi draft drafts work-links desk
-mail-window object objects fund fund-history take-object place-object give-object create-object create-fund group hide-profile history inbox invite invites join lease-name
+mail-window object objects story movements fund fund-history take-object place-object give-object create-object create-fund group hide-profile history inbox invite invites join lease-name
 passages authorities transfer-grant displays place-reference take-reference grant-entry space enter-space leave-space open-interior fix-object unfix-object
 lobby me message messages people profile publish-article read-chat release-name renew-name
 report reports restrictions revoke-invite search send ubi unread wait say quiet wallet

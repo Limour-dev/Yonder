@@ -64,7 +64,7 @@ class Target:
                 raise WrongOrigin
             self.origin = address[:2]
             if key == 'original_id':
-                if address.kind not in ('M', 'F', 'D', 'V'):
+                if address.kind not in ('M', 'F', 'D', 'V', 'E'):
                     raise WrongType
             elif not (key == 'object_id' and action == 'name') and kind_of(key, action) != address.kind:
                 raise WrongType

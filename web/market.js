@@ -225,7 +225,7 @@ async function showDisplays(space_id, place) {
 
 function descriptionControls(object_id, label, held) {
   const panel = text('details', '');
-  panel.append(text('summary', '物件说明'), doorway('读当前说明', 'z', object_id));
+  panel.append(text('summary', '说明'), doorway('读说明、故事与迁移', 'z', object_id));
   if (!held) return panel;
   const draft = text('textarea', '');
   draft.placeholder = '写一份新说明';
@@ -235,12 +235,12 @@ function descriptionControls(object_id, label, held) {
     const body = proseInput(draft.value);
     if (confirm(`用这段话替换${label}的公开说明？`)) return write('send', {describe: object_id, body}, () => {
       draft.value = '';
-      return '物件说明已公开。';
+      return '说明已公开。';
     });
   });
   const withdraw = text('button', '撤下说明');
   withdraw.onclick = () => objectWrite('hide-profile', {object_id}, `撤下${label}当前的公开说明？`);
-  panel.append(text('small', '全会可读。说明随物保留，接手的人可以改写或撤下。'), draft, publish, withdraw);
+  panel.append(text('small', '当前说明全会可读，接手的人可以改写或撤下。旧稿保留，仅作者能查。'), draft, publish, withdraw);
   return panel;
 }
 

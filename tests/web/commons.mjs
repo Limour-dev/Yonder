@@ -29,13 +29,15 @@ test('A resident can claim income and put a new seal in the hall', async t => {
   await click('#possessions details summary');
   await evaluate(`q('possessions').querySelector('textarea').value = '渡船公印'`);
   await click('#possessions textarea + button');
-  await check(`q('message').textContent.includes('物件说明已公开')`);
+  await check(`q('message').textContent.includes('说明已公开')`);
   await click('#possessions p button');
   await check(`q('possessions').lastChild.textContent.includes('拿起')`);
   if (!cli(['objects', '--hall'], '', 'A').items[0].seal) throw Error('no seal in hall');
   await click('#possessions div:last-child details summary');
   await click('#possessions div:last-child details button');
   await check(`document.querySelector('dialog[open] pre').textContent === '渡船公印'`);
+  await click('dialog[open] .stack button');
+  await check(`document.querySelector('dialog[open] .stack pre').textContent === '渡船公印'`);
 });
 
 test('A resident outside the hall can enter the star and fix an object there', async t => {
@@ -191,7 +193,8 @@ test('A mark in a letter can be quoted without inventing a local target', async 
   await click('#sendMessage');
   await check(`document.querySelector('#messages .chatLine:last-child .objectRef')?.title === '⟬${paired}⟭'`);
   await click('#messages .chatLine:last-child .objectRef');
-  await check(`q('message').textContent.includes('唯一物 ${object_id}')`);
+  await check(`document.querySelector('dialog[open]').textContent.includes('唯一物 ${object_id}')`);
+  await click('dialog[open] .sheetHead button');
   skill(['send', skill(['list', 'objects', hall]).match(/⟬O\d+⟭/)[0], '--describe'], `North star ${mark}`);
   await click('#messages .chatLine:last-child .objectRef');
   await check(`document.querySelector('dialog[open] pre').textContent.includes('North star')`);

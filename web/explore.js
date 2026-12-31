@@ -105,6 +105,26 @@ export function passages(article) {
   return passagePicker(article, (part, origin) => inspect('D', article.article_id, origin, part));
 }
 
+function timelines(dialog, object_id) {
+  const scope = {object_id};
+  dialog.append(related('故事 · 当前说明和自己的旧稿', 'story', scope, item => {
+    const entry = text('section', '', 'panel entry');
+    const status = item.current ? '当前说明' : item.published ? '我的旧稿' : '我撤下了说明';
+    entry.append(text('small', `${new Date(item.written_at).toLocaleString()} · ${status} · ${item.author_id}`));
+    if (item.published) entry.append(text('pre', item.body));
+    if (item.skills) entry.append(text('small', `当时的标签：${item.skills.join('、')}`));
+    return entry;
+  }, '没有可见的说明。'));
+  dialog.append(related('迁移 · 只看自己经手的记录', 'movements', scope, item => {
+    const date = new Date(item.at).toLocaleString();
+    const entry = text('p', `${date} · ${item.action} `);
+    if (item.member_id) entry.append(doorway(item.member_id, 'U', item.member_id));
+    if (item.message_id) entry.append(doorway('原信', 'M', item.message_id));
+    if (item.space_id) entry.append(text('small', `空间 ${item.space_id}`));
+    return entry;
+  }, '没有自己经手的迁移。'));
+}
+
 export async function inspect(kind, id, badge, part) {
   const [action, field] = reads[kind];
   const query = {[field + '_id']: id};
@@ -117,13 +137,15 @@ export async function inspect(kind, id, badge, part) {
   if (!badge.isConnected || badge.closest('dialog:not([open])')) return;
   if (kind === 'z') {
     const title = `唯一物 ${id}`;
-    if (!result.description) return `${title}。转引标记 ⟬${result.mark}⟭ 不会转交实物。`;
-    const {author_id, written_at, body} = result.description;
     const dialog = sheet(title);
-    dialog.append(doorway(`说明人 · ${author_id}`, 'U', author_id),
-      text('small', `${new Date(written_at).toLocaleString()} · 全会可读，署名不表示当前持有`),
-      text('pre', body), text('small', `转引标记 ⟬${result.mark}⟭ 不会转交实物。`));
+    if (result.description) {
+      const {author_id, written_at, body} = result.description;
+      dialog.append(doorway(`说明人 · ${author_id}`, 'U', author_id),
+        text('small', `${new Date(written_at).toLocaleString()} · 全会可读，署名不表示当前持有`), text('pre', body));
+    } else dialog.append(text('p', '当前没有公开说明。'));
+    dialog.append(text('small', `转引标记 ⟬${result.mark}⟭ 不会转交实物。`));
     take(dialog, kind, result.mark.slice(1), null, result);
+    timelines(dialog, id);
     return;
   }
   if (kind === 'Q') return showQuestion(sheet('问题'), query, result, role => mentions(kind, id, role));
@@ -152,6 +174,7 @@ export async function inspect(kind, id, badge, part) {
   dialog.append(kind === 'D' && !part ? articleBody(item.body) :
     text('pre', item.withdrawn ? '已撤下' : item.body ?? item.statement ?? item.template ?? item.bio ?? ''));
   take(dialog, kind, id, part, item);
+  if (kind === 'U' && item.object_id) timelines(dialog, item.object_id);
   if (kind === 'D') {
     if (!part) dialog.append(passages(item));
     for (const draft of item.draft_sources ?? []) dialog.append(text('small', '手稿出处'), draftLink(draft));

@@ -353,7 +353,7 @@ class ClauseId(Empty):
 
 OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, use the complete text of your own still-readable persistent message, draft, '
-    'article or signature here. No envelope, attachments, links, consent or permissions travel with it.'))]
+    'article, description or signature here. No envelope, attachments, links, consent or permissions travel with it.'))]
 
 
 LETTER_ONLY = {'memory_id', 'temporary', 'object_ids', 'enclosures', 'after_seconds',
@@ -1241,6 +1241,21 @@ class ObjectId(Empty):
 
 class ByMark(Empty):
     mark: Annotated[str, Field(pattern=r'^z(:[0-7][0-9a-f]{15}){3}$')]
+
+
+class ByObjectPage(ObjectId, Page):
+    pass
+
+
+class ByMarkPage(ByMark, Page):
+    pass
+
+
+class ByMemberPage(MemberId, Page):
+    pass
+
+
+SubjectPage = ByObjectPage | ByMarkPage | ByMemberPage | SpacePage
 
 
 class ObjectAtSpace(ObjectId):

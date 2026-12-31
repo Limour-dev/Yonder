@@ -221,21 +221,28 @@ CREATE TABLE article_paragraphs (
 ) STRICT, WITHOUT ROWID;
 
 
--- A current description belongs to its subject, not to its writer or current holder.
+-- A change names its subject, never a location or a holder. NULL size is a withdrawal.
+CREATE TABLE description_changes (
+    event_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    subject_id INTEGER NOT NULL,
+    body_bytes INTEGER CHECK (body_bytes>=0),
+    skills TEXT NOT NULL DEFAULT '[]',
+    share_record INTEGER NOT NULL DEFAULT 0 CHECK (share_record IN (0,1)),
+    response TEXT,
+    UNIQUE(subject_id,event_id)
+) STRICT;
+CREATE TRIGGER fixed_description BEFORE UPDATE ON description_changes BEGIN SELECT RAISE(ABORT,'immutable description'); END;
+CREATE TRIGGER retain_description BEFORE DELETE ON description_changes BEGIN SELECT RAISE(ABORT,'immutable description'); END;
+
+-- Only current descriptions participate in discovery. Preserve directory position on edits.
 CREATE TABLE descriptions (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    member_id INTEGER UNIQUE REFERENCES identities(id),
-    object_id INTEGER UNIQUE REFERENCES objects(id),
-    bio_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>=0),
-    skills TEXT NOT NULL,
-    share_record INTEGER NOT NULL CHECK (share_record IN (0,1)),
-    response TEXT,
-    CHECK ((member_id IS NULL) <> (object_id IS NULL)),
-    CHECK (object_id IS NULL OR (skills='[]' AND NOT share_record AND response IS NULL))
+    subject_id INTEGER NOT NULL UNIQUE,
+    bio_id INTEGER NOT NULL UNIQUE,
+    FOREIGN KEY(subject_id,bio_id) REFERENCES description_changes(subject_id,event_id)
 ) STRICT;
-CREATE VIEW profiles AS SELECT seq,member_id,bio_id,body_bytes,skills,share_record,response
-    FROM descriptions WHERE member_id IS NOT NULL;
+CREATE VIEW profiles AS SELECT seq,descriptions.subject_id member_id,bio_id,body_bytes,skills,share_record,response
+    FROM descriptions JOIN description_changes ON event_id=bio_id JOIN members ON id=descriptions.subject_id;
 
 CREATE TABLE rooms (
     id INTEGER PRIMARY KEY,

@@ -15,11 +15,36 @@ def old_profiles(db):
         bio_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
         body_bytes INTEGER NOT NULL CHECK (body_bytes>=0), skills TEXT NOT NULL,
         share_record INTEGER NOT NULL CHECK (share_record IN (0,1)), response TEXT) STRICT''')
-    db.execute('INSERT INTO profiles SELECT seq,member_id,bio_id,body_bytes,skills,share_record,response FROM descriptions')
+    db.execute('''INSERT INTO profiles SELECT seq,d.subject_id,bio_id,body_bytes,skills,share_record,response
+                  FROM descriptions d JOIN description_changes ON event_id=bio_id''')
     db.execute('DROP TABLE descriptions')
+    db.execute('DROP TABLE description_changes')
 
 
 class Conversion(GuildTest):
+    def test_134_current_description_keeps_original_and_author_on_transfer(self):
+        letter = self.call(self.a, 'send', dict(member_id=self.read(self.b, 'me')['member_id'], body='渡口'))
+        self.call(self.a, 'send', dict(describe=self.seed, original_id=letter['message_id']), 'describe')
+        self.call(self.a, 'give-object', dict(object_id=self.seed, member_id=self.read(self.b, 'me')['member_id']))
+        obj = dict(object_id=self.seed)
+        before = self.read(self.b, 'story', **obj)
+        with store.connect(self.path) as db:
+            db.execute('DROP VIEW profiles')
+            db.execute('ALTER TABLE descriptions RENAME TO pointers')
+            db.execute('''CREATE TABLE descriptions (seq INTEGER PRIMARY KEY AUTOINCREMENT,member_id INTEGER,
+                       object_id INTEGER,bio_id INTEGER,body_bytes INTEGER,skills TEXT,share_record INTEGER,response TEXT) STRICT''')
+            db.execute('''INSERT INTO descriptions SELECT seq,NULL,p.subject_id,bio_id,body_bytes,skills,share_record,response
+                          FROM pointers p JOIN description_changes ON event_id=bio_id''')
+            db.execute('DROP TABLE pointers')
+            db.execute('DROP TABLE description_changes')
+            db.execute('CREATE VIEW profiles AS SELECT * FROM descriptions WHERE member_id IS NOT NULL')
+            db.execute('PRAGMA user_version=134')
+        convert_originals.convert(self.path)
+        self.assertEqual(self.read(self.b, 'story', **obj), before)
+        self.call(self.b, 'hide-profile', obj)
+        self.assertEqual(self.read(self.a, 'story', **obj)['items'][0]['body'], '渡口')
+        self.assertNotIn('body', self.read(self.b, 'story', **obj)['items'][0])
+
     def test_last_profile_withdrawn_before_upgrade(self):
         with store.connect(self.path) as db:
             old_profiles(db)

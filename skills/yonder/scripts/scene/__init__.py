@@ -179,6 +179,25 @@ def lines(action, r):
             yield f"{note['author_id']} 写于 {when(note['written_at'])} · 全会可读"
             yield passage(note, 'body')
         yield '谈论它时写标记，不交付实物，也不透露所在。'
+        yield f"说明的故事：list story {r['object_id']}　自己经手的迁移：list movements {r['object_id']}"
+    elif action == 'story':
+        yield '故事 · 当前说明全会可读，旧稿和撤下记录仅本人可查。'
+        for item in r['items']:
+            state = '当前' if item['current'] else '旧稿' if item['published'] else '撤下'
+            yield f"{item['event_id']}　{when(item['written_at'])}　{item['author_id']} · {state}"
+            if item['published']:
+                yield passage(item, 'body')
+                if item.get('skills'):
+                    yield '当时的标签：' + '、'.join(item['skills'])
+        if not r['items']:
+            yield '还没有可见的说明。'
+    elif action == 'movements':
+        yield '迁移 · 只列自己经手的记录。'
+        for item in r['items']:
+            where = '　'.join(item[k] for k in ('member_id', 'space_id', 'message_id') if k in item)
+            yield f"{item['event_id']}　{when(item['at'])}　{item['action']}　{where}".rstrip()
+        if not r['items']:
+            yield '没有经手的迁移。'
     elif action in ('publish-profile', 'hide-profile') and 'object_id' in r:
         yield r['object_id'] + (' 的说明已向公会公开，随物保留。' if r['published'] else ' 的说明已撤下。')
     elif action == 'carried':
@@ -295,7 +314,7 @@ def lines(action, r):
         yield f"{r['assertion_id']} · 声明者 {r['author_id']} · {when(r['written_at'])}"
         yield r['statement']
     elif action == 'mentions':
-        labels = dict(article='文献', draft='手稿', message='留言', issue='告示', profile='自述', description='物件说明', clause='条款',
+        labels = dict(article='文献', draft='手稿', message='留言', issue='告示', profile='自述', description='说明', clause='条款',
                       assertion='关系声明', promise='承诺', delivery='交付', poll='提案', vote='投票理由')
         targets = '、'.join(r['targets'])
         yield f"{r['scope']} · {'同时' if len(r['targets']) > 1 else ''}提到 {targets} 的地方"

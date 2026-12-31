@@ -37,6 +37,8 @@ def pages(commands, *, skill=False):
                               ('restrictions', 'my restrictions and appeals'),
                               ('fund', 'public accounts'), ('fund-history', 'public account movements'),
                               ('objects', 'objects on me or in the hall'),
+                              ('story', 'current description and your own earlier changes'),
+                              ('movements', 'your own movement receipts for this subject'),
                               ('passages', 'entry on yourself and objects you hold'),
                               ('key-offers', 'live offers of your keys and those you can use here'),
                               ('displays', 'references on display in a visited space'),
@@ -79,6 +81,15 @@ def pages(commands, *, skill=False):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action in ('story', 'movements'):
+            if skill:
+                page.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS,
+                                  fields=('member_id', 'object_id', 'space_id'), metavar='⟬U1⟭|⟬O2⟭|⟬S3⟭',
+                                  hint='请给出居民、唯一物或已进入的内部空间。')
+            else:
+                target = page.add_mutually_exclusive_group(required=True)
+                for field in ('member_id', 'object_id', 'space_id', 'mark'):
+                    target.add_argument('--' + field.replace('_', '-'), default=argparse.SUPPRESS)
         if action in ('passages', 'authorities'):
             page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='only on this held object')
         if action == 'ask':
