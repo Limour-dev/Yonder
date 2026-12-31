@@ -179,8 +179,8 @@ class Fading(GuildTest):
         ids = []
         for key in ('first', 'second'):
             mid = self.call(self.a, 'send', dict(public=True, body='风声'), key)['message_id']
-            aid = self.call(self.a, 'publish-article', dict(original_id=mid, share_with_guild=True), key)['article_id']
-            self.call(self.a, 'article-access', dict(article_id=aid, share_with_guests=True), key)
+            aid = self.call(self.a, 'publish-article', dict(original_id=mid, share_with_guild=True), f'publish:{key}')['article_id']
+            self.call(self.a, 'article-access', dict(article_id=aid, share_with_guests=True), f'guest:{key}')
             ids.append(aid)
         self.call(self.a, 'make-eternal', dict(use_id=aid, cost_g=1))
         policy = dict(clock=self.clock)

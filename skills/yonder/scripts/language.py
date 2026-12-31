@@ -134,13 +134,17 @@ def parse_expression(parser, ref, tail):
             expr['page_size'] = int(size)
         elif arg in ('--next', '--all') and not mode and kind == 'Q':
             result['continue_page' if arg == '--next' else 'all_pages'] = True
+        elif kind == 'C' and mode == '!' and arg == '--retry' and 'retry' not in expr:
+            expr['retry'] = next(args, '')
+            if not expr['retry']:
+                parser.error('--retry 需要本次实施的操作号。')
         elif kind == 'C' and arg == '--pick' and 'pick' not in expr:
             expr['pick'] = True
         elif kind == 'C' and arg == '--together' and 'then' not in expr:
             other = next(args, '')
             if not CODE.fullmatch(other) or other[1] != 'C':
                 parser.error('请写 --together ⟬C2⟭。')
-            expr['then'], expr['into'] = other, None
+            expr.update(then=other, into='', joint=True)
         elif kind in 'QC' and arg == '--then' and 'then' not in expr:
             other = next(args, '')
             if not CODE.fullmatch(other) or other[1] != 'C':

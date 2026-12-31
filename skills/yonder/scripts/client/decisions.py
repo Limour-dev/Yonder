@@ -41,11 +41,16 @@ def now(form, pairs, visit=None):
         if pairs != ['确认=' + form.consent]:
             raise InvalidRequest('confirmation_required', '请先填完并核对整组，再逐项确认：确认=' + form.consent + " '!'")
         steps = []
-        for part in form.forms[:form.first_end]:
-            if part.vacant or part.sources:
+        for i, part in enumerate(form.forms[:form.first_end]):
+            source = form.links.get((i, '物品')) if part.operation in ('allocate', 'place-object') else None
+            if (part.vacant - ({'物品'} if source else set()) or part.sources or
+                    (part.operation in ('allocate', 'place-object') and not source)):
                 raise InvalidRequest('incomplete_command', '请先填写或选定每一项，核对新 C 后再实施。')
             step = _member_request(bind_actor(part, visit))
             del step['key']
+            step.pop('guild_id', None)
+            if source:
+                step['object_step'] = source[0] + 1
             steps.append(step)
         return dict(action='together', key=None, steps=steps)
     if isinstance(form, Steps):
@@ -160,6 +165,8 @@ def _member_request(form):
             request['relations'] = [dict(source_article_id=code, relation='revision') for code in request.pop('original')]
     elif operation in ('write-draft', 'continue-draft'):
         request.update(action='write-draft', share_with_future=True)
+    elif operation == 'allocate':
+        request['action'] = 'create-fund'
     elif operation == 'describe-object':
         request['action'] = 'publish-profile'
     elif operation == 'ask':

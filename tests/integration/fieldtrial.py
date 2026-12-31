@@ -56,7 +56,7 @@ def pack(output):
 
 
 def verify(db, files):
-    guild = db.execute('SELECT guild_id FROM genesis').fetchone()[0]
+    guild = db.execute('SELECT guild_id FROM world').fetchone()[0]
     reports, actors, signatures = {}, {}, {}
     for path in files:
         record, public, signature = signed_report(path)

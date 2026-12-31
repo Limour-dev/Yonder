@@ -20,7 +20,7 @@ CONSTRUCTORS = {
     'address': (1, False), 'text': (None, False), 'ask': (1, True),
     'search': (0, True), 'people': (0, True), 'mentions': (None, False),
     'union': (None, False), 'intersect': (None, False), 'bind': (1, True),
-    'then': (2, True), 'together': (2, False), 'step': (2, False),
+    'then': (2, True), 'together': (2, True), 'step': (2, False),
     'role': (1, True), 'result': (1, True), 'write': (2, False),
     'reuse': (1, False), 'define': (1, True), 'scope': (2, False),
 }
@@ -313,8 +313,8 @@ class Module:
                 members.add((a, suffix))
             action, data = crossings.combine_typed(op, sorted(members), schemas)
             return first if 'original' in data else q.describe(action, data)
-        if op == 'then':
-            plan = c.compose(*args, '')
+        if op in ('then', 'together'):
+            plan = c.compose(*args, '' if op == 'then' else None)
             left, right = map(c.parts, args)
             links = dict(plan.links)
             for target, source in fields.items():
@@ -324,8 +324,6 @@ class Module:
                         raise InvalidRequest(*c.INVALID)
                     links[dest] = left.result(source)
             return replace(plan, links=links)
-        if op == 'together':
-            return c.compose(*args)
         if op == 'step':
             return c.parts(first).section(args[1] - 1, args[1])
         if op in ('result', 'role'):

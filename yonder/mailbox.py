@@ -93,13 +93,15 @@ def epoch(db, actor):
 
 def receipt(db, scope):
     """One idempotency namespace for both stores."""
-    where = ' WHERE actor=? AND action=? AND request_key=?'
-    prior = db.execute('SELECT request_hash,result FROM events' + where, scope).fetchone()
-    if prior is None and db.mailbox:
-        prior = db.execute('SELECT request_hash,result FROM live.receipts' + where, scope).fetchone()
-    if prior is None and db.mailbox:
-        prior = db.execute('SELECT request_hash,result FROM live.outbox' + where, scope).fetchone()
-    return prior
+    actor, _, key = scope
+    stores = ['main.receipts']
+    if db.mailbox:
+        stores.extend(('live.receipts', 'live.outbox'))
+    for table in stores:
+        prior = db.execute(f'SELECT action,request_hash,result FROM {table} WHERE actor=? AND request_key=?',
+                           (actor, key)).fetchone()
+        if prior:
+            return prior
 
 
 def arrived(db, recipient, sender, now):
@@ -182,7 +184,7 @@ def describe(db, item):
             WHERE t.kind IN (15,16) AND t.reference=o.id AND t.event_id<d.message_id),
             o.message_id IS NOT d.message_id, g.node_id, g.guild_id
         FROM letter_details d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN objects o ON o.id=j.value
-        CROSS JOIN genesis g WHERE d.message_id=? ORDER BY j.key''', (mid,))
+        CROSS JOIN world g WHERE d.message_id=? ORDER BY j.key''', (mid,))
     attachments = [dict(object_id=obj, seal=bool(seal), taken=bool(taken),
                         mark=object_mark(node, guild, obj))
                    for obj, seal, taken, node, guild in rows]
@@ -317,13 +319,18 @@ def sweep(db, now):
             evict(db, row[0])
 
 
-def record(call, event, digest, obj, result):
+def record(call, event, digest, obj, result, fact):
     """A replay must have exactly the lifetime of its original operation."""
     db, scope = call.db, call.receipt_scope
     if db.schema == 'main':
         actor, action, key = scope
-        db.execute('INSERT INTO events VALUES (?,?,?,?,?,?,?,?,?)',
-                   (event, actor, call.credential, action, key, digest, obj, call.now, result))
+        receipt = call.receipt_id or event
+        if call.receipt_id is None:
+            db.execute('INSERT INTO receipts VALUES (?,?,?,?,?,?,?)', (receipt, *scope, digest, call.now, result))
+        if call.action != 'together':
+            db.execute('''INSERT INTO events(id,actor,credential_id,action,receipt_id,step,object_id,created_at,result)
+                          VALUES (?,?,?,?,?,?,?,?,?)''',
+                       (event, actor, call.credential, action, receipt, call.step, obj, call.now, fact))
         return
     db.execute('INSERT INTO live.receipts VALUES (?,?,?,?,?,?,?)',
                (event, *scope, digest, result, call.now + DAY_MS))

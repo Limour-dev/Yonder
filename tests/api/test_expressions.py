@@ -24,6 +24,16 @@ class Expressions(GuildTest):
     def ask(self, who, sql):
         return rows(self.read(who, 'answers', **query(search('ask', scope=self.scope, sql=sql))))
 
+    def test_world_facts_are_reader_scoped(self):
+        def facts(who, sql):
+            return rows(self.read(who, 'answers', **query(search('ask', sql=sql))))
+
+        self.assertNotEqual(facts(self.a, 'SELECT 主体 FROM 自身'), facts(self.b, 'SELECT 主体 FROM 自身'))
+        self.assertEqual(facts(self.a, 'SELECT 主体 FROM 公会主体'), facts(self.b, 'SELECT 主体 FROM 公会主体'))
+        self.assertEqual(facts(self.a, 'SELECT 状态 FROM 我的邀请'), [("'used'",)])
+        self.assertFalse(facts(self.b, 'SELECT 状态 FROM 我的邀请'))
+        self.assertFalse(set(facts(self.a, 'SELECT 事件 FROM 我的行动')) & set(facts(self.b, 'SELECT 事件 FROM 我的行动')))
+
     def test_independent_originals_and_reopening(self):
         msg = self.call(self.a, 'send', self.plan)
         key = dict(message_id=msg['message_id'])
@@ -130,7 +140,7 @@ class Expressions(GuildTest):
         self.call(self.b, 'enter-space', self.scope, 'again')
         self.assertEqual(self.call(self.b, 'respond', data), answer)
         for who in (self.b, self.c):
-            self.reject('not_found', who, 'respond', data, 'again')
+            self.reject('not_found', who, 'respond', data, 'answer-again')
         self.now = CLOSE
         sql = 'SELECT 回应 FROM 回应'
         for who in (self.b, self.c):

@@ -66,11 +66,13 @@ COMMANDS = {
     'open-interior': Command('开辟内部空间', {'物品': ('O', 'object_id'), '名称': ('text', 'title')}, '从自己的钱包消耗 1 G，开辟空间并取得邀请凭物。', '开辟', results=dict(空间='space_id', 邀请凭物='authority_id', 物品='object_id')),
     'grant-entry': Command('赋予进入资格', {'空间': ('S', 'space_id'), '居民': ('U', 'member_id')}, '给对方本人进入资格，不替对方进入。', '赋予'),
     'create-fund': Command('建立基金', {'公会': ('G', 'guild_id'), '金额': ('number', 'amount_g')}, '公开收支，另付 1 G 创造公印。', '出资', results=dict(物品='object_id')),
+    'allocate': Command('存入唯一物', {'物品': ('O', 'object_id'), '金额': ('number', 'amount_g')}, '划出自己的 G，以此物为公印建立基金。', '出资', results=dict(物品='object_id')),
+    'place-object': Command('放置唯一物', {'物品': ('O', 'object_id'), '空间': ('S', 'space_id')}, '放入所在空间，他人可取走。', '放置'),
     'back-promise': Command('出资保障', {'工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '全公会可见。立即从自己的钱包划出资金保管；期限内全体确认后付款，否则退回。', '出资', results=dict(承诺='promise_id')),
     'read-chat': Command('标为已读', {'信件': ('M', 'message_ids')}, '只标读所列信件。'),
 }
 
-JOINT = frozenset({'give-object', 'unfix-object', 'grant-entry', 'confirm-delivery'})
+JOINT = frozenset({'create-object', 'allocate', 'place-object', 'give-object', 'unfix-object', 'grant-entry', 'confirm-delivery'})
 INVALID = ('invalid_form', '请核对命令定义、角色、值的类型和所属公会；不可重复填写。')
 
 
@@ -473,7 +475,7 @@ class Steps(Original):
             if not isinstance(form, CommandForm) or form.origin != self.origin:
                 raise InvalidRequest(*INVALID)
             if self.joint(i) and form.operation not in JOINT:
-                raise InvalidRequest('invalid_link', '可一起办的是交付物品、凭同意解开交付、赋予进入资格和确认付款。')
+                raise InvalidRequest('invalid_link', '这项不能一起办，请分步实施。')
         for attr in ('links', 'roles', 'results'):
             object.__setattr__(self, attr, MappingProxyType(dict(getattr(self, attr))))
         for name in (*self.roles.values(), *self.results.values()):
@@ -493,6 +495,9 @@ class Steps(Original):
                 kind = brief.TYPE[self.output(source)]
                 if source[0] >= i or role not in form.vacant or not form.accepts(role, kind):
                     raise InvalidRequest('invalid_link', f'请把较早一步的 {kind} 接到类型相合的空角色。')
+                if self.joint(source[0]) and (form.operation not in ('allocate', 'place-object') or
+                        role != '物品' or not all(j in self.joined for j in range(source[0] + 1, i + 1))):
+                    raise InvalidRequest('invalid_link', '一起办时只能引用同组较早创造的物品。')
             if name := self.roles.get(slot):
                 kind, key = form.definition.roles[role]
                 binding = kind, multiple(key), form.fixed.get(role), form.sources.get(role), source
@@ -501,7 +506,7 @@ class Steps(Original):
 
     def output(self, slot):
         i, name = slot
-        if 0 <= i < len(self.forms) and not self.joint(i):
+        if 0 <= i < len(self.forms) and (not self.joint(i) or self.forms[i].operation in ('create-object', 'allocate')):
             if key := self.forms[i].definition.results.get(name):
                 return key
         raise InvalidRequest('invalid_link', '请核对结果名；一起办的各项没有单独回执。')
@@ -624,11 +629,11 @@ def parts(form):
     raise InvalidRequest(*INVALID)
 
 
-def compose(left, right, role=None, source=None):
+def compose(left, right, role=None, source=None, *, joint=False):
     a, b = parts(left), parts(right)
     n = len(a.forms)
     joined = a.joined | {i + n for i in b.joined}
-    if role is None:
+    if joint or role is None:
         if any(p.first_end != len(p.forms) for p in (a, b)):
             raise InvalidRequest('invalid_link', '不能把分步决定改成一次实施。可用 --step 单独取出一步。')
         joined = joined | {n}

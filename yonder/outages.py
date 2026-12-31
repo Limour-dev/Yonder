@@ -14,7 +14,7 @@ def tick(db, utc):
 
 
 def validate(db):
-    prior, = db.execute('SELECT created_at FROM genesis').fetchone()
+    prior, = db.execute('SELECT created_at FROM world').fetchone()
     total = 0
     for start, end, cumulative in db.execute('SELECT * FROM outages ORDER BY started_at'):
         total += end - start
@@ -35,7 +35,7 @@ def record(db, start, end):
     duration = end - start
     last = db.execute('SELECT resumed_at,cumulative_ms FROM outages ORDER BY resumed_at DESC LIMIT 1').fetchone()
     if duration <= 0 or (last and start < last[0]) or db.execute(
-            'SELECT 1 FROM genesis WHERE created_at>? UNION ALL SELECT 1 FROM events WHERE created_at>? LIMIT 1',
+            'SELECT 1 FROM world WHERE created_at>? UNION ALL SELECT 1 FROM events WHERE created_at>? LIMIT 1',
             (start, start)).fetchone():
         raise ValueError('unverified outage: check clock, last event and last resumption')
     db.execute('INSERT INTO outages VALUES (?,?,?)', (start, end, duration + (last[1] if last else 0)))

@@ -59,12 +59,11 @@ def mutate(call, event):
 
 
 def _active(db, member_id):
-    # Only these three standalone acts advance this stream. IDs are allocated
-    # under the writer lock; a clock tie cannot reorder two contributions.
-    row = db.execute('''SELECT result FROM events WHERE object_id=? AND action IN (141,142,143)
-                        ORDER BY id DESC LIMIT 1''', (member_id,)).fetchone()
+    # Stream order is independent of the target and the allocation order.
+    row = db.execute('''SELECT result,id FROM events WHERE object_id=? AND action IN (141,142,143)
+                        ORDER BY sequence DESC LIMIT 1''', (member_id,)).fetchone()
     if row:
-        last = json.loads(row[0])
+        last = json.loads(row[0]) | dict(event_id=row[1])
         if last['ended_by'] is None:
             return last
 
@@ -78,7 +77,8 @@ def _stance(db, target, actor, current):
     if not current:
         return 0
     row = db.execute('''SELECT result FROM events WHERE object_id=? AND actor=?
-                        AND action IN (141,142) AND id>=? ORDER BY id DESC LIMIT 1''',
+                        AND action IN (141,142) AND sequence>=(SELECT sequence FROM events WHERE id=?)
+                        ORDER BY sequence DESC LIMIT 1''',
                      (target, actor, current['round_id'])).fetchone()
     # Round totals and individual nets can exceed SQLite's integer range.
     return json.loads(row[0])['my_net_g'] if row else 0

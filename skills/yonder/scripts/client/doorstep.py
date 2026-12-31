@@ -217,7 +217,7 @@ def visit(roll, doc, action):
     args = dict(invite=doc['secret'])
     if action != 'join':
         args.update(issuer=letter['issuer'], invite_id=doc['invite_id'], description_hash=query['description_hash'])
-    reply = client_rpc.send(*route[:3], member, action, args, query['invite_hash'])
+    reply = client_rpc.send(*route[:3], member, action, args, action + ':' + query['invite_hash'])
     if reply[0] != 200:
         return reply
     if origin_of(reply[1]) != pair:

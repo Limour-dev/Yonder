@@ -19,7 +19,13 @@ def reference_schema(database):
 
 
 def install_guards(db):
-    for table in ('genesis', 'outages', 'invites', 'response_audience', 'responses',
+    db.execute('''CREATE TRIGGER world_parameters BEFORE UPDATE ON world WHEN
+        NEW.high_water<=OLD.high_water OR NEW.node_id<>OLD.node_id OR NEW.guild_id<>OLD.guild_id OR
+        NEW.host_u<>OLD.host_u OR NEW.created_at<>OLD.created_at OR NEW.daily_g<>OLD.daily_g OR
+        NEW.unclaimed_cap_g<>OLD.unclaimed_cap_g OR NEW.public_fund_g<>OLD.public_fund_g
+        BEGIN SELECT RAISE(ABORT,'immutable world'); END''')
+    db.execute("CREATE TRIGGER retain_world BEFORE DELETE ON world BEGIN SELECT RAISE(ABORT,'immutable world'); END")
+    for table in ('entities', 'participation', 'receipts', 'outages', 'response_audience', 'responses',
                   'drafts', 'draft_paragraphs', 'draft_citations',
                   'accounts', 'transfers', 'events'):
         for op in ('UPDATE', 'DELETE'):

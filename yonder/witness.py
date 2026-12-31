@@ -203,8 +203,9 @@ def read(call, reader, action, **filters):
 
 
 def own_act(call, ref, action):
-    row = call.db.execute('''SELECT created_at,request_key,result FROM events
-                             WHERE id=? AND actor=?''', (ref, call.actor)).fetchone()
+    row = call.db.execute('''SELECT created_at,receipt_id,result FROM events WHERE id=? AND actor=?
+                             UNION ALL SELECT created_at,id,result FROM receipts WHERE id=? AND actor=? AND action=?''',
+                          (ref, call.actor, ref, call.actor, ACTION['together'])).fetchone()
     if not row:
         raise Problem(*MISSING)
     at, key, result = row
@@ -212,13 +213,8 @@ def own_act(call, ref, action):
     act = dict(action=action, actor_id=call.actor, event_id=ref, at=at)
     if action == 'together':
         return dict(act, view='together', event_ids=data['event_ids'])
-    if key.startswith('@'):
-        # The reserved key locates a candidate; only its actor's committed sequence
-        # can establish membership. Neither clock ties nor neighboring IDs suffice.
-        parent, index = map(int, key[1:].split(':'))
-        if call.db.execute('''SELECT 1 FROM events WHERE id=? AND action=? AND actor=?
-                AND json_extract(result,?)=?''', (parent, ACTION['together'], call.actor, f'$.event_ids[{index}]', ref)).fetchone():
-            act['together_id'] = parent
+    if key != ref:
+        act['together_id'] = key
     if action == 'confirm-delivery':
         paid = call.db.execute('SELECT reference FROM transfers WHERE event_id=? AND kind=? ORDER BY seq',
                                (ref, TRANSFER_CODE['honour']))
@@ -300,7 +296,7 @@ def event(call, ref, action, parent, actor):
     elif action is None:
         raise Problem(*MISSING)
     elif actor == call.actor and action in ('accuse', 'support', 'clear-accusations'):
-        receipt, = call.db.execute('SELECT result FROM events WHERE id=?', (ref,)).fetchone()
+        receipt, = call.db.execute('SELECT result FROM receipts WHERE id=?', (ref,)).fetchone()
         return dict(json.loads(receipt), view='accusation', action=action)
     elif actor == call.actor and (action in PASSAGES or action in MOVES or action in ('send', 'together', 'confirm-delivery')):
         return own_act(call, ref, action)
@@ -329,6 +325,9 @@ def entry(call, ref, action, parent):
 def query(call):
     ref = call.data.get('event_id') or call.data['entry_id']
     row = call.db.execute('SELECT action,object_id,actor FROM events WHERE id=?', (ref,)).fetchone()
+    if not row and 'event_id' in call.data and call.db.execute(
+            'SELECT 1 FROM receipts WHERE id=? AND actor=? AND action=?', (ref, call.actor, ACTION['together'])).fetchone():
+        return own_act(call, ref, 'together')
     action = ACTIONS[row['action']] if row else None
     parent = row['object_id'] if row else None
     try:

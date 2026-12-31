@@ -7,10 +7,11 @@ ACTIONS = ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 
 
 
 class Interiors:
-    def __init__(self, ledger, root):
+    def __init__(self, ledger):
         self.ledger = ledger
         self.objects = ledger.objects
-        self.arrivals = {root: store.HALL}
+        furnished = ledger.db.execute('SELECT 1 FROM events WHERE action=129').fetchone()
+        self.arrivals = {}
         self.tickets = set()
         self.places = {store.HALL: (None, store.HALL, '大厅')}
         self.keys = {}
@@ -19,6 +20,9 @@ class Interiors:
         self.passages = {}
         self.stays = {}
         self.versions = {store.HALL: 1}
+        if not furnished:
+            self.places.clear()
+            self.versions.clear()
 
     def found(self, ref, obj, data):
         key, origin = data['key_id'], data['via_space_id']
@@ -234,7 +238,7 @@ class Interiors:
         require(offers == set(map(tuple, db.execute('SELECT * FROM key_offers'))), 'key offers')
         displays = db.execute('SELECT space_id,reference,seq FROM displays')
         require(self.displays == {(s, r): seq for s, r, seq in displays}, 'displays')
-        require(self.arrivals == dict(db.execute('SELECT invitation,space_id FROM arrivals')), 'destinations')
+        require(self.arrivals == dict(db.execute('SELECT id,destination_s FROM invitations WHERE destination_s IS NOT NULL')), 'destinations')
         places = db.execute('SELECT space_id,object_id,authority_id,title,version FROM spaces')
         require({s: (o, k, t, v) for s, o, k, t, v in places} ==
                 {s: (*place, self.versions[s]) for s, place in self.places.items()}, 'interiors')

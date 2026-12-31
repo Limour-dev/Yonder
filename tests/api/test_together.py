@@ -13,6 +13,26 @@ class Together(GuildTest):
         self.book = self.call(self.a, 'create-object', self.seal)['object_id']
         self.give = dict(action='give-object', object_id=self.book, member_id=self.clara)
 
+    def test_products_are_local_to_the_commit(self):
+        self.now = '2030-01-03T03:04:05.000+00:00'
+        self.call(self.a, 'claim-ubi', dict(amount_g=10))
+        space = f'{store.HALL:016x}'
+        steps = [dict(action='create-object'), dict(action='create-fund', amount_g=6, object_step=1),
+                 dict(action='place-object', space_id=space, object_step=2)]
+        self.reject('invalid_fields', self.a, 'together', dict(steps=steps[:2] + [dict(steps[2], object_step=3)]))
+        self.assertEqual(self.read(self.a, 'wallet')['available_g'], 10)
+        result = self.call(self.a, 'together', dict(steps=steps), 'atomic')
+        self.assertEqual(result, self.call(self.a, 'together', dict(steps=steps), 'atomic'))
+        self.reject('idempotency_conflict', self.a, 'create-object', {}, 'atomic')
+        self.assertEqual(self.read(self.a, 'wallet')['available_g'], 3)
+        with store.connect(self.path) as db:
+            ref = int(result['event_id'], 16)
+            facts = list(db.execute('SELECT id,step,action FROM events WHERE receipt_id=? ORDER BY sequence', (ref,)))
+            self.assertEqual([tuple(r)[1:] for r in facts], [(0, 124), (1, 125), (2, 127)])
+            self.assertEqual([f'{r[0]:016x}' for r in facts], result['event_ids'])
+            self.assertEqual(db.execute('SELECT space_id FROM objects WHERE id=?', (facts[0][0],)).fetchone()[0], store.HALL)
+        self.assert_ledger(1010)
+
     def test_seal_can_back_the_same_words_without_disclosing_the_envelope(self):
         text = '读到最后一页再决定。'
         letter = self.call(self.a, 'send', dict(member_id=self.bob, body=text))['message_id']
@@ -87,8 +107,8 @@ class Together(GuildTest):
         self.assertEqual({(x['reference'], x['kind']) for x in public['items']}, {(i, 'honour') for i in pay['promise_ids']})
         self.assert_ledger(1000)
         with store.connect(self.path) as db:
-            db.execute('DROP TRIGGER immutable_events_update')
-            db.execute('UPDATE events SET request_hash=zeroblob(32) WHERE id=?', (int(receipt['event_id'], 16),))
+            db.execute('DROP TRIGGER immutable_receipts_update')
+            db.execute('UPDATE receipts SET request_hash=zeroblob(32) WHERE id=?', (int(receipt['event_id'], 16),))
             with self.assertRaises(audit.AuditError):
                 audit.verify(db)
 
@@ -114,7 +134,7 @@ class Together(GuildTest):
         self.call(self.a, 'confirm-delivery', dict(delivery_id=pay['delivery_id'], promise_ids=pay['promise_ids'][1:]))
         self.call(self.a, 'give-object', dict(object_id=self.book, member_id=self.bob))
         self.limit_activity(self.b)
-        self.reject('invalid_fields', self.b, 'together', dict(steps=[pay, dict(action='create-object')]))
+        self.reject('restricted', self.b, 'together', dict(steps=[pay, dict(action='create-object')]))
         self.assertEqual(self.read(self.c, 'wallet')['available_g'], 0)
         self.call(self.b, 'together', dict(steps=[pay, self.give]))
         self.assertEqual(self.read(self.c, 'wallet')['available_g'], 10)
@@ -127,7 +147,7 @@ class Together(GuildTest):
         self.reject('forbidden', self.b, 'together', dict(steps=[grant, self.give]))
         self.reject('forbidden', self.a, 'together', dict(steps=[grant, self.give, self.give]))
         with store.connect(self.path, readonly=True) as db:
-            self.assertFalse(db.execute("SELECT 1 FROM events WHERE request_key LIKE '@%'").fetchone())
+            self.assertFalse(db.execute('SELECT 1 FROM events WHERE receipt_id<>id').fetchone())
         for extra in [dict(actor=self.alice, **grant), dict(action='together', steps=[grant, self.give]),
                       dict(action='unfix-object', object_id=self.book), dict(action='claim-ubi', amount_g=1)]:
             self.reject('invalid_fields', self.a, 'together', dict(steps=[grant, extra]))

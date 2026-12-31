@@ -183,7 +183,7 @@ class CollectiveWill(GuildTest):
         self.assert_ledger(1100)
         with store.connect(self.path) as db:
             for table, change in [('events', "result=json_set(result,'$.after.cost_g',0) WHERE action=141"),
-                                  ('events', 'request_hash=zeroblob(32) WHERE action=143'),
+                                  ('receipts', 'request_hash=zeroblob(32) WHERE action=143'),
                                   ('transfers', 'destination=2 WHERE kind=22')]:
                 db.execute('BEGIN')
                 with self.assertRaises(sqlite3.IntegrityError):
@@ -214,7 +214,7 @@ class LargeRound(GuildTest):
         for i in range(9):
             self.now = epoch_ms(self.now) + DAY_MS
             self.call(self.a, 'claim-ubi', dict(amount_g=unit), str(i))
-            self.call(self.a, 'accuse', dict(member_id=target, amount_g=unit), str(i))
+            self.call(self.a, 'accuse', dict(member_id=target, amount_g=unit), f'accuse:{i}')
         quote = authorize(self.read(self.b, 'accusations'))
         self.assertEqual(quote['amount_g'], 9 * unit // 2)
         self.call(self.b, 'claim-ubi', dict(amount_g=store.MAX_G))

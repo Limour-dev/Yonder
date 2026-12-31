@@ -136,7 +136,7 @@ class Operations(GuildTest):
         self.reject('invalid_key', self.a, 'revoke-invite', ref, '')
         self.reject('invalid_fields', self.a, 'revoke-invite', {'invite_id': code})
         with connect(self.path) as db:
-            bootstrap = db.execute('SELECT id FROM invites WHERE issuer IS NULL').fetchone()[0]
+            bootstrap = db.execute('SELECT id FROM invitations WHERE issuer=(SELECT host_u FROM world)').fetchone()[0]
         self.reject('not_found', self.a, 'revoke-invite', {'invite_id': f'{bootstrap:016x}'})
         unused, used = self.call(self.a, 'invites', {})['items']
         self.assertEqual(unused, ref | {'state': 'unused', 'created_at': NOW, 'seq': unused['seq']})
@@ -176,6 +176,39 @@ class Operations(GuildTest):
                 with self.assertRaisesRegex(ValueError, 'unsupported guild rules'):
                     self.call(self.a, 'me')
 
+    def test_another_destination_preserves_subject_wallet_and_origin(self):
+        before = self.read(self.b, 'me')
+        space = self.call(self.a, 'create-space', dict(title='Another'))['space_id']
+        token = invite_code()
+        fields = dict(invite_hash=digest(token), seal_id=self.seed, space_id=space)
+        self.call(self.a, 'invite', fields, 'new-space')
+        joined = self.call(self.b, 'join', dict(invite=token), 'second-stay')
+        self.assertEqual(joined['space_id'], space)
+        self.assertEqual(self.read(self.b, 'me'), before)
+        self.reject('invalid_invite', self.c, 'join', dict(invite=token))
+        self.assert_ledger(1000)
+
+    def test_minimal_world_uses_an_ordinary_external_credential(self):
+        self.path = self.path.parent / 'minimal'
+        host = key_hash()
+        initialize(self.path, clock=lambda: self.now, host_key_hash=host)
+        self.assertFalse((self.path / 'host.key').exists())
+        self.assertFalse((self.path / 'root.invite').exists())
+        self.reject('unauthorized', self.a, 'me')
+        me = self.read(host, 'me')
+        self.assertIsNone(me['invited_by'])
+        with connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT host_u FROM world').fetchone()[0], int(me['member_id'], 16))
+            for name in ('objects', 'rooms', 'spaces', 'invitations', 'receipts'):
+                self.assertFalse(db.execute(f'SELECT 1 FROM {name}').fetchone())
+        self.assert_ledger(0)
+        self.reject('insufficient_funds', host, 'create-object', {})
+        self.now = '2030-01-03T03:04:05.000+00:00'
+        self.call(host, 'claim-ubi', dict(amount_g=10))
+        obj = self.call(host, 'create-object')['object_id']
+        self.call(host, 'open-interior', dict(object_id=obj, title='舱'))
+        self.assert_ledger(10)
+
     def test_genesis_racing_join_and_immutable_records(self):
         with self.assertRaises(FileExistsError):
             initialize(self.path)
@@ -189,7 +222,7 @@ class Operations(GuildTest):
             for sql in ('DELETE FROM events', 'UPDATE transfers SET amount_g=999'):
                 with self.assertRaises(sqlite3.IntegrityError):
                     db.execute(sql)
-            self.assertEqual(db.execute('SELECT count(*) FROM members').fetchone()[0], 3)
+            self.assertEqual(db.execute('SELECT count(*) FROM members').fetchone()[0], 4)
             dump = '\n'.join(db.iterdump())
             for secret in (invite['invite'], self.root):
                 self.assertNotIn(secret, dump)

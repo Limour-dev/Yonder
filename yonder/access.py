@@ -2,8 +2,7 @@
 
 import re
 
-from . import members
-from .store import FORBIDDEN, HALL, PUBLIC_ROOM, Problem
+from .store import FORBIDDEN, HALL, PUBLIC_ROOM, Problem, register
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 
@@ -14,7 +13,7 @@ def fingerprint(key_hash):
     return bytes.fromhex(key_hash)
 
 
-def authenticate(db, key_hash, action):
+def authenticate(db, key_hash, action, now):
     if action == 'invitation':  # Only the two commitments, never a membership or session.
         return None, None, False
     auth = db.execute('SELECT member_id,id,purpose,revoked_at FROM credentials WHERE key_hash=?',
@@ -24,7 +23,7 @@ def authenticate(db, key_hash, action):
             raise Problem(*UNAUTHORIZED)
         return auth['member_id'], auth['id'], False
     if not auth and action in ('join', 'meet', 'decline-invite'):
-        actor, credential = members.register(db, key_hash)
+        actor, credential = register(db, key_hash, now)
         return actor, credential, True
     raise Problem(*UNAUTHORIZED)
 

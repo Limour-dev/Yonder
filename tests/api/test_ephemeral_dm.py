@@ -26,7 +26,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         if action == 'send' and data.keys() & {'room_id', 'member_id'} and 'mail_epoch' not in data:
             await self.writer.dispatch(self.ensure_live)
             data['mail_epoch'] = self.live(actor, 'mail-window')['mail_epoch']
-        return await self.writer.run(service.invoke, actor, action, data, key)
+        return await self.writer.run(service.invoke, actor, action, data, f'{action}:test' if key == 'test' else key)
 
     def live(self, actor, action, source=None, **data):
         return service.invoke(self.path, actor, action, data, clock=lambda: self.now,
@@ -232,7 +232,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.live(self.b, 'wait', **poll)['events'])
         self.assertEqual(self.live(self.b, 'message', **ref)['body'], data['body'])
         with self.assertRaisesRegex(Problem, 'memory_missing'):
-            await self.write(self.b, 'forget-memory', mid, memory_id=mid)
+            await self.write(self.b, 'forget-memory', 'forget:' + mid, memory_id=mid)
         self.assertEqual(self.live(self.b, 'messages', mailbox=True)['items'][0]['message_id'], letter['message_id'])
 
     async def test_revision_rings_once_and_restart_drops_unsent_and_temporary_mail(self):
@@ -621,7 +621,10 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.writer.run(expire_due)
         self.assertEqual(self.live(self.a, 'messages', room_id=room)['items'], [])
         self.assertEqual(self.live(self.a, 'inbox')['total_unread'], 0)
-        self.assertEqual(self.counts(), before)
+        # Only the new durable conversation has a birth; neither letter leaves a fact.
+        self.assertEqual(self.counts(), (*before[:3], before[3] + 1))
+        with connect(self.path) as db:
+            self.assertEqual(db.execute('SELECT action FROM events ORDER BY sequence DESC LIMIT 1').fetchone()[0], 150)
         for ref in first['event_id'], second['event_id']:
             with self.assertRaisesRegex(Problem, 'not_found'):
                 self.live(self.a, 'receipt', event_id=ref)

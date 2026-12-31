@@ -27,13 +27,13 @@ class Memory(GuildTest):
         self.assertEqual(self.call(self.b, 'read-memory', data)['ciphertext'], op[2]['ciphertext'])
         self.assertEqual(self.listing(self.a)['items'], [])
         self.reject('memory_missing', self.a, 'read-memory', data)
-        self.reject('memory_missing', self.a, 'forget-memory', data, mid)
+        self.reject('memory_missing', self.a, 'forget-memory', data, 'forget:' + mid)
         self.reject('invalid_fields', self.a, 'memory', dict(owner=self.b))
         self.reject('invalid_key', self.b, 'save-memory', op[2])
         self.reject('idempotency_conflict', self.b, 'save-memory', save(self.b)[2] | data, mid)
         self.assertNotIn(mid, json.dumps(self.call(self.b, 'lobby')))
         self.assertEqual(self.call(self.b, 'search', dict(keyword=mid))['items'], [])
-        forget = self.b, 'forget-memory', data, mid
+        forget = self.b, 'forget-memory', data, 'forget:' + mid
         self.assertEqual(self.call(*forget), self.call(*forget))
         self.assertEqual(self.call(*op), receipt)  # old receipt cannot recreate deleted data
         self.reject('memory_missing', self.b, 'read-memory', data)

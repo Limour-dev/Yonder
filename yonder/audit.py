@@ -17,7 +17,7 @@ from .outages import validate
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
 ACCUSATIONS = ('accuse', 'support', 'clear-accusations')
 ACTIONS = audit_interiors.ACTIONS + PROMISES + ACCUSATIONS + (
-    'seed-fund', 'found-interior', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
+    'create-subject', 'issue-entry', 'seed-fund', 'found-interior', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
     'decline-invite', 'create-object', 'create-fund', 'give-object', 'take-object', 'place-object', 'together',
     'make-eternal',
 )
@@ -25,6 +25,11 @@ ACTIONS = audit_interiors.ACTIONS + PROMISES + ACCUSATIONS + (
 
 def joint_step(action, data):
     """Recover the signed sequence from the individual receipts, not from a second copy."""
+    if action == 'create-object':
+        return dict(action=action)
+    if action in ('create-fund', 'place-object'):
+        key = 'amount_g' if action == 'create-fund' else 'space_id'
+        return dict(action=action, object_step=data['object_step'], **{key: data[key]})
     if action == 'confirm-delivery':
         require(data['promise_ids'] == data['paid_ids'], 'joint settlement')
         fields = ('delivery_id', 'promise_ids')
@@ -103,20 +108,17 @@ class Replay:
                                   FROM transfers ORDER BY seq''')
         self.seq = 0
         self.accounts = {store.ISSUANCE: ('issuance', None), store.CONSUMED: ('consumed', None)}
-        root = db.execute('SELECT id FROM invites WHERE issuer IS NULL').fetchone()
-        require(root, 'founding letter')
-        self.objects = {root[0]: (None, root[0])}
-        self.interiors = audit_interiors.Interiors(self, root[0])
-        self.issuers = {root[0]: None}
-        self.deposits = {root[0]: root[0]}
+        self.host, = db.execute('SELECT host_u FROM world').fetchone()
+        self.objects, self.issuers, self.deposits = {}, {}, {}
+        self.interiors = audit_interiors.Interiors(self)
         self.contacts = {}
         self.members = set()
         self.balances = Counter()
         self.issued = 0
         validate(db)
-        self.created_at, self.seed_due = db.execute('SELECT created_at,public_fund_g FROM genesis').fetchone()
+        self.created_at, self.seed_due = db.execute('SELECT created_at,public_fund_g FROM world').fetchone()
         self.as_of = self.created_at
-        self.income_policy = tuple(db.execute('SELECT daily_g,unclaimed_cap_g FROM genesis').fetchone())
+        self.income_policy = tuple(db.execute('SELECT daily_g,unclaimed_cap_g FROM world').fetchone())
         self.entitlements = {}
         self.promises = PromiseReplay(self)
         self.rounds = {}
@@ -162,32 +164,22 @@ class Replay:
     def receipts(self):
         # In this schema successful writes append events under one writer lock.
         # Custody changes need append order even for clock ties and zero postings.
-        parts = []
-        sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,c.member_id,e.request_hash,
-                         e.request_key,e.credential_id,e.rowid
-                  FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
+        sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,r.request_hash,r.action
+                  FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) OR
                       (e.action={codes.ACTION['send']} AND e.id IN (SELECT message_id FROM letter_details))
-                  ORDER BY e.rowid'''
+                  ORDER BY e.sequence'''
         params = tuple(codes.ACTION[name] for name in ACTIONS)
-        for event, code, actor, obj, at, receipt, signer, fingerprint, key, credential, rowid in self.db.execute(sql, params):
+        for event, code, actor, obj, at, receipt, fingerprint, operation in self.db.execute(sql, params):
             action = codes.ACTIONS[code]
             data = json.loads(receipt)
-            if actor is not None:
-                require(signer == actor and data['event_id'] == event and data['at'] == at, 'receipt identity')
-            require(0 < at < 253402300800000, 'event timestamp')
-            if action == 'together':
-                require(obj == event and len(parts) >= 2 and data['event_ids'] == [p[0] for p in parts], 'joint events')
-                for index, (_, _, identity) in enumerate(parts):
-                    require(identity == (actor, credential, at, rowid - len(parts) + index, f'@{event}:{index}'),
-                            'joint authority and order')
-                require(fingerprint == store.request_digest(dict(steps=[p[1] for p in parts])), 'joint request')
-                parts.clear()
-                continue
-            if key and key.startswith('@'):
-                parts.append((event, joint_step(action, data), (actor, credential, at, rowid, key)))
-            else:
-                require(not parts, 'interrupted joint acts')
+            if operation == codes.ACTION['together']:
+                step = joint_step(action, data)
+                step.pop('action')
+                if 'object_step' in step:
+                    del step['object_step']
+                    step['object_id'] = data['object_id']
+                fingerprint = store.request_digest(step)
             if action == 'claim-ubi':
                 require(fingerprint == store.request_digest(dict(amount_g=data['amount_g'])), 'income request')
             if action in PROMISES:
@@ -196,7 +188,6 @@ class Replay:
                 self.promises.apply(event, action, actor, obj, at, data, fingerprint)
             else:
                 yield event, action, actor, obj, at, data, fingerprint
-        require(not parts, 'missing joint receipt')
 
     def run(self):
         for event, action, actor, obj, at, data, fingerprint in self.receipts():
@@ -250,12 +241,34 @@ class Replay:
             self.last_contribution = ref
             ref += 1
 
+    def enroll(self, actor, at):
+        require(self.db.execute('SELECT 1 FROM participation WHERE subject=? AND grant_event=?',
+                                (actor, self.event)).fetchone(), 'participation')
+        self.open(actor, 'wallet', actor)
+        self.members.add(actor)
+        self.entitlements[actor] = Entitlement(at, *self.income_policy)
+
     def other(self, action, actor, obj, data, at, fingerprint):
         event = self.event
         if action in ACCUSATIONS:
             return self.accusation(action, actor, obj, data, fingerprint)
-        if action == 'found-interior':
-            require(at == self.created_at and not self.members and actor is None, 'founding time')
+        if action == 'create-subject':
+            if obj == self.host:
+                require(at == self.created_at and obj == event, 'initial subject')
+                self.enroll(obj, at)
+        elif action == 'issue-entry':
+            row = self.db.execute('SELECT issuer,digest,object_o,destination_s FROM invitations WHERE issued_event=?', (event,)).fetchone()
+            require(row and row[0] == actor == self.host and row[2] == event == data['object_id'] and
+                    obj == data['invite_id'] and row[3] == store.HALL and at == self.created_at and not self.issuers,
+                    'opening invitation')
+            require(fingerprint == store.request_digest(dict(invite_hash=row[1].hex(), object_id=event, space_id=row[3])),
+                    'opening request')
+            self.issuers[obj] = actor
+            self.objects[event] = None, obj
+            self.deposits[obj] = event
+            self.interiors.arrivals[obj] = row[3]
+        elif action == 'found-interior':
+            require(at == self.created_at and self.members == {self.host} and actor is None, 'founding time')
             self.interiors.found(event, obj, data)
         elif action == 'seed-fund':
             require(obj == store.PUBLIC_FUND and self.seq == 0 and at == self.created_at and
@@ -265,15 +278,14 @@ class Replay:
             self.move('seed_fund', obj, store.ISSUANCE, obj, data['amount_g'])
             self.seed_due = 0
         elif action == 'join':
-            row = self.db.execute('SELECT invite_id,joined_at FROM members WHERE id=?', (actor,)).fetchone()
+            row = self.db.execute('SELECT id,object_o FROM invitations WHERE accepted_event=?', (event,)).fetchone()
             letter = data['object_id']
-            require(actor == obj == data['member_id'] and row and row[1] == at and
+            require(actor == obj == data['member_id'] and row and row[1] == letter and
                     self.deposits.pop(row[0]) == letter and self.objects[letter] == (None, row[0]) and
                     self.contacts.get(row[0], (None, False))[0] in (None, actor), 'admission')
             self.relocate(letter, actor, None)
-            self.open(actor, 'wallet', actor)
-            self.members.add(actor)
-            self.entitlements[actor] = Entitlement(at, *self.income_policy)
+            if actor not in self.members:
+                self.enroll(actor, at)
             self.interiors.join(actor, row[0], data, at)
         elif action in audit_interiors.ACTIONS:
             self.interiors.apply(action, actor, obj, data, at, fingerprint)
@@ -294,8 +306,8 @@ class Replay:
                     fingerprint == store.request_digest(dict(use_id=use, cost_g=1)), 'eternity request')
             self.move('eternity', use, actor, store.CONSUMED, 1)
         elif action in ('invite', 'introduce'):
-            row = self.db.execute('''SELECT issuer,digest,description_hash,coalesce(admission,1) FROM invites
-                                     LEFT JOIN letters_of_introduction ON id=invitation WHERE id=?''', (obj,)).fetchone()
+            row = self.db.execute('''SELECT issuer,digest,description_hash,object_o IS NOT NULL,object_o
+                                     FROM invitations WHERE id=? AND issued_event=?''', (obj, event)).fetchone()
             require(row and row[0] == actor in self.members and row[3] == (action == 'invite')
                     and obj == data['invite_id'] not in self.issuers, 'invitation authority')
             self.issuers[obj] = actor
@@ -305,6 +317,7 @@ class Replay:
                 self.contacts[obj] = None, False
             if action == 'invite':
                 letter = data['object_id']
+                require(letter == row[4], 'invitation object')
                 self.interiors.invite(actor, obj, data, request)
                 source = self.payer(actor, data)
                 if source != actor:
@@ -422,11 +435,12 @@ class Replay:
                     location = kind, row[column]
             actual[row['id']] = row['holder'], location
         require(self.objects == actual, 'custody')
-        require(self.issuers == dict(self.db.execute('SELECT id,issuer FROM invites')), 'invitations')
-        contacts = self.db.execute('SELECT invitation,recipient,declined FROM letters_of_introduction')
-        require(self.contacts == {ref: (who, declined) for ref, who, declined in contacts}, 'introductions')
-        live = self.db.execute('''SELECT s.invite_id FROM invite_status s LEFT JOIN letters_of_introduction l
-                                  ON s.invite_id=l.invitation WHERE s.state='unused' AND coalesce(l.admission,1)''')
+        require(self.issuers == dict(self.db.execute('SELECT id,issuer FROM invitations')), 'invitations')
+        contacts = self.db.execute('''SELECT i.id,c.actor,r.action=123 FROM invitations i
+            LEFT JOIN events c ON c.id=i.contact_event LEFT JOIN events r ON r.id=i.revoked_event
+            WHERE i.description_hash IS NOT NULL''')
+        require(self.contacts == {ref: (who, bool(declined)) for ref, who, declined in contacts}, 'introductions')
+        live = self.db.execute("SELECT invite_id FROM invite_status WHERE state='unused' AND admission")
         require(set(self.deposits) == {ref for ref, in live}, 'unclaimed invitations')
         for account, (kind, owner) in self.accounts.items():
             if owner is not None:
@@ -438,24 +452,26 @@ class Replay:
 
 def check_credentials(db):
     """Reconstruct key purpose and revocations, including consumed recovery keys."""
-    node, guild = db.execute('SELECT node_id,guild_id FROM genesis').fetchone()
+    node, guild = db.execute('SELECT node_id,guild_id FROM world').fetchone()
     keys = {key: (owner, codes.CREDENTIAL[purpose], revoked, handle) for key, owner, purpose, revoked, handle in db.execute(
         'SELECT id,member_id,purpose,revoked_at,key_hash FROM credentials')}
     expected = {}
     current = {}
     for actor, signer, code, obj, at, fingerprint, receipt in db.execute('''
-            SELECT actor,credential_id,action,object_id,created_at,request_hash,result FROM events ORDER BY rowid'''):
+            SELECT e.actor,e.credential_id,e.action,e.object_id,e.created_at,r.request_hash,e.result
+            FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id ORDER BY e.sequence'''):
         require(code in codes.ACTIONS, 'unknown event action')
         action = codes.ACTIONS[code]
-        system = action in ('seed-fund', 'expire-promise', 'found-hall', 'found-interior')
+        system = action in ('seed-fund', 'expire-promise', 'found-hall', 'found-interior', 'create-subject', 'create-room')
         require((actor is None) == system and (signer is None) == system, 'event authority')
+        if action == 'create-subject':
+            row = db.execute("SELECT id FROM entities WHERE birth_event=? AND kind='K'", (obj,)).fetchone()
+            require(row and (obj, 'login') not in current, 'initial credential')
+            current[obj, 'login'] = row[0]
+            expected[row[0]] = (obj, 'login', None)
         if actor is None:
             continue
         login, offline = (actor, 'login'), (actor, 'recovery')
-        if action in ('join', 'meet', 'decline-invite') and login not in current:
-            current[login] = signer
-            expected[signer] = (*login, None)
-            continue
         require(current.get(offline if action == 'recover' else login) == signer, 'credential authority')
         if action not in ('rotate', 'recover', 'enroll-recovery', 'revoke-recovery'):
             continue
@@ -486,6 +502,67 @@ def check_credentials(db):
     require(expected == {key: value[:3] for key, value in keys.items()}, 'credential state')
 
 
+def check_history(db):
+    """Reconcile receipt boundaries independently of timestamps and allocated IDs."""
+    require(not db.execute('''SELECT 1 FROM receipts r WHERE NOT EXISTS
+        (SELECT 1 FROM events e WHERE e.receipt_id=r.id) LIMIT 1''').fetchone(), 'empty receipt')
+    joint = codes.ACTION['together']
+    for ref, actor, at, fingerprint, result in db.execute(
+            'SELECT id,actor,created_at,request_hash,result FROM receipts WHERE action=?', (joint,)):
+        rows = list(db.execute('''SELECT sequence,step,id,actor,credential_id,created_at,action,result FROM events
+                                  WHERE receipt_id=? ORDER BY step''', (ref,)))
+        data = json.loads(result)
+        require(len(rows) >= 2 and data['event_ids'] == [row['id'] for row in rows] and
+                (data['event_id'], data['at']) == (ref, at), 'joint events')
+        steps = []
+        for i, (seq, step, event, who, signer, when, code, fact) in enumerate(rows):
+            require((seq, step, who, signer, when) == (rows[0][0] + i, i, actor, rows[0][4], at), 'joint order')
+            steps.append(joint_step(codes.ACTIONS[code], json.loads(fact)))
+            if 'object_step' in steps[-1]:
+                source = steps[-1]['object_step']
+                require(1 <= source <= i and steps[source - 1]['action'] in ('create-object', 'create-fund') and
+                        json.loads(rows[source - 1]['result'])['object_id'] == json.loads(fact)['object_id'], 'joint product')
+        require(fingerprint == store.request_digest(dict(steps=steps)), 'joint request')
+    require(not db.execute('''SELECT 1 FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id
+        WHERE e.created_at NOT BETWEEN 1 AND 253402300799999 OR e.action=140 OR
+        (e.actor IS NOT NULL AND (e.actor IS NOT r.actor OR e.created_at IS NOT r.created_at OR
+          (r.action<>140 AND (e.id<>r.id OR e.step<>0 OR e.action<>r.action OR
+           e.id IS NOT (r.result->>'event_id') OR e.created_at IS NOT (r.result->>'at') OR
+           json(e.result)<>json_remove(r.result,'$.event_id','$.at','$.node_id','$.guild_id','$.policy','$.currency')))))
+        LIMIT 1''').fetchone(),
+            'receipt identity')
+    require(not db.execute('''SELECT 1 FROM invitations i LEFT JOIN events c ON c.id=i.contact_event
+        LEFT JOIN events a ON a.id=i.accepted_event LEFT JOIN events r ON r.id=i.revoked_event
+        WHERE (c.id IS NOT NULL AND (c.action<>122 OR c.object_id<>i.id)) OR
+              (i.object_o IS NULL AND i.accepted_event IS NOT i.contact_event) OR
+              (i.object_o IS NOT NULL AND a.id IS NOT NULL AND a.action<>31) OR
+              (r.id IS NOT NULL AND (r.action NOT IN (20,123) OR r.object_id<>i.id)) LIMIT 1''').fetchone(),
+            'invitation outcome')
+
+
+def check_births(db):
+    require(not db.execute('''SELECT 1 FROM world WHERE high_water < max(
+        (SELECT max(id) FROM entities), coalesce((SELECT max(id) FROM receipts),0))''').fetchone(), 'allocation fence')
+    require(not db.execute('''SELECT 1 FROM credentials c JOIN entities x USING(id) JOIN events e ON e.id=x.birth_event
+        WHERE c.created_at<>e.created_at OR (e.action=148 AND c.member_id<>e.id) OR
+        (e.action<>148 AND (e.action NOT IN (47,65,70) OR e.object_id<>c.id)) LIMIT 1''').fetchone(), 'credential birth')
+    for kind, table, key in [('U','identities','id'), ('K','credentials','id'), ('O','objects','id'),
+                             ('R','rooms','id'), ('S','spaces','space_id'), ('I','invitations','id'),
+                             ('V','promises','promise_id'), ('D','articles','article_id'), ('F','drafts','draft_id'),
+                             ('M','(SELECT message_id FROM messages UNION ALL SELECT message_id FROM space_messages)','message_id')]:
+        require(not db.execute(f'''SELECT 1 FROM {table} t LEFT JOIN entities x ON x.id=t.{key}
+            WHERE x.kind IS NOT ? LIMIT 1''', (kind,)).fetchone(), 'missing ' + kind)
+        require(not db.execute(f'''SELECT 1 FROM entities x WHERE x.kind=? AND NOT EXISTS
+            (SELECT 1 FROM {table} t WHERE t.{key}=x.id) LIMIT 1''', (kind,)).fetchone(), 'unbacked ' + kind)
+    require(not db.execute('''SELECT 1 FROM events e LEFT JOIN entities x USING(id)
+        WHERE e.id IS NOT x.birth_event LIMIT 1''').fetchone(), 'primary birth')
+    require(not db.execute('''SELECT 1 FROM entities x JOIN events e ON e.id=x.birth_event
+        WHERE (x.kind='I' AND e.id IS NOT (SELECT issued_event FROM invitations WHERE id=x.id)) OR
+        (x.id<>e.id AND x.kind NOT IN ('K','I','A') AND NOT (x.kind='O' AND
+         ((e.action=130 AND x.id IS (e.result->>'authority_id')) OR
+          (e.action=145 AND (x.id IS e.object_id OR x.id IS (e.result->>'key_id')))))) LIMIT 1''').fetchone(), 'secondary birth')
+
+
 def verify(db):
     """Caller holds one read snapshot (sqlite3.Row). Return only net issuance."""
     require(db.in_transaction, 'audit needs a snapshot')
@@ -493,6 +570,8 @@ def verify(db):
     try:
         replay.run()
         check_credentials(db)
+        check_history(db)
+        check_births(db)
     except AuditError:
         raise
     except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError, store.Problem):

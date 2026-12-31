@@ -15,6 +15,16 @@ class Identity(SerialClientCase):
         self.file = self.root / 'A' / 'member.key'
         self.member = Member.load(self.file)
 
+    def test_first_subject_is_a_normal_portable_member(self):
+        key = self.guild / 'host.key'
+        me = self.cli('host', '--key', key, 'me')
+        self.assertEqual(me['member_id'], self.cli('A', 'me')['invited_by'])
+        self.assertIsNone(me['invited_by'])
+        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 0)
+        self.cli('host', '--key', key, 'claim-ubi', '--amount', '2')
+        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 2)
+        self.inspect(self.guild)
+
     def test_wrong_or_missing_key_cannot_take_over_state(self):
         state = self.root / 'split'
         other = self.root / 'other.key'
@@ -166,7 +176,7 @@ class Identity(SerialClientCase):
         self.assertNotIn('duties', self.request(a_session, 'me')[1])
         self.assertNotIn('duties', self.cli('B', 'me'))
         self.cli('C', 'join', '', self.root / 'stale')
-        self.assertIsNone(self.cli('A', 'me')['invited_by'])
+        self.assertIsNotNone(self.cli('A', 'me')['invited_by'])
         self.inspect(self.guild)
 
     def test_sessions_recheck_role_rotation_and_restart(self):

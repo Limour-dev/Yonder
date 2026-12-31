@@ -7,25 +7,25 @@ from .guild import GuildTest
 
 class Codes(GuildTest):
     def test_writer_and_schema_agree_on_actions_and_authority(self):
-        system = {'found-hall', 'found-interior', 'seed-fund', 'expire-promise'}
+        system = {'create-subject', 'create-room', 'found-hall', 'found-interior', 'seed-fund', 'expire-promise'}
         resident = {name for name, op in domains.OPERATIONS.items() if op.access.name == 'WRITE'}
-        self.assertEqual(set(codes.ACTION), resident | system)
+        self.assertEqual(set(codes.ACTION), resident | system | {'issue-entry'})
         with store.connect(self.path) as db:
             db.execute('BEGIN')
-            (a, signer), (_, other) = db.execute('SELECT member_id,id FROM credentials')
+            (a, signer), (_, other) = db.execute('SELECT member_id,id FROM credentials LIMIT 2')
             for code in range(-1, max(codes.ACTIONS) + 2):
                 for actor, key in ((None, None), (a, signer), (a, other)):
                     db.execute('SAVEPOINT probe')
                     try:
-                        db.execute('''INSERT INTO events VALUES (10000,?,?,?,?,?,10000,1,'{}')''',
-                                   (actor, key, code, 'x' if key else None, bytes(32) if key else None))
+                        db.execute('''INSERT INTO events VALUES (NULL,10000,?,?,?,?,?,10000,1,'{}')''',
+                                   (actor, key, code, 10000 if key else None, 0 if key else None))
                     except sqlite3.IntegrityError:
                         accepted = False
                     else:
                         accepted = True
                     db.execute('ROLLBACK TO probe')
                     db.execute('RELEASE probe')
-                    allowed = codes.ACTIONS.get(code) in (resident if actor else system) and key != other
+                    allowed = codes.ACTIONS.get(code) in ((resident - {'together'}) | {'issue-entry'} if actor else system) and key != other
                     self.assertEqual(accepted, allowed, (code, actor, key))
 
     def test_owner_is_not_an_optional_wallet_label(self):

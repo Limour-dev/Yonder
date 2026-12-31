@@ -1,10 +1,10 @@
--- Current development schema: one authoritative guild, no implicit seed members.
--- Unix milliseconds unless marked seconds. Outages shift service deadlines, not UTC events.
--- Keep independent rowids where append order (not object allocation order) matters for replay.
-CREATE TABLE genesis (
+-- Unix milliseconds. The host is a subject, not the SQLite writer.
+CREATE TABLE world (
     singleton INTEGER PRIMARY KEY CHECK (singleton = 1),
     node_id INTEGER NOT NULL,
     guild_id INTEGER NOT NULL CHECK (guild_id <> node_id),
+    host_u INTEGER NOT NULL REFERENCES identities(id) DEFERRABLE INITIALLY DEFERRED,
+    high_water INTEGER NOT NULL CHECK(high_water>=0),
     currency INTEGER NOT NULL CHECK (currency=0), -- G
     policy INTEGER NOT NULL CHECK (policy=2),
     contract_rules INTEGER NOT NULL CHECK (contract_rules=1), -- settlement-v1
@@ -21,91 +21,125 @@ CREATE TABLE outages (
     cumulative_ms INTEGER NOT NULL CHECK (cumulative_ms > 0)
 ) STRICT;
 
--- All server-issued objects share one namespace. 1/2 are system accounts, 3 is public chat.
-CREATE TABLE id_sequence (
-    singleton INTEGER PRIMARY KEY CHECK (singleton=1),
-    last_id INTEGER NOT NULL CHECK (last_id>=3)
+-- A birth may create several things. A primary product takes the number of
+-- its birth fact (E); secondary products get independent numbers. Q/C names
+-- are canonical definitions, never allocated by this registry.
+CREATE TABLE entities (
+    id INTEGER PRIMARY KEY CHECK(id>0),
+    kind TEXT NOT NULL CHECK(kind IN ('U','O','S','M','D','V','F','R','I','K','A','E')),
+    birth_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
-INSERT INTO id_sequence VALUES (1,5); -- 4 records irreversible consumption; 5 is the first space
-CREATE TABLE invites (
-    id INTEGER PRIMARY KEY,
-    digest BLOB NOT NULL UNIQUE CHECK (length(digest)=32),
-    issuer INTEGER REFERENCES identities(id), -- NULL only for bootstrap
-    created_at INTEGER NOT NULL -- seconds
-) STRICT;
-CREATE UNIQUE INDEX one_bootstrap ON invites((1)) WHERE issuer IS NULL;
-
--- Consumption is the unique reference itself, not a separate mutable flag.
+CREATE INDEX born ON entities(birth_event);
 CREATE TABLE identities (
-    id INTEGER PRIMARY KEY,
-    invite_id INTEGER UNIQUE REFERENCES invites(id),
-    joined_at INTEGER CHECK ((invite_id IS NULL) = (joined_at IS NULL)),
+    id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     name TEXT,
     dm_retention TEXT NOT NULL DEFAULT 'persistent' CHECK (dm_retention IN ('persistent','temporary'))
 ) STRICT;
-CREATE VIEW members AS SELECT * FROM identities WHERE invite_id IS NOT NULL;
-CREATE TABLE letters_of_introduction (
-    invitation INTEGER PRIMARY KEY REFERENCES invites(id),
-    description_hash BLOB NOT NULL CHECK(length(description_hash)=32),
-    admission INTEGER NOT NULL CHECK(admission IN (0,1)),
-    recipient INTEGER REFERENCES identities(id),
-    declined INTEGER NOT NULL DEFAULT 0 CHECK(declined IN (0,1))
+-- Public participation and income start with a grant, never with key creation.
+CREATE TABLE participation (
+    subject INTEGER PRIMARY KEY REFERENCES identities(id),
+    grant_event INTEGER UNIQUE NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
-CREATE INDEX introductions_by_recipient ON letters_of_introduction(recipient);
+CREATE VIEW members AS SELECT i.*,e.created_at joined_at FROM identities i
+    JOIN participation p ON p.subject=i.id JOIN events e ON e.id=p.grant_event;
+CREATE TABLE invitations (
+    id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
+    issuer INTEGER NOT NULL REFERENCES identities(id),
+    digest BLOB NOT NULL UNIQUE CHECK(length(digest)=32),
+    description_hash BLOB CHECK(length(description_hash)=32),
+    object_o INTEGER REFERENCES objects(id) DEFERRABLE INITIALLY DEFERRED,
+    destination_s INTEGER REFERENCES spaces(space_id),
+    issued_event INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    contact_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    accepted_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    revoked_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    CHECK(object_o IS NOT NULL OR (destination_s IS NULL AND description_hash IS NOT NULL)),
+    CHECK(accepted_event IS NULL OR revoked_event IS NULL)
+) STRICT;
+CREATE INDEX issued_by ON invitations(issuer,id);
+CREATE TRIGGER immutable_issue BEFORE UPDATE OF id,issuer,digest,description_hash,object_o,destination_s,issued_event ON invitations
+BEGIN SELECT RAISE(ABORT,'immutable issue'); END;
+CREATE TRIGGER terminal_invitation BEFORE UPDATE ON invitations WHEN
+    OLD.accepted_event IS NOT NULL OR OLD.revoked_event IS NOT NULL OR
+    (OLD.contact_event IS NOT NULL AND OLD.contact_event IS NOT NEW.contact_event)
+BEGIN SELECT RAISE(ABORT,'closed invitation'); END;
+CREATE TRIGGER retain_invitation BEFORE DELETE ON invitations BEGIN SELECT RAISE(ABORT,'immutable issue'); END;
 CREATE VIEW contacts AS
-    SELECT i.issuer actor,l.recipient peer FROM letters_of_introduction l JOIN invites i ON i.id=l.invitation
-    WHERE l.recipient IS NOT NULL
-    UNION ALL
-    SELECT l.recipient,i.issuer FROM letters_of_introduction l JOIN invites i ON i.id=l.invitation
-    WHERE l.recipient IS NOT NULL;
+    SELECT issuer actor,e.actor peer FROM invitations i JOIN events e ON e.id=i.contact_event
+    UNION ALL SELECT e.actor,issuer FROM invitations i JOIN events e ON e.id=i.contact_event;
 CREATE TABLE credentials (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     member_id INTEGER NOT NULL REFERENCES identities(id),
     key_hash BLOB NOT NULL UNIQUE CHECK (length(key_hash)=32), -- SHA-256 of the ML-DSA public key
     purpose INTEGER NOT NULL CHECK (purpose IN (0,1)), -- login, recovery
+    created_at INTEGER NOT NULL,
     revoked_at INTEGER
 ) STRICT;
 CREATE UNIQUE INDEX live_credential ON credentials(member_id,purpose) WHERE revoked_at IS NULL;
 CREATE UNIQUE INDEX credential_owner ON credentials(id,member_id);
 
 
--- Each committed mutation also serves as its idempotency receipt.
-CREATE TABLE "events" (
-    -- Keep append order, including the individual steps of a joint act.
-    id INTEGER NOT NULL UNIQUE,
+CREATE TABLE receipts (
+    id INTEGER PRIMARY KEY,
+    actor INTEGER NOT NULL REFERENCES identities(id),
+    action INTEGER NOT NULL,
+    request_key TEXT NOT NULL,
+    request_hash BLOB NOT NULL CHECK(length(request_hash)=32),
+    created_at INTEGER NOT NULL,
+    result TEXT NOT NULL CHECK(json_valid(result)),
+    UNIQUE(actor,request_key), UNIQUE(id,actor)
+) STRICT;
+CREATE TABLE events (
+    sequence INTEGER PRIMARY KEY AUTOINCREMENT,
+    id INTEGER NOT NULL UNIQUE REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER,
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
         action IN (0,19,20,31,41,42,47,49,51,52,54,62,64,65,69,70,71,72,83,88,89,
                    91,92,93,94,95,99,100,109,110,111,114,115,116,
                    120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,
-                   139,140,141,142,143,144,145,146,147)
+                   139,141,142,143,144,145,146,147,148,149,150)
     ),
-    request_key TEXT,
-    request_hash BLOB CHECK (length(request_hash)=32),
+    receipt_id INTEGER,
+    step INTEGER CHECK(step>=0),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
-    result TEXT NOT NULL,
-    CHECK ((action IN (0,100,129,145)) = (actor IS NULL)),
+    result TEXT NOT NULL CHECK(json_type(result)='object'),
+    CHECK ((action IN (0,100,129,145,148,150)) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
-    CHECK ((actor IS NULL) = (request_key IS NULL)),
-    CHECK ((actor IS NULL) = (request_hash IS NULL)),
+    CHECK ((actor IS NULL) = (receipt_id IS NULL)),
+    CHECK ((actor IS NULL) = (step IS NULL)),
     FOREIGN KEY (credential_id,actor) REFERENCES credentials(id,member_id),
-    UNIQUE (actor,action,request_key)
+    FOREIGN KEY (receipt_id,actor) REFERENCES receipts(id,actor) DEFERRABLE INITIALLY DEFERRED,
+    UNIQUE (receipt_id,step)
 ) STRICT;
+-- The product and its birth fact commit together, including signed originals.
+CREATE TRIGGER primary_birth AFTER INSERT ON events WHEN NEW.action<>148 BEGIN
+    INSERT INTO entities SELECT NEW.id,CASE
+        WHEN NEW.action IN (42,129,130,145) THEN 'S'
+        WHEN NEW.action=150 THEN 'R'
+        WHEN NEW.action=62 THEN 'D'
+        WHEN NEW.action=93 THEN 'F'
+        WHEN NEW.action IN (109,114) THEN 'V'
+        WHEN NEW.action=72 AND (EXISTS(SELECT 1 FROM messages WHERE message_id=NEW.id)
+            OR EXISTS(SELECT 1 FROM space_messages WHERE message_id=NEW.id)) THEN 'M'
+        WHEN EXISTS(SELECT 1 FROM objects WHERE id=NEW.id) THEN 'O'
+        ELSE 'E' END,NEW.id;
+END;
+CREATE INDEX actor_history ON events(actor,sequence);
 CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
 -- One seek to the current round; one more to the speaker's latest net within it.
-CREATE INDEX accusation_round ON events(object_id,id) WHERE action IN (141,142,143);
-CREATE INDEX accusation_stance ON events(object_id,actor,id) WHERE action IN (141,142);
+CREATE INDEX accusation_round ON events(object_id,sequence) WHERE action IN (141,142,143);
+CREATE INDEX accusation_stance ON events(object_id,actor,sequence) WHERE action IN (141,142);
 -- This internal index names the root; the posting names only the edition read.
 CREATE UNIQUE INDEX eternal_originals ON events(object_id) WHERE action=144;
 
 -- A seal is the unique object with the same ID as a public account.
 -- Only an immediate location is stored. Moving a vessel never rewrites its contents.
 CREATE TABLE objects (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     holder INTEGER REFERENCES identities(id),
-    deposit INTEGER UNIQUE REFERENCES invites(id),
+    deposit INTEGER UNIQUE REFERENCES invitations(id),
     message_id INTEGER REFERENCES messages(message_id),
     space_id INTEGER REFERENCES spaces(space_id),
     attached_to INTEGER UNIQUE REFERENCES objects(id) CHECK (attached_to<>id),
@@ -152,10 +186,6 @@ CREATE TABLE passages (
     bearer INTEGER NOT NULL, -- member, space or movable object in the common ID namespace
     acquire INTEGER NOT NULL CHECK (acquire IN (0,1)),
     UNIQUE(bearer,space_id)
-) STRICT;
-CREATE TABLE arrivals (
-    invitation INTEGER PRIMARY KEY REFERENCES invites(id),
-    space_id INTEGER NOT NULL REFERENCES spaces(space_id)
 ) STRICT;
 
 
@@ -207,7 +237,7 @@ CREATE VIEW profiles AS SELECT descriptions.subject_id member_id,bio_id,body_byt
     FROM descriptions JOIN description_changes ON event_id=bio_id JOIN members ON id=descriptions.subject_id;
 
 CREATE TABLE rooms (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 2), -- public, dm, group
     dm_low_id INTEGER REFERENCES identities(id),
     dm_high_id INTEGER REFERENCES identities(id),
@@ -220,7 +250,6 @@ CREATE TABLE rooms (
     CHECK (dm_low_id < dm_high_id),
     CHECK ((kind=2) = (title IS NOT NULL))
 ) STRICT;
-INSERT INTO rooms(id,kind) VALUES (3,0);
 CREATE TABLE participants (
     room_id INTEGER NOT NULL REFERENCES rooms(id) CHECK (room_id!=3),
     member_id INTEGER NOT NULL REFERENCES identities(id),
@@ -347,7 +376,7 @@ CREATE INDEX memories_by_owner ON memories(owner);
 CREATE INDEX memory_usage ON memories(owner,size_bytes);
 
 CREATE TABLE accounts (
-    id INTEGER PRIMARY KEY,
+    id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     kind INTEGER NOT NULL CHECK (kind IN (0,4,5,6,8)), -- codes.ACCOUNT
     owner INTEGER REFERENCES identities(id),
     CHECK ((kind=0 AND owner IS id) OR (kind IN (4,5,6) AND owner IS NULL) OR kind=8)
@@ -374,17 +403,12 @@ CREATE INDEX by_destination ON transfers(destination,seq,amount_g);
 CREATE INDEX transfers_by_event ON transfers(event_id);
 
 
--- A revocation is its own immutable receipt. Keep the original digest reserved.
-CREATE UNIQUE INDEX revoke_invite_once ON events(object_id) WHERE action=20;
 CREATE VIEW invite_status AS
-    SELECT i.rowid seq,i.id invite_id,i.issuer,i.digest,i.created_at,
-           CASE WHEN e.id IS NOT NULL OR l.declined THEN 'revoked'
-                WHEN m.id IS NOT NULL OR (l.admission=0 AND l.recipient IS NOT NULL) THEN 'used'
-                ELSE 'unused' END state
-    FROM invites i
-    LEFT JOIN letters_of_introduction l ON l.invitation=i.id
-    LEFT JOIN members m ON m.invite_id=i.id
-    LEFT JOIN events e ON e.object_id=i.id AND e.action=20;
+    SELECT i.id seq,i.id invite_id,i.issuer,i.digest,i.description_hash,i.object_o IS NOT NULL admission,
+           i.destination_s,c.actor recipient,e.created_at,
+           CASE WHEN i.revoked_event IS NOT NULL THEN 'revoked'
+                WHEN i.accepted_event IS NOT NULL THEN 'used' ELSE 'unused' END state
+    FROM invitations i JOIN events e ON e.id=i.issued_event LEFT JOIN events c ON c.id=i.contact_event;
 
 CREATE TABLE revision_watches (
     member_id INTEGER NOT NULL REFERENCES identities(id),

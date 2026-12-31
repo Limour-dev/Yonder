@@ -22,7 +22,9 @@ yonder-server init guild --public-fund 100
 yonder-server serve guild
 ```
 
-Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private.
+Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private. The furnished layout writes a separate portable `guild/host.key`. Hand this file to the first subject over a private channel and remove it from the server directory before serving or backing up. It is a normal member credential, not writer authority. The server never reads it.
+
+For a bare world use `yonder-server init guild --host-key-hash HEX` instead. Supply the SHA-256 fingerprint of the first member's raw ML-DSA-65 public key generated off the server. No invitation, public fund, public room, hall or private key is created. Use that member key to act; income starts at the world epoch. Create a space before issuing an invitation to it, or invite without passage.
 
 By default the hall contains a 100 G public fund seal. **Anyone in the hall can take it until fixed or moved.** Use `--public-fund 0` for no seed. New members start at zero; `--ubi-daily` sets accrual and `--ubi-cap` limits only unclaimed income.
 

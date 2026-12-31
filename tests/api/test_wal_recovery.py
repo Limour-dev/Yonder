@@ -47,7 +47,7 @@ def crash_writer():
             if not db.in_transaction:
                 raise AssertionError('expected an uncommitted transaction')
             event, result = db.execute('''SELECT id,result FROM events WHERE action=100
-                                         OR (action=114 AND request_key='retry')''').fetchone()
+                                         UNION ALL SELECT id,result FROM receipts WHERE action=114 AND request_key='retry' ''').fetchone()
             print(json.dumps([db.first_size, event, json.loads(result)]), flush=True)
             if not committed:
                 os._exit(BEFORE)
@@ -96,7 +96,7 @@ class WalRecovery(GuildTest):
             self.assertEqual(report[field], previous[field])
         with store.connect(self.path, readonly=True) as db:
             for ident, expected in [(int(previous['event_id'], 16), previous), (event, attempted if committed else None)]:
-                row = db.execute('SELECT result FROM events WHERE id=?', (ident,)).fetchone()
+                row = db.execute('SELECT coalesce(r.result,e.result) FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id WHERE e.id=?', (ident,)).fetchone()
                 self.assertEqual(receipt(json.loads(row[0])) if row else None, expected)
         self.assert_ledger(3000)
         self.assertEqual(self.call(*first), previous)

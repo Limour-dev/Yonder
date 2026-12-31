@@ -181,7 +181,7 @@ class Declarations:
             self.head = self.roles = None
         if ref and ref.kind in ('D', 'M') and ref.locator is None:
             if not hasattr(self, 'origin'):
-                self.origin = tuple(self.db.execute('SELECT node_id,guild_id FROM genesis').fetchone())
+                self.origin = tuple(self.db.execute('SELECT node_id,guild_id FROM world').fetchone())
             if ref.address[1:3] == self.origin:
                 self.head, self.at = ref.address[3], offset
                 self.bindings = {}

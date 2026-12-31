@@ -4,7 +4,7 @@ from .store import CREATE_G, ISSUANCE, Problem, invite_fee, transfer, wallet
 
 
 def status(db, actor, now):
-    policy = dict(db.execute('SELECT daily_g,unclaimed_cap_g,created_at effective_at FROM genesis').fetchone())
+    policy = dict(db.execute('SELECT daily_g,unclaimed_cap_g,created_at effective_at FROM world').fetchone())
     previous, = db.execute('SELECT joined_at FROM members WHERE id=?', (actor,)).fetchone()
     ceiling = policy['unclaimed_cap_g'] * DAY_MS
     daily = policy['daily_g']

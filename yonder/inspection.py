@@ -38,9 +38,9 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
     """Report restart exposure without running the expiry scanner or opening a listener."""
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
-        identity = db.execute('SELECT node_id,guild_id,contract_rules FROM genesis').fetchone()
+        identity = db.execute('SELECT node_id,guild_id,contract_rules FROM world').fetchone()
         economy = db.execute('''SELECT policy,created_at AS effective_at,public_fund_g,daily_g,
-                                unclaimed_cap_g FROM genesis''').fetchone()
+                                unclaimed_cap_g FROM world''').fetchone()
         now = epoch_ms(clock())
         issued = check_snapshot(db)
         due = tick(db, now)
@@ -63,7 +63,7 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
         report['outages'] = dict(db.execute('''SELECT count(*) intervals, max(resumed_at) last_resumed_at,
             coalesce(max(cumulative_ms),0) compensated_ms,
             max(coalesce(max(resumed_at),0),coalesce((SELECT max(created_at) FROM events),0),
-                (SELECT created_at FROM genesis)) clock_floor FROM outages''').fetchone())
+                (SELECT created_at FROM world)) clock_floor FROM outages''').fetchone())
         project(db, report, now)
         report.update(node_id=hex_id(identity['node_id']), guild_id=hex_id(identity['guild_id']), as_of=iso_time(now))
         for group, fields in [('economy', ('effective_at',)), ('outages', ('last_resumed_at', 'clock_floor')),

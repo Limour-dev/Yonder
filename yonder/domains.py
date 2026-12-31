@@ -13,7 +13,7 @@ from . import delivery, questions, references, witness
 from . import access, originals
 from .parameters import page_size
 from .store import (CONSUMED, PUBLIC_ROOM, READABLE_RESPONSE, VISIBLE_DESCRIPTION,
-                    Problem, request_digest, transfer, uid)
+                    Problem, transfer, uid)
 
 
 class Access(Enum):
@@ -215,18 +215,28 @@ def authenticated(model, result, description, *, target=None):
 
 def together(call, event):
     """One decision, ordinary effects. Only the outer call can replay or commit."""
-    ids = []
+    ids, products = [], {}
     for step in call.data['steps']:
         fields = step.copy()
         action = fields.pop('action')
         op = OPERATIONS[action]
-        # '@' is outside the public key alphabet. Never adopt a prior separate act.
-        part = replace(call, action=action, data=fields, key=f'@{event}:{len(ids)}')
+        source = fields.pop('object_step', None)
+        if source is not None:
+            if source not in products:
+                raise Problem('invalid_fields', 'object_step must name an earlier object creation')
+            fields['object_id'] = products[source]
+        part = replace(call, action=action, data=fields, receipt_id=event, step=len(ids))
         access.authorize(part)
         access.check_activity(part)
         if op.check:
             op.check(part)
-        receipt = part.complete(uid(call.db), request_digest(fields), op.handler)
+        def perform(current, fact):
+            target, result = op.handler(current, fact)
+            return target, result if source is None else result | dict(object_step=source)
+
+        receipt = part.complete(uid(call.db), None, perform)
+        if action in ('create-object', 'create-fund'):
+            products[len(ids) + 1] = receipt['object_id']
         if action == 'confirm-delivery' and receipt['paid_ids'] != fields['promise_ids']:
             raise Problem('not_settled', 'each named reservation must pay now; nothing committed', 409)
         ids.append(receipt['event_id'])
@@ -246,7 +256,7 @@ OPERATIONS = {
     'back-promise': prose(pledges, c.Back, c.Backed, 'Reserve available G from your wallet or a held seal for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own persistent original. No duty imposed on reviewers.', field='statement'),
     'confirm-delivery': write(pledges, c.Confirm, c.Confirmed, 'Irrevocably approve this delivery against exactly the named reservations. Last confirmation pays each immediately.'),
     'together': Operation(Access.WRITE, together, c.Together, c.JointReceipt,
-                          'Apply these acts of one resident in order in one transaction. Every confirmation must pay all named reservations now. Returns individual event_ids in order. Retry the entire request with the same key.'),
+                          'Apply these acts of one resident in order in one transaction. object_step is the one-based position of an earlier creation or allocation in the group. Every confirmation must pay all named reservations now. Returns individual event_ids in order. Retry the entire request with the same key.'),
     'me': read(dashboard, q.Me, r.SelfProfile, 'Read your identity and preferences. Request personal counts with with_queues.'),
     'attention': read(dashboard, q.ReadOptions, r.Attention, 'Count unread DMs and outstanding promises.'),
     'desk': read(dashboard, q.ReadOptions | q.DeskWithContext, r.Desk,
@@ -300,7 +310,7 @@ OPERATIONS = {
     'memory': read(memory, q.Memory, r.Memories, 'List only your encrypted memories and usage.', paged=True),
     'read-memory': read(memory, q.ReadMemory, r.MemoryResult, 'Read your ciphertext by memory ID.', download=True),
     'save-memory': write(memory, q.SaveMemory, r.MemoryReceipt, 'Store client-encrypted ciphertext. Use memory_id as key. Never send the secret.', upload='ciphertext'),
-    'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use memory_id as key.'),
+    'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use forget:memory_id as key.'),
     'mail-window': read(inbox, q.ReadOptions, r.MailWindow, 'Capture mail_epoch once per new private delivery intent. Preserve it with the key across retries, even after a restart.'),
     'group': write(social, q.Group, r.RoomReceipt, 'Create a fixed group including yourself.'),
     'send': Operation(Access.WRITE, questions.with_enclosures(social.send),

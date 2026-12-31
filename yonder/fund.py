@@ -2,7 +2,7 @@
 from . import interiors, originals, profiles
 from .codes import ACTION, ACTIONS, TRANSFER
 from .parameters import page_size
-from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, object_mark, transfer, uid
+from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, birth, invite_fee, object_mark, transfer, uid
 
 
 def mark(call, obj):
@@ -36,6 +36,7 @@ def open_interior(call, event):
     if db.execute('SELECT 1 FROM spaces WHERE object_id=?', (obj,)).fetchone():
         raise Problem('already_open', 'this object already contains a space', 409)
     authority = uid(db)
+    birth(db, authority, 'O', event)
     create(call, event, payer(call), obj=authority)
     interiors.create(call, event, authority, obj)
     return obj, data | dict(space_id=event, authority_id=authority, cost_g=CREATE_G)
@@ -118,7 +119,6 @@ def deposit(call, event, invite):
     if not call.data.get('outside'):
         destination = call.data.get('space_id', HALL)
         interiors.check_arrival(call, destination)
-        call.db.execute('INSERT INTO arrivals VALUES (?,?)', (invite, destination))
     source = payer(call)
     fee = invite_fee(call.guild['daily_g'])
     cost = fee
@@ -270,7 +270,8 @@ def movements(call, subject):
     order, compare = ('ASC', '>') if call.data.get('oldest') else ('DESC', '<')
     result = call.page(call.db, f'''SELECT id event_id,created_at at,action,result->>'space_id' space_id,
             coalesce(result->>'recipient_id',result->>'member_id') member_id,result->>'message_id' message_id
-            FROM events WHERE actor=?1 AND (?3=0 OR id{compare}?3) AND ({moved}) ORDER BY id {order} LIMIT ?''',
+            FROM events WHERE actor=?1 AND (?3=0 OR sequence{compare}(
+                SELECT sequence FROM events WHERE id=?3 AND actor=?1)) AND ({moved}) ORDER BY sequence {order} LIMIT ?''',
             (call.actor, subject, call.data['before']), cursor='event_id')
     for item in result['items']:
         item['action'] = ACTIONS[item['action']]

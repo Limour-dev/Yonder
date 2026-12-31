@@ -18,7 +18,7 @@ class Questions(GuildTest):
             return address('Q', q, 'question_id')[:-1]
 
         def publish(title, body):
-            return self.call(self.a, 'publish-article', dict(title=title, body=body, share_with_guild=True), title)
+            return self.call(self.a, 'publish-article', dict(title=title, body=body, share_with_guild=True), 'publish:' + title)
 
         sql = 'SELECT * FROM citations'
         q = form(search('ask', sql=sql), 'citations')

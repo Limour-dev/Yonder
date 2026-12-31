@@ -23,7 +23,21 @@ DRAFTS = {
     '取材': View({'文献': 'D', '手稿': 'F', '所引位置': 'F'},
                  'SELECT article_id,article_id,draft_id,draft_id,paragraph FROM publications'),
 }
+# Unlike prose, these facts have no text to recover. Never pass through a raw
+# relation name or expose sequence numbers, credentials or request material.
+IDENTITY = {
+    '自身': View({'主体': 'U'}, 'SELECT id,id FROM members WHERE id=:actor'),
+    '公会主体': View({'主体': 'U'}, 'SELECT host_u,host_u FROM world'),
+    '公开主体': View({'主体': 'U'}, 'SELECT id,id FROM members'),
+    '我的行动': View({'主体': 'U', '事件': 'E'},
+                   'SELECT id,actor,id FROM events WHERE actor=:actor ORDER BY sequence'),
+    '我的邀请': View({'发行人': 'U', '发行事件': 'E', '状态': 'text'},
+                   '''SELECT issued_event,i.issuer,issued_event,s.state FROM invitations i
+                      JOIN invite_status s ON s.invite_id=i.id WHERE i.issuer=:actor'''),
+}
 VIEWS = {
+    **IDENTITY,
+    '可见历史': View({'主体': 'U', '事件': 'E'}, 'SELECT id,actor,id FROM events WHERE actor IS NOT NULL ORDER BY sequence'),
     PUBLISHED: View({'作者': 'U', '文献': 'D'}, 'SELECT article_id,author,article_id FROM articles'),
     REVISED: View({'新文献': 'D', '原文献': 'D'}, 'SELECT article_id,article_id,source_id FROM article_relations'),
     MENTIONED: View({'出处': '*', '目标': '*'}),
@@ -106,7 +120,12 @@ class Walk:
         elif self.scope[0] not in ('G', 'R', 'S'):
             return
         for event, *values in self.db.execute(sql, params):
-            row = self.sources.visible(event)
+            if name in IDENTITY:
+                if self.scope[0] != 'G':
+                    return
+                row = dict(code='U' if len(values) == 1 else 'E', ref=event, author_id=values[0])
+            else:
+                row = self.sources.visible(event)
             if not row:
                 continue
             occurrence = tuple(values)

@@ -23,7 +23,7 @@ def reachable(db, actor, peer, private=True):
         return True
     return private and db.execute('SELECT 1 FROM contacts WHERE actor=? AND peer=?', (actor, peer)).fetchone()
 
-def create_room(db, actor, others, title=None):
+def create_room(db, actor, others, title=None, *, now):
     if actor in others or any(not reachable(db, actor, other, title is None) for other in others):
         raise Problem('invalid_members', 'choose other members of this guild')
     members = [actor, *others]
@@ -33,6 +33,8 @@ def create_room(db, actor, others, title=None):
         if existing:
             return existing
     room = uid(db)
+    # A DM room can outlive even a first letter held only in volatile mail.
+    db.execute("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,150,?,?,'{}')", (room, room, now))
     db.execute('INSERT INTO rooms(id,kind,dm_low_id,dm_high_id,title) VALUES (?,?,?,?,?)',
                (room, 1 if pair else 2, *(pair or (None, None)), title))
     db.executemany('''INSERT INTO participants(room_id,member_id,seq)

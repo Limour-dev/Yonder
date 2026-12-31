@@ -105,7 +105,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.call(self.b, 'block', dict(member_id=alice), 'again')
         data = dict(room_id=m['room_id'], message_ids=[m['message_id']])
         self.assertEqual(self.call(self.b, 'read-chat', data)['read_seq'], m['seq'])
-        self.call(self.b, 'unblock', dict(member_id=alice), 'again')
+        self.call(self.b, 'unblock', dict(member_id=alice), 'unblock-again')
         self.assertFalse(self.read(self.b, 'inbox')['total_unread'])
 
     async def test_block_refuses_both_directions_without_replaying_mail(self):

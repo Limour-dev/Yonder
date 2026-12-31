@@ -30,7 +30,8 @@ class Interiors(GuildTest):
         initialize(self.path, public_fund_g=0, clock=lambda: self.now)
         with store.connect(self.path, readonly=True) as db:
             self.assertIsNone(db.execute('SELECT 1 FROM transfers').fetchone())
-            self.assertIsNone(db.execute('SELECT 1 FROM events WHERE actor IS NOT NULL').fetchone())
+            self.assertEqual([tuple(r) for r in db.execute('''SELECT action,actor=host_u FROM events,world
+                                                               WHERE actor IS NOT NULL''')], [(149, 1)])
         self.assert_ledger(0)
         self.call(self.a, 'join', dict(invite=(self.path / 'root.invite').read_text().strip()))
         passage, = [p for p in self.read(self.a, 'passages')['items'] if p['title'] == '告示板']

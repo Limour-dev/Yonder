@@ -70,7 +70,7 @@ class Custody(GuildTest):
         for source, action in (('join', 21), ('found-hall', 1)):
             with self.subTest(source=source), store.connect(self.path) as db:
                 db.execute('BEGIN')
-                insert = '''INSERT INTO events SELECT ?,actor,credential_id,?,request_key,request_hash,object_id,
+                insert = '''INSERT INTO events SELECT NULL,?,actor,credential_id,?,receipt_id,step+1,object_id,
                             created_at,result FROM events WHERE action=? LIMIT 1'''
                 args = store.uid(db), action, codes.ACTION[source]
                 with self.assertRaises(sqlite3.IntegrityError):

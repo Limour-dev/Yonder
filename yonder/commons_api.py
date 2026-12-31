@@ -53,7 +53,21 @@ class Pay(Confirm):
     action: Literal['confirm-delivery']
 
 
-Step = Annotated[HandOver | Release | Admit | Pay, Field(discriminator='action')]
+class Mint(q.Empty):
+    action: Literal['create-object']
+
+
+class Allocate(q.Payment):
+    action: Literal['create-fund']
+    object_step: q.Positive
+
+
+class Place(q.SpaceAnchor):
+    action: Literal['place-object']
+    object_step: q.Positive
+
+
+Step = Annotated[HandOver | Release | Admit | Pay | Mint | Allocate | Place, Field(discriminator='action')]
 
 
 class Together(q.Empty):

@@ -59,7 +59,7 @@ class Reference(NamedTuple):
 def resolve(db, ref):
     """Resolve local Q values for comparison, never for reconstructing signed prose."""
     if ref is not None and ref.address[0] == 'Q':
-        row = db.execute('''SELECT question_id FROM question_aliases, genesis
+        row = db.execute('''SELECT question_id FROM question_aliases, world
                             WHERE node_id=? AND guild_id=? AND alias_id=?''', ref.address[1:]).fetchone()
         if row:
             return Reference((*ref.address[:3], row[0]), ref.locator)
@@ -68,7 +68,7 @@ def resolve(db, ref):
 
 # Keep indexed lookups on the original address, including in the live mailbox.
 TARGET = '''kind=?1 AND node_id=?2 AND guild_id=?3 AND object_id IN (
-    SELECT ?4 UNION ALL SELECT alias_id FROM question_aliases, genesis
+    SELECT ?4 UNION ALL SELECT alias_id FROM question_aliases, world
     WHERE ?1='Q' AND node_id=?2 AND guild_id=?3 AND question_id=?4)'''
 
 

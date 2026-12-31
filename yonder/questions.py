@@ -150,7 +150,7 @@ def method_refs(value):
 
 def dependencies_of(db, text, message):
     """Exact local preimages, once each, in a single authorized snapshot."""
-    origin = tuple(db.execute('SELECT node_id,guild_id FROM genesis').fetchone())
+    origin = tuple(db.execute('SELECT node_id,guild_id FROM world').fetchone())
     budget = DEPENDENCY_BYTES
     done, active = {}, set()
 

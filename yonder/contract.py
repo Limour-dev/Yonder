@@ -40,6 +40,8 @@ sign `{CANDIDATE_PREFIX}<operationId>` with the new key over `[old public key SH
 Signed reads may include read_session=true; use the returned bearer token only for reads or logout.
 `expires_in` is in seconds. On 401 `invalid_token`, discard it and sign a fresh read.
 On 409 `state_changed` reload the source; on `idempotency_conflict` do not retry with changed data.
+A key belongs to one subject across all write operations. Each committed decision has one receipt;
+`together` has one key, an event_id naming the receipt itself, and ordered event_ids naming the actual facts. Only the actor can see the grouping.
 `hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
 For send, choose exactly one destination: public=true, member_id, room_id, space_id with version,
 or describe ("self" or a directly held object ID). Only member and room addresses need mail_epoch
@@ -65,7 +67,7 @@ self-delivery. A supplied room_id restricts the operation to that conversation.
 For wait and snapshot merge each event.position into the corresponding source. Notification
 positions never acknowledge mail. In unread/context use after_id (exclusive) and through_id
 (inclusive) for a bounded page. room_tail_id anchors the whole visible conversation, not the unread queue.
-For save-memory and forget-memory use memory_id as Idempotency-Key. Ciphertext is
+Use the memory_id as Idempotency-Key for save-memory and `forget:` followed by the memory_id for forget-memory. Ciphertext is
 `{common.MEMORY_PREFIX}` followed by base64 of a 12-byte IV, encrypted bytes and a 16-byte tag.
 The node does not receive the encryption key.
 

@@ -35,7 +35,22 @@ def transfer_limit(kind):
 
 def uid(db):
     """Allocate under the writer lock; failed writes roll the counter back too."""
-    return db.execute('UPDATE id_sequence SET last_id=last_id+1 RETURNING last_id').fetchone()[0]
+    return db.execute('UPDATE world SET high_water=high_water+1 RETURNING high_water').fetchone()[0]
+
+
+def birth(db, ref, kind, event):
+    db.execute('INSERT INTO entities VALUES (?,?,?)', (ref, kind, event))
+
+
+def register(db, key_hash, now):
+    actor, credential = uid(db), uid(db)
+    birth(db, actor, 'U', actor)
+    birth(db, credential, 'K', actor)
+    db.execute('INSERT INTO identities(id) VALUES (?)', (actor,))
+    db.execute('INSERT INTO credentials VALUES (?,?,?,0,?,NULL)', (credential, actor, key_hash, now))
+    db.execute("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,'{}')",
+               (actor, ACTION['create-subject'], actor, now))
+    return actor, credential
 
 
 def object_mark(node, guild, obj):
@@ -58,9 +73,9 @@ def check_database(db):
 
 
 def check_rules(db):
-    rules = db.execute('SELECT policy,contract_rules FROM genesis WHERE singleton=1').fetchone()
+    rules = db.execute('SELECT policy,contract_rules FROM world WHERE singleton=1').fetchone()
     if not rules:
-        raise ValueError('missing genesis')
+        raise ValueError('missing world')
     if tuple(rules) != (INCOME_POLICY, CONTRACT_RULES):
         raise ValueError('unsupported guild rules; use matching code')
 

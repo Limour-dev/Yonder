@@ -1,6 +1,5 @@
 """Being able to carry a place, visit it and invite others are three independent facts."""
 from . import references
-from .codes import ACTION
 from .store import FORBIDDEN, HALL, Problem, object_mark
 from .transaction import Source
 
@@ -77,9 +76,9 @@ def acquire(db, actor, ref, obj):
 def admit(call, invitation, event, obj):
     # The immutable deposit receipt records which promise was made. A resident
     # may also have deposited a ticket *with* a separate permanent grant.
-    row = call.db.execute(f'''SELECT a.space_id,json_extract(e.result,'$.ticket') FROM arrivals a
-                              LEFT JOIN events e ON e.object_id=a.invitation AND e.action={ACTION['invite']}
-                              WHERE a.invitation=?''', (invitation,)).fetchone()
+    row = call.db.execute('''SELECT i.destination_s,json_extract(e.result,'$.ticket') FROM invitations i
+                             JOIN events e ON e.id=i.issued_event
+                             WHERE i.id=? AND i.destination_s IS NOT NULL''', (invitation,)).fetchone()
     if not row:
         return {}
     space, ticket = row

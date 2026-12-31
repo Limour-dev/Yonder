@@ -43,6 +43,6 @@ class PrivateIndex(GuildTest):
         for text in (marker, address, ids[0]):
             self.assertNotIn(text.encode(), raw)
         mid = self.read(self.b, 'message', message_id=ids[-1])['memory_id']
-        self.call(self.b, 'forget-memory', dict(memory_id=mid), mid)
+        self.call(self.b, 'forget-memory', dict(memory_id=mid), 'forget:' + mid)
         self.assertEqual(find(address)['items'][0]['message_id'], ids[-2])
         self.assertEqual(find(marker)['items'][0]['message_id'], ids[-2])

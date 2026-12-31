@@ -12,8 +12,10 @@ MISSING = ('memory_missing', 'check your memory list', 404)
 
 
 def validate(action, data, key):
-    if action in ('save-memory', 'forget-memory') and key != data['memory_id']:
-        raise Problem('invalid_key', 'use memory_id as Idempotency-Key')
+    if action in ('save-memory', 'forget-memory'):
+        prefix = 'forget:' if action == 'forget-memory' else ''
+        if key != prefix + data['memory_id']:
+            raise Problem('invalid_key', f'use {prefix}memory_id as Idempotency-Key')
 
 
 def envelope_bytes(size):

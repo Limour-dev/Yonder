@@ -34,7 +34,7 @@ def addressed(data):
 
 def retry_key(action, data, key):
     if action == 'forget-memory':
-        key = data['memory_id']
+        key = 'forget:' + data['memory_id']
     if action == 'revoke-invite':
         key = data['invite_id']
         if not valid_id(key):

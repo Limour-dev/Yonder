@@ -51,7 +51,7 @@ PORTS = {
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'relational': 'Union source CATALOG evaluate facts',
                   'library': 'query search', 'promises': 'query'},
-    'access': {'members': 'register', 'economy': 'restricted_by_accusations'},
+    'access': {'economy': 'restricted_by_accusations'},
     'service': {'dashboard': 'account'},
     'domains': {'social': 'send receipt_view', 'members': 'mutate_authenticated', 'fund': 'receipt_view', 'manuscripts': 'FOR_READER',
                 'wait_sources': 'signal transient', 'relay': 'transient validate'},

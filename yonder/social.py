@@ -173,12 +173,14 @@ def receipt_view(call, result):
         correspondence.round_view(call.db, room, result)
 
 
-def audience(db, actor, data):
+def audience(db, actor, data, now):
     """Resolve the conversation once, before marking, storing or notifying."""
     if 'member_id' in data:
         peer = data['member_id']
-        return membership(db, actor, create_room(db, actor, [peer])), peer
+        return membership(db, actor, create_room(db, actor, [peer], now=now)), peer
     if data.get('public'):
+        if not db.execute('SELECT 1 FROM rooms WHERE id=? AND kind=0', (PUBLIC_ROOM,)).fetchone():
+            raise Problem('not_found', 'no public room in this world', 404)
         return dict(room_id=PUBLIC_ROOM, kind='public'), None
     room_id = data['room_id']
     room = membership(db, actor, room_id)
@@ -196,7 +198,7 @@ def check_pending(call):
     if peer is not None:
         _, room_id = find_dm(db, actor, peer)
     else:
-        room, peer = audience(db, actor, data)
+        room, peer = audience(db, actor, data, call.now)
         room_id = room['room_id']
     check_letter(call, room_id, peer)
 
@@ -216,7 +218,7 @@ def check_letter(call, room_id, peer):
 
 def send_to_room(call, event):
     db, actor, data = call.db, call.actor, call.data
-    room, peer = audience(db, actor, data)
+    room, peer = audience(db, actor, data, call.now)
     room_id = room['room_id']
     temporary = check_letter(call, room_id, peer)
     if peer is not None:
@@ -290,7 +292,7 @@ def read_chat(call):
         if len(ids) == 1 and (marked := post.mark(call, ids[0])):
             return marked
         data = dict(data, room_id=message_room(db, actor, ids[0]))
-    room, peer = audience(db, actor, data)
+    room, peer = audience(db, actor, data, call.now)
     room_id = room['room_id']
     if peer is not None:
         mailbox.address(db, room_id, data)
@@ -339,5 +341,5 @@ def mutate(call, event):
             db.changed(Source.BLOCKS, actor)
         return peer, dict(member_id=peer, blocked=action == 'block')
     if action == 'group':
-        room_id = create_room(db, actor, data['member_ids'], data['title'])
+        room_id = create_room(db, actor, data['member_ids'], data['title'], now=call.now)
         return room_id, {'room_id': room_id}

@@ -25,6 +25,8 @@ class Call:
     data: dict
     key: str
     funds: dict | None = None
+    receipt_id: int | None = None
+    step: int = 0
 
     @property
     def receipt_scope(self):
@@ -39,7 +41,7 @@ class Call:
         """Run the write and bind its receipt to the request before projecting live fields."""
         obj, receipt = write(self, event)
         result = self.origin | receipt | {'event_id': event, 'at': self.now}
-        mailbox.record(self, event, digest, obj, encode(result).decode())
+        mailbox.record(self, event, digest, obj, encode(result).decode(), encode(receipt).decode())
         originals.record(self, event, digest, receipt)
         return result
 
@@ -65,8 +67,8 @@ def invoke(intent, connection, *, access, clock, on_commit, live):
             mailbox.snapshot(db)
         now = epoch_ms(clock())
         originals.bind(connection_db, clock, now)
-        actor, credential, registered = access.authenticate(db, fingerprint, intent.action)
-        guild = dict(db.execute('SELECT * FROM genesis').fetchone())
+        actor, credential, registered = access.authenticate(db, fingerprint, intent.action, now)
+        guild = dict(db.execute('SELECT * FROM world').fetchone())
         call = Call(db, actor, credential, registered, guild, now, intent.action, data, intent.key)
         access.authorize(call)
         if op.writing:
@@ -99,7 +101,7 @@ def _record(call, intent, access):
         request_hash = request_digest(call.data)
     prior = mailbox.receipt(db, call.receipt_scope)
     if prior:
-        if prior['request_hash'] != request_hash:
+        if prior['action'] != ACTION[call.action] or prior['request_hash'] != request_hash:
             raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)
         access.check_replay(call)
         return _present(call, op, json.loads(prior['result']))

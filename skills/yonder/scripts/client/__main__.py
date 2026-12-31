@@ -222,7 +222,7 @@ def prepare_expression(expr, data, visits):
     if address.kind == 'C':
         form = reader.command(address)
         if isinstance(form, cli_forms.Recipe):
-            if expr.keys() & {'then', 'step', 'blanks', 'pick', 'role', 'result', 'reuse', 'write'}:
+            if expr.keys() & {'then', 'step', 'blanks', 'pick', 'retry', 'role', 'result', 'reuse', 'write'}:
                 raise cli_request.InvalidRequest(*cli_forms.INVALID)
             from .doorstep import adopt
             return adopt(roll, reader.notes, form, expr)
@@ -244,13 +244,15 @@ def prepare_expression(expr, data, visits):
                 form = cli_forms.revise(form, expr['pairs'], expr.get('blanks'))
             if other := expr.get('then'):
                 following = reader.command(reading.Original.resolve(other).address)
-                form = cli_forms.compose(form, following, expr['into'], expr.get('source'))
+                form = cli_forms.compose(form, following, expr['into'], expr.get('source'), joint=expr.get('joint', False))
             if expr.keys() & {'role', 'result'}:
                 form = cli_forms.name_roles(form, expr.get('role', ()), expr.get('result', ()))
             if form.address != address:
                 cli_forms.keep(reader.notes, form)
             return explore.command(form) if expr['mode'] == '?' else cli_forms.preview(form)
         form, request = decisions.prepare(form, expr['pairs'], visit)
+        if 'retry' in expr:
+            request['key'] = expr['retry']
         if isinstance(form, cli_forms.Steps) and form.first_end < len(form.forms):
             expr['continuation'] = form
         expr['action'] = request['action']
@@ -543,6 +545,7 @@ def execute(data, output, roll, first_reply):
         action, filters = combine(session.reader(), action, data.pop('members'))
         data.update(filters)
     encounter = Encounter(session, action, data, output)
+    settlement_start = len(output.receipts)
     if outgoing:
         reply = outgoing.post(session, key, output.receipts)
     elif action == 'name':
@@ -558,7 +561,11 @@ def execute(data, output, roll, first_reply):
                 following = steps.rest(receipt)
                 result[1]['next_command'] = cli_forms.keep(session.reader(local=True).notes, following)
             except (ValueError, OSError):
-                result[1]['continuation_error'] = '本次已完成，未能准备下一步。请核对回执，不要重做。'
+                # Output can succeed even though saving the continuation failed.
+                # Keep this decision's pending token so the same input recovers the
+                # receipt, without journaling private C definitions or arguments.
+                del output.receipts[settlement_start:]
+                result[1]['continuation_error'] = '本次已完成，未能保存下一步。请保留原输入和操作号恢复，不要重做。'
     return result
 
 

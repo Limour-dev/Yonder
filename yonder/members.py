@@ -3,7 +3,7 @@
 from hashlib import sha256
 
 from . import fund, interiors, names
-from .store import FORBIDDEN, Problem, uid
+from .store import FORBIDDEN, HALL, Problem, birth, uid
 from .transaction import Source
 
 
@@ -11,13 +11,13 @@ from .transaction import Source
 def query(call):
     db, actor, data, page = call.db, call.actor, call.data, call.page
     if call.action == 'invitation':
-        row = db.execute('''SELECT s.issuer,s.invite_id,s.state,l.admission FROM invite_status s
-            JOIN letters_of_introduction l ON s.invite_id=l.invitation WHERE digest=? AND description_hash=?''',
+        row = db.execute('''SELECT issuer,invite_id,state,admission FROM invite_status
+                           WHERE digest=? AND description_hash=?''',
             (bytes.fromhex(data['invite_hash']), bytes.fromhex(data['description_hash']))).fetchone()
         if not row:
             raise Problem('invalid_invite', 'check the original invitation', 403)
         return dict(row) | dict(admission=bool(row['admission']))
-    sql = 'SELECT seq,invite_id,created_at*1000 created_at,state FROM invite_status WHERE issuer=?'
+    sql = 'SELECT seq,invite_id,created_at,state FROM invite_status WHERE issuer=?'
     params = (actor,)
     if 'invite_id' in data:
         sql += ' AND invite_id=?'
@@ -36,45 +36,49 @@ def mutate_authenticated(call, event):
     if action in ('meet', 'decline-invite'):
         row = find_invitation(db, actor, data)
         if action == 'decline-invite':
-            db.execute('UPDATE letters_of_introduction SET declined=1 WHERE invitation=?', (row['invite_id'],))
+            db.execute('UPDATE invitations SET revoked_event=? WHERE id=?', (event, row['invite_id']))
             result = dict(invite_id=row['invite_id'])
             if row['admission']:
                 result['object_id'] = fund.collect(db, row['invite_id'], row['issuer'])
             return row['invite_id'], result
-        if row['issuer'] == actor:
+        if row['issuer'] == actor or row['recipient'] is not None:
             raise Problem(*FORBIDDEN)
-        db.execute('UPDATE letters_of_introduction SET recipient=? WHERE invitation=?', (actor, row['invite_id']))
+        db.execute('''UPDATE invitations SET contact_event=?,accepted_event=iif(object_o IS NULL,?,NULL)
+                      WHERE id=?''', (event, event, row['invite_id']))
         return row['invite_id'], dict(member_id=actor)
     if action in ('invite', 'introduce'):
         invitation = uid(db)
-        if not db.execute('INSERT OR IGNORE INTO invites VALUES (?,?,?,?)',
-                          (invitation, bytes.fromhex(data['invite_hash']), actor, now // 1000)).rowcount:
+        birth(db, invitation, 'I', event)
+        obj = destination = None
+        if action == 'invite':
+            obj = data.get('object_id', event)
+            if not data.get('outside'):
+                destination = data.get('space_id', HALL)
+        description = bytes.fromhex(data['description_hash']) if 'description_hash' in data else None
+        if not db.execute('''INSERT INTO invitations(id,issuer,digest,description_hash,object_o,destination_s,issued_event)
+                             VALUES (?,?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING''',
+                          (invitation, actor, bytes.fromhex(data['invite_hash']), description, obj, destination, event)).rowcount:
             raise Problem('duplicate_invite', 'use a new invitation file', 409)
-        if 'description_hash' in data:
-            db.execute('INSERT INTO letters_of_introduction(invitation,description_hash,admission) VALUES (?,?,?)',
-                       (invitation, bytes.fromhex(data['description_hash']), action == 'invite'))
         result = fund.deposit(call, event, invitation) if action == 'invite' else {}
         return invitation, result | {'invite_id': invitation}
     if action == 'revoke-invite':
         invitation = data['invite_id']
-        row = db.execute('''SELECT s.state,coalesce(l.admission,1) admission FROM invite_status s
-                            LEFT JOIN letters_of_introduction l ON l.invitation=s.invite_id
-                            WHERE s.invite_id=? AND s.issuer=?''', (invitation, actor)).fetchone()
+        row = db.execute('SELECT state,admission FROM invite_status WHERE invite_id=? AND issuer=?',
+                         (invitation, actor)).fetchone()
         if not row:
             raise Problem('not_found', 'check invite_id in invites', 404)
         if row['state'] != 'unused':
             raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
-        # The receipt itself is the revocation, under the same lock as join.
+        db.execute('UPDATE invitations SET revoked_event=? WHERE id=?', (event, invitation))
         result = dict(invite_id=invitation, state='revoked')
         if row['admission']:
             result['object_id'] = fund.collect(db, invitation, actor)
         return invitation, result
-    return change_key(db, actor, call.credential, action, data, now)
+    return change_key(db, actor, call.credential, action, data, now, event)
 
 
 def find_invitation(db, actor, data):
-    row = db.execute('''SELECT s.invite_id,s.issuer,l.admission,l.recipient,l.description_hash
-                        FROM invite_status s LEFT JOIN letters_of_introduction l ON l.invitation=s.invite_id
+    row = db.execute('''SELECT s.* FROM invite_status s
                         WHERE s.digest=? AND s.state='unused' ''',
                      (sha256(data['invite'].encode()).digest(),)).fetchone()
     if (not row or row['recipient'] not in (None, actor) or
@@ -84,27 +88,21 @@ def find_invitation(db, actor, data):
     return row
 
 
-def register(db, key_hash):
-    actor, credential = uid(db), uid(db)
-    db.execute('INSERT INTO identities(id) VALUES (?)', (actor,))
-    db.execute('INSERT INTO credentials VALUES (?,?,?,0,NULL)', (credential, actor, key_hash))
-    return actor, credential
-
-
 def admit(call, event):
     db, actor = call.db, call.actor
-    if db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
-        raise Problem('already_joined', 'use me or a separate client profile', 409)
     row = find_invitation(db, actor, call.data)
     if row['admission'] == 0:
         raise Problem(*FORBIDDEN)
-    db.execute('UPDATE identities SET invite_id=?,joined_at=? WHERE id=?', (row['invite_id'], call.now, actor))
-    db.execute('INSERT INTO accounts VALUES (?,0,?)', (actor, actor))
+    if row['issuer'] == actor:
+        raise Problem(*FORBIDDEN)
+    db.execute('UPDATE invitations SET accepted_event=? WHERE id=?', (event, row['invite_id']))
+    if db.execute('INSERT OR IGNORE INTO participation VALUES (?,?)', (actor, event)).rowcount:
+        db.execute('INSERT INTO accounts VALUES (?,0,?)', (actor, actor))
     obj = fund.collect(db, row['invite_id'], actor)
     return dict(member_id=actor, object_id=obj) | interiors.admit(call, row['invite_id'], event, obj)
 
 
-def change_key(db, actor, credential, action, data, now):
+def change_key(db, actor, credential, action, data, now, event):
     recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",
                           (actor,)).fetchone()
     if action == 'revoke-recovery':
@@ -128,9 +126,10 @@ def change_key(db, actor, credential, action, data, now):
         db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, credential))
         db.changed(Source.CREDENTIAL, actor)
     replacement = uid(db)
-    inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,?,NULL)
+    birth(db, replacement, 'K', event)
+    inserted = db.execute('''INSERT INTO credentials VALUES (?,?,?,?,?,NULL)
                              ON CONFLICT(key_hash) DO NOTHING''',
-                          (replacement, actor, bytes.fromhex(data['new_key_hash']), int(enrolling)))
+                          (replacement, actor, bytes.fromhex(data['new_key_hash']), int(enrolling), now))
     if not inserted.rowcount:
         raise Problem('credential_used', 'replacement must be a fresh member key', 409)
     if enrolling:

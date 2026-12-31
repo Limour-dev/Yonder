@@ -402,6 +402,9 @@ class Business(SkillCase):
             made = json.loads(self.view(plan['command_id'], '确认=创造', '--format', 'json', '!'))
         self.assertIn('不要重做', made['continuation_error'])
         self.assertIn(made['object_id'], self.view('list', 'objects', self.guild_code))
+        replay = json.loads(self.view(plan['command_id'], '确认=创造', '--format', 'json', '!'))
+        self.assertEqual(replay['object_id'], made['object_id'])
+        self.assertIn(made['object_id'], self.view(replay['next_command']))
 
     def test_a_book_and_its_interior_are_different_results(self):
         def inspect(ref, *args, mode='?'):
@@ -420,16 +423,32 @@ class Business(SkillCase):
         opened = inspect(pair, '2.名称=湖边', '--then', give, '--from', '新书', '--into', '物品')['command_id']
         plan = inspect(opened, '--then', path(bob, '赋予进入资格'), '--from', '2.空间', '--into', '空间')['command_id']
         plan = inspect(plan, '--then', give, '--from', '2.邀请凭物', '--into', '物品')['command_id']
-        made = inspect(plan, '确认=创造', mode='!')
+        made = inspect(plan, '确认=创造', '--retry', 'book:1', mode='!')
         book, rest = made['object_id'], made['next_command']
         self.assertEqual(self.view(rest).count(book), 2)
         receipt = inspect(rest, '确认=开辟', mode='!')
+        recovered = inspect(plan, '确认=创造', '--retry', 'book:1', mode='!')
+        self.assertEqual((recovered['object_id'], recovered['next_command']), (book, rest))
         tail = receipt['next_command']
         self.assertIn(book, self.view(tail))
         self.assertIn(receipt['space'], self.view(tail))
         self.assertIn(receipt['authority_id'], self.view(tail))
         self.assertIn(book, self.view('list', 'objects', guild))
         self.assertIn('确认=交付物品', self.view(tail))
+
+    def test_joint_product_in_source_and_at_the_door(self):
+        def load(source):
+            return json.loads(self.view('ydr', 'import', self.guild_code, body=source.encode()))['export']['command_id']
+
+        mint = load('return create-object(公会=guild);')
+        save = load('return allocate(金额=6);')
+        plan = load('return together(create-object(公会=guild), allocate(金额=6), 物品="物品");')
+        paired = self.view(mint, '--together', save, '--into', '物品', '--format', 'json', '?')
+        self.assertEqual(json.loads(paired)['command_id'], plan)
+        args = (plan, '确认=创造+出资', '--retry', 'seal:1', '--format', 'json', '!')
+        first = json.loads(self.view(*args))
+        self.assertEqual(len(first['event_ids']), 2)
+        self.assertEqual(json.loads(self.view(*args))['event_ids'], first['event_ids'])
 
     def test_together_is_a_rewritable_method_not_a_standing_instruction(self):
         def inspect(ref, *args, mode='?'):

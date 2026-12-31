@@ -23,6 +23,7 @@ ACTIONS = {
     136: 'place-reference', 137: 'take-reference', 138: 'offer-key', 139: 'withdraw-key',
     140: 'together', 141: 'accuse', 142: 'support', 143: 'clear-accusations', 144: 'make-eternal',
     145: 'found-interior', 146: 'set-name', 147: 'respond',
+    148: 'create-subject', 149: 'issue-entry', 150: 'create-room',
 }
 ACTION = {name: code for code, name in ACTIONS.items()}
 ACCOUNT = {0: 'wallet', 4: 'issuance', 5: 'public_fund', 6: 'consumed', 8: 'promise'}
