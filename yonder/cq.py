@@ -213,7 +213,7 @@ class Query:
         # A count consumes whole answer sets, never inlined derivations.
         if self.counts or all(isinstance(a.predicate, str) for a in self.atoms):
             return self
-        result = Query(self.origin)
+        result = Query(self.origin, self.key)
 
         def copy(atom, owner):
             roles = {name: owner.kinds[i] for name, i in atom.columns.items()}

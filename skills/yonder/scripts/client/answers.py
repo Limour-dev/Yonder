@@ -92,7 +92,7 @@ class AnswerPage:
 
     def rows(self):
         for item in self.result['items']:
-            if self.action in ('ask', *TABLES):
+            if self.action in (*question.RELATIONAL, *TABLES):
                 values = {p['name']: p['value'] for p in item['bindings']}
                 source = item['source']
             else:
@@ -123,7 +123,7 @@ class AnswerPage:
         action, data, result = self.action, self.filters, self.result
         address = Address(*self.origin, 'Q', int(key, 16))
         result.update(question_id=key, answer_roles=role_refs(address, self.roles))
-        if action in ('ask', *TABLES):
+        if action in (*question.RELATIONAL, *TABLES):
             result['conditions'] = data.get('bindings', [])
             if action == 'common':
                 result['conditions'] = [dict(name='沿着', value=v) for v in data['inputs']] + result['conditions']

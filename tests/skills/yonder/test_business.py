@@ -1142,6 +1142,50 @@ class Business(SkillCase):
         self.assertCountEqual([row['value'] for row in read(q[:-1] + ':原作⟭')['items']], [a, b])
         self.assertIn(x, self.view(q, '--evidence'))
 
+    def test_union_keeps_the_routes_to_an_answer_and_the_pair_chosen_for_a_letter(self):
+        def read(*args, end=(), body=b''):
+            return json.loads(self.view(*args, '--format', 'json', *end, body=body))
+
+        guild = self.guild_code
+        a, b = [read('list', 'articles', guild, '--keyword', k)['question_id'] for k in ('上游', '下游')]
+        with patch.object(client_rpc, 'send', wraps=client_rpc.send) as send:
+            saved = read('union', b, a, b, '--save-only')
+        requests = [call.args[5] for call in send.call_args_list if call.args[4] == 'answers']
+        self.assertTrue(saved['saved_only'] and requests and all(q.get('describe_only') for q in requests))
+        q = saved['question_id']
+        self.assertEqual(read('union', a, a)['question_id'], a)
+        self.assertIn('任一题', self.view(q, '?'))
+        mine = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '上游到下游', body=b'river'))[0]
+        self.home = self.root / 'B'
+        other = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '下游', body=b'delta'))[0]
+        self.home = self.root / 'A'
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        first = read('union', a, b, '--limit', '1')
+        self.assertEqual(first['question_id'], q)
+        self.assertNotEqual(first['items'], read(q, '--next')['items'])
+        self.assertEqual(len(read(q)['items']), 1)  # Reuse the most recent page size.
+        proof = read(q, '--evidence', '--limit', '2')
+        self.assertTrue(proof['has_more'])
+        proofs = proof['items'] + read(q, '--evidence', '--limit', '2', '--next')['items']
+        self.assertCountEqual([r['source'] for r in proofs], [a, b, b])
+        authors, books = first['answer_roles']
+        self.assertEqual(len(read(authors, '--limit', '5')['items']), 2)
+        self.assertIn(other, self.view(q, '作者=' + bob))
+        self.assertEqual(len(read('intersect', q, a)['items']), 1)
+        both = read('intersect', a, b)['question_id']
+        nested = read('union', q, both)['question_id']
+        self.assertEqual(len(read('ask', body=f'SELECT 作者 FROM {nested}'.encode())['items']), 2)
+        letter = next(p['ref'] for p in read(bob, end=('?',))['paths'] if p['title'].startswith('寄信'))
+        blank = read(letter, '收件人=', end=('?',))['command_id']
+        addressed = read(authors, '--then', blank, '--into', '收件人', end=('?',))['command_id']
+        choices = read(books, '--then', addressed, '--into', '正文', end=('?',))['command_id']
+        self.view(choices, '--pick', '收件人=' + bob, '正文=' + mine, failed=True)
+        chosen = read(choices, '--pick', '收件人=' + bob, '正文=' + other)
+        self.assertIn(other, self.view(chosen['command_id']))
+        self.view('send', bob, body=nested.encode())
+        self.home = self.root / 'B'
+        self.assertEqual(len(read(nested)['items']), 2)
+
     def test_intersection_is_a_living_question_not_a_page_of_answers(self):
         def read(*args, sql=''):
             return json.loads(self.view(*args, '--format', 'json', body=sql.encode()))
@@ -1189,8 +1233,15 @@ class Business(SkillCase):
         both = read('intersect', left, right)
         self.assertEqual(both['items'][0]['bindings'][0]['name'], '共同')
         self.assertEqual(read('intersect', right.replace('作者', '记录者'), left)['question_id'], both['question_id'])
+        merged = read('union', left, right)
+        self.assertEqual(merged['items'][0]['bindings'][0]['name'], '合并')
+        self.assertEqual(read('union', right.replace('作者', '记录者'), left)['question_id'], merged['question_id'])
+        self.assertIn('AS', self.view('union', a, b, failed=True))
+        self.assertIn('类型', self.view('union', a, c, failed=True))
+        self.assertIn('每题都选一列', self.view('union', a, right, failed=True))
         mail = read('list', 'mail', guild, '--keyword', 'secret')['question_id']
         self.assertIn('private_question', self.view('intersect', mail, a, failed=True))
+        self.assertIn('private_question', self.view('union', mail, a, failed=True))
         self.home = self.root / 'B'
         self.assertIn('unavailable', self.view('intersect', a, b, failed=True))  # Addresses alone grant nothing.
         self.home = self.root / 'A'

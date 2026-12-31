@@ -1,5 +1,5 @@
-"""Reader-scoped joins, with set boundaries at the inputs and outputs of counts."""
-from dataclasses import dataclass
+"""Reader-scoped joins, with set boundaries at counts and unions."""
+from dataclasses import dataclass, field, replace
 import json
 import sqlite3
 from time import monotonic
@@ -142,11 +142,22 @@ def frame(value):
     return '\0' + value if value.startswith('{') else value
 
 
+@dataclass(eq=False)
+class Union:
+    key: int
+    # Earlier expression, cited Q frame, member output positions in union order.
+    branches: list[tuple[int, str, list[int]]]
+
+
+@dataclass
 class Plan:
-    def __init__(self, db, query, materialized=None):
-        self.db, self.query = db, query
-        self.args = {}
-        self.materialized = {} if materialized is None else materialized
+    db: sqlite3.Connection
+    program: list
+    query: object
+    deadline: float
+    materialized: dict = field(default_factory=dict)
+    args: dict = field(default_factory=dict, init=False)
+    evidence: bool = False
 
     def param(self, value):
         name = f'p{len(self.args)}'
@@ -192,12 +203,52 @@ class Plan:
         fields = ','.join(f'{v} c{i}' for i, v in enumerate(values))
         return f'(SELECT {proof},{fields} FROM {tables} WHERE {where})'
 
+    def derived(self, child):
+        if child not in self.materialized:
+            plan = replace(self, query=child, evidence=False)
+            # A union already is a distinct answer table. Don't copy it at
+            # every nesting level. An enclosing SELECT has its own key.
+            atom = child.atoms[0]
+            if isinstance(atom.source, Union) and atom.source.key == child.key:
+                return plan.union(atom)
+            plan.derive()
+        return self.materialized[child]
+
+    def union(self, atom):
+        # One insertion per member avoids SQLite's compound SELECT limit. Only
+        # the union being explained enumerates alternatives; nested uses stay sets.
+        union = atom.source
+        if union in self.materialized:
+            return self.materialized[union]
+        explain = self.evidence and self.query.key == union.key
+        columns = [f'c{i}' for i in range(len(atom.columns))]
+        fields = ','.join(c + ' TEXT' for c in columns)
+        key = ','.join(columns + (['pos'] if explain else []))
+        name = f'temp.leaf{len(self.materialized)}'
+        self.db.execute(f'CREATE TEMP TABLE {name}(e INTEGER,pos TEXT,{fields},PRIMARY KEY({key})) WITHOUT ROWID')
+        self.materialized[union] = name
+        # On a single outer occurrence, filter each projected member before
+        # inserting. Never narrow a shared input or the rows consumed by a count.
+        push = self.query is self.program[-1] and len(self.query.atoms) == 1
+        for index, ref, projection in union.branches:
+            if monotonic() > self.deadline:
+                raise Problem('resource_unavailable', 'not enough resources for this query', 503)
+            child = self.derived(self.program[index])
+            selected = [f'c{i}' for i in projection]
+            branch = replace(self)
+            where = branch.conditions(dict(zip(atom.columns.values(), selected))) if push else ''
+            # Downstream evidence can open the union to see *all* alternatives.
+            source = ref if self.query.key == union.key else mentions.frame(self.query.origin, 'Q', union.key)
+            proof = branch.param(json.dumps(dict(sources=[source])))
+            sql = f"INSERT INTO {name} SELECT 0,{proof},{','.join(selected)} FROM {child} WHERE {where or '1'}"
+            self.db.execute(sql + ' ON CONFLICT DO NOTHING', branch.args)
+        return name
+
     def table(self, atom):
+        if isinstance(atom.source, Union):
+            return self.union(atom)
         if isinstance(atom.predicate, int):
-            child = atom.source
-            if child not in self.materialized:
-                Plan(self.db, child, self.materialized).derive()
-            return self.materialized[child]
+            return self.derived(atom.source)
         if isinstance(atom.source, Source) and (isinstance(atom.source.key, references.Reference)
                                                 or atom.source.key in (relations.PUBLISHED, relations.REVISED)):
             return self.native(atom)
@@ -246,6 +297,12 @@ class Plan:
             columns.update({col: f'r{i}.c{j}' for j, col in enumerate(atom.columns.values())})
             proofs.extend([f'r{i}.e', f'r{i}.pos'])
 
+        sql = ' FROM ' + ','.join(sources)
+        if tests := self.conditions(columns):
+            sql += ' WHERE ' + tests
+        return sql, columns, proofs
+
+    def conditions(self, columns):
         def term(v):
             return columns[v] if isinstance(v, int) else self.param(v.removeprefix('\0'))
 
@@ -257,10 +314,7 @@ class Plan:
                 # A wire address without its leading NUL has 54 characters, including braces.
                 test = f"({test} OR (length({y})=54 AND substr({y},1,1)='{{' AND substr({x},1,53)||'}}'={y}))"
             tests.append(test)
-        sql = ' FROM ' + ','.join(sources)
-        if tests:
-            sql += ' WHERE ' + ' AND '.join(tests)
-        return sql, columns, proofs
+        return ' AND '.join(tests)
 
     def derive(self):
         # A referenced Q contributes one row per distinct answer, not one per
@@ -281,12 +335,16 @@ class Plan:
         self.materialized[query] = name
 
     def rows(self, head, limit, skip, *, evidence=False):
+        self.evidence = evidence
         inputs, columns, proofs = self.inputs()
         outputs = ','.join(columns[col] for col in head.values())
         # Pick one complete witness per tuple, never independent minima from
         # different proofs. Page *after* choosing, or older claims can reappear.
         order = 'r0.e DESC,' + ','.join(proofs[1:])
-        sql = f'SELECT {outputs},' + ','.join(proofs)
+        first = self.query.atoms[0].source
+        # A role projection can collapse several tuples supported by the same method.
+        distinct = evidence and isinstance(first, Union) and self.query.key == first.key and len(head) < len(self.query.head)
+        sql = ('SELECT DISTINCT ' if distinct else 'SELECT ') + outputs + ',' + ','.join(proofs)
         if not evidence:
             sql += f',row_number() OVER (PARTITION BY {outputs} ORDER BY {order}) AS witness'
         sql += inputs
@@ -311,9 +369,9 @@ class Plan:
             yield answer
 
 
-def evaluate(call, query, head):
-    plan = Plan(call.db, query)
+def evaluate(call, program, head):
     deadline = monotonic() + 5
+    plan = Plan(call.db, program, program[-1], deadline)
     call.db.set_progress_handler(lambda: monotonic() > deadline, 10000)
     limit, skip = page_size(call.data), call.data['before']
     try:

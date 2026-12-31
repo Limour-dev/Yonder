@@ -22,7 +22,7 @@ def question_scope(target, data):
     target.origin = origins.pop()
 
 
-def intersection(target, data):
+def members(target, data):
     refs = [data.pop('first'), *data.pop('others')]
     members = AddressBook().resolve_many([parse_location(ref) for ref in refs])
     if any(a.kind != 'Q' for a, _ in members):

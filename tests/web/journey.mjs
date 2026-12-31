@@ -443,6 +443,29 @@ test('An empty question in an article leads back from a role to the matching rec
   await check(`document.querySelectorAll('.objectReader').length === 2 && document.querySelector('.objectReader:last-child p').textContent.includes('作者：')`);
 });
 
+test('A private union carries both methods through the reader, not their old answers', async t => {
+  const {cli, guild, root, skillClient, login, click, check} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '62'], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`], '', 'B');
+  const skill = skillClient('A');
+  const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
+  const bob = JSON.parse(skill(['list', 'people', hall, '--keyword', 'B', '--format', 'json'])).items[0].member_id;
+  const members = ['上游', '下游'].map(k => JSON.parse(skill(['list', 'articles', hall, '--keyword', k, '--format', 'json'])).question_id);
+  const union = JSON.parse(skill(['union', ...members, '--save-only', '--format', 'json']));
+  skill(['send', bob], union.question_id);
+  const book = cli(['publish-article', '从上游到下游'], '河岸', 'A');
+  await login('B');
+  await click('#talk');
+  await click('#inbox button');
+  await click('#messages .objectRef');
+  await check(`document.querySelector('.questionTerms')?.textContent.includes('任一题找到') && document.querySelectorAll('.questionTerms pre').length === 3`);
+  await check(`document.querySelector('.answers').textContent.includes('${book.article_id}') && document.querySelectorAll('.answers .entry').length === 1`);
+  await click('.publishQuestion');
+  await check(`document.querySelectorAll('.questionTerms pre').length === 1 && document.querySelector('.roles + div .objectRef')`);
+});
+
 test('A handwritten note opens only the named paragraph', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

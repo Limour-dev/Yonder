@@ -22,8 +22,9 @@ def shelf(call):
     def openings(key):
         # Never borrow the enclosing search's supplied definitions or private enclosures.
         snapshot = Snapshot(call)
-        action, data = snapshot.resolve(canonical(db, key))
-        fields = snapshot.build(action, data).schema()
+        key = canonical(db, key)
+        action, data = snapshot.resolve(key)
+        fields = snapshot.build(action, data, key).schema()
         for binding in data.get('bindings', ()):
             fields.pop(binding['name'], None)
         return fields
@@ -57,6 +58,7 @@ def shelf(call):
 # Explicit read ports, not a dispatch mechanism for arbitrary operations.
 SEARCHES = {
     'ask': (relation_api.Ask, None, {}),
+    'union': (relation_api.Union, None, {}),
     'mentions': (contract.Mentions, mentions.evidence, {'原件': ('*', 'source')}),
     'search': (contract.Search, shelf, {'文献': ('D', 'article_id'), '作者': ('U', 'author')}),
     'people': (contract.People, profiles.query, {'居民': ('U', 'member_id')}),
@@ -86,6 +88,11 @@ def decode(text):
             raise Problem(*INVALID)
         if action == 'mentions':
             parsed['targets'] = sorted(set(parsed['targets']))
+        if action == 'union':
+            refs = [cq.reference(value) for value in parsed['members']]
+            if (any(r.kind != 'Q' or bool(r.locator) != bool(refs[0].locator) for r in refs)
+                    or refs != sorted(set(refs)) or len(refs) == 1 and not refs[0].locator):
+                raise Problem(*INVALID)
         if encode([action, parsed]).decode() != text or not identity(text):
             raise Problem(*INVALID)
         return action, adapter.dump_python(parsed)
@@ -195,12 +202,12 @@ def merge(call, proof):
         action, data = decode(item['definition'])
         if action != 'ask':
             raise Problem(*INVALID)
-        snapshot.build(action, data)
+        snapshot.build(action, data, item['question_id'])
         # A wrapper has strictly more dependencies than the question it wraps.
         # Prefer fewer dependencies, then fewer occurrences, then the shorter spelling.
         rank = (len(snapshot.indices), sum(len(q.atoms) for q in snapshot.program),
                 len(item['definition']), item['question_id'])
-        reduced = snapshot.fold(side['reductions'], execution=False)
+        reduced = snapshot.fold(side['reductions'], execution=False)[-1]
         return reduced.signature(side['order']), rank
 
     a, rank_a = verify(left, proof[0])
@@ -334,6 +341,8 @@ def definitions(call, texts, *, private=False):
             raise Problem(*PRIVATE)
         if action == 'ask':
             references.check(call, data['sql'])
+        if action == 'union':
+            references.check(call, ''.join(data['members']))
         for name, kind in [('article_id', 'D'), ('subject_promise_id', 'V')]:
             if name in data:
                 references.check(call, mentions.frame(origin, kind, data[name]))
@@ -346,7 +355,7 @@ def definitions(call, texts, *, private=False):
             references.check(call, target)
         for pair in data.get('bindings', []):
             references.check(call, pair['value'])
-        roles = list(snapshot.build(action, data).head)
+        roles = list(snapshot.build(action, data, key).head)
         if private:
             if key in enclosed:
                 raise Problem(*INVALID)
@@ -380,7 +389,7 @@ class Snapshot:
             self.cache[key] = (action, data)
         return self.cache[key]
 
-    def build(self, action, data, key=None):
+    def build(self, action, data, key):
         self.program = []
         self.indices = {}
         return self.compile(action, data, key)
@@ -410,9 +419,13 @@ class Snapshot:
             graph = template.instantiate(earlier)
             graph.retract(targets, execution=execution or template is not self.program[-1])
             earlier.append(graph)
-        return earlier[-1]
+        return earlier
 
     def dependency(self, graph, address):
+        index = self.index(address)
+        return graph.include(index, self.program[index])
+
+    def index(self, address):
         kind, node, guild, key = address
         key = canonical(self.call.db, key)
         if kind != 'Q' or (node, guild) != self.origin or key in self.active:
@@ -424,10 +437,40 @@ class Snapshot:
                 self.indices[key] = len(self.program) - 1
             finally:
                 self.active.remove(key)
-        index = self.indices[key]
-        return graph.include(index, self.program[index])
+        return self.indices[key]
+
+    def union(self, graph, members):
+        # Match names before assigning physical positions. A selectable passage in
+        # any member makes whole-address fills on that output include its parts.
+        fields, located, branches = {}, set(), {}
+        for value in members:
+            ref = cq.reference(value)
+            index = self.index(ref.address)
+            if (index, ref.locator) in branches:
+                continue  # Two spellings may now name the same registered Q.
+            child = self.program[index]
+            positions = {name: i for i, name in enumerate(child.head)}
+            if ref.locator and ref.locator not in positions:
+                raise Problem(*INVALID)
+            roles = {'合并': ref.locator} if ref.locator else {r: r for r in sorted(positions)}
+            schema = {r: child.kinds[child.head[name]] for r, name in roles.items()}
+            if fields and fields != schema:
+                raise Problem(*INVALID)
+            fields = schema
+            located.update(r for r, name in roles.items() if child.head[name] in child.located)
+            branches[index, ref.locator] = (index, value, [positions[name] for name in roles.values()])
+
+        # The address, not a program-local index or signature, identifies this
+        # predicate even in proofs comparing two independently compiled programs.
+        source = relational.Union(graph.key, list(branches.values()))
+        predicate = references.Reference(('Q', *self.origin, graph.key), None).stable()
+        graph.head = graph.atom(predicate, fields, source, located=False)
+        graph.located.update(graph.head[r] for r in located)
+        return graph
 
     def expand(self, graph, action, data):
+        if action == 'union':
+            return self.union(graph, data['members'])
         call = replace(self.call, action=action, data=data)
 
         walk = None
@@ -518,10 +561,10 @@ class Snapshot:
             result['outline'] = [q.outline() for q in self.program]
         if data.get('describe_only'):
             return result
-        if action == 'ask':
-            graph = self.execute()
-            head = {selected: graph.head[selected]} if selected else graph.head
-            return result | relational.evaluate(self.call, graph, head)
+        if action in ('ask', 'union'):
+            program = self.execute()
+            head = program[-1].head
+            return result | relational.evaluate(self.call, program, {selected: head[selected]} if selected else head)
         seen = set()
         offset = 0
         for row, path in self.iterate(action, args):

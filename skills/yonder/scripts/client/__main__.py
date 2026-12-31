@@ -85,7 +85,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
         commands.choices['lobby'].add_argument('guild_id')
     desk.commands(commands)
     formats = ('me', 'object', 'wake', 'wait', 'dm', 'send', 'say', 'presence', 'quiet', 'message', 'message-context', 'messages',
-               'ask', 'intersect', 'show', 'name', 'pin', 'pins', 'methods', 'mark', 'read', 'search', 'mentions',
+               'ask', 'intersect', 'union', 'show', 'name', 'pin', 'pins', 'methods', 'mark', 'read', 'search', 'mentions',
                'chat', 'unread', 'read-chat', 'mark-revision', 'people', 'profile', 'resolve-chat')
     if skill:
         formats += ('send-space', 'publish-profile')
@@ -303,8 +303,8 @@ def address_request(action, data):
     target = brief.Target()
     if action == 'mentions':
         cli_refs.mentions(target, data)
-    if action == 'intersect':
-        cli_refs.intersection(target, data)
+    if action in ('intersect', 'union'):
+        cli_refs.members(target, data)
     if action == 'ask' and 'sql' not in data:
         data['sql'] = text_refs.expand_sql(read_input(sys.stdin.buffer).decode().strip())
     if action == 'ask':
@@ -533,14 +533,10 @@ def execute(data, output, roll, first_reply):
 
     if key is not None and action not in ('save-memory', 'retry-memory', 'read-memory'):
         key = cli_request.retry_key(action, data, key)
-    if action == 'intersect':
-        from .crossings import intersection
-        members = data.pop('members')
-        if len(members) == 1 and not members[0][1]:
-            data['original'] = members[0][0]
-        else:
-            data['sql'] = intersection(session.reader(), members)
-        action = 'ask'
+    if action in ('intersect', 'union'):
+        from .crossings import combine
+        action, filters = combine(session.reader(), action, data.pop('members'))
+        data.update(filters)
     encounter = Encounter(session, action, data, output)
     if outgoing:
         reply = outgoing.post(session, key, output.receipts)
@@ -565,9 +561,9 @@ def perform(encounter, key, literal, select):
     action, data, session, output = encounter.action, encounter.data, encounter.session, encounter.output
     home, member, scope, send = session.paths.home, session.member, session.scope, session.send
     text_output = output.text
-    if action in ('ask', 'show'):
+    if action in ('ask', 'union', 'show'):
         reader = session.reader()
-        return reader.ask(data) if action == 'ask' else reader.show(data)
+        return reader.show(data) if action == 'show' else reader.ask(data, action)
     if action == 'me' and session.expected:
         return session.membership
     if action == 'wake':

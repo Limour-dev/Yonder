@@ -9,7 +9,7 @@ from .api_generated import PAGE_LIMIT
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
 from .notebook import Notebook
-from .question import INVALID, OPTIONS, PRIVATE, PUBLIC, TABLES, Question, application, describe, frames, local_only
+from .question import INVALID, OPTIONS, PRIVATE, PUBLIC, RELATIONAL, TABLES, Question, application, describe, frames, local_only
 
 
 class QuestionReader:
@@ -75,13 +75,13 @@ class QuestionReader:
             raise InvalidRequest('unavailable', '原信或定义已不可读。')
         return reading
 
-    def ask(self, data):
+    def ask(self, data, action='ask'):
         save = data.pop('save_only', False)
         if original := data.get('original'):
             reading = self.inspect(original)
             data['bindings'] = reading.filters.get('bindings', [])
         else:
-            reading = Reading(self, describe('ask', data), {})
+            reading = Reading(self, describe(action, data), {})
         options = {k: data[k] for k in ('page_size', 'before') if k in data}
         if save:
             options['describe_only'] = True
@@ -117,9 +117,9 @@ class QuestionReader:
             return status, reading
         key, action, args = reading.key, reading.action, reading.filters
         evidence = bool(data.get('evidence'))
-        if evidence and action != 'ask':
+        if evidence and action not in RELATIONAL:
             raise InvalidRequest(*INVALID)
-        if action == 'ask':
+        if action in RELATIONAL:
             opts = {k: v for k, v in data.items() if k != 'question_id'} if evidence else dict(describe_only=True)
             status, result = reading.relational(opts)
             if status != 200:
@@ -137,8 +137,8 @@ class QuestionReader:
         """Source pages are internal: their cursors never count locally selected answers."""
 
         def request(query):
-            if action == 'ask':
-                return self.ask(query)
+            if action in RELATIONAL:
+                return self.ask(query, action)
             if action == 'messages' and query.get('mailbox'):
                 return memory_client.mail(self.home, self.scope, self.member, self.send, query)
             return self.send(self.member, action, query, '')
@@ -168,7 +168,7 @@ class QuestionReader:
 
     def record(self, page, key, role, options, bookmark):
         action, result = page.action, page.result
-        if result.get('columns') and action == 'ask':
+        if result.get('columns') and action in RELATIONAL:
             self.notes.store('columns:' + key, encode(result['columns']).decode(), {})
         page.label(key, role)
         cursor = result.get('next_before')
@@ -189,13 +189,13 @@ class Reading:
     @cached_property
     def sources(self):
         # Resolve prerequisite definitions once for this reading, never their answers.
-        if self.action != 'ask':
+        if self.action not in RELATIONAL:
             return {}
         return question_exchange.dependencies(self.reader, frames(self.filters), tables=True)
 
     def columns(self, *, describe_local=False):
         """Inspect the whole signature without evaluating the question or moving its cursor."""
-        if self.action != 'ask':
+        if self.action not in RELATIONAL:
             return answers.domain_columns(self.action, self.filters)
         if cached := self.reader.notes.stored('columns:' + self.key):
             columns = json.loads(cached[0])
@@ -242,7 +242,7 @@ class Reading:
         return not local_only(self.action, self.filters) and question_exchange.public_sources(self.sources)
 
     def offers_evidence(self):
-        return self.action == 'ask' and (self.remote or question_exchange.public_sources(self.sources))
+        return self.action in RELATIONAL and (self.remote or question_exchange.public_sources(self.sources))
 
     def relational(self, options):
         query = dict(question_id=self.key, **options)
@@ -261,7 +261,7 @@ class Reading:
         return status, result
 
     def collect(self, role, options, before, all_pages):
-        if self.action == 'ask' or role and self.can_project_remotely():
+        if self.action in RELATIONAL or role and self.can_project_remotely():
             query = dict(page_size=options.get('page_size', 5))
             if role:
                 query['role'] = role
@@ -280,7 +280,7 @@ class Reading:
     def projection(self, role=None):
         """Stream one column, or whole rows to check co-occurrence. Never advance a bookmark."""
         origin = self.reader.origin
-        remote = self.action == 'ask' or role and self.can_project_remotely()
+        remote = self.action in RELATIONAL or role and self.can_project_remotely()
         if remote:
             query = dict(page_size=PAGE_LIMIT)
             if role:

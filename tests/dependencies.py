@@ -49,7 +49,7 @@ PORTS = {
     'witness': {name: 'query' for name in 'economy fund members promises social'.split()}
                | {'profiles': 'edition'},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
-                  'relational': 'source CATALOG evaluate facts',
+                  'relational': 'Union source CATALOG evaluate facts',
                   'library': 'query search', 'promises': 'query'},
     'access': {'members': 'register', 'economy': 'restricted_by_accusations'},
     'service': {'dashboard': 'account'},

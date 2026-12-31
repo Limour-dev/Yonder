@@ -108,6 +108,8 @@ def parse_expression(parser, ref, tail):
     mode = tail.pop() if tail and tail[-1] in ('?', '!') else ''
     kind = ref[1]
     if not mode:
+        if kind == 'Q' and '--evidence' in tail:
+            return  # Route the whole request, including --limit, to the evidence page.
         if tail and (CODE.fullmatch(tail[0]) or LOCATED.fullmatch(tail[0]) or STABLE.fullmatch(tail[0])):
             return  # Multiple originals have no shared bindings or intent.
         if kind != 'C' and not (kind == 'Q' and any(a in ('--in', '--limit', '--then') or '=' in a and not a.startswith('--')

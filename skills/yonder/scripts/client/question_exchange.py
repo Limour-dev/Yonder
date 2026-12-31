@@ -5,7 +5,7 @@ import sqlite3
 from .addresses import WrongOrigin
 from .cli_request import InvalidRequest
 from .common import encode, hex_id
-from .question import INVALID, PRIVATE, PUBLIC, Question, frames, identity, local_only
+from .question import INVALID, PRIVATE, PUBLIC, RELATIONAL, Question, frames, identity, local_only
 
 
 def dependencies(reader, targets, *, sharing=False, tables=False, enclosing=False, included=None):
@@ -32,7 +32,7 @@ def dependencies(reader, targets, *, sharing=False, tables=False, enclosing=Fals
         if sharing and local_only(action, data):
             raise InvalidRequest(*PRIVATE)
         for dep, role in frames(data):
-            if dep[:2] == reader.origin and (sharing or action == 'ask'):
+            if dep[:2] == reader.origin and (sharing or action in RELATIONAL):
                 visit(dep)
         ordered[key] = question
 
@@ -87,7 +87,8 @@ def share(reader, definitions):
 
 def propose_equivalence(reader, result, plan):
     """Offer two registered witnesses for verification. Only the guild can retire a Q."""
-    if result.get('registered') is not True or not plan.certificate or not plan.mathematical_id:
+    if (result.get('registered') is not True or not plan.certificate or not plan.mathematical_id
+            or not result['definition'].startswith('["ask",')):
         return False
     # Equal graphs with different role names do not have interchangeable addresses.
     slot = encode(['equivalence', plan.mathematical_id, result['roles']])

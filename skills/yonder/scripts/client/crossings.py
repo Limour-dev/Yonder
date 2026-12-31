@@ -64,7 +64,7 @@ def common_sql(columns):
     return sql + ''.join(c.join(f'q{i}', field) for i, c in enumerate(rest, 1))
 
 
-def intersection(reader, members):
+def combine(reader, action, members):
     """Members are distinct, ordered by full address and original role, never by local spelling."""
     schemas = {}
     for address, suffix in members:
@@ -83,16 +83,28 @@ def intersection(reader, members):
         columns = [Point(a, s, schemas[a][s[1:]]) for a, s in members]
         if len({c.kind for c in columns}) != 1:
             raise InvalidRequest('invalid_question', '所选角色的类型不同。请从每题各选一列同类型的答案。')
-        return common_sql(columns)
+    else:
+        check_rows(schemas[first], schemas.values())
 
-    fields = schemas[first]
-    for other in schemas.values():
+    if len(members) == 1 and (not selected or action == 'union' and list(schemas[first]) == ['合并']):
+        return 'ask', dict(original=first)
+    if action == 'union':
+        return 'union', dict(members=[a.frame(s) for a, s in members])
+    sql = common_sql(columns) if selected else intersection_sql(members, schemas[first])
+    return 'ask', dict(sql=sql)
+
+
+def check_rows(fields, schemas):
+    for other in schemas:
         if other.keys() != fields.keys():
             raise InvalidRequest('invalid_question', '整题的原角色名不同。本地别名不改原名，请先用 SELECT … AS … 对齐，或各选一列。')
         for role, kind in fields.items():
             if other[role] != kind:
                 raise InvalidRequest('invalid_question', f'「{role}」的类型不同（{kind}、{other[role]}）。请选同类型的答案。')
 
+
+def intersection_sql(members, fields):
+    first, _ = members[0]
     # One alias per whole tuple. Independent column membership would lose co-occurrence.
     roles = sorted(fields)
     outputs = ', '.join('q0.' + role for role in roles)

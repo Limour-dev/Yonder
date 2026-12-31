@@ -157,7 +157,7 @@ class LocalView:
                 value = text_refs.with_parcels(value, record['attachments'], self.origin)
             text_refs.collect(value, self.frames)
         # SQL literals already carry their own quoting. They must round-trip.
-        if self.action in ('ask', 'show') and (key == 'sql' or key == 'value' and value.startswith("'")):
+        if self.action in ('ask', 'union', 'show') and (key == 'sql' or key == 'value' and value.startswith("'")):
             return value
         return text_refs.literal(value)
 
@@ -165,7 +165,7 @@ class LocalView:
         record = self.read(record)
         book = AddressBook()
         codes = book.intern([*self.frames.values(), *self.objects])
-        if self.action in ('ask', 'show'):
+        if self.action in ('ask', 'union', 'show'):
             name_roles(book, record)
 
         def local(value):

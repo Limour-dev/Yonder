@@ -10,7 +10,8 @@ from .common import encode, hex_id
 
 
 # Public searches can be interned. The rest are repeatable on this member's device only.
-PUBLIC = {'ask', 'mentions', 'people', 'promises', 'search'}
+RELATIONAL = {'ask', 'union'}
+PUBLIC = RELATIONAL | {'mentions', 'people', 'promises', 'search'}
 TABLES = {
     'choices': {'命令': 'C', '名称': 'text', '角色': 'text', '类型': 'text'},
     'common': {'共同': '*'},

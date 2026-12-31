@@ -74,8 +74,14 @@ class Fold(q.Empty):
         'Permutation of surviving leaves (renumbered from zero) aligning both reduced bodies.'))]
 
 
+UNION = ('For set union use ["union",{"members":[...]}]. Supply distinct local Q frames sorted by full address '
+         'then original role (Unicode order). Either all whole questions with identical named types, or all '
+         'Q:role selections of one type, projected as 合并. Reuse a lone whole Q. Each union is an opaque '
+         'predicate in the outline, not a join of its members. ')
+
+
 class Register(q.Empty):
-    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <named source or D, M or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
+    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description=UNION + 'For a relational question use ["ask",{"sql":"SELECT ... FROM <named source or D, M or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
     proof: NotRequired[Annotated[list[Fold], Field(min_length=2, max_length=2, description=(
         'Instead of definitions, prove two registered questions equivalent. Retractions must yield identical '
         'scoped leaves, equality classes, directed parts and ordered named typed outputs under the given orders. '
@@ -104,15 +110,20 @@ class Question(r.Read):
 class AnswersQuery(q.Page, Planning):
     question_id: q.Identifier
     role: NotRequired[q.Text]
-    questions: NotRequired[list[q.Text]]
+    questions: NotRequired[Annotated[list[q.Text], Field(description=UNION + 'Canonical local definitions, as for register-question.')]]
     evidence: NotRequired[Annotated[q.Flag, Field(description=(
-        'Enumerate proofs instead of distinct answers. A count is one derived fact per result tuple, '
+        'Enumerate proofs instead of distinct answers. For a union, one proof per supporting direct member '
+        '(source Q or Q:role); follow it for deeper evidence. A count is one derived fact per result tuple, '
         'citing its Q, not a representative original. Inspect the inputs separately for individual records.'))]]
 
 
 class Ask(Scoped):
     sql: q.Prose
     bindings: NotRequired[list[Binding]]
+
+
+class Union(q.Empty):
+    members: Annotated[list[q.Prose], Field(min_length=1)]
 
 
 class Answer(r.Projection):

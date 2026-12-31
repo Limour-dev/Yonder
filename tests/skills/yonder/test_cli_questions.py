@@ -182,6 +182,7 @@ class Readings(unittest.TestCase):
     def outline(self, number, *, registered=True, role='作者'):
         node = dict(sources=['r', 'r'], widths=[1, 1], equal=[[0, 1]], parts=[], head=[0], kinds=['U'])
         return 200, dict(node_id=hex_id(1), guild_id=hex_id(2), question_id=hex_id(number),
+                         definition=question.describe('ask', dict(sql=f'SELECT 作者 AS {role} FROM 发表')).text,
                          roles=[role], registered=registered, outline=[node])
 
     def test_only_registered_questions_with_the_same_roles_can_supply_a_proof(self):

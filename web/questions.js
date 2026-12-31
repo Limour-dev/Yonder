@@ -5,7 +5,7 @@ import {sheet} from './sheet.js';
 import {carry, pickMember, relatedPage} from './related.js';
 import {ID_PATTERN} from './api-generated.js';
 
-const names = {search: '文献', people: '居民', mentions: '同时提到', promises: '承诺', ask: '关联查询'};
+const names = {search: '文献', people: '居民', mentions: '同时提到', promises: '承诺', ask: '关联查询', union: '任一题找到的答案'};
 const frame = (kind, id, role) => `\0{${kind}:${localOrigin}:${id}${role ? ':' + role : ''}}`;
 
 // Only the filters from the submitted search, never the next cursor or the edited form.
@@ -37,6 +37,7 @@ function terms(definition) {
   const [action, args] = JSON.parse(definition);
   const parts = [names[action] || action];
   if (args.sql) parts.push(args.sql);
+  if (args.members) parts.push(...args.members);
   if (args.targets) parts.push(...args.targets);
   if (args.focus) parts.push(args.focus);
   if (args.article_id) parts.push(frame('D', args.article_id));
@@ -151,6 +152,7 @@ async function privateConditions(result) {
   async function visit({definition}) {
     const [action, args] = JSON.parse(definition);
     const inputs = new Set();
+    for (const member of args.members ?? []) inputs.add(member.slice(0, -1).split(':')[3]);
     if (action === 'ask') {
       const sources = /'(?:''|[^'])*'|\b(?:FROM|JOIN)\s+\0\{Q:([^:]+:[^:]+):([^:}]+)\}/giu;
       for (const [, origin, id] of args.sql.matchAll(sources)) {
