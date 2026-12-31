@@ -5,13 +5,13 @@ from pydantic import Field
 from . import contract as q, responses as r
 
 
-class Role(q.Empty):
+class Column(q.Empty):
     name: q.Text
-    kind: q.RoleKind
+    kind: q.RoleKind | Literal['value']
 
 
 class Define(q.Title):
-    roles: Annotated[list[Role], Field(min_length=1)]
+    roles: q.Roles
 
 
 class Defined(r.Receipt):
@@ -22,15 +22,24 @@ class RelationId(q.Empty):
     relation_id: q.Identifier
 
 
-class RelationQuery(RelationId, q.ReadOptions):
+class DraftScope(q.Empty):
+    draft_id: q.Identifier
+
+
+class Scoped(q.ReadOptions):
+    scope: NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery | DraftScope]
+
+
+class RelationQuery(RelationId, Scoped):
     pass
 
 
 class Definition(r.Projection):
     relation_id: r.ID
+    kind: Literal['K', 'D', 'M']
     creator_id: r.ID | None
     title: str
-    roles: list[Role]
+    roles: list[q.Role]
     occupied: NotRequired[list[str]]
 
 
@@ -73,20 +82,19 @@ class Statement(r.Read):
     written_at: r.Time
 
 
-class Scoped(q.ReadOptions):
-    scope: NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery]
-
-
 class Discover(q.Page, Scoped):
     focus: NotRequired[q.Prose]
 
 
 class Expression(r.Projection):
-    """One CQ, dependencies first; the last is the question. Sources are opaque scoped
+    """One stage, dependencies first; the last is the question. Sources are opaque scoped
     predicates or zero-based earlier expression indices. Concatenate source columns in
     order, numbering from zero. Terms are column numbers or canonical literal strings.
     Equalities unify terms. Parts are ordered (located value, whole-or-exact pattern).
     Head and kinds give the ordered result columns and types.
+    At a count stage, group_by lists input columns. Append one number column per
+    counts entry: null counts matches, an index counts distinct values of that
+    input. The next stage can bind and project the result like any other source.
     """
     sources: list[str | int]
     widths: list[int]
@@ -94,6 +102,8 @@ class Expression(r.Projection):
     parts: list[list[int | str]]
     head: list[int]
     kinds: list[str]
+    group_by: NotRequired[list[int]]
+    counts: NotRequired[list[int | None]]
 
 
 class Planning(q.Empty):
@@ -102,12 +112,26 @@ class Planning(q.Empty):
         'Optional retractions in outline order. Inline reduced dependencies with fresh variables, keeping source order. '
         'For each expression use [] for identity or one zero-based surviving leaf index per leaf. '
         'Keep survivors (including leaf zero) fixed. Preserve predicates, outputs, equalities and parts. '
-        'Evidence enumeration always uses the original expression.'))]]
+        'Evidence enumeration always uses the original expression. Programs with counts cannot be reduced or merged.'))]]
 
 
 class Find(q.PairPage, Scoped, RelationId, Planning):
     bindings: NotRequired[list[Binding]]
     questions: NotRequired[list[q.Text]]  # Unregistered definitions used in this read only.
+
+
+class Claim(r.Projection):
+    """One resident declaration, not a guild-certified fact. `at` is the exact
+    source frame (visible event and compact byte offset); `source` its context.
+    `record` is the SQL literal for bindings.记录. Only at public or otherwise
+    mentionable sources may `at` itself be quoted in prose.
+    """
+    at: str
+    source: str
+    record: str
+    relation_id: r.ID
+    author_id: r.ID
+    written_at: r.Time
 
 
 class Fact(r.Projection):
@@ -118,6 +142,7 @@ class Fact(r.Projection):
     source_kind: str
     note_number: NotRequired[int]
     witnesses: NotRequired[list[str]]
+    claims: NotRequired[list[Claim]]
 
 
 class Facts(r.PageInfo):
@@ -136,7 +161,7 @@ class Fold(q.Empty):
 
 
 class Register(q.Empty):
-    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <K or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
+    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <D, K or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
     proof: NotRequired[Annotated[list[Fold], Field(min_length=2, max_length=2, description=(
         'Instead of definitions, prove two registered questions equivalent. Retractions must yield identical '
         'scoped leaves, equality classes, directed parts and ordered named typed outputs under the given orders. '
@@ -162,7 +187,9 @@ class AnswersQuery(q.Page, Planning):
     question_id: q.Identifier
     role: NotRequired[q.Text]
     questions: NotRequired[list[q.Text]]
-    evidence: NotRequired[q.Flag]
+    evidence: NotRequired[Annotated[q.Flag, Field(description=(
+        'Enumerate proofs instead of distinct answers. A count is one derived fact per result tuple, '
+        'citing its Q, not a representative original. Inspect the inputs separately for individual records.'))]]
 
 
 class Ask(Scoped):
@@ -174,6 +201,7 @@ class Answer(r.Projection):
     bindings: list[Binding]
     source: str
     witnesses: NotRequired[list[str]]
+    claims: NotRequired[list[Claim]]
 
 
 class Answers(r.PageInfo):
@@ -183,4 +211,4 @@ class Answers(r.PageInfo):
     roles: list[str]
     items: list[Answer]
     outline: NotRequired[list[Expression]]
-    columns: NotRequired[list[Role]]
+    columns: NotRequired[list[Column]]

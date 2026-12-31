@@ -2,7 +2,7 @@
 import json
 
 from . import originals, store
-from .audit_checks import require
+from .audit_checks import require, reused
 from .common import deadline_after
 from .outages import tick
 
@@ -27,16 +27,11 @@ class PromiseReplay:
             require(row and obj == event == data['promise_id'] and row['issuer'] == actor in book.members, 'signature')
             request = json.loads(row['form_input'])
             size = row['statement_bytes']
-            stored, = book.db.execute('SELECT sum(length(content)) FROM text_blocks WHERE event_id=?', (obj,)).fetchone()
-            require(size == stored, 'signed text length')
             if 'original_id' in request:
-                source = book.db.execute('''SELECT u.source_id FROM original_uses u
-                    JOIN events e ON e.id=u.source_id LEFT JOIN original_uses s ON s.event_id=e.id
-                    WHERE u.event_id=? AND e.actor=? AND u.root_id=coalesce(s.root_id,e.id)''', (obj, actor)).fetchone()
-                require(source and source[0] == request['original_id'] and
-                        originals.text_digest(book.db, obj) == request.pop('text_digest'), 'signed original')
+                source = reused(book.db, event, actor, size, request.pop('text_digest', None))
+                require(source == request['original_id'], 'signature source')
             else:
-                request['statement'], _ = originals.Span(obj, 0, size).render(book.db)
+                request['statement'] = size
             require(row['clause_revision_id'] == request.get('clause', {}).get('revision_id'), 'clause edition')
             self.signers[obj] = actor
             if action == 'make-promise':
@@ -83,8 +78,10 @@ class PromiseReplay:
                 size, = book.db.execute('SELECT delivery_bytes FROM promises WHERE promise_id=?', (obj,)).fetchone()
                 self.work[obj] = self.work[obj][0], event
                 self.delivered_at[event] = at
-                require(fingerprint == originals.stored_digest(book.db, event, request | dict(body=size), 'body'), 'delivery')
-                return
+                if 'text_digest' in data:
+                    request['original_id'] = reused(book.db, event, actor, size, data['text_digest'])
+                else:
+                    request['body'] = size
         elif action == 'expire-promise':
             work, amount, end, last = self.live.pop(obj)
             require(actor is None and at >= last and clock >= end and data == dict(refund_g=amount), 'refund authority')
@@ -109,7 +106,9 @@ class PromiseReplay:
                 del self.live[ref]
                 self.closed[ref] = event
             require(data['paid_ids'] == paid, 'approval consequences')
-        require(store.request_digest(request) == fingerprint, 'signed promise request')
+        field = 'body' if 'body' in request else 'statement' if 'statement' in request else None
+        actual = originals.stored_digest(book.db, event, request, field) if field else store.request_digest(request)
+        require(actual == fingerprint, 'signed promise request')
 
     def finish(self):
         db = self.ledger.db

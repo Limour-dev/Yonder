@@ -226,7 +226,10 @@ class Contract(unittest.TestCase):
             ref = op['requestBody']['content']['application/json']['schema']['$ref']
             return models[ref.split('/')[-1]]
 
-        self.assertEqual(set(request_schema('post-issue')['required']), {'body', 'title'})
+        for name, required in [('post-issue', 'title'), ('fulfil-promise', 'promise_id')]:
+            schema = request_schema(name)
+            self.assertEqual(schema['required'], [required])
+            self.assertEqual([choice['required'] for choice in schema['oneOf']], [['body'], ['original_id']])
         for name, fields in [('history', {'payments', 'event_id'}), ('message', {'room_id', 'after_message_id'}),
                              ('messages', {'room_id', 'member_id'})]:
             forbidden = request_schema(name)['not']['anyOf']

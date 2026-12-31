@@ -352,33 +352,36 @@ class ClauseId(Empty):
 
 
 OriginalId = Annotated[Identifier, Field(description=(
-    'Instead of new text, use the complete text of your own still-readable persistent message, draft, '
-    'article, description or signature here. No envelope, attachments, links, consent or permissions travel with it.'))]
+    'Instead of new text, give the event_id of your own still-readable persistent message, draft, article, '
+    'description, notice, signature, delivery, poll or vote reason. Only the complete text travels; '
+    'no envelope, attachments, links, consent or permissions. References must fit the new audience.'))]
 
 
 LETTER_ONLY = {'memory_id', 'temporary', 'object_ids', 'enclosures', 'after_seconds',
                'on_sender_id', 'unless_sender_id', 'on_article_id'}
 
 
-def original_choice(field, incompatible):
+def original_choice(field, incompatible=()):
     return {'oneOf': [
         {'required': [field], 'not': {'required': ['original_id']}},
         {'required': ['original_id'], 'not': {'anyOf': [{'required': [key]} for key in sorted({field, *incompatible})]}},
     ]}
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', LETTER_ONLY))
+def one_original(data, field='body', incompatible=()):
+    if (field in data) == ('original_id' in data) or ('original_id' in data and data.keys() & incompatible):
+        raise ValueError('supply new text or an existing original alone')
+    return data
+
+
+@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body'))
 class Body(Empty, total=False):
     body: Original
     original_id: OriginalId
 
     @model_validator(mode='after')
     def one_text(self):
-        if ('body' in self) == ('original_id' in self):
-            raise ValueError('supply either new text or an existing original')
-        if 'original_id' in self and self.keys() & LETTER_ONLY:
-            raise ValueError('reuse requires an immediate persistent letter without attachments')
-        return self
+        return one_original(self)
 
 
 class RecordProposal(RoundAnchor):
@@ -392,11 +395,37 @@ class RecordDecision(Empty):
     record_id: Identifier
 
 
-class PublicLetter(Body):
+RoleKind = Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
+
+
+class Role(Empty):
+    name: Text
+    kind: RoleKind
+
+
+def distinct_roles(roles):
+    names = {r['name'] for r in roles}
+    if len(names) != len(roles) or not all(name.isidentifier() for name in names):
+        raise ValueError('give each role a distinct identifier')
+    return roles
+
+
+Roles = Annotated[list[Role], Field(min_length=1, description=(
+    'Define a relation on this exact work. Ordered distinct identifiers; * accepts any prose frame. '
+    'Use the whole D or M frame followed by （role：value，…）. A claim is only its writer’s statement. '
+    'Reusing text does not copy roles.')), AfterValidator(distinct_roles)]
+
+
+class Work(Body):
+    roles: NotRequired[Roles]
+
+
+class PublicLetter(Work):
     public: Flag
 
 
-class Send(Body):
+@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', LETTER_ONLY))
+class Send(Work):
     object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any seal authority, in an immediate persistent DM. No recall.')]]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms shared only with this letter, in dependency order. No publication or answers.')]]
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
@@ -409,6 +438,10 @@ class Send(Body):
     resolve_through_id: NotRequired[Annotated[Identifier, Field(description=(
         'DM only: last reviewed message in this room. '
         'Close with this letter unless newer incoming mail intervened; then send only and return newer_mail.'))]]
+
+    @model_validator(mode='after')
+    def one_text(self):
+        return one_original(self, incompatible=LETTER_ONLY)
 
 
 class SendToRoom(Send):
@@ -470,9 +503,8 @@ class BackupOffer(SpaceOffer):
     duration_seconds: Annotated[Positive, Field(le=spaces.BACKUP_SECONDS)]
 
 
-class PollPlan(Empty):
+class PollPlan(Body):
     title: Text
-    body: Original
     duration_seconds: Duration
     previous_poll_id: NotRequired[Identifier]
 
@@ -504,10 +536,16 @@ class SpaceMajority(Majority):
     version: Version
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra={'not': {'required': ['body', 'original_id']}})
 class PollVote(Empty):
     poll_id: Identifier
     choice: Literal[*codes.CHOICE]
     body: NotRequired[Original]
+    original_id: NotRequired[OriginalId]
+
+    @model_validator(mode='after')
+    def optional_reason(self):
+        return one_original(self) if 'original_id' in self else self
 
 
 class GroupVote(PollVote):
@@ -823,7 +861,7 @@ class AccountPage(AccountRead, Page):
 
 
 
-class PublishArticle(Body):
+class PublishArticle(Work):
     title: NotRequired[Text]
     share_with_guild: Flag
     relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
@@ -840,9 +878,6 @@ class Relations(Page, ArticleQuery):
 
 class Revision(Empty):
     revision_id: Identifier
-
-
-RoleKind = Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
 
 
 class Search(Page, total=False):
@@ -1076,7 +1111,7 @@ class LeaveSpace(SpaceAnchor):
     version: Version
 
 
-class SendSpace(LeaveSpace, Body):
+class SendSpace(LeaveSpace, Work):
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
 
 

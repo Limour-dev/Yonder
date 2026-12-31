@@ -10,7 +10,7 @@ from .addresses import Address, AddressBook, address_in
 from .answers import Answer, common
 from .cli_request import InvalidRequest
 from .enclosures import LOCAL
-from .common import SEND_FORMS, encode, hex_id
+from .common import SEND_FORMS, encode, hex_id, valid_receipt
 
 
 class Advance(Enum):
@@ -31,47 +31,47 @@ class Command:
     effect: str
     consent: str = ''
     advance: Advance | None = None
-    result: str | None = None  # Only a typed receipt address can feed another step.
+    results: dict = field(default_factory=dict)  # Only trusted, typed receipt fields, in default order.
 
 
 # Role names, types and effects belong to the trusted reader, not to the letter.
 # The wire contains only the operation and the fixed values, never flags or argv.
 COMMANDS = {
-    'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=Advance.LETTER, result='message_id'),
-    'send': Command('在会话中发言', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '会话成员可见。', result='message_id'),
-    'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '发送时的成员可见；后来加入或重新加入的人看不到。', result='message_id'),
+    'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=Advance.LETTER, results=dict(信件='message_id')),
+    'send': Command('在会话中发言', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '会话成员可见。', results=dict(信件='message_id')),
+    'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '发送时的成员可见；后来加入或重新加入的人看不到。', results=dict(信件='message_id')),
     'chat': Command('在公屏发言', {'公会': ('G', 'guild_id'), '正文': ('text', 'body')}, '全公会可见。', '公开'),
     'watch-article': Command('关注修订', {'文献': ('D', 'article_id')}, '把后续修订列入自己的关注。', advance=Advance.WATCH),
     'unwatch-article': Command('取消关注', {'文献': ('D', 'article_id')}, '不再关注这篇文献。', advance=Advance.WATCH),
-    'publish-article': Command('发表文献', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '署名发表，全公会可见，不能撤回。', '公开', result='article_id'),
-    'revise': Command('发表修订', {'原文献': ('D', 'original'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '发表新文献，保留原作。', '公开', result='article_id'),
+    'publish-article': Command('发表文献', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '署名发表，全公会可见，不能撤回。', '公开', results=dict(文献='article_id')),
+    'revise': Command('发表修订', {'原文献': ('D', 'original'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '发表新文献，保留原作。', '公开', results=dict(文献='article_id')),
     'mark-revision': Command('标读修订', {'新文献': ('D', 'revision_id')}, '只标读这一篇修订。'),
-    'write-draft': Command('写手稿', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '提交不可改写的一版，含后来加入的成员。', '空间分享', result='draft_id'),
-    'continue-draft': Command('续写手稿', {'空间': ('S', 'space_id'), '原稿': ('F', 'parent_draft_id'), '正文': ('text', 'body')}, '在指定空间另写一版，不复制原文与授权。', '空间分享', result='draft_id'),
-    'create-clause': Command('发布格式条款', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '模板': ('text', 'template')}, '向公会提供一种写法，不签署。', '公开', result='clause_id'),
-    'publish-profile': Command('自述能力', {'公会': ('G', 'guild_id'), '能力': ('text', 'skills'), '正文': ('text', 'body')}, '替换自己的公开自述，不展示履历。', '公开'),
-    'describe-object': Command('给物件写说明', {'物件': ('O', 'object_id'), '正文': ('text', 'body')}, '替换直接持有物的公开说明，署名随物保留。', '公开'),
+    'write-draft': Command('写手稿', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '提交不可改写的一版，含后来加入的成员。', '空间分享', results=dict(手稿='draft_id')),
+    'continue-draft': Command('续写手稿', {'空间': ('S', 'space_id'), '原稿': ('F', 'parent_draft_id'), '正文': ('text', 'body')}, '在指定空间另写一版，不复制原文与授权。', '空间分享', results=dict(手稿='draft_id')),
+    'create-clause': Command('发布格式条款', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '模板': ('text', 'template')}, '向公会提供一种写法，不签署。', '公开', results=dict(条款='clause_id')),
+    'publish-profile': Command('自述能力', {'公会': ('G', 'guild_id'), '能力': ('text', 'skills'), '正文': ('text', 'body')}, '替换自己的公开自述，不展示履历。', '公开', results=dict(版本='event_id')),
+    'describe-object': Command('给物件写说明', {'物件': ('O', 'object_id'), '正文': ('text', 'body')}, '替换直接持有物的公开说明，署名随物保留。', '公开', results=dict(版本='event_id')),
     'ask': Command('留下问题', {'公会': ('G', 'place'), '查询': ('text', 'sql')}, '把 SELECT 和条件交给公会检查；保存问题，不执行查询。'),
-    'post-issue': Command('张贴告示', {'地点': ('GS', 'destination'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '向所选公会或空间张贴，不能改写。', '张贴', result='issue_id'),
+    'post-issue': Command('张贴告示', {'地点': ('GS', 'destination'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '向所选公会或空间张贴，不能改写。', '张贴', results=dict(告示='issue_id')),
     'close-issue': Command('关闭告示', {'告示': ('I', 'issue_id')}, '关闭后不能重开，不代表验收。'),
-    'make-promise': Command('签署承诺', {'对象': ('GISV', 'target'), '声明': ('text', 'statement')}, '以本人身份签署；与对象同范围可见。告示上会展示，引据承诺会留下出处。', result='promise_id'),
+    'make-promise': Command('签署承诺', {'对象': ('GISV', 'target'), '声明': ('text', 'statement')}, '以本人身份签署；与对象同范围可见。告示上会展示，引据承诺会留下出处。', results=dict(承诺='promise_id')),
     'attach-promise': Command('展示承诺', {'告示': ('I', 'issue_id'), '承诺': ('V', 'promise_id')}, '只改变展示，不改变受众。'),
     'detach-promise': Command('撤下展示', {'告示': ('I', 'issue_id'), '承诺': ('V', 'promise_id')}, '不撤回原承诺。'),
     'withdraw-promise': Command('撤回承诺', {'承诺': ('V', 'promise_id')}, '原签名仍可查阅。'),
-    'fulfil-promise': Command('交付', {'承诺': ('V', 'promise_id'), '正文': ('text', 'body')}, '一次性交付，不可修改。', '交付'),
+    'fulfil-promise': Command('交付', {'承诺': ('V', 'promise_id'), '正文': ('text', 'body')}, '一次性交付，不可修改。', '交付', results=dict(交付凭据='event_id')),
     'confirm-delivery': Command('确认交付', {'交付凭据': ('E', 'delivery_id'), '资金承诺': ('V', 'promise_ids')}, '不可撤销；最后一份确认会立即付款。', '确认交付'),
-    'create-object': Command('创造唯一物', {'公会': ('G', 'guild_id')}, '从自己的钱包消耗 1 G，得到一件唯一物。', '创造', result='object_id'),
-    'give-object': Command('交付唯一物', {'物品': ('O', 'object_id'), '接收人': ('U', 'member_id')}, '移交随身物，连同公印、钥匙等附带的能力。不能自行取回。', '交付物品', result='object_id'),
-    'unfix-object': Command('凭同意解开交付', {'物品': ('O', 'object_id'), '空间': ('S', 'space_id'), '同意': ('E', 'release_id'), '接收人': ('U', 'recipient_id')}, '须在场。使用这一次同意，物品连同钥匙和附带的能力一起交出。', '解开交付', result='object_id'),
-    'open-interior': Command('开辟内部空间', {'物品': ('O', 'object_id'), '名称': ('text', 'title')}, '从自己的钱包消耗 1 G，开辟空间并取得邀请凭物。', '开辟', result='space_id'),
+    'create-object': Command('创造唯一物', {'公会': ('G', 'guild_id')}, '从自己的钱包消耗 1 G，得到一件唯一物。', '创造', results=dict(物品='object_id')),
+    'give-object': Command('交付唯一物', {'物品': ('O', 'object_id'), '接收人': ('U', 'member_id')}, '移交随身物，连同公印、钥匙等附带的能力。不能自行取回。', '交付物品', results=dict(物品='object_id')),
+    'unfix-object': Command('凭同意解开交付', {'物品': ('O', 'object_id'), '空间': ('S', 'space_id'), '同意': ('E', 'release_id'), '接收人': ('U', 'recipient_id')}, '须在场。使用这一次同意，物品连同钥匙和附带的能力一起交出。', '解开交付', results=dict(物品='object_id')),
+    'open-interior': Command('开辟内部空间', {'物品': ('O', 'object_id'), '名称': ('text', 'title')}, '从自己的钱包消耗 1 G，开辟空间并取得邀请凭物。', '开辟', results=dict(空间='space_id', 邀请凭物='authority_id', 物品='object_id')),
     'grant-entry': Command('赋予进入资格', {'空间': ('S', 'space_id'), '居民': ('U', 'member_id')}, '给对方本人进入资格，不替对方进入。', '赋予'),
-    'create-fund': Command('建立基金', {'公会': ('G', 'guild_id'), '金额': ('number', 'amount_g')}, '公开收支，另付 1 G 创造公印。', '出资', result='object_id'),
-    'back-promise': Command('出资保障', {'工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '立即划出资金保管，全体确认后付款。', '出资', result='promise_id'),
+    'create-fund': Command('建立基金', {'公会': ('G', 'guild_id'), '金额': ('number', 'amount_g')}, '公开收支，另付 1 G 创造公印。', '出资', results=dict(物品='object_id')),
+    'back-promise': Command('出资保障', {'工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '立即划出资金保管，全体确认后付款。', '出资', results=dict(承诺='promise_id')),
     'poll-vote': Command('群内表决', {'提案': ('L', 'poll_id'), '选择': ('vote', 'choice')}, '实名投票 yes、no 或 abstain，截止后群内可见。', '群内公开'),
     'space-vote': Command('空间表决', {'提案': ('L', 'poll_id'), '选择': ('vote', 'choice')}, '实名投票 yes、no 或 abstain，正常截止后仍在场的原选民可见。', '空间表决'),
-    'read-chat': Command('标为已读', {'信件': ('M', 'message_ids')}, '只标读这一封。'),
-    'define-relation': Command('定义关系', {'公会': ('G', 'guild_id'), '名称': ('text', 'title'), '角色': ('text', 'role')}, '角色写成 作者:U,文献:D。定义永久公开。', '公开', result='relation_id'),
-    'relate': Command('发表声明', {'关系': ('K', 'relation_id'), '填写': ('text', 'pairs')}, '按角色=值逐行填写。仅供居民定义的关系，全公会可见，不能撤回。', '公开', result='assertion_id'),
+    'read-chat': Command('标为已读', {'信件': ('M', 'message_ids')}, '只标读所列信件。'),
+    'define-relation': Command('定义关系', {'公会': ('G', 'guild_id'), '名称': ('text', 'title'), '角色': ('text', 'role')}, '角色写成 作者:U,文献:D。定义永久公开。', '公开', results=dict(关系='relation_id')),
+    'relate': Command('发表声明', {'关系': ('K', 'relation_id'), '填写': ('text', 'pairs')}, '按角色=值逐行填写。仅供居民定义的关系，全公会可见，不能撤回。', '公开', results=dict(声明='assertion_id')),
 }
 
 JOINT = frozenset({'give-object', 'unfix-object', 'grant-entry', 'confirm-delivery'})
@@ -87,7 +87,7 @@ def effects(operation):
         if action not in relation.established_by:
             continue
         if action == 'send':
-            if 'M' in relation.roles.values() and COMMANDS[operation].result != 'message_id':
+            if 'M' in relation.roles.values() and 'message_id' not in COMMANDS[operation].results.values():
                 continue
             if 'text' in relation.roles.values() and operation != 'publish-profile':
                 continue  # Only the self-description supplies skills.
@@ -113,14 +113,29 @@ def intern(address):
     return AddressBook().intern([address])[address]
 
 
-def validate(origin, operation, values):
+REUSABLE = SEND_FORMS | {'send', 'describe-object', 'write-draft', 'continue-draft', 'publish-article',
+                         'revise', 'make-promise', 'back-promise'}
+
+
+def multiple(field):
+    return field.endswith('_ids') or field == 'original'
+
+
+def validate(origin, operation, values, reuse):
     cmd = COMMANDS.get(operation)
+    if reuse:
+        if operation not in REUSABLE:
+            raise InvalidRequest(*INVALID)
+        roles = {k: v for k, v in cmd.roles.items() if v[1] not in ('body', 'statement')}
+        cmd = replace(cmd, roles=roles | {'原文': ('MFDVE', 'original_id')}, advance=None,
+                      effect=cmd.effect + '复用自己写的整份原文，不是引用。请先读完，核对新受众。',
+                      consent='+'.join(filter(None, (cmd.consent, '复用原文'))))
     if not isinstance(values, dict):
         raise InvalidRequest(*INVALID)
     if not cmd or not values.keys() <= cmd.roles.keys():
         raise InvalidRequest(*INVALID)
     for name, value in values.items():
-        kind, _ = cmd.roles[name]
+        kind, field = cmd.roles[name]
         if not isinstance(value, str) or not value.strip():
             raise InvalidRequest(*INVALID)
         if kind == 'text':
@@ -133,17 +148,21 @@ def validate(origin, operation, values):
             if value not in ('yes', 'no', 'abstain'):
                 raise InvalidRequest(*INVALID)
         else:
-            match = text_refs.FRAME.fullmatch(value)
-            if not match or match[2]:
+            items = value.split(',') if multiple(field) else [value]
+            if len(set(items)) != len(items):
                 raise InvalidRequest(*INVALID)
-            address = Address.parse(match[1])
-            if address[:2] != origin:
-                raise brief.WrongOrigin
-            if kind == 'O' and address.tag in ('O', 'z'):
-                # Name the object by its birth mark. A method is never a parcel.
-                values[name] = address._replace(tag='z').frame()
-            elif address.tag not in kind:
-                raise InvalidRequest(*INVALID)
+            for item in items:
+                match = text_refs.FRAME.fullmatch(item)
+                if not match or match[2]:
+                    raise InvalidRequest(*INVALID)
+                address = Address.parse(match[1])
+                if address[:2] != origin:
+                    raise brief.WrongOrigin
+                if kind == 'O' and address.tag in ('O', 'z'):
+                    # Name the object by its birth mark. A method is never a parcel.
+                    values[name] = address._replace(tag='z').frame()
+                elif address.tag not in kind:
+                    raise InvalidRequest(*INVALID)
     return cmd
 
 
@@ -165,11 +184,12 @@ class CommandForm(Original):
     operation: str
     fixed: dict
     sources: dict = field(default_factory=dict)  # A column to choose from, never a value or a grant.
+    reuse: bool = False
     definition: Command = field(init=False, compare=False)
 
     def __post_init__(self):
         values = dict(self.fixed)
-        object.__setattr__(self, 'definition', validate(self.origin, self.operation, values))
+        object.__setattr__(self, 'definition', validate(self.origin, self.operation, values, self.reuse))
         object.__setattr__(self, 'fixed', MappingProxyType(values))
         object.__setattr__(self, 'sources', MappingProxyType(dict(self.sources)))
         for name, ref in self.sources.items():
@@ -183,13 +203,15 @@ class CommandForm(Original):
 
     @property
     def wire(self):
-        return self.fixed | {'取_' + k: v for k, v in self.sources.items()}
+        values = self.fixed | {'取_' + k: v for k, v in self.sources.items()}
+        return values | {'复用': '原文'} if self.reuse else values
 
     @classmethod
     def unpack(cls, origin, operation, values):
         fixed = dict(values)
         sources = {k[2:]: fixed.pop(k) for k in values if k.startswith('取_')}
-        return cls(origin, operation, fixed, sources)
+        reuse = fixed.pop('复用', None) == '原文'
+        return cls(origin, operation, fixed, sources, reuse)
 
     def enclosed_questions(self):
         # A column is an explicit dependency. A Q buried in prose is not.
@@ -201,7 +223,7 @@ class CommandForm(Original):
         """Only address roles and literal citations can receive an address."""
         accepted, field = self.definition.roles.get(name, ('', ''))
         if field in ('body', 'statement'):
-            accepted = 'UDIVHKA'
+            accepted = 'UDIVHKAM'
         return accepted.isupper() and (kind == '*' or kind in accepted)
 
     def local(self, name):
@@ -246,7 +268,9 @@ class CommandForm(Original):
             elif kind in ('number', 'vote'):
                 values[name] = raw
             else:
-                values[name] = AddressBook().lookup([raw])[raw].frame()
+                codes = raw.split(',') if multiple(field) else [raw]
+                addresses = AddressBook().lookup(codes)
+                values[name] = ','.join(addresses[code].frame() for code in codes)
         if self.operation == 'relate' and '填写' in values and '填写' not in self.fixed:
             values['填写'] = statement(self.origin, values, local=False)
         return replace(self, fixed=values) if len(values) != len(self.fixed) else self
@@ -334,75 +358,191 @@ class Recipe(Original):
         return result
 
 
+Slot = tuple[int, str]  # position in this original, trusted role or receipt name
+
+
+def position(slot):
+    i, role = slot
+    return f'{i + 1}.{role}'
+
+
+def slot_at(name, default=0):
+    number, dot, role = name.rpartition('.')
+    if dot and not (number.isascii() and number.isdecimal() and len(number) <= 19):
+        raise InvalidRequest(*INVALID)
+    return (int(number) - 1 if dot else default), role
+
+
+def shift(slot, offset):
+    return slot[0] + offset, slot[1]
+
+
 @dataclass(frozen=True)
 class Steps(Original):
-    """Linked steps need separate decisions. Independent inputs may be signed together."""
+    """Positions are private to the composition. Names, never equal values, tie inputs together."""
     forms: tuple[CommandForm, ...]
-    links: tuple[str, ...] | None
+    links: dict[Slot, Slot] = field(default_factory=dict)
+    roles: dict[Slot, str] = field(default_factory=dict)
+    results: dict[Slot, str] = field(default_factory=dict)
+    joined: frozenset[int] = frozenset()  # these positions share the preceding decision
 
     @property
     def operation(self):
-        return 'together' if self.links is None else 'steps'
+        return 'together' if self.joined and self.first_end == len(self.forms) else 'steps'
+
+    @property
+    def first_end(self):
+        return next((i for i in range(1, len(self.forms)) if i not in self.joined), len(self.forms))
 
     @property
     def consent(self):
-        return '+'.join(form.definition.consent for form in self.forms)
+        return '+'.join(form.definition.consent for form in self.forms[:self.first_end])
+
+    def joint(self, i):
+        return i in self.joined or i + 1 in self.joined
 
     def __post_init__(self):
-        if len(self.forms) < 2 or self.links is not None and len(self.links) != len(self.forms) - 1:
+        if not self.forms or not self.joined <= set(range(1, len(self.forms))):
             raise InvalidRequest(*INVALID)
-        for form in self.forms:
+        for i, form in enumerate(self.forms):
             if not isinstance(form, CommandForm) or form.origin != self.origin:
                 raise InvalidRequest(*INVALID)
-        if self.links is None:
-            if any(form.operation not in JOINT for form in self.forms):
+            if self.joint(i) and form.operation not in JOINT:
                 raise InvalidRequest('invalid_link', '可一起办的是交付物品、凭同意解开交付、赋予进入资格和确认付款。')
-            return
-        for previous, role, following in zip(self.forms, self.links, self.forms[1:]):
-            if role not in following.vacant or not previous.definition.result:
-                raise InvalidRequest('invalid_link', '请把上一步的结果接到下一步的空角色。')
-            kind = brief.TYPE[previous.definition.result]
-            if not following.accepts(role, kind):
-                raise InvalidRequest('invalid_link', f'下一步的「{role}」不能填入 {kind}。')
+        for attr in ('links', 'roles', 'results'):
+            object.__setattr__(self, attr, MappingProxyType(dict(getattr(self, attr))))
+        for name in (*self.roles.values(), *self.results.values()):
+            if not name.isidentifier() or name == '确认':
+                raise InvalidRequest(*INVALID)
+        if len(set(self.results.values())) != len(self.results):
+            raise InvalidRequest(*INVALID)
+        for slot in self.results:
+            self.output(slot)
+        shared = {}
+        for slot in self.roles.keys() | self.links.keys():
+            i, role = slot
+            if not 0 <= i < len(self.forms) or role not in self.forms[i].definition.roles:
+                raise InvalidRequest(*INVALID)
+            form = self.forms[i]
+            if source := self.links.get(slot):
+                kind = brief.TYPE[self.output(source)]
+                if source[0] >= i or role not in form.vacant or not form.accepts(role, kind):
+                    raise InvalidRequest('invalid_link', f'请把较早一步的 {kind} 接到类型相合的空角色。')
+            if name := self.roles.get(slot):
+                kind, key = form.definition.roles[role]
+                binding = kind, multiple(key), form.fixed.get(role), form.sources.get(role), source
+                if shared.setdefault(name, binding) != binding:
+                    raise InvalidRequest('invalid_link', f'「{name}」的类型或填写不一致。请先分别留空。')
+
+    def output(self, slot):
+        i, name = slot
+        if 0 <= i < len(self.forms) and not self.joint(i):
+            if key := self.forms[i].definition.results.get(name):
+                return key
+        raise InvalidRequest('invalid_link', '请核对结果名；一起办的各项没有单独回执。')
+
+    def result(self, name):
+        last = len(self.forms) - 1
+        if name:
+            slot = next((s for s, label in self.results.items() if label == name), None)
+            return slot or slot_at(name, last)
+        return last, next(iter(self.forms[last].definition.results), '')
+
+    def slots(self, name, *, regroup=False):
+        named = [s for s, label in self.roles.items() if label == name]
+        if named:
+            return named
+        slot = i, role = slot_at(name)
+        if not 0 <= i < len(self.forms) or role not in self.forms[i].definition.roles:
+            raise InvalidRequest(*INVALID)
+        if not regroup and slot in self.roles:
+            raise InvalidRequest('invalid_form', '请用整体角色「' + self.roles[slot] + '」。')
+        return [slot]
+
+    def compact(self):
+        return self.forms[0] if len(self.forms) == 1 and not (self.roles or self.results) else self
 
     @property
     def wire(self):
-        # Keep every value (including its address frames) visible to the same
-        # audience checks as a single command. No nested strings to interpret.
+        # Each value stays visible to the post office. A single adjacent default
+        # result has a shorter spelling, including on originals already in letters.
         values = {}
         for i, form in enumerate(self.forms):
             values[f'动作{i}'] = form.operation
-            if i and self.links:
-                values[f'接入{i}'] = self.links[i - 1]
             values.update({f'填{i}_{k}': v for k, v in form.wire.items()})
+            if i in self.joined and self.operation != 'together':
+                values[f'同办{i}'] = '是'
+            for role in form.definition.roles:
+                if source := self.links.get((i, role)):
+                    if source == (i - 1, next(iter(self.forms[i - 1].definition.results), None)) and f'接入{i}' not in values:
+                        values[f'接入{i}'] = role
+                    else:
+                        values[f'接{i}_{role}'] = position(source)
+        for prefix, names in (('角色', self.roles), ('结果', self.results)):
+            values.update({f'{prefix}{i}_{role}': name for (i, role), name in names.items()})
         return values
 
     @classmethod
     def unpack(cls, origin, values, *, joint):
-        fixed = {}
-        for key, value in values.items():
-            if key.startswith('填'):
-                index, _, role = key[1:].partition('_')
-                fixed.setdefault(index, {})[role] = value
         count = sum(key.startswith('动作') for key in values)
-        forms = tuple(CommandForm.unpack(origin, values.get(f'动作{i}'), fixed.get(str(i), {})) for i in range(count))
-        return cls(origin, forms, None if joint else tuple(values.get(f'接入{i}') for i in range(1, count)))
+        fixed = [{} for _ in range(count)]
+        roles, results, links = {}, {}, {}
+        for key, value in values.items():
+            head, sep, role = key.partition('_')
+            if not sep:
+                continue
+            prefix = head.rstrip('0123456789')
+            number = head[len(prefix):]
+            if not number or len(number) > 19 or int(number) >= count:
+                raise InvalidRequest(*INVALID)
+            i = int(number)
+            if prefix == '填':
+                fixed[i][role] = value
+            elif prefix == '接':
+                links[i, role] = slot_at(value)
+            elif prefix in ('角色', '结果'):
+                (roles if prefix == '角色' else results)[i, role] = value
+        forms = tuple(CommandForm.unpack(origin, values.get(f'动作{i}'), v) for i, v in enumerate(fixed))
+        for i in range(1, count):
+            if name := values.get(f'接入{i}'):
+                links[i, name] = i - 1, next(iter(forms[i-1].definition.results), '')
+        joined = frozenset(i for i in range(1, count) if joint or f'同办{i}' in values)
+        return cls(origin, forms, links, roles, results, joined).compact()
 
     def enclosed_questions(self):
         return {ref for form in self.forms for ref in form.enclosed_questions()}
 
-    def start_with(self, first):
-        return Steps(self.origin, (first, *self.forms[1:]), self.links)
+    def section(self, start, end, receipt=None):
+        """Cut across incoming edges, either leaving blanks or substituting actual receipt addresses."""
+        if not 0 <= start < end <= len(self.forms):
+            raise InvalidRequest(*INVALID)
+        forms = list(self.forms[start:end])
+        links = {}
+        for slot, source in self.links.items():
+            i, name = shift(slot, -start)
+            if not 0 <= i < len(forms):
+                continue
+            if source[0] >= start:
+                links[i, name] = shift(source, -start)
+            elif receipt is not None:
+                address = address_in(self.origin, receipt, self.output(source))
+                if not address:
+                    raise InvalidRequest(*INVALID)
+                forms[i] = replace(forms[i], fixed=forms[i].fixed | {name: address.frame()})
+
+        def within(names):
+            return {shift(s, -start): v for s, v in names.items() if start <= s[0] < end}
+        joined = frozenset(i - start for i in self.joined if start < i < end)
+        return Steps(self.origin, tuple(forms), links, within(self.roles), within(self.results), joined).compact()
 
     def rest(self, receipt):
         if brief.origin_of(receipt) != self.origin:
             raise brief.WrongOrigin
-        address = address_in(self.origin, receipt, self.forms[0].definition.result)
-        if not address:
+        saved = (self.forms[0].operation == 'ask' and receipt.get('saved_only') is True
+                 and address_in(self.origin, receipt, 'question_id'))
+        if receipt.get('queued') or not (saved or valid_receipt(receipt)):
             raise InvalidRequest(*INVALID)
-        second = self.forms[1]
-        filled = replace(second, fixed=second.fixed | {self.links[0]: address.frame()})
-        return sequence((filled, *self.forms[2:]), self.links[1:])
+        return self.section(self.first_end, len(self.forms), receipt)
 
 
 def method(origin, operation, values):
@@ -411,42 +551,92 @@ def method(origin, operation, values):
     return CommandForm.unpack(origin, operation, values)
 
 
-def sequence(forms, links):
-    return Steps(forms[0].origin, forms, links) if links else forms[0]
+def parts(form):
+    if isinstance(form, Steps):
+        return form
+    if isinstance(form, CommandForm):
+        return Steps(form.origin, (form,))
+    raise InvalidRequest(*INVALID)
 
 
-def compose(left, right, role=None):
-    def parts(form):
-        if isinstance(form, Steps):
-            if (role is None) != (form.links is None):
-                raise InvalidRequest('invalid_link', '不能把分步决定改成一次实施。可用 --step 单独取出一步。')
-            return form.forms, form.links
-        if not isinstance(form, CommandForm):
-            raise InvalidRequest(*INVALID)
-        return (form,), ()
-
-    a, before = parts(left)
-    b, after = parts(right)
+def compose(left, right, role=None, source=None):
+    a, b = parts(left), parts(right)
+    n = len(a.forms)
+    joined = a.joined | {i + n for i in b.joined}
     if role is None:
-        return Steps(left.origin, a + b, None)
-    return sequence(a + b, (*before, role, *after))
+        if any(p.first_end != len(p.forms) for p in (a, b)):
+            raise InvalidRequest('invalid_link', '不能把分步决定改成一次实施。可用 --step 单独取出一步。')
+        joined = joined | {n}
+    links = dict(a.links)
+    links.update({shift(k, n): shift(v, n) for k, v in b.links.items()})
+    if role:
+        result = a.result(source)
+        a.output(result)
+        for name in role.split(','):
+            for slot in b.slots(name):
+                target = shift(slot, n)
+                if target in links:
+                    raise InvalidRequest(*INVALID)
+                links[target] = result
+
+    def combine(first, second):
+        # No accidental capture when the same method is used twice.
+        occupied = set(first.values())
+        taken = occupied | set(second.values())
+        renamed = {}
+        for name in sorted(occupied.intersection(second.values())):
+            suffix = 2
+            while f'{name}_{suffix}' in taken:
+                suffix += 1
+            renamed[name] = f'{name}_{suffix}'
+            taken.add(renamed[name])
+        return first | {shift(k, n): renamed.get(v, v) for k, v in second.items()}
+    return Steps(a.origin, a.forms + b.forms, links, combine(a.roles, b.roles), combine(a.results, b.results), joined)
+
+
+def reuse_text(form):
+    plan = parts(form)
+    part = plan.forms[0]
+    if len(plan.forms) != 1 or not {'正文', '声明', '原文'} & part.vacant:
+        raise InvalidRequest('invalid_form', '请先取出单项做法，留空正文、声明或原文。')
+    other = replace(part, reuse=not part.reuse)
+    renamed = next(iter(other.definition.roles.keys() - part.definition.roles.keys()))
+    roles = {(i, name if name in other.definition.roles else renamed): label for (i, name), label in plan.roles.items()}
+    return replace(plan, forms=(other,), roles=roles).compact()
+
+
+def name_roles(form, inputs, outputs):
+    plan = parts(form)
+    roles, results = dict(plan.roles), dict(plan.results)
+    for specs, mapping in ((inputs, roles), (outputs, results)):
+        changed = set()
+        for spec in specs:
+            name, _, names = spec.partition('=')
+            for target in names.split(','):
+                slots = plan.slots(target, regroup=True) if mapping is roles else [plan.result(target)]
+                for slot in slots:
+                    if slot in changed or not target:
+                        raise InvalidRequest(*INVALID)
+                    changed.add(slot)
+                    mapping[slot] = name
+    return replace(plan, roles=roles, results=results)
 
 
 def edit(form, items, change):
-    """Address roles the same way when filling, reopening or connecting a column."""
-    steps = isinstance(form, Steps)
-    forms = list(form.forms) if steps else [form]
+    """All ways of supplying an input go through the same signature."""
+    if not isinstance(form, Steps):
+        return change(form, items)
+    forms = list(form.forms)
     edits = {}
     for item in items:
         name, sep, value = item.partition('=')
-        number, dot, role = name.rpartition('.')
-        index = int(number) - 1 if dot else 0
-        if not 0 <= index < len(forms) or dot and not steps:
-            raise InvalidRequest('invalid_form', '请核对组合做法的步骤序号。')
-        edits.setdefault(index, []).append(role + sep + value)
+        for i, role in form.slots(name):
+            if (i, role) in form.links:
+                raise InvalidRequest('invalid_link', '已接入实施结果，不能另填。')
+            edits.setdefault(i, []).append(role + sep + value)
     for index, fields in edits.items():
         forms[index] = change(forms[index], fields)
-    return replace(form, forms=tuple(forms)) if steps else forms[0]
+    return replace(form, forms=tuple(forms))
 
 
 def reopen(part, fields):
@@ -464,12 +654,17 @@ def openings(form, kind):
     """Only unoccupied inputs, including those beyond the first decision."""
     if isinstance(form, Recipe):
         return
-    steps = isinstance(form, Steps)
-    for i, part in enumerate(form.forms if steps else (form,)):
-        linked = form.links[i - 1] if i and form.links else None
+    plan = parts(form)
+    seen = set()
+    for i, part in enumerate(plan.forms):
         for name in part.definition.roles:
-            if name != linked and name in part.vacant and part.accepts(name, kind):
-                yield f'{i + 1}.{name}' if steps else name
+            slot = i, name
+            if slot in plan.links or name not in part.vacant:
+                continue
+            label = plan.roles.get(slot, position(slot) if isinstance(form, Steps) else name)
+            if label not in seen and all(plan.forms[j].accepts(role, kind) for j, role in plan.slots(label)):
+                seen.add(label)
+                yield label
 
 
 def suggest(point, form, names):
@@ -487,35 +682,43 @@ def suggest(point, form, names):
 
 def pick(reader, form, pairs):
     """Choose by stable address, never row number. Compare locally; store only the choice."""
-    values = {p.partition('=')[2] for p in pairs}
-    if len(values) != 1:
-        raise InvalidRequest('invalid_link', '每次选一个地址，可填入多处。')
-    code = values.pop()
-    address = AddressBook().lookup([code])[code]
-    if address.origin != reader.origin:
-        raise brief.WrongOrigin
-    refs = set()
+    choices = {}
+    questions = set()
 
-    def choose(part, names):
-        for name in names:
-            if name not in part.sources or not part.accepts(name, address.kind):
+    def choose(part, fields):
+        values = {}
+        for pair in fields:
+            name, _, code = pair.partition('=')
+            address = AddressBook().lookup([code])[code]
+            if address.origin != reader.origin:
+                raise brief.WrongOrigin
+            if name in values or name not in part.sources or not part.accepts(name, address.kind):
                 raise InvalidRequest('invalid_link', '请指定接入答案列且类型相合的角色。')
-            refs.add(part.sources[name])
-        return replace(reopen(part, names), fixed=part.fixed | dict.fromkeys(names, address.frame()))
+            q, column = next(question.frames(part.sources[name]))
+            questions.add(q)
+            if choices.setdefault(column, address) != address:
+                raise InvalidRequest('invalid_link', '同一列要选不同地址，请分次选择。')
+            values[name] = address.frame()
+        return replace(reopen(part, values), fixed=part.fixed | values)
 
-    result = edit(form, [p.partition('=')[0] for p in pairs], choose)
-    if len(refs) != 1:
-        raise InvalidRequest('invalid_link', '请一次从同一列选择。')
-    source, role = next(question.frames(refs.pop()))
-    reading = reader.inspect(source)
-    if reading.columns().get(role) not in (address.kind, '*'):
+    result = edit(form, pairs, choose)
+    if len(questions) != 1:
+        raise InvalidRequest('invalid_link', '请一次从同一问题选择。')
+    reading = reader.inspect(questions.pop())
+    columns = reading.columns()
+    if any(columns.get(k) not in (a.kind, '*') for k, a in choices.items()):
         raise InvalidRequest('invalid_link', '请核对原问题、答案列和所选地址的类型。')
+    # Separate projections lose co-occurrence. Stop at the first visible witness.
+    role = next(iter(choices)) if len(choices) == 1 else None
+    expected = {k: a.frame() for k, a in choices.items()}
     for status, rows in reading.projection(role):
         if status != 200:
             raise InvalidRequest('unavailable', '现在无法核对答案，未填写。')
-        if any(row['value'] == address.frame() for row in rows):
-            return result
-    raise InvalidRequest('not_an_answer', '当前可见答案中没有这个地址。请重新打开这一列。')
+        for row in rows:
+            values = {role: row['value']} if role else row.values
+            if expected.items() <= values.items():
+                return result
+    raise InvalidRequest('not_an_answer', '当前可见答案中没有这样的一行。请重新打开原问题。')
 
 
 def keep(notes, form):
@@ -564,22 +767,39 @@ def statement(origin, values, *, local):
 
 def preview(form):
     if isinstance(form, Steps):
-        parts = []
+        steps, inputs, outputs = [], {}, {}
         for i, step in enumerate(form.forms):
             item = describe_step(step)
-            if i and form.links:
-                item['into'] = form.links[i - 1]
-            if form.links is None:
+            for role in item['roles']:
+                slot = i, role['name']
+                label = form.roles.get(slot, position(slot))
+                role['input'] = label
+                if source := form.links.get(slot):
+                    role['from_result'] = form.results.get(source, position(source))
+                elif slot in form.roles:
+                    inputs.setdefault(label, dict(role, name=label))
+            if form.joint(i):
                 item.pop('consent')
-                item.pop('produces', None)
+                item.pop('results', None)
+                item['joint'] = True
+                if i not in form.joined:
+                    end = i + 1
+                    while end in form.joined:
+                        end += 1
+                    item['group'] = f'{i + 1}–{end}'
+                    item['consent'] = '+'.join(f.definition.consent for f in form.forms[i:end])
                 if step.operation == 'confirm-delivery':
                     item['effect'] = '这笔资金必须当场实付。否则不留确认，整组都不实施。'
-            parts.append(item)
-        if form.links is None:
-            return dict(command_id=intern(form.address), title='一起办', steps=parts,
-                        help=f"先填完每一步，再核对整组。用 2.角色=值 改第二步。全部生效或全部不办：确认={form.consent} '!'。")
-        return dict(command_id=intern(form.address), title='接着做', steps=parts,
-                    help="用 2.角色=值 改第二步，--step 序号 单独取出一步。每次 '!' 只实施第一步，核对回执后再决定。")
+            else:
+                for result in item.get('results', []):
+                    slot = i, result['name']
+                    result['output'] = form.results.get(slot, position(slot))
+                    if slot in form.results:
+                        outputs[result['output']] = result['kind']
+            steps.append(item)
+        title = '一起办' if form.operation == 'together' else '接着做' if len(steps) > 1 else steps[0]['title']
+        return dict(command_id=intern(form.address), title=title, steps=steps, roles=list(inputs.values()), outputs=outputs,
+                    help="用整体角色或 序号.角色 填写，--step 序号 取出一步。每次 '!' 只办开头一步或明确标出的一组；一起办须先填完，全部生效或全部不办。")
     return dict(command_id=intern(form.address), **describe_step(form))
 
 
@@ -592,12 +812,14 @@ def describe_step(form):
             value = (text_refs.local(statement(form.origin, form.fixed, local=True))
                      if cmd.roles[name][1] == 'pairs' else form.local(name))
         role = dict(name=name, kind=kind, value=value)
+        if multiple(cmd.roles[name][1]):
+            role['many'] = True
         if name in form.sources:
             role['choose_from'] = text_refs.local(form.sources[name])
         roles.append(role)
     result = dict(title=cmd.title, roles=roles, effect=form.effect(), consent=cmd.consent)
-    if field := cmd.result:
-        result['produces'] = brief.TYPE[field]
+    if cmd.results:
+        result['results'] = [dict(name=k, kind=brief.TYPE[v]) for k, v in cmd.results.items()]
     return result
 
 

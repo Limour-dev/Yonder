@@ -20,7 +20,6 @@ def public_work(call):
 
 def reserve(call, event):
     db, data, actor = call.db, call.data, call.actor
-    promises.check_signature(call)
     work = public_work(call)
     for reviewer in data['reviewer_ids']:
         if not db.execute('SELECT 1 FROM members WHERE id=?', (reviewer,)).fetchone():

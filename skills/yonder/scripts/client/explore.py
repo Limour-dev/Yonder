@@ -46,8 +46,9 @@ def command(form):
     if isinstance(form, Steps):
         return result
     result['help'] = "用 角色=值 填写，角色= 加 '?' 可重新留空。核对后，决定实施才在末尾加 '!'。"
-    if result.get('produces'):
-        result['help'] += ' 用 --then 另一份C --into 角色 连接下一步。'
+    result['help'] += ' 用 --then 另一份C 接着做，--role 名称=角色 留下整体角色。'
+    if result.get('results'):
+        result['help'] += ' 加 --into 角色 接入回执。'
     if form.operation in JOINT:
         result['help'] += ' 用 --together 另一份C 把两件事放在一起办，先核对，不实施。'
     if form.sources:

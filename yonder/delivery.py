@@ -23,7 +23,7 @@ def scheduled(call):
     own = data.get('member_id') == call.actor
     if own != ('memory_id' in data):
         raise Problem('invalid_fields', 'use a sealed envelope only for yourself')
-    if own and 'enclosures' in data:
+    if own and data.keys() & {'enclosures', 'roles'}:
         raise Problem('invalid_fields', 'self letters are sealed')
     later = bool(mailbox.CONDITIONS & data.keys())
     if 'object_ids' in data and (own or later):

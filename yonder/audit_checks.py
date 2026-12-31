@@ -1,5 +1,7 @@
 """Failure reporting shared by the read-only ledger replays."""
 
+from . import originals
+
 
 class AuditError(ValueError):
     """Only fixed diagnostics and numeric positions; never include receipt contents."""
@@ -8,6 +10,16 @@ class AuditError(ValueError):
 def require(ok, problem, seq=None):
     if not ok:
         raise AuditError(problem if seq is None else f'{problem} at transfer {seq}')
+
+
+def reused(db, event, actor, size, digest):
+    """Check the immutable link and wire bytes, independent of today's audience."""
+    row = db.execute('''SELECT u.source_id FROM original_uses u
+        JOIN events e ON e.id=u.source_id LEFT JOIN original_uses s ON s.event_id=e.id
+        WHERE u.event_id=? AND e.actor=? AND u.root_id=coalesce(s.root_id,e.id)''', (event, actor)).fetchone()
+    stored, = db.execute('SELECT sum(length(content)) FROM text_blocks WHERE event_id=?', (event,)).fetchone()
+    require(row and size == stored and originals.text_digest(db, event) == digest, 'signed original')
+    return row[0]
 
 
 class Records:

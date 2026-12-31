@@ -149,18 +149,31 @@ def parse_expression(parser, ref, tail):
             expr['then'], expr['into'] = other, None
         elif kind in 'QC' and arg == '--then' and 'then' not in expr:
             other = next(args, '')
-            if not CODE.fullmatch(other) or other[1] != 'C' or next(args, '') != '--into':
-                parser.error('请写 --then ⟬C2⟭ --into 角色。')
-            expr['then'], expr['into'] = other, next(args, '')
-            if kind == 'Q':
-                expr['into'] = list(targets(parser, expr['into']))
-            elif not expr['into'].isidentifier():
-                parser.error('--into 需要一个空角色的名字。')
+            if not CODE.fullmatch(other) or other[1] != 'C':
+                parser.error('请写 --then ⟬C2⟭。')
+            expr['then'], expr['into'] = other, ''
+        elif kind in 'QC' and arg == '--into' and expr.get('into') == '':
+            names = list(targets(parser, next(args, '')))
+            expr['into'] = names if kind == 'Q' else ','.join(names)
+        elif kind == 'C' and arg == '--from' and 'source' not in expr:
+            names = list(targets(parser, next(args, '')))
+            if len(names) != 1:
+                parser.error('请指定一项回执结果。')
+            expr['source'] = names[0]
+        elif kind == 'C' and arg in ('--role', '--result'):
+            spec = next(args, '')
+            if not spec.partition('=')[0].isidentifier() or '=' not in spec:
+                parser.error('请写 名称=角色 或 名称=结果。')
+            expr.setdefault(arg[2:], []).append(spec)
+        elif kind == 'C' and arg == '--original' and 'reuse' not in expr:
+            expr['reuse'] = True
         elif kind == 'C' and arg == '--step' and 'step' not in expr:
-            number = next(args, '')
-            if not number.isascii() or not number.isdecimal() or len(number) > 19 or not int(number):
-                parser.error('--step 需要从 1 开始的步骤序号。')
-            expr['step'] = int(number)
+            first, sep, last = next(args, '').partition(':')
+            if not sep:
+                last = first
+            if not all(n.isascii() and n.isdecimal() and len(n) <= 19 and int(n) for n in (first, last)):
+                parser.error('--step 需要从 1 开始的步骤序号或范围，如 2:4。')
+            expr['step'] = int(first) - 1, int(last)
         elif kind in 'KQC' and '=' in arg and arg.partition('=')[0].isidentifier():
             expr['pairs'].append(arg)
         elif kind == 'C' and mode != '!' and '=' in arg:
@@ -174,11 +187,14 @@ def parse_expression(parser, ref, tail):
             parser.error("请写 角色=值；'?' 或 '!' 只能单独放在末尾。")
     if 'alongside' in expr and (expr['pairs'] or 'place' in expr):
         parser.error('请先分别填写条件，再把所得问题的答案列并排放在问号前。')
-    if ('then' in expr or 'step' in expr) and (mode == '!' or 'alongside' in expr):
+    if ('source' in expr or kind == 'Q' and 'then' in expr) and not expr.get('into'):
+        parser.error('请用 --then ⟬C2⟭ --into 角色 指定接入位置。')
+    editing = expr.keys() & {'then', 'step', 'role', 'result', 'reuse'}
+    if editing and (mode == '!' or 'alongside' in expr):
         parser.error('组合或拆开做法时不能实施或并排询问。请先核对所得 C。')
     if kind == 'Q' and 'then' in expr and (expr['pairs'] or 'page_size' in expr or result.keys() & {'continue_page', 'all_pages'}):
         parser.error('请先填好问题，再用答案列接入 C。')
-    if 'pick' in expr and (mode or not expr['pairs'] or expr.keys() & {'then', 'step'}
+    if 'pick' in expr and (mode or not expr['pairs'] or editing
                            or not all(CODE.fullmatch(p.partition('=')[2]) for p in expr['pairs'])):
         parser.error("请单独用 --pick 角色=短码 核对答案。选择时不加 '?' 或 '!'。")
     if kind in 'QC' and any(not p.partition('=')[2] for p in expr['pairs']):

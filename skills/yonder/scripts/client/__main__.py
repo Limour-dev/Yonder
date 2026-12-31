@@ -214,29 +214,32 @@ def prepare_expression(expr, data, visits):
     if address.kind == 'C':
         form = reader.command(address)
         if isinstance(form, cli_forms.Recipe):
-            if expr.keys() & {'then', 'step', 'blanks', 'pick'}:
+            if expr.keys() & {'then', 'step', 'blanks', 'pick', 'role', 'result', 'reuse'}:
                 raise cli_request.InvalidRequest(*cli_forms.INVALID)
             from .doorstep import adopt
             return adopt(roll, reader.notes, form, expr)
         if expr['mode'] != '!':
             if step := expr.get('step'):
-                if not isinstance(form, cli_forms.Steps) or step > len(form.forms):
+                if not isinstance(form, cli_forms.Steps):
                     raise cli_request.InvalidRequest(*cli_forms.INVALID)
-                form = form.forms[step - 1]
+                form = form.section(*step)
+            if expr.get('reuse'):
+                form = cli_forms.reuse_text(form)
             if expr.get('pick'):
                 form = cli_forms.pick(visit.reader(), form, expr['pairs'])
             elif expr['pairs'] or expr.get('blanks'):
                 form = cli_forms.revise(form, expr['pairs'], expr.get('blanks'))
             if other := expr.get('then'):
                 following = reader.command(reading.Original.resolve(other).address)
-                form = cli_forms.compose(form, following, expr['into'])
+                form = cli_forms.compose(form, following, expr['into'], expr.get('source'))
+            if expr.keys() & {'role', 'result'}:
+                form = cli_forms.name_roles(form, expr.get('role', ()), expr.get('result', ()))
             if form.address != address:
                 cli_forms.keep(reader.notes, form)
             return explore.command(form) if expr['mode'] == '?' else cli_forms.preview(form)
-        if isinstance(form, cli_forms.Steps) and form.links:
+        form, request = decisions.prepare(form, expr['pairs'])
+        if isinstance(form, cli_forms.Steps) and form.first_end < len(form.forms):
             expr['continuation'] = form
-            form = form.forms[0]
-        request = decisions.now(form, expr['pairs'])
         expr['action'] = request['action']
         data.pop('refs')
         data.update(request)
@@ -542,7 +545,7 @@ def execute(data, output, roll, first_reply):
                 following = steps.rest(receipt)
                 result[1]['next_command'] = cli_forms.keep(session.reader(local=True).notes, following)
             except (ValueError, OSError):
-                result[1]['continuation_error'] = '第一步已完成，未能准备下一步。请核对回执，不要重做。'
+                result[1]['continuation_error'] = '本次已完成，未能准备下一步。请核对回执，不要重做。'
     return result
 
 

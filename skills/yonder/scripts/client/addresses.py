@@ -63,7 +63,7 @@ STABLE = re.compile(r'([' + TAGS + ']):' + ':'.join(['(' + ID.pattern + ')'] * 3
 PARAGRAPH = r'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rf'(?:{PARAGRAPH}|I{PARAGRAPH}|L{PARAGRAPH}(?:-{PARAGRAPH})?)'
 SUFFIX = r'(?:' + LOCATOR + r'|[^:{}⟬⟭\x00]+)'
-LOCATED = re.compile(r'⟬([DFMKQ])([1-9][0-9]{0,18}):(' + SUFFIX + r')⟭')
+LOCATED = re.compile(r'⟬([DFMKQLUZIHV])([1-9][0-9]{0,18}):(' + SUFFIX + r')⟭')
 STABLE_LOCATION = re.compile(STABLE.pattern + ':(' + SUFFIX + ')')
 
 
@@ -76,6 +76,8 @@ def parse_location(value):
     else:
         return value, ''
     if match[1] in 'KQ' and location.isidentifier():
+        return base, ':' + location
+    if match[1] in 'DMFLUZIHzV' and re.fullmatch(r'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}', location):
         return base, ':' + location
     if not re.fullmatch(LOCATOR, location):
         raise UnknownReference

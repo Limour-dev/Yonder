@@ -45,10 +45,13 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_using_a_temporary_original_cannot_make_it_persistent(self):
         note = await self.write(self.a, 'send', member_id=self.peer, body='gone', temporary=True)
         before = self.counts()
-        for action, fields in [('make-promise', {}), ('publish-article', dict(share_with_guild=True))]:
+        for action, fields in [('make-promise', {}), ('publish-article', dict(share_with_guild=True)),
+                               ('post-issue', dict(title='lost'))]:
             with self.assertRaises(Problem) as error:
                 await self.write(self.a, action, original_id=note['message_id'], **fields)
             self.assertEqual(error.exception.code, 'not_found')
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.a, 'uses', event_id=note['message_id'])
         self.assertEqual(self.counts(), before)
 
     async def test_unique_objects_never_enter_a_disappearing_mailbox(self):
@@ -114,19 +117,48 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.b, 'question', **key)
 
+    async def test_temporary_definition_does_not_outlive_its_original(self):
+        from .test_mentions import address
+        fields = [dict(name='谁', kind='U')]
+        letter = await self.write(self.a, 'send', member_id=self.peer, temporary=True, body='候鸟', roles=fields)
+        room = dict(room_id=letter['room_id'])
+        key = dict(relation_id=letter['message_id'], scope=room)
+        form = address('M', letter, 'message_id') + '（谁：' + address('U', self.live(self.b, 'me'), 'member_id') + '）'
+        await self.write(self.b, 'send', **room, body=form)
+        self.assertEqual(len(self.live(self.a, 'find', **key)['items']), 1)
+        with connect(self.path, readonly=True) as db:
+            self.assertFalse(db.execute("SELECT 1 FROM events WHERE result->'roles' IS NOT NULL").fetchone())
+            self.assertFalse(db.execute('SELECT 1 FROM claims').fetchone())
+        await self.expire_mail()
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.a, 'relation', **key)
+
     async def test_relation_index_shares_the_lifetime_of_temporary_letters(self):
         from .test_mentions import address
+        from .test_counts import query, rows
+        from .test_questions import search
         info = await self.write(self.a, 'define-relation', title='读者', roles=[dict(name='谁', kind='U')])
         user = address('U', self.live(self.b, 'me'), 'member_id')
         form = address('K', info, 'relation_id') + f'（谁：{user}）'
         await self.write(self.b, 'set-dm-retention', dm_retention='temporary')
-        msg = await self.write(self.a, 'send', member_id=self.peer, body=form)
+        msg = await self.write(self.a, 'send', member_id=self.peer, body=form + form)
         options = dict(relation_id=info['relation_id'], scope=dict(room_id=msg['room_id']))
-        self.assertEqual(len(self.live(self.b, 'find', **options)['items']), 1)
+        item, = self.live(self.b, 'find', **options)['items']
+        claim, = item['claims']
+        await self.write(self.b, 'send', room_id=msg['room_id'], body=claim['at'])
+        targets = dict(targets=[claim['at']], scope=options['scope'])
+        self.assertTrue(self.live(self.a, 'mentions', **targets)['items'])
+        counts = query(search('ask', scope=options['scope'], sql=(
+            'SELECT COUNT(DISTINCT 记录) AS 声明, COUNT(DISTINCT 出处) AS 位置 FROM bindings '
+            f"WHERE 关系={address('K', info, 'relation_id')}")))
+        self.assertEqual(rows(self.live(self.b, 'answers', **counts)), [('2', '2')])
         with connect(self.path, readonly=True) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM original_references').fetchone())
             self.assertEqual(db.execute('SELECT count(*) FROM claims').fetchone()[0], 0)
         await self.expire_mail()
         self.assertFalse(self.live(self.b, 'find', **options)['items'])
+        self.assertFalse(self.live(self.a, 'mentions', **targets)['items'])
+        self.assertEqual(rows(self.live(self.b, 'answers', **counts)), [('0', '0')])
 
     async def test_self_delivery_is_one_unread_letter_not_a_room(self):
         from .test_memory import save
@@ -152,6 +184,10 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.b, 'message-context', message_id=letter['message_id'])
         self.assertEqual(letter['body'], data['body'])
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            self.live(self.b, 'uses', event_id=letter['message_id'])
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            await self.write(self.b, 'post-issue', title='private', original_id=letter['message_id'])
         self.assertEqual(self.live(self.b, 'attention'), attention)
         chat = self.live(self.b, 'desk')['chat']
         self.assertEqual(chat['unread'], dict(dm=0, group=0, self=1))

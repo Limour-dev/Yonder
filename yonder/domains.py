@@ -12,8 +12,9 @@ from . import contract as q, responses as r
 from . import notices, clauses, promises, pledges, commons_api as c
 from . import relations, relation_api as k
 from . import delivery, questions, references, witness
-from . import access
-from .store import Problem, request_digest, uid
+from . import access, originals
+from .parameters import page_size
+from .store import PUBLIC_ROOM, Problem, request_digest, uid
 
 
 class Access(Enum):
@@ -91,36 +92,63 @@ class Invocation:
         return self.action if self.kind == 'call' else f'{self.kind}-{self.action}'
 
 
-def authored(call, source):
-    """Only current, readable acts of this writer, never temporary or sealed mail.
+# Point checks on the named edition, never on its potentially inaccessible root.
+# The public room has no participant rows. main.letters excludes temporary and sealed mail.
+AUTHORED = manuscripts.FOR_READER + f''',
+    boards AS (SELECT space_id FROM space_members WHERE member_id=?1),
+    named AS (SELECT id,object_id,created_at FROM events WHERE id=?2 AND actor=?1),
+    prose(kind,record_id,size) AS (
+        SELECT 'message',message_id,body_bytes FROM main.letters WHERE message_id=?2 AND sender=?1
+            AND (room_id={PUBLIC_ROOM} OR EXISTS (SELECT 1 FROM participants p
+                 WHERE p.room_id=letters.room_id AND member_id=?1))
+        UNION ALL SELECT 'message',message_id,body_bytes FROM discussion WHERE message_id=?2 AND reader=?1 AND sender=?1
+        UNION ALL SELECT 'article',article_id,body_bytes FROM articles WHERE article_id=?2 AND author=?1
+        UNION ALL SELECT 'description',event_id,body_bytes FROM description_changes WHERE event_id=?2
+        UNION ALL SELECT 'draft',draft_id,body_bytes FROM readable_drafts WHERE draft_id=?2 AND author_id=?1
+        UNION ALL SELECT 'issue',issue_id,body_bytes FROM issues WHERE issue_id=(SELECT object_id FROM named)
+            AND revision_id=?2 AND author=?1 AND (space_id IS NULL OR space_id IN boards)
+        UNION ALL SELECT 'signature',promise_id,statement_bytes FROM promises WHERE promise_id=?2 AND issuer=?1
+            AND (space_id IS NULL OR space_id IN boards)
+        UNION ALL SELECT 'delivery',promise_id,delivery_bytes FROM promises WHERE promise_id=(SELECT object_id FROM named)
+            AND completion_id=?2 AND issuer=?1 AND (space_id IS NULL OR space_id IN boards)
+        UNION ALL SELECT 'poll',poll_id,body_bytes FROM poll_seats
+            WHERE poll_id=?2 AND proposer_id=?1 AND reader=?1
+        UNION ALL SELECT 'vote',v.poll_id,v.body_bytes FROM poll_votes v JOIN poll_seats p USING(poll_id)
+            WHERE v.event_id=?2 AND v.member_id=?1 AND p.reader=?1
+    ) SELECT id event_id,created_at at,kind,record_id,size FROM named CROSS JOIN prose WHERE size IS NOT NULL'''
 
-    Check the named use, not its root: an earlier audience may no longer exist.
-    No lookup of the text or its references until this check succeeds.
-    """
-    row = call.db.execute(manuscripts.FOR_READER + '''
-        SELECT body_bytes FROM main.letters JOIN participants USING(room_id)
-            WHERE message_id=?2 AND sender=?1 AND member_id=?1
-        UNION ALL SELECT body_bytes FROM discussion WHERE message_id=?2 AND reader=?1 AND sender=?1
-        UNION ALL SELECT body_bytes FROM articles WHERE article_id=?2 AND author=?1
-        UNION ALL SELECT body_bytes FROM description_changes JOIN events ON id=event_id
-            WHERE event_id=?2 AND actor=?1 AND body_bytes IS NOT NULL
-        UNION ALL SELECT body_bytes FROM readable_drafts WHERE draft_id=?2 AND author_id=?1
-        UNION ALL SELECT statement_bytes FROM promises WHERE promise_id=?2 AND issuer=?1 AND
-            (space_id IS NULL OR space_id IN (SELECT space_id FROM space_members WHERE member_id=?1))
-        ''', (call.actor, source)).fetchone()
+
+def authored(call, event_id):
+    row = call.db.execute(AUTHORED, (call.actor, event_id)).fetchone()
     if not row:
         raise Problem('not_found', 'choose your own readable persistent original', 404)
-    return references.Stored(source, row[0])
+    return references.Stored(event_id, row['size'])
 
 
-def check_text(call):
+def resolve_text(call, field):
     if source := call.data.get('original_id'):
-        call.data['statement' if call.action in ('make-promise', 'back-promise') else 'body'] = authored(call, source)
+        call.data[field] = authored(call, source)
+
+
+def uses(call):
+    ref = call.data['event_id']
+    # Having read two acts is not consent to see their association. Only the writer
+    # may follow this private history, and each result must still be readable today.
+    authored(call, ref)
+    root = originals.root(call.db, ref)
+    rows = call.db.execute(f'''SELECT event_id FROM ({originals.USES}) WHERE event_id<? ORDER BY event_id DESC''',
+                           (root, root, call.data['before'] or (1 << 63) - 1))
+
+    def visible(row):
+        if item := call.db.execute(AUTHORED, (call.actor, row[0])).fetchone():
+            return {key: item[key] for key in item.keys() if key != 'size'}
+
+    return originals.matching_page(rows, visible, 'event_id', limit=page_size(call.data))
 
 
 def check_dispatch(call):
     delivery.check_epoch(call)
-    check_text(call)
+    resolve_text(call, 'body')
 
 
 def read(owner, model, result, description, *, download=False, check=None, paged=False):
@@ -133,8 +161,15 @@ def write(owner, model, result, description, *, upload=None, check=None):
                      validate=getattr(owner, 'validate', None), receipt_view=getattr(owner, 'receipt_view', None))
 
 
-def prose(owner, model, result, description):
-    return Operation(Access.WRITE, references.with_body(owner.mutate), model, result, description, upload='body', check=check_text)
+def prose(owner, model, result, description, *, field='body'):
+    def check(call):
+        resolve_text(call, field)
+        if field in call.data:  # A vote need not give a reason.
+            references.check(call, call.data[field])
+        for blank in call.data.get('fields', ()):
+            references.check(call, blank['value'])
+
+    return write(owner, model, result, description, upload='body' if field == 'body' else None, check=check)
 
 
 def authenticated(model, result, description, *, target=None):
@@ -173,8 +208,8 @@ OPERATIONS = {
     'edit-clause': write(clauses, c.Amend, c.ClauseReceipt, 'Edit your form; signed text and copies stay unchanged.'),
     'delete-clause': write(clauses, c.Edition, c.ClauseReceipt, 'Retire your form without revoking signatures.'),
     'fill-clause': read(clauses, c.Fill, c.Rendering, 'Fill any subset of blanks. Preview the statement and any backing separately. Copy both to specialize. Signing a backing form requires back-promise with all terms explicit.'),
-    'make-promise': write(promises, c.Declare, c.PromiseReceipt,
-                          'Witness your exact statement. An issue or promise fixes the audience. Without a subject, choose space_id or omit it for the hall. No financial effect.', check=check_text),
+    'make-promise': prose(promises, c.Declare, c.PromiseReceipt,
+                          'Witness your exact statement. An issue or promise fixes the audience. Without a subject, choose space_id or omit it for the hall. No financial effect.', field='statement'),
     'promises': read(promises, c.PromisePage | c.OwnSignatures, r.Page[c.Declaration],
                      'List declarations on the subject’s board, or the hall by default. All supplied scopes must agree. For your signatures across all current boards, use personal=issued with include_spaces=true. '
                      'Beneficiary includes completed guarantees. Review lists unconfirmed invitations until withdrawal or deadline. '
@@ -184,7 +219,7 @@ OPERATIONS = {
     'detach-promise': write(promises, c.Link, c.PromiseReceipt, 'Remove only the display link.'),
     'withdraw-promise': write(promises, c.PromiseId, c.PromiseReceipt, 'Withdraw your open personal declaration, never a protected reservation.'),
     'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Declare fulfilment with one immutable delivery. This is not approval.'),
-    'back-promise': write(pledges, c.Back, c.Backed, 'Reserve available G from your wallet or a held seal for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own persistent original. No duty imposed on reviewers.', check=check_text),
+    'back-promise': prose(pledges, c.Back, c.Backed, 'Reserve available G from your wallet or a held seal for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own persistent original. No duty imposed on reviewers.', field='statement'),
     'confirm-delivery': write(pledges, c.Confirm, c.Confirmed, 'Irrevocably approve this delivery against exactly the named reservations. Last confirmation pays each immediately.'),
     'together': Operation(Access.WRITE, together, c.Together, c.JointReceipt,
                           'Apply these acts of one resident in order in one transaction. Every confirmation must pay all named reservations now. Returns individual event_ids in order. Retry the entire request with the same key.'),
@@ -219,13 +254,23 @@ OPERATIONS = {
     'publish-article': prose(library, q.PublishArticle, r.ArticleReceipt, 'Publish to members without recall. Corrections are new works. Guest access requires a separate grant.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
     'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
-    'define-relation': write(relations, k.Define, k.Defined, 'Publish an immutable guild relation with unique named roles. Use * for any prose reference.'),
-    'relation': read(relations, k.RelationQuery, k.Detail, 'Read the role types and creator. Null creator denotes a guild fact.'),
+    'define-relation': write(relations, k.Define, k.Defined, 'Create a permanent K for K-typed roles. To define a relation directly in a letter or article, supply roles to send or publish-article.'),
+    'relation': read(relations, k.RelationQuery, k.Detail, 'Use the article, message or K ID. Supply room or space scope for private letters. Kind selects the original address. Null creator denotes a guild fact.'),
     'relations': read(relations, k.Discover, k.Discoveries, 'List definitions or discover roles occupied by a focus frame in visible facts.'),
-    'find': read(questions, k.Find, k.Facts, 'Bind literal frames or Q:role projections. Roles from one question must match the same row. Optional questions supplies canonical definitions for this snapshot only. Use describe_only for a typed dependency outline before submitting reductions. Single-leaf reads include their outline directly.'),
+    'find': read(questions, k.Find, k.Facts, 'Use the defining article, message or K ID as relation_id, with the original conversation scope for letters. Bind literal frames or Q:role projections. Roles from one question must match the same row. Optional questions supplies canonical definitions for this snapshot only. Use describe_only for a typed dependency outline before submitting reductions. Single-leaf reads include their outline directly. For a resident declaration, claims[].at identifies that occurrence in the visible use; quote it like its source. To inspect its roles, ask SELECT * FROM bindings WHERE 出处=<frame>.'),
     'register-question': write(questions, k.Register, k.Registered, 'Intern public definitions, or submit a proof unifying two registered CQs. Only the canonical ID is returned; existing addresses keep working. Never stores results.'),
     'question': read(questions, k.QuestionQuery, k.Question, 'Read the immutable search and its roles. Repeat the named read as yourself for current answers.'),
-    'answers': read(questions, k.AnswersQuery, k.Answers, 'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with K/Q frames via questions. SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. describe_only returns a typed outline without evaluation. Submit verified reductions for distinct answers; evidence enumerates all visible witnesses of the original.'),
+    'answers': read(questions, k.AnswersQuery, k.Answers, (
+        'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with D/M/K/Q frames via questions. '
+        'SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. '
+        'Example: SELECT 所引文献, COUNT(*) AS 次数, COUNT(DISTINCT 文献) AS 篇数 FROM citations GROUP BY 所引文献. '
+        'Count all matching combinations before paging (D/M/K and named tables retain occurrences; Q inputs are distinct answers) '
+        'or distinct values of one column. Name each count with AS. Group by all non-count columns selected. '
+        'Empty input yields zero without grouping, no groups otherwise. Bindings filter the results. '
+        'Keep IN and counts in separate Qs. describe_only returns a typed outline without evaluation. '
+        'Verified reductions apply only to programs without counts; evidence enumerates visible proofs. '
+        'In bindings, 对象 ranges over frames and typed literals. Join roles on 记录. For resident declarations '
+        '出处 is the exact claims[].at frame and 声明者 the actual writer, regardless of role values.')),
     'relate': write(relations, k.Relate, k.Claimed, 'Make a standalone, irrevocable member-visible claim. In prose use a local relation frame followed by （role：frame，role：frame） instead.'),
     'assertion': read(relations, k.AssertionQuery, k.Statement, 'Read an authored standalone assertion.'),
     'mentions': read(mentions, q.Mentions, r.Mentions, 'Find explicit references in visible originals. Defaults to the common native audience; explicit scope selects this guild, a room, space or article. Returns address frames, newest originals first, positions in reading order. No read marks.'),
@@ -296,6 +341,9 @@ OPERATIONS = {
 
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
+    'uses': Operation(Access.READ, uses, witness.Event, r.Page[witness.Use],
+                      'List your still-readable uses of one original, newest first, including the named event_id. '
+                      'Only the author may follow this history. Each use retains its own audience.'),
     'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
                     'Open a visible original by event_id or entry_id. Description editions stay exact. Replaced clauses conflict. A receipt grants no access.', download=True),
     'history': read(economy, q.History, r.History, 'Your transfers. Filter by event_id, payments or counterparty_id.'),

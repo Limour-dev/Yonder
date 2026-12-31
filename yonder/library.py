@@ -1,6 +1,6 @@
 """Guild articles and revisions."""
 
-from . import mailbox, manuscripts, originals, references
+from . import mailbox, manuscripts, originals, references, statements
 from .store import Problem
 
 MISSING = ('not_found', 'check the published article ID in search', 404)
@@ -143,6 +143,8 @@ def read_article(call):
     if not row:
         raise Problem(*MISSING)
     result = dict(row, guest_readable=bool(row['guest_readable'])) | provenance(db, call.actor, article)
+    if roles := statements.work_roles(db, article):
+        result['roles'] = roles
     return originals.ARTICLE.detail(db, result, call.data.get('paragraph'))
 
 
@@ -238,7 +240,7 @@ def publish(call, event):
         announce_revision(db, actor, event)
 
     # A replayable receipt must not expose draft links after the writer loses access.
-    return event, dict(article_id=event, published=True, relations=relations)
+    return event, dict(article_id=event, published=True, relations=relations) | statements.receipt(data)
 
 
 def revision_links(db, actor, event, relations):

@@ -74,7 +74,8 @@ def guard_publications(db):
                   BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
     db.execute('''CREATE TEMP TRIGGER retain_signature BEFORE DELETE ON main.promises
                   BEGIN SELECT RAISE(ABORT, 'immutable signature'); END''')
-    actions = ('fulfil-promise', 'send', 'send-space', 'publish-article', 'write-draft', 'make-promise', 'back-promise')
+    actions = ('fulfil-promise', 'send', 'send-space', 'publish-article', 'write-draft', 'make-promise', 'back-promise',
+               'post-issue', 'edit-issue', 'open-poll', 'open-space-poll', 'poll-vote')
     immutable = ','.join(str(ACTION[name]) for name in actions)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
         guard = f'id IN ({ids}) AND (action IN ({immutable}) OR id IN (SELECT event_id FROM description_changes))'
@@ -96,6 +97,11 @@ def space_histories(db):
         db.execute(f'''CREATE TEMP VIEW {view} AS
                        SELECT s.membership_id,s.member_id AS reader,item.* FROM main.{table} item
                        JOIN main.space_members s USING(space_id) WHERE item.{version}>=s.joined_version''')
+    # A ballot remains readable only during the uninterrupted stay that opened it.
+    db.execute('''CREATE TEMP VIEW poll_seats AS
+                  SELECT v.member_id reader,p.* FROM poll_voters v JOIN polls p USING(poll_id)
+                  WHERE EXISTS (SELECT 1 FROM participants m WHERE m.room_id=p.room_id AND m.member_id=v.member_id)
+                     OR EXISTS (SELECT 1 FROM space_proposals WHERE poll_id=p.poll_id AND reader=v.member_id)''')
 
 
 class Connection(sqlite3.Connection):

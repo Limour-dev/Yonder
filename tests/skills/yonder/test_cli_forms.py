@@ -69,6 +69,63 @@ class CommandForms(unittest.TestCase):
         with self.assertRaises(WrongOrigin):
             plan.rest(dict(node_id='0000000000000001', guild_id='0000000000000003', object_id='0000000000000004'))
 
+    def test_joint_decisions_stay_whole_when_they_are_only_part_of_a_method(self):
+        dm = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame(), '正文': '看这里'})
+        give = cli_forms.CommandForm(dm.origin, 'give-object', {})
+        pair = cli_forms.name_roles(cli_forms.compose(give, give), ['读者=接收人,2.接收人'], [])
+        pair = cli_forms.revise(pair, ['读者=' + cli_forms.intern(self.peer), *[
+            f'{i}.物品=' + cli_forms.intern(Address(1, 2, 'O', i)) for i in (1, 2)]], None)
+        plan = cli_forms.compose(cli_forms.compose(dm, pair, ''), dm, '')
+        self.reader.send.return_value = 200, dict(definition=plan.text())
+        self.assertEqual(self.reader.command(plan.address), plan)
+        receipt = dict(node_id='0000000000000001', guild_id='0000000000000002', event_id='0000000000000005')
+        tail = plan.rest(receipt)
+        self.assertEqual(tail.first_end, 2)
+        with self.assertRaises(InvalidRequest):
+            decisions.now(tail, ['确认=交付物品'])
+        self.assertEqual(decisions.now(tail, ['确认=交付物品+交付物品'])['action'], 'together')
+        self.assertEqual(tail.rest(receipt), dm)
+        with self.assertRaises(InvalidRequest):
+            cli_forms.compose(tail, give)
+        with self.assertRaises(InvalidRequest):
+            cli_forms.compose(pair, give, '物品')
+
+    def test_several_values_belong_to_one_request_and_all_must_be_valid(self):
+        for op, name, kind, key in [('read-chat', '信件', 'M', 'message_ids'), ('back-promise', '确认人', 'U', 'reviewer_ids'),
+                                    ('confirm-delivery', '资金承诺', 'V', 'promise_ids'), ('revise', '原文献', 'D', 'original')]:
+            form = cli_forms.CommandForm(self.reader.origin, op, {})
+            values = [cli_forms.intern(Address(1, 2, kind, i)) for i in (8, 9)]
+            filled = cli_forms.fill(form, [name + '=' + ','.join(values)])
+            self.reader.send.return_value = 200, dict(definition=filled.text())
+            received = self.reader.command(filled.address)
+            request = decisions._member_request(received)
+            actual = [r['source_article_id'] for r in request['relations']] if key == 'original' else request[key]
+            self.assertEqual(actual, values)
+            with self.assertRaises(InvalidRequest):
+                cli_forms.fill(form, [name + '=' + ','.join(values * 2)])
+            with self.assertRaises(WrongOrigin):
+                cli_forms.fill(form, [name + '=' + values[0] + ',' + cli_forms.intern(Address(1, 3, kind, 9))])
+
+    def test_a_receipt_can_feed_several_later_roles_but_cannot_supply_a_decision(self):
+        dm = cli_forms.CommandForm(self.reader.origin, 'dm', {'收件人': self.peer.frame()})
+        article = cli_forms.CommandForm(dm.origin, 'publish-article', {})
+        citation = cli_forms.compose(article, dm, '正文')
+        plan = cli_forms.compose(citation, cli_forms.reuse_text(dm), '原文', '1.文献')
+        receipt = dict(node_id='0000000000000001', guild_id='0000000000000002', event_id='0000000000000005',
+                       article_id='0000000000000006')
+        for update in [dict(article_id=None), dict(event_id=None), dict(queued=True), dict(outcome='unknown')]:
+            with self.assertRaises(InvalidRequest):
+                plan.rest(receipt | update)
+        first, second = plan.rest(receipt).forms
+        self.assertEqual(decisions.now(first, [])['body'], decisions.now(second, ['确认=复用原文'])['original_id'])
+        with self.assertRaises(WrongOrigin):
+            decisions.Delegation(second, {}, draft=False)
+        with self.assertRaises(InvalidRequest):
+            decisions.now(second, [])
+        with self.assertRaises(InvalidRequest):
+            cli_forms.compose(article, dm, '正文', '凭据')
+        self.assertNotIn('event_id', plan.rest(receipt).text())
+
     def test_confirmation_never_belongs_to_the_form(self):
         fund = cli_forms.CommandForm(self.reader.origin, 'create-fund', {'公会': Address(1, 2, 'G', 2).frame()})
         with self.assertRaises(InvalidRequest):

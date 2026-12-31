@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import BytesIO
 import re
 
-from . import mailbox, parameters, references
+from . import mailbox, parameters, references, statements
 from .common import encode
 from .store import Problem, connect
 
@@ -14,6 +14,7 @@ INLINE_BYTES = 64 * 1024  # Total original bytes to embed in one response.
 SEARCH_WINDOW_CHARS = 160
 LEFT_CONTEXT = 48  # Characters before a match, including across storage blocks.
 INVALID = ('invalid_text', 'expected nonblank UTF-8 without NUL')
+USES = 'SELECT ? event_id UNION ALL SELECT event_id FROM original_uses WHERE root_id=?'
 
 
 @dataclass(frozen=True)
@@ -155,51 +156,35 @@ def project(db, result, wanted=None):
 
 
 def stream_digest(data, field, size, blocks, expected=None):
-    """Hash encode(parsed_input) in key order. Sorted notes precede the main text."""
+    """Hash encode(parsed_input) in key order, streaming the single original field."""
     request, content = sha256(), sha256()
-    pending = b''
-
-    def string(length):
-        nonlocal pending
+    request.update(b'{')
+    for i, key in enumerate(sorted(data)):
+        request.update((b',' if i else b'') + encode(key) + b':')
+        if key != field:
+            request.update(encode(data[key]))
+            continue
         request.update(b'"')
         decoder = getincrementaldecoder('utf-8')()
         nonblank = False
-        while length > 0:
-            if not pending:
-                pending = next(blocks, b'')
-                if not pending:
-                    raise Problem('invalid_original', 'missing original bytes')
-                content.update(pending)
-            raw, pending = pending[:length], pending[length:]
-            length -= len(raw)
-            text = decoder.decode(raw, final=not length)
-            if '\x00' in text and field != 'body':
-                raise Problem(*INVALID)
-            nonblank = nonblank or bool(text.strip())
-            request.update(encode(text)[1:-1])
+        try:
+            for raw in blocks:
+                size -= len(raw)
+                if expected:
+                    content.update(raw)
+                text = decoder.decode(raw)
+                if '\x00' in text and field not in ('body', 'statement'):
+                    raise Problem(*INVALID)
+                nonblank = nonblank or bool(text.strip())
+                request.update(encode(text)[1:-1])
+            decoder.decode(b'', final=True)
+        except UnicodeDecodeError:
+            raise Problem(*INVALID) from None
         if not nonblank:
             raise Problem(*INVALID)
         request.update(b'"')
-
-    def mapping(values, notes=False):
-        request.update(b'{')
-        for i, key in enumerate(sorted(values)):
-            request.update((b',' if i else b'') + encode(key) + b':')
-            if notes:
-                string(values[key])
-            elif key == 'communication' and expected is None:
-                mapping(values[key], True)
-            elif key == field:
-                string(size)
-            else:
-                request.update(encode(values[key]))
-        request.update(b'}')
-
-    try:
-        mapping(data)
-    except UnicodeDecodeError:
-        raise Problem(*INVALID) from None
-    if pending or next(blocks, None) is not None or (expected and content.hexdigest() != expected):
+    request.update(b'}')
+    if size or (expected and content.hexdigest() != expected):
         raise Problem('invalid_original', 'retry with the complete original')
     return request.digest()
 
@@ -240,12 +225,6 @@ def stored_digest(db, event, data, field):
     return stream_digest(data, field, size, wire_blocks(db, event))
 
 
-def save_terms(db, event, criteria, notes):
-    prefix = ''.join(notes[k] for k in sorted(notes)).encode()
-    total = save(db, event, criteria, prefix=prefix)
-    return total - len(prefix), {k: len(v.encode()) for k, v in notes.items()}
-
-
 def root(db, event):
     row = db.execute('SELECT root_id FROM original_uses WHERE event_id=?', (event,)).fetchone()
     return row[0] if row else event
@@ -273,25 +252,15 @@ def compact(db, event, text):
     return result.decode()
 
 
-def save(db, event, body, *, prefix=b''):
+def save(db, event, body):
     if isinstance(body, references.Stored):
-        if db.schema != 'main' or prefix:
+        if db.schema != 'main':
             raise Problem('invalid_fields', 'reuse requires a complete persistent original')
         db.execute('INSERT INTO original_uses(event_id,source_id,root_id) VALUES (?,?,?)',
                    (event, body.event, root(db, body.event)))
         return body.size
-    if not prefix:
-        return references.save(db, event, BytesIO(body.encode()) if isinstance(body, str) else body, BLOCK, mailbox.append_original)
     source = BytesIO(body.encode()) if isinstance(body, str) else body
-    size = 0
-    while True:
-        raw = prefix[size:size + BLOCK]
-        raw += source.read(BLOCK - len(raw))
-        if not raw:
-            break
-        mailbox.append_original(db, event, size, raw)
-        size += len(raw)
-    return size
+    return references.save(db, event, source, BLOCK, mailbox.append_original)
 
 
 def blocks(db, event):
@@ -359,6 +328,16 @@ class ParagraphIndex:
     hint: str
 
     def build(self, db, event):
+        # Only the ranges are shared. Each edition still owns its paragraph addresses.
+        if (original := root(db, event)) != event:
+            for index in (ARTICLE, DRAFT):
+                source = db.execute(f'''SELECT event_id FROM ({USES}) AS u WHERE EXISTS (
+                    SELECT 1 FROM {index.table} WHERE {index.ref}=u.event_id) LIMIT 1''',
+                                    (original, original)).fetchone()
+                if source:
+                    db.execute(f'''INSERT INTO {self.table} SELECT ?,paragraph,start,end
+                                   FROM {index.table} WHERE {index.ref}=?''', (event, source[0]))
+                    return
         db.executemany(f'INSERT INTO {self.table} VALUES (?,?,?,?)',
                        ((event, i, start, end) for i, (start, end) in enumerate(paragraphs(db, event), 1)))
 
@@ -472,6 +451,8 @@ def message_detail(db, item, data, *, space=False):
 
 def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
     owner = ('space-message' if space else 'message') if ref == 'message_id' else None
+    if owner and (roles := statements.work_roles(db, item[ref])):
+        item['roles'] = roles
     item[field] = Span(item[ref], start, item.pop('body_bytes'), owner=owner, position=position)
     return item
 

@@ -96,20 +96,58 @@ def vocabulary():
             for key, spec in (FOUNDING | BUILTINS).items()]
 
 
-def catalog():
-    # Only fixed schema literals, never resident values, enter this SQL.
-    rows = (f"SELECT {key} relation_id,NULL creator,'{spec.title}' title,'{json.dumps(spec.roles)}' roles"
-            for key, spec in BUILTINS.items())
-    return '(SELECT * FROM relations UNION ALL ' + ' UNION ALL '.join(rows) + ')'
+def receipt(data):
+    # The ordered signature belongs to the act, not to reusable bytes or another K.
+    return {'roles': data['roles']} if 'roles' in data else {}
 
 
-def definition(db, relation):
-    if spec := BUILTINS.get(relation):
-        return dict(relation_id=relation, creator=None, title=spec.title, roles=spec.roles)
-    row = db.execute('SELECT * FROM relations WHERE relation_id=?', (relation,)).fetchone()
+def receipts(db):
+    if db.mailbox:
+        return '(SELECT id,result FROM events UNION ALL SELECT id,result FROM live.receipts)'
+    return 'events'
+
+
+def work_roles(db, event):
+    """Only after authorizing the work or the reference in this transaction."""
+    row = db.execute(f"SELECT result->'roles' FROM {receipts(db)} WHERE id=?", (event,)).fetchone()
+    return json.loads(row[0]) if row and row[0] else None
+
+
+def role_map(roles):
+    return {r['name']: r['kind'] for r in roles}
+
+
+def catalog(db, sources):
+    """All D and K definitions, plus letters in this authorized conversation only."""
+    rows = ["SELECT relation_id,creator,title,roles,'K' kind FROM relations"]
+    rows.extend(f"SELECT {key},NULL,'{spec.title}','{json.dumps(spec.roles)}','K'"
+                for key, spec in BUILTINS.items())
+    rows.append("""SELECT article_id,author,title,e.result->'roles','D' FROM articles
+                   CROSS JOIN events e ON e.id=article_id WHERE e.result->'roles' IS NOT NULL""")
+    # Start with readable messages, never a scan of private receipts. The same
+    # predicates hide expired mail and the letters from a previous stay.
+    args = []
+    for audience, table, column in (('room', 'letters', 'room_id'), ('membership', 'discussion', 'membership_id')):
+        if sources.params.get(audience) is not None:
+            rows.append(f"""SELECT message_id,sender,'',
+                            (SELECT result->'roles' FROM {receipts(db)} WHERE id=message_id) AS signature,'M'
+                            FROM {table} WHERE {column}=? AND signature IS NOT NULL""")
+            args.append(sources.params[audience])
+    return '(' + ' UNION ALL '.join(rows) + ')', args
+
+
+def unpack(row):
+    roles = json.loads(row['roles'])
+    return dict(row) | dict(roles=roles if row['kind'] == 'K' else role_map(roles))
+
+
+def k_roles(db, key):
+    if spec := BUILTINS.get(key):
+        return spec.roles
+    row = db.execute('SELECT roles FROM relations WHERE relation_id=?', (key,)).fetchone()
     if not row:
         raise Problem('not_found', 'check the relation address', 404)
-    return dict(row) | dict(roles=json.loads(row['roles']))
+    return json.loads(row[0])
 
 
 def accepts(roles, name, ref):
@@ -119,7 +157,7 @@ def accepts(roles, name, ref):
 
 
 class Declarations:
-    """K（role：value，…）. Address frames are always indexed by their original byte offsets."""
+    """A whole definition frame followed by （role：value，…） in authorized prose."""
     def __init__(self, db, event):
         self.db, self.event = db, event
         self.head = None
@@ -137,9 +175,14 @@ class Declarations:
                 return
             if self.gap != OPEN:
                 return
-            info = definition(self.db, self.head)
-            self.roles = info['roles']
-            self.builtin = info['creator'] is None
+            if self.kind == 'K':
+                self.roles = k_roles(self.db, self.head)
+            elif roles := work_roles(self.db, self.head):
+                self.roles = role_map(roles)
+            else:
+                self.head = None  # Ordinary prose, not a definition.
+                return
+            self.builtin = self.head in FOUNDING or self.head in BUILTINS
             self.width = len(OPEN) + max(len(key.encode()) for key in self.roles) + len(COLON)
             self.mixed = bool(SCALARS.intersection(self.roles.values()))
             self.quoted = False
@@ -207,10 +250,11 @@ class Declarations:
                 self.consume(self.gap.decode(), ref, offset)
                 return
             self.head = self.roles = None
-        if ref and ref.address[0] == 'K':
+        if ref and (ref.kind == 'K' or ref.kind in ('D', 'M') and ref.locator is None):
             if not hasattr(self, 'origin'):
                 self.origin = tuple(self.db.execute('SELECT node_id,guild_id FROM genesis').fetchone())
             if ref.address[1:3] == self.origin:
+                self.kind = ref.kind
                 self.head, self.at = ref.address[3], offset
                 self.bindings = {}
                 self.gap.clear()

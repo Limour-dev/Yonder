@@ -63,6 +63,19 @@ class Discussion(GuildTest):
         self.assertEqual([m['message_id'] for m in window['items']], [first, second, mine])
         self.assertFalse(any('seq' in m for m in window['items']))
 
+    def test_a_definition_in_the_discussion_belongs_to_that_stay(self):
+        self.invite(self.b, 1)
+        fields = [dict(name='座位', kind='number')]
+        note = self.call(self.a, 'send', dict(self.scope, version=2, body='为后来者留空', roles=fields))
+        key = dict(relation_id=note['message_id'], scope=self.scope)
+        self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'][0]['roles'], fields)
+        self.call(self.b, 'send', dict(self.scope, version=2, body=address('M', note, 'message_id') + '（座位：4）'))
+        self.assertEqual(len(self.read(self.b, 'find', **key)['items']), 1)
+        self.call(self.b, 'leave-space', dict(self.scope, version=2))
+        self.invite(self.b, 3)
+        self.reject('not_found', self.b, 'find', key, '')
+        self.assertEqual(len(self.read(self.a, 'find', **key)['items']), 1)
+
     def test_rejoining_retires_even_an_empty_subscription_and_my_own_old_letters(self):
         self.invite(self.b, 1)
         empty = self.position()

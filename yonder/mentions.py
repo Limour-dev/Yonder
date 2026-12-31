@@ -68,6 +68,8 @@ def audience(call, origin, targets):
         return 'S', scope['space_id']
     if 'room_id' in scope:
         return 'R', scope['room_id']
+    if 'draft_id' in scope:
+        return 'F', scope['draft_id']
     return 'D', scope['article_id']
 
 
@@ -211,6 +213,9 @@ def describe(db, origin, event, row, hits):
             paragraph = locate(offset)
             place['at'] = frame(origin, code, ref, paragraph.number)
             place['excerpt'] = paragraph.excerpt(db, event, offset, inline)
+            if target.kind == 'K' and db.execute(
+                    'SELECT 1 FROM text_claims WHERE event_id=? AND offset=?', (event, offset)).fetchone():
+                place['claim'] = references.Reference((code, *origin, ref), None).claim(event, offset).wire().decode()
         places.append(place)
     return item | dict(source=source, places=places)
 

@@ -129,7 +129,7 @@ def meet(reader, originals):
                 sql = (f'SELECT a.{a.role} AS 左项, c.左角色, c.关系, c.右角色, b.{b.role} AS 右项 FROM connections c'
                        + a.join('a', 'c.左项') + b.join('b', 'c.右项'))
                 offer(label, question.describe('ask', dict(sql=sql)),
-                      dict(左项=a.kind, 左角色='text', 关系='K', 右角色='text', 右项=b.kind))
+                      dict(左项=a.kind, 左角色='text', 关系=dict(SQL_TABLES['connections'])['关系'], 右角色='text', 右项=b.kind))
             else:
                 fields = dict(SQL_TABLES['connections'])
                 bindings = [dict(name='左项', value=a.ref), dict(name='右项', value=b.ref)]

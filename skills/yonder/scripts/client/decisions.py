@@ -4,26 +4,39 @@ import re
 from types import MappingProxyType
 
 from .addresses import Address, WrongOrigin
-from .cli_forms import INVALID, CommandForm, Steps, fill, intern
+from .cli_forms import INVALID, CommandForm, Steps, fill, intern, multiple, revise
 from .cli_request import InvalidRequest
 from .relation import bound_address
 
 ANSWER = re.compile(r'\{这次\.([^{}]+)\}')
 
 
+def prepare(form, pairs):
+    """A last-minute shared input belongs to the rest as well, unlike a confirmation."""
+    if isinstance(form, Steps) and form.first_end == 1:
+        fields = [p for p in pairs if not p.startswith('确认=')]
+        if any(not any(i == 0 for i, _ in form.slots(p.partition('=')[0])) for p in fields):
+            raise InvalidRequest(*INVALID)
+        form = revise(form, fields, None)
+        pairs = [p for p in pairs if p.startswith('确认=')]
+    return form, now(form, pairs)
+
+
 def now(form, pairs):
     """Called only for a terminal !. Consume confirmation here, never as a role."""
-    if isinstance(form, Steps) and form.links is None:
+    if isinstance(form, Steps) and form.first_end > 1:
         if pairs != ['确认=' + form.consent]:
             raise InvalidRequest('confirmation_required', '请先填完并核对整组，再逐项确认：确认=' + form.consent + " '!'")
         steps = []
-        for part in form.forms:
+        for part in form.forms[:form.first_end]:
             if part.vacant or part.sources:
                 raise InvalidRequest('incomplete_command', '请先填写或选定每一项，核对新 C 后再实施。')
             step = _member_request(part)
             del step['key']
             steps.append(step)
         return dict(action='together', key=None, steps=steps)
+    if isinstance(form, Steps):
+        form = form.forms[0]
     if not isinstance(form, CommandForm):
         raise InvalidRequest(*INVALID)
     fields = []
@@ -58,8 +71,11 @@ class Delegation:
         if isinstance(self.form, Steps) and not self.draft:
             raise WrongOrigin
         form = self.first
-        if type(self.draft) is not bool or not isinstance(form, CommandForm) or not self.fields.keys() <= form.vacant:
+        if type(self.draft) is not bool or not isinstance(form, CommandForm):
             raise WrongOrigin
+        for name in self.fields:
+            if self.role(name) not in form.vacant:
+                raise WrongOrigin
         object.__setattr__(self, 'fields', MappingProxyType(self.fields.copy()))
         if self.draft:
             return
@@ -73,12 +89,20 @@ class Delegation:
     def first(self):
         return self.form.forms[0] if isinstance(self.form, Steps) else self.form
 
+    def role(self, name):
+        if isinstance(self.form, Steps):
+            for i, role in self.form.slots(name):
+                if i == 0:
+                    return role
+            raise WrongOrigin
+        return name
+
     def _means_owner(self, role, template):
-        return template == '我' and 'U' in self.first.definition.roles[role][0]
+        return template == '我' and 'U' in self.first.definition.roles[self.role(role)][0]
 
     def check_fixed(self):
-        fixed = ((k, v) for k, v in self.fields.items() if not self._means_owner(k, v) and not ANSWER.search(v))
-        self.first.filled(fixed)
+        fixed = [k + '=' + v for k, v in self.fields.items() if not self._means_owner(k, v) and not ANSWER.search(v)]
+        revise(self.form, fixed, None)
 
     def fulfil(self, owner, row):
         def value(role, template):
@@ -86,9 +110,8 @@ class Delegation:
                 return intern(Address(*self.form.origin, 'U', int(owner, 16)))
             return ANSWER.sub(lambda m: row[m[1]], template)
 
-        filled = self.first.filled((k, value(k, v)) for k, v in self.fields.items())
-        if isinstance(self.form, Steps):
-            return self.form.start_with(filled), None
+        fields = [k + '=' + value(k, v) for k, v in self.fields.items()]
+        filled = revise(self.form, fields, None)
         return filled, None if self.draft else _member_request(filled)
 
 
@@ -108,8 +131,8 @@ def _member_request(form):
         value = int(value) if kind == 'number' else form.local(name)
         if field == 'target':
             field = {'I': 'issue_id', 'V': 'subject_promise_id', 'G': 'guild_id', 'S': 'space_id'}[value[1]]
-        if field.endswith('_ids'):
-            value = [value]
+        if multiple(field):
+            value = value.split(',')
         elif field == 'role':
             value = value.split(',')
         elif field == 'pairs':
@@ -123,11 +146,11 @@ def _member_request(form):
         if operation == 'revise':
             origin = form.origin
             request['guild_id'] = intern(Address(*origin, 'G', origin[1]))
-            request['relations'] = [dict(source_article_id=request.pop('original'), relation='revision')]
+            request['relations'] = [dict(source_article_id=code, relation='revision') for code in request.pop('original')]
     elif operation in ('write-draft', 'continue-draft'):
         request.update(action='write-draft', share_with_future=True)
     elif operation == 'publish-profile':
-        request['skills'] = [request['skills']]
+        request['skills'] = request['skills'].splitlines()
     elif operation == 'describe-object':
         request['action'] = 'publish-profile'
     elif operation == 'ask':

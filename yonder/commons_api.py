@@ -16,11 +16,7 @@ class IssueQuery(IssueId, q.ReadOptions):
     pass
 
 
-class NoticeBody(q.Empty):
-    body: q.Original
-
-
-class NewIssue(q.Title, NoticeBody):
+class NewIssue(q.Title, q.Body):
     space_id: NotRequired[q.Identifier]
 
 
@@ -116,11 +112,7 @@ class Signature(q.Empty, total=False):
 
     @model_validator(mode='after')
     def one_text(self):
-        if ('statement' in self) == ('original_id' in self):
-            raise ValueError('supply either a new statement or an existing original')
-        if 'original_id' in self and self.keys() & {'clause', 'fields'}:
-            raise ValueError('review and submit the filled text for a clause')
-        return self
+        return q.one_original(self, 'statement', {'clause', 'fields'})
 
 
 class Declare(Signature, total=False):
@@ -175,7 +167,7 @@ class PromiseQuery(PromiseId, q.ReadOptions):
     pass
 
 
-class Deliver(PromiseId, NoticeBody):
+class Deliver(PromiseId, q.Body):
     pass
 
 
@@ -200,6 +192,7 @@ class OwnSignatures(q.Page):
 
 class PromiseReceipt(r.Receipt):
     promise_id: r.ID
+    text_digest: NotRequired[q.Digest]  # Private evidence for a delivery signed by original_id.
 
 
 class Backed(PromiseReceipt):

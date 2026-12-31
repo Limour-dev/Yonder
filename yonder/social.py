@@ -1,7 +1,7 @@
 """Message history and atomic delivery to an authorized conversation."""
 import json
 
-from . import correspondence, mailbox, originals, post, profiles, references, spaces
+from . import correspondence, mailbox, originals, post, profiles, references, spaces, statements
 from .parameters import page_size
 from .rooms import (MESSAGES, create_room, dm_peer, find_dm, find_message, membership,
                     message, message_room, reachable, roster)
@@ -306,11 +306,10 @@ def send(call, event, *, scheduled=False):
     if 'describe' in data:
         references.check(call, data['body'])
         return profiles.mutate(call, event)
-    if 'space_id' in data:
-        return spaces.send(call, event)
     if data.get('member_id') == call.actor:
         return post.deliver(call, event, notify=scheduled)
-    return send_to_room(call, event)
+    obj, receipt = spaces.send(call, event) if 'space_id' in data else send_to_room(call, event)
+    return obj, receipt | statements.receipt(data)
 
 
 def mutate(call, event):

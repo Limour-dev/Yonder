@@ -74,7 +74,8 @@ class Contract(unittest.TestCase):
         metadata = models[parts['metadata']['$ref'].split('/')[-1]]
         for schema in (metadata, body):
             schema['properties']['new_content'] = schema['properties'].pop('body')
-            schema['required'][schema['required'].index('body')] = 'new_content'
+            schema.pop('oneOf', None)
+            schema['required'] = [key for key in schema['required'] if key != 'body'] + ['new_content']
         if 'rpc.json' in command:
             api['paths']['/alternate-stream'] = api['paths'].pop('/v1/relay-stream')
         wait = api['paths']['/v1/wait']['post']
@@ -176,7 +177,9 @@ class Published(SerialClientCase):
         self.assertEqual(write['security'], [{'MemberProof': []}])
         self.assertTrue(write['parameters'][0]['required'])
         schema = write['requestBody']['content']['application/json']['schema']
-        self.assertIn('body', document['components']['schemas'][schema['$ref'].split('/')[-1]]['required'])
+        issue = document['components']['schemas'][schema['$ref'].split('/')[-1]]
+        self.assertNotIn('body', issue['required'])
+        self.assertCountEqual([choice['required'] for choice in issue['oneOf']], [['body'], ['original_id']])
         for path in ('/v1/challenge/', '/v1/%63hallenge', '/v1/challenge?extra=1'):
             self.assertEqual(self.http(path, headers={'Content-Type': 'application/json'}, data=b'{}')[0], 404)
         status, _, raw = self.http('/v1/me', headers={'Content-Type': 'application/json'}, data=b'{"a":1,"a":2}')

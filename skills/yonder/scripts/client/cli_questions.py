@@ -308,22 +308,30 @@ class Reading:
             return status, result
         return 200, answers.AnswerPage(self.reader.origin, self.action, self.filters, result)
 
-    def projection(self, role):
-        """Stream just this column, without advancing a foreground bookmark."""
+    def projection(self, role=None):
+        """Stream one column, or whole rows to check co-occurrence. Never advance a bookmark."""
         origin = self.reader.origin
-        if self.action == 'ask' or self.can_project_remotely():
-            for status, page in answers.pages(origin, self.relational, dict(role=role, page_size=PAGE_LIMIT)):
-                yield status, page['items'] if status == 200 else page
-            return
-        query = self.filters | dict(page_size=PAGE_LIMIT)
-        if self.action in ('messages', 'space-messages'):
-            query['preview'] = True
+        remote = self.action == 'ask' or role and self.can_project_remotely()
+        if remote:
+            query = dict(page_size=PAGE_LIMIT)
+            if role:
+                query['role'] = role
+            pages = answers.pages(origin, self.relational, query)
+        else:
+            query = self.filters | dict(page_size=PAGE_LIMIT)
+            if self.action in ('messages', 'space-messages'):
+                query['preview'] = True
+            pages = self.reader.pages(self.action, query, self.sources)
         seen = set()
-        for status, page in self.reader.pages(self.action, query, self.sources):
+        for status, page in pages:
             if status != 200:
                 yield status, page
                 return
-            yield 200, answers.AnswerPage(origin, self.action, query, page).projected(role, seen)
+            if remote and role:
+                yield 200, page['items']
+            else:
+                answers_page = answers.AnswerPage(origin, self.action, self.filters, page)
+                yield 200, answers_page.projected(role, seen) if role else answers_page.rows()
 
     def observe(self):
         """A whole observation has no place in the foreground reader's pagination."""

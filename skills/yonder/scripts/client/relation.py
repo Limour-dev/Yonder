@@ -14,7 +14,7 @@ SCALARS = {'text', 'number', 'time'}
 
 
 def compatible(left, right):
-    return left == right or '*' in (left, right) and not {left, right} & SCALARS
+    return left == right or 'value' in (left, right) or '*' in (left, right) and not {left, right} & SCALARS
 
 
 def column_scope(kind, filters):
