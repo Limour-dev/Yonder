@@ -1,6 +1,6 @@
 """One address can occur in many audiences. Only the source grants discovery."""
 from .guild import GuildTest
-from yonder import originals, store
+from yonder import originals
 
 
 REMOTE = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
@@ -265,24 +265,3 @@ class Mentions(GuildTest):
         self.assertEqual(self.read(self.b, 'mentions', targets=[hit['source']])['scope'], address('S', issue | scope, 'space_id'))
         self.call(self.b, 'leave-space', dict(scope, version=2))
         self.reject('not_found', self.b, 'mentions', q, '')
-
-    def test_detached_note_does_not_invent_an_offset_or_restore_a_hidden_locator(self):
-        a = self.call(self.a, 'publish-article', dict(body='old', share_with_guild=True))
-        b = self.call(self.b, 'publish-article', dict(body='new', share_with_guild=True))
-        target = address('D', a, 'article_id')
-        first = target[:-1] + ':1}'
-        with store.connect(self.path) as db:
-            # Seed a legacy detached note before enforcing today's append-only text guards.
-            db.execute('DROP TRIGGER temp.immutable_refs_INSERT')
-            db.execute('INSERT INTO object_addresses VALUES (1,?,?,?,?)', ('D', *(int(a[k], 16) for k in ('node_id', 'guild_id', 'article_id'))))
-            db.execute('INSERT INTO original_references(event_id,address_id,paragraph,note_number) VALUES (?,1,1,3)', (int(b['article_id'], 16),))
-            db.commit()
-        hit, = self.read(self.a, 'mentions', targets=[first])['items']
-        self.assertEqual(hit['places'], [dict(at=hit['source'], target=first, note_number=3)])
-        # Simulate an old catalogue where the target had already been taken down.
-        with store.connect(self.path) as db:
-            db.execute('DELETE FROM articles WHERE article_id=?', (int(a['article_id'], 16),))
-            db.commit()
-        self.assertFalse(self.read(self.a, 'mentions', targets=[first])['items'])
-        hit, = self.read(self.a, 'mentions', targets=[target])['items']
-        self.assertEqual(hit['places'][0]['target'], target)

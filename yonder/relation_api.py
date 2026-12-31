@@ -140,7 +140,6 @@ class Fact(r.Projection):
     author_id: r.ID
     written_at: r.Time
     source_kind: str
-    note_number: NotRequired[int]
     witnesses: NotRequired[list[str]]
     claims: NotRequired[list[Claim]]
 

@@ -107,8 +107,8 @@ READABLE = manuscripts.FOR_READER + f''',
         UNION ALL SELECT 'description',c.event_id,c.body_bytes,e.actor
             {VISIBLE_DESCRIPTION.format(actor='?1')} AND c.event_id=?2
         UNION ALL SELECT 'draft',draft_id,body_bytes,author_id FROM readable_drafts WHERE draft_id=?2
-        UNION ALL SELECT 'issue',issue_id,body_bytes,author FROM issues WHERE issue_id=(SELECT object_id FROM named)
-            AND revision_id=?2 AND (space_id IS NULL OR space_id IN boards)
+        UNION ALL SELECT 'issue',issue_id,body_bytes,author FROM issues WHERE issue_id=?2
+            AND (space_id IS NULL OR space_id IN boards)
         UNION ALL SELECT 'signature',promise_id,statement_bytes,issuer FROM promises WHERE promise_id=?2
             AND (space_id IS NULL OR space_id IN boards)
         UNION ALL SELECT 'delivery',promise_id,delivery_bytes,issuer FROM promises WHERE promise_id=(SELECT object_id FROM named)
@@ -156,15 +156,17 @@ def lifetime(call):
     if not edition:
         raise Problem(*missing)
     root = originals.root(db, use)
-    born, = db.execute('SELECT created_at FROM events WHERE id=?', (root,)).fetchone()
+    birth = db.execute('SELECT born FROM original_lives WHERE root_id=?', (root,)).fetchone()
+    if not birth:
+        raise Problem(*missing)
+    born, = birth
     eternal = originals.is_eternal(db, root)
-    tracked = db.execute('SELECT 1 FROM original_lives WHERE root_id=?', (root,)).fetchone()
-    expires = originals.expiry(born) if tracked and not eternal else None
+    expires = None if eternal else originals.expiry(born)
     faded = not originals.available(db, use, call.now)
     if call.now < born or not faded and not originals.complete(db, root, edition['size']):
         raise Problem(*missing)
     return root, dict(use_id=use, compact_bytes=edition['size'], born_at=born, eternal=eternal,
-                      faded=faded, expires_at=expires, cost_g=int(bool(expires) and not faded))
+                      faded=faded, expires_at=expires, cost_g=int(not eternal and not faded))
 
 
 def original_life(call):
@@ -380,9 +382,9 @@ OPERATIONS = {
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
     'original-life': Operation(Access.READ, original_life, q.OriginalLife, r.Lifetime,
-                               'Lifetime of this authorized edition, including after loss. 30 days from first ID; '
-                               'reuse never resets it. No expiry or charge for eternal or preserved historical texts. '
-                               'Signed evidence survives separately. Temporary and sealed mail excluded.'),
+                               'Ordinary originals fade 30 days after birth. Reuse never resets the clock. '
+                               'Only eternal originals have no expiry. Signed evidence survives separately '
+                               'without extending reuse rights. Temporary and sealed mail excluded.'),
     'make-eternal': Operation(Access.WRITE, make_eternal, q.MakeEternal, r.EternalReceipt,
                               'Irreversibly spend 1 available G for the original behind this exact readable use_id. '
                               'No publication, ownership or future reading rights. Already eternal: no charge.'),

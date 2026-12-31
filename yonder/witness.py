@@ -281,8 +281,8 @@ def event(call, ref, action, parent, actor):
         return result
     if action == 'offer-key':
         return read(call, fund.query, 'key-offers', release_id=ref)
-    if action in ('post-issue', 'edit-issue'):
-        item = read(call, notices.query, 'issue', issue_id=parent)
+    if action == 'post-issue':
+        return read(call, notices.query, 'issue', issue_id=ref)
     elif action in ('create-clause', 'edit-clause'):
         item = read(call, clauses.query, 'clause', clause_id=parent)
     elif action == 'make-promise':
@@ -292,7 +292,7 @@ def event(call, ref, action, parent, actor):
         if item['completion_id'] != ref:
             raise Problem(*MISSING)
         return item
-    elif action in ('send', 'send-space') and call.db.execute(
+    elif action == 'send' and call.db.execute(
             'SELECT 1 FROM space_messages WHERE message_id=?', (ref,)).fetchone():
         return read(call, social.query, 'message', message_id=ref)
     elif call.db.execute('SELECT 1 FROM description_changes WHERE event_id=?', (ref,)).fetchone():
@@ -317,8 +317,7 @@ def event(call, ref, action, parent, actor):
         # A beneficiary can see their own postings, not the reviewer's other decisions.
         return read(call, economy.query, 'history', **call.data)
     if item['revision_id'] != ref:
-        kind = 'I' if item['view'] == 'issue' else 'H'
-        original = Reference((kind, call.guild['node_id'], call.guild['guild_id'], parent), None)
+        original = Reference(('H', call.guild['node_id'], call.guild['guild_id'], parent), None)
         raise Problem('state_changed', 'this edition has been replaced; reopen the original', 409,
                       original=original.stable())
     return item

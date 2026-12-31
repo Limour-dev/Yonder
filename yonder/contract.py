@@ -356,7 +356,7 @@ class ClauseId(Empty):
 
 UseId = Annotated[Identifier, Field(description=(
     'Exact readable edition: message_id, article_id, draft_id, description event_id (bio_id), '
-    'notice revision_id, promise_id for signed text, completion_id for a delivery, poll_id or vote_id. '
+    'issue_id for a notice, promise_id for signed text, completion_id for a delivery, poll_id or vote_id. '
     'Not a subject, paragraph or download handle.'))]
 
 

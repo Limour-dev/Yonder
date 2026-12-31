@@ -169,8 +169,7 @@ class Replay:
                          e.request_key,e.credential_id,e.rowid
                   FROM events e LEFT JOIN credentials c ON c.id=e.credential_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) OR
-                      (e.action={codes.ACTION['send']} AND e.id IN
-                          (SELECT message_id FROM letter_details WHERE json_type(header,'$.parcel') IS NOT NULL))
+                      (e.action={codes.ACTION['send']} AND e.id IN (SELECT message_id FROM letter_details))
                   ORDER BY e.rowid'''
         params = tuple(codes.ACTION[name] for name in ACTIONS)
         for event, code, actor, obj, at, receipt, signer, fingerprint, key, credential, rowid in self.db.execute(sql, params):
@@ -298,7 +297,7 @@ class Replay:
             # A later withdrawal may have closed the door the payer used. Check
             # immutable identity and the posting, not today's audience.
             use = data['use_id']
-            born = self.db.execute('SELECT created_at FROM events WHERE id=?', (obj,)).fetchone()
+            born = self.db.execute('SELECT born FROM original_lives WHERE root_id=?', (obj,)).fetchone()
             require(actor in self.members and obj <= use < event and obj not in self.eternal
                     and originals.root(self.db, use) == obj and born and born[0] <= at < originals.expiry(born[0])
                     and originals.complete(self.db, obj, data['compact_bytes']), 'eternal original')
@@ -339,19 +338,19 @@ class Replay:
                 self.move('invite', event, source, store.CONSUMED, fee)
             require(fingerprint == store.request_digest(request), 'invitation request')
         elif action == 'send':
-            row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header FROM main.letters m
-                JOIN rooms r ON r.id=m.room_id JOIN letter_details d USING(message_id)
+            row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header,l.state,l.parcel_proof
+                FROM main.letters m JOIN rooms r ON r.id=m.room_id JOIN letter_details d USING(message_id)
+                JOIN original_lives l ON l.root_id=m.message_id
                 WHERE m.message_id=? AND m.sender=? AND m.room_id=? AND r.kind=1''', (event, actor, obj)).fetchone()
             require(row and actor in row[:2] and set(row[:2]) <= self.members and data['retention'] == 'persistent'
                     and obj == data['room_id'] and event == data['message_id'] and data['object_ids'], 'mail audience')
             request = json.loads(row['header'])['parcel']
             recipient = row[1] if actor == row[0] else row[0]
-            life = self.db.execute('SELECT state,parcel_proof FROM original_lives WHERE root_id=?', (event,)).fetchone()
-            if life:
-                require(life[1] == originals.parcel_proof(event, fingerprint, request, row['body_bytes']), 'mail request')
+            require(row['parcel_proof'] == originals.parcel_proof(event, fingerprint, request, row['body_bytes']),
+                    'mail request')
             require(request.get('member_id', recipient) == recipient and request.get('room_id', obj) == obj
                     and request['object_ids'] == data['object_ids'], 'mail request')
-            if not life or life[0] not in ('clearing', 'gone'):
+            if row['state'] not in ('clearing', 'gone'):
                 require(fingerprint == originals.stored_digest(
                     self.db, event, request | dict(body=row['body_bytes']), 'body'), 'mail request')
             for item in data['object_ids']:

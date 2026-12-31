@@ -66,7 +66,7 @@ class Receipts(GuildTest):
         self.call(self.a, 'grant-entry', dict(scope, member_id=bob))
         posted = self.call(self.a, 'post-issue', dict(scope, title='First', body='private'))
         issue = dict(issue_id=posted['issue_id'])
-        self.reject('unknown_action', self.a, 'edit-issue', dict(issue, revision_id=posted['event_id'], title='Next', body='new'))
+        self.assertEqual(posted['event_id'], posted['issue_id'])
         signed = self.call(self.a, 'make-promise', dict(issue, statement='Review'))
         body = '燕子' * 15000
         delivered = self.call(self.a, 'fulfil-promise', dict(promise_id=signed['promise_id'], body=body))

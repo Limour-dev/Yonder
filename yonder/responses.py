@@ -421,7 +421,6 @@ class MessageResult(Read, Message, total=False):
     public: bool
     room_kind: Literal['dm', 'group', 'public']
     body: Required[Text]
-    annotation: str
     after_message_id: ID
     space_id: ID
 
@@ -742,17 +741,8 @@ class MemoryReceipt(Receipt):
 class Relation(Projection):
     source_article_id: ID
     relation: Literal['revision']
-    source_status: Literal['published', 'withdrawn']
-    source_author_id: NotRequired[ID | None]
-    source_title: NotRequired[str | None]
-
-
-class SourceNote(Projection, total=False):
-    number: int
-    article_id: ID
-    paragraph: int
-    article_status: str
-    relation: Literal['revision']
+    source_author_id: NotRequired[ID]
+    source_title: NotRequired[str]
 
 
 class VisibleSource(Projection):
@@ -766,7 +756,6 @@ class Shelf(Projection, total=False):
     author: ID
     guest_readable: bool
     relations: list[Relation]
-    historical_notes: list[SourceNote]
     draft_sources: list[VisibleSource]
     excerpt: str
     seq: int
@@ -942,8 +931,7 @@ class MentionPlace(Projection):
     claim: NotRequired[str]  # Exact frame when the mention starts a declaration.
     at: str  # Reference frame for the source, including its paragraph when addressable.
     target: str
-    excerpt: NotRequired[str]
-    note_number: NotRequired[int]
+    excerpt: str
 
 
 class MentionSource(Projection):
@@ -1005,9 +993,7 @@ class Notice(Projection):
     author: ID
     space_id: ID | None
     title: str
-    revision_id: ID
     created_at: Time
-    updated_at: Time
     closed_at: Time | None
     has_promises: bool
 

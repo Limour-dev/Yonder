@@ -175,7 +175,7 @@ CREATE TABLE arrivals (
 ) STRICT;
 
 
--- Only actively shared articles. A citation keeps the publication ID, not a copy.
+-- Publications survive the loss of their prose. Corrections are new works.
 CREATE TABLE articles (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
     article_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -185,6 +185,8 @@ CREATE TABLE articles (
     body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
 ) STRICT;
 CREATE INDEX articles_by_author ON articles(author,article_id);
+CREATE TRIGGER fixed_article BEFORE UPDATE ON articles BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
+CREATE TRIGGER retain_article BEFORE DELETE ON articles BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
 CREATE TABLE relations (
     relation_id INTEGER PRIMARY KEY,
     creator INTEGER REFERENCES identities(id),
@@ -206,7 +208,7 @@ CREATE TABLE assertions (
     statement TEXT NOT NULL
 ) STRICT;
 CREATE TABLE article_paragraphs (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(article_id),
     paragraph INTEGER NOT NULL,
     start INTEGER NOT NULL,
     end INTEGER NOT NULL,
@@ -451,16 +453,16 @@ CREATE VIEW invite_status AS
 
 CREATE TABLE revision_watches (
     member_id INTEGER NOT NULL REFERENCES identities(id),
-    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(article_id),
     PRIMARY KEY(member_id,article_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX watched_sources ON revision_watches(article_id);
 
--- Formal declarations belong to the later work. A target event survives withdrawal.
+-- A revision connects two publications, independently of their originals' lifetimes.
 CREATE TABLE article_relations (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(article_id),
     position INTEGER NOT NULL,
-    source_id INTEGER NOT NULL REFERENCES events(id) CHECK (source_id<article_id),
+    source_id INTEGER NOT NULL REFERENCES articles(article_id) CHECK (source_id<article_id),
     relation TEXT NOT NULL CHECK (relation='revision'),
     PRIMARY KEY (article_id,position)
 ) STRICT, WITHOUT ROWID;
@@ -468,7 +470,7 @@ CREATE INDEX article_backlinks ON article_relations(source_id,article_id);
 
 -- Resolve grants before exposing even the existence of a draft source.
 CREATE TABLE article_drafts (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER NOT NULL REFERENCES articles(article_id),
     position INTEGER NOT NULL,
     draft_id INTEGER NOT NULL REFERENCES drafts(draft_id) CHECK (draft_id < article_id),
     paragraph INTEGER,
@@ -478,14 +480,14 @@ CREATE TABLE article_drafts (
 CREATE INDEX articles_from_draft ON article_drafts(draft_id,article_id);
 CREATE TABLE revision_notices (
     member_id INTEGER NOT NULL REFERENCES identities(id),
-    revision_id INTEGER NOT NULL REFERENCES articles(article_id) ON DELETE CASCADE,
+    revision_id INTEGER NOT NULL REFERENCES articles(article_id),
     PRIMARY KEY (member_id,revision_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX notices_by_revision ON revision_notices(revision_id);
 
--- Current opt-ins only. Withdrawal also ends guest access.
+-- Revoking guest access removes the grant, never the publication.
 CREATE TABLE guest_articles (
-    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id) ON DELETE CASCADE,
+    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id),
     grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 
@@ -516,10 +518,10 @@ CREATE VIEW unread_mail AS
         SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
     ));
 
--- Optional envelope metadata; the original body stays in originals.
+-- Signed custody envelope for objects sent in persistent letters.
 CREATE TABLE letter_details (
     message_id INTEGER PRIMARY KEY REFERENCES messages(message_id),
-    header TEXT NOT NULL
+    header TEXT NOT NULL CHECK(json_type(header,'$.parcel') IS 'object')
 ) STRICT;
 CREATE TABLE resolutions (
     resolution_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -549,7 +551,6 @@ CREATE TABLE issues (
     author INTEGER NOT NULL REFERENCES identities(id),
     space_id INTEGER REFERENCES spaces(space_id),
     title TEXT NOT NULL,
-    revision_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     body_bytes INTEGER NOT NULL,
     closed_at INTEGER
 ) STRICT;

@@ -1,21 +1,9 @@
 """Guild articles and revisions."""
 
-from . import mailbox, manuscripts, originals, references, statements
+from . import mailbox, manuscripts, originals, statements
 from .store import Problem
 
 MISSING = ('not_found', 'check the published article ID in search', 404)
-
-
-def historical_hit(db, event, keyword):
-    # A detached note can match one frame, never adjacent prose or a body position.
-    if not keyword.startswith('\0') or not references.FRAME.fullmatch(raw := keyword.encode()):
-        return False
-    _, query = next(references.segments([raw]))
-    # As on read, a withdrawn source no longer discloses its old paragraph.
-    return db.execute('''SELECT 1 FROM mentions WHERE event_id=? AND offset IS NULL
-        AND (kind,node_id,guild_id,object_id)=(?,?,?,?)
-        AND (? IS NULL OR (paragraph=? AND object_id IN (SELECT article_id FROM articles)))''',
-        (event, *query.address, query.locator, query.locator)).fetchone() is not None
 
 
 def excerpt(db, event, keyword=''):
@@ -23,29 +11,10 @@ def excerpt(db, event, keyword=''):
         return next(iter(hit.values()))
 
 
-def historical_notes(db, event):
-    notes = []
-    for number, target, paragraph, article, relation in db.execute('''
-        SELECT m.note_number,m.object_id,m.paragraph,a.article_id,r.relation
-        FROM mentions m LEFT JOIN articles a ON a.article_id=m.object_id
-        LEFT JOIN article_relations r ON r.article_id=m.event_id AND r.position=m.note_number-1
-        WHERE m.event_id=? AND m.offset IS NULL AND m.kind='D' ORDER BY m.note_number''', (event,)):
-        note = dict(article_id=target, article_status='published' if article else 'withdrawn')
-        if article and paragraph:
-            note['paragraph'] = paragraph
-        if relation:
-            note['relation'] = relation
-        if number:
-            note['number'] = number
-        notes.append(note)
-    return notes
-
-
 def sources(db, article, *, source_id=None, identify=False):
-    details = 's.title source_title,s.author source_author_id,' if identify else ''
-    sql = f'''SELECT c.source_id source_article_id,c.relation,{details}
-                     CASE WHEN s.article_id IS NULL THEN 'withdrawn' ELSE 'published' END source_status
-              FROM article_relations c LEFT JOIN articles s ON s.article_id=c.source_id
+    details = ',s.title source_title,s.author source_author_id' if identify else ''
+    sql = f'''SELECT c.source_id source_article_id,c.relation{details}
+              FROM article_relations c JOIN articles s ON s.article_id=c.source_id
               WHERE c.article_id=?'''
     params = [article]
     if source_id is not None:
@@ -56,8 +25,6 @@ def sources(db, article, *, source_id=None, identify=False):
 
 def work_links(call):
     db, actor, data = call.db, call.actor, call.data
-    # A draft link already carries both authors. Article links need a live
-    # publication at both ends; a withdrawn article leaves no stub here.
     sql = manuscripts.VISIBLE.format(actor='?1') + ''', article_links(work,source,relation) AS (
         SELECT article_id,source_id,relation FROM article_relations
         UNION ALL SELECT event_id,object_id,'mention' FROM mentions JOIN genesis USING(node_id,guild_id) WHERE kind='D'
@@ -109,7 +76,6 @@ def article_relations(call):
 
 def provenance(db, actor, article):
     return dict(relations=sources(db, article, identify=True),
-                historical_notes=historical_notes(db, article),
                 draft_sources=manuscripts.visible_sources(db, actor, article))
 
 
@@ -162,7 +128,7 @@ def search(call, method=None):
         sql = manuscripts.DERIVED + sql + ' AND a.article_id IN (SELECT article_id FROM derived)'
         params = [actor, draft, *params]
     if method:
-        sql += """ AND EXISTS (SELECT 1 FROM mentions WHERE event_id=a.article_id AND offset IS NOT NULL
+        sql += """ AND EXISTS (SELECT 1 FROM mentions WHERE event_id=a.article_id
                   AND kind='Q' AND selection IS NOT NULL AND node_id=? AND guild_id=?)"""
         params.extend((call.guild['node_id'], call.guild['guild_id']))
     needle = keyword.encode().lower()
@@ -181,7 +147,7 @@ def search(call, method=None):
                 return item | dict(matched_paragraph=paragraph.number, excerpt=paragraph.excerpt(db, event, offset))
         if keyword and (hit := originals.passage(db, event, keyword, originals.ARTICLE)):
             return item | hit
-        if needle in row['title'].encode().lower() or historical_hit(db, event, keyword):
+        if needle in row['title'].encode().lower():
             return item | dict(excerpt=excerpt(db, event))
 
     return originals.matching_page(db.execute(sql + ' ORDER BY seq DESC', params), match, limit=data.get('page_size'))
@@ -235,7 +201,6 @@ def publish(call, event):
     size = originals.save(db, event, data['body'])
     db.execute('''INSERT INTO articles(article_id,author,published_at,title,body_bytes)
                   VALUES (?,?,?,?,?)''', (event, actor, call.now // 1000, data.get('title', ''), size))
-    originals.ARTICLE.build(db, event)
     db.executemany('INSERT INTO article_drafts VALUES (?,?,?,?)', drafts)
     if links:
         db.executemany('INSERT INTO article_relations VALUES (?,?,?,?)', links)

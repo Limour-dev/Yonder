@@ -97,7 +97,7 @@ def from_frame(match):
     if address[0] in CLAIM_SOURCES and CLAIM.fullmatch(locator):
         ref = Reference(address, locator.decode())
         event, _ = ref.position
-        if not event or address[0] in 'DMF' and event != address[3]:
+        if not event or address[0] in 'DMFI' and event != address[3]:
             raise Problem(*INVALID)
         return ref
     if kind in (b'Q', b'K'):
@@ -195,7 +195,7 @@ class Stored(NamedTuple):
 
 def stored_addresses(db, event):
     rows = db.execute('''SELECT kind,node_id,guild_id,object_id,coalesce(paragraph,selection)
-                         FROM mentions WHERE event_id=? AND offset IS NOT NULL''', (event,))
+                         FROM mentions WHERE event_id=?''', (event,))
     for *address, locator in rows:
         yield Reference(tuple(address), locator)
 
@@ -205,11 +205,10 @@ def check_position(db, ref):
     # validate a guessed event in isolation, or a private index becomes an oracle.
     event, offset = ref.position
     kind, _, _, target = ref.address
-    if kind not in 'DM':  # D and M already carry the event as their object ID.
+    if kind not in 'DMI':  # These addresses already fix the event in from_frame.
         sql = {
             'U': 'SELECT 1 FROM profiles WHERE member_id=? AND bio_id=?',
             'z': 'SELECT 1 FROM descriptions JOIN objects ON id=subject_id WHERE subject_id=? AND bio_id=?',
-            'I': 'SELECT 1 FROM issues WHERE issue_id=? AND revision_id=?',
             'H': 'SELECT 1 FROM clauses WHERE clause_id=? AND revision_id=?',
             'V': 'SELECT 1 FROM promises WHERE promise_id=? AND ? IN (promise_id,completion_id)',
         }[kind]

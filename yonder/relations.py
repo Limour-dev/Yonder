@@ -157,25 +157,18 @@ class Walk:
             values.update((k, statements.scalar(v)) for k, v in json.loads(bindings).items() if isinstance(v, str))
             if all(values.get(k) == v if isinstance(v, statements.Scalar) else references.matches(values.get(k), v)
                    for k, v in wanted.items()):
-                yield event, values, self.proof(event, row, offset, None)
+                yield event, values, self.proof(event, row, offset)
 
-    def proof(self, event, row, offset, note):
-        number = None
-        if offset is not None:
-            locate = mentions.location(self.db, event, row['code'])
-            number = locate(offset).number
-        result = dict(source=references.Reference((row['code'], *self.origin, row['ref']), number),
-                      author_id=row['author_id'], written_at=row['written_at'], source_kind=row['kind'])
-        result['occurrence'] = offset if offset is not None else f'n{note}'
-        if note is not None:
-            result['note_number'] = note
-        return result
+    def proof(self, event, row, offset):
+        number = mentions.location(self.db, event, row['code'])(offset).number
+        return dict(source=references.Reference((row['code'], *self.origin, row['ref']), number),
+                    author_id=row['author_id'], written_at=row['written_at'], source_kind=row['kind'], occurrence=offset)
 
     def links(self, wanted, ceiling):
         target, source = wanted.get('目标'), wanted.get('出处')
         if source and source.address[1:3] != self.origin:
             return
-        if source and source.address[0] in 'DFMA':
+        if source and source.address[0] in 'DFMAI':
             key = source.address[3]
             events = [key] if key <= ceiling else []
         elif target:
@@ -183,11 +176,10 @@ class Walk:
         elif self.sources.single:
             events = [self.sources.single] if self.sources.single <= ceiling else []
         elif source:
-            # An edited profile or issue has a stable source but a different current event.
+            # An edited profile or clause has a stable source but a different current event.
             sql = {
                 'U': 'SELECT bio_id FROM profiles WHERE member_id=?',
                 'z': 'SELECT bio_id FROM descriptions JOIN objects ON id=subject_id WHERE subject_id=?',
-                'I': 'SELECT revision_id FROM issues WHERE issue_id=?',
                 'H': 'SELECT revision_id FROM clauses WHERE clause_id=?',
                 'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL
                         SELECT completion_id FROM promises WHERE promise_id=?1''',
@@ -203,8 +195,8 @@ class Walk:
             row = self.sources.visible(event)
             if not row or source and self.local(row['code'], row['ref']).address != source.address:
                 continue
-            for offset, note, ref, _ in mentions.positions(self.db, event, {target} if target else None):
-                proof = self.proof(event, row, offset, note)
+            for offset, ref, _ in mentions.positions(self.db, event, {target} if target else None):
+                proof = self.proof(event, row, offset)
                 at = proof['source']
                 if source is None or references.matches(at, source):
                     yield event, {'出处': at, '目标': ref}, proof

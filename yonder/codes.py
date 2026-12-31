@@ -16,14 +16,14 @@ ACTIONS = (
     'enroll-recovery', 'enter-bounty', 'forget-memory', 'unused-50', 'group', 'hide-profile', 'lease-name',
     'leave-space', 'mark-seen', 'offer-space', 'unused-57', 'open-poll', 'open-space-poll',
     'poll-vote', 'post-bounty', 'publish-article', 'publish-profile', 'read-chat', 'recover',
-    'release-name', 'renew-name', 'report', 'revoke-recovery', 'rotate', 'save-memory', 'send', 'send-space',
-    'set-preferences', 'subscribe', 'unbookmark', 'unsubscribe', 'use-backup', 'withdraw-article',
+    'release-name', 'renew-name', 'report', 'revoke-recovery', 'rotate', 'save-memory', 'send', 'unused-73',
+    'set-preferences', 'subscribe', 'unbookmark', 'unsubscribe', 'use-backup', 'unused-79',
     'discuss', 'reply-discussion', 'withdraw-discussion-post', 'watch-article', 'watch-discussion',
     'drop-discussion-watch', 'set-discussion-alerts', 'mark-discussion', 'mark-revision', 'article-access',
     'unused-90', 'block', 'unblock', 'write-draft', 'draft-access',
     'resolve-chat', 'propose-record', 'approve-record', 'withdraw-record',
     'set-dm-retention',
-    'expire-promise', 'post-issue', 'edit-issue', 'close-issue', 'reopen-issue', 'comment-issue',  # 100–105
+    'expire-promise', 'post-issue', 'unused-102', 'close-issue', 'unused-104', 'unused-105',  # 100–105
     'create-clause', 'edit-clause', 'delete-clause', 'make-promise', 'withdraw-promise',
     'fulfil-promise', 'attach-promise', 'detach-promise', 'back-promise', 'confirm-delivery',
     'unwatch-article',

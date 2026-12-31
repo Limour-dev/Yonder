@@ -77,9 +77,7 @@ CREATE TEMP VIEW text_blocks AS SELECT * FROM main.text_blocks WHERE text_availa
 CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id) UNION ALL SELECT * FROM live.enclosures;
 CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions WHERE text_available(event_id) UNION ALL SELECT * FROM live.mentions;
 CREATE TEMP VIEW text_claims AS SELECT * FROM main.text_claims WHERE text_available(event_id) UNION ALL SELECT * FROM live.claims;
-CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.messages m WHERE EXISTS (
-    SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
-);
+CREATE TEMP VIEW letters AS SELECT * FROM messages;
 CREATE TEMP VIEW read_marks AS SELECT * FROM main.read_marks UNION ALL SELECT * FROM live.read_marks;
 CREATE TEMP VIEW unread_mail AS SELECT * FROM main.unread_mail UNION ALL
     SELECT p.member_id,m.* FROM main.participants p JOIN live.messages m USING(room_id)
