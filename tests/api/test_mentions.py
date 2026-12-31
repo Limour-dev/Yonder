@@ -11,6 +11,47 @@ def address(kind, receipt, field, suffix=''):
 
 
 class Mentions(GuildTest):
+    def test_same_original_is_not_equal_words_or_a_way_to_read_private_sources(self):
+        alice = self.read(self.a, 'me')['member_id']
+        bob = self.read(self.b, 'me')['member_id']
+        self.call(self.c, 'join', self.invitation())
+        text = '我怕打雷。'
+        letter = self.call(self.a, 'send', dict(member_id=bob, body=text))['message_id']
+        bio = self.call(self.a, 'send', dict(describe='self', original_id=letter, skills=['翻译'], keep_public=True), 'bio')
+        self.call(self.a, 'hide-profile')
+        equal = self.call(self.a, 'send', dict(describe=self.seed, body=text, keep_public=True), 'copy')
+        note = dict(describe=self.seed, original_id=bio['event_id'], keep_public=True)
+        linked = self.call(self.a, 'send', note, 'use')
+        self.assertTrue(self.call(self.a, 'send', note | dict(original_id=letter), 'same')['unchanged'])
+        hidden = self.call(self.a, 'send', dict(describe=self.seed, original_id=letter), 'private')
+        self.call(self.a, 'give-object', dict(object_id=self.seed, member_id=bob))
+        self.call(self.b, 'send', dict(describe=self.seed, body='豆包'))
+        uses = self.read(self.c, 'story', event_id=linked['event_id'], oldest=True)
+        self.assertEqual(uses['total'], 2)
+        first, second = uses['items']
+        self.assertEqual((first['member_id'], second['object_id']), (alice, self.seed))
+        self.assertNotIn('skills', first)
+        self.assertEqual(first['event_id'], bio['event_id'])
+        self.assertEqual(second['event_id'], linked['event_id'])
+        self.assertEqual(self.read(self.c, 'receipt', event_id=linked['event_id'])['items'], [second])
+        self.reject('not_found', self.c, 'receipt', dict(event_id=hidden['event_id']), '')
+        self.assertEqual(self.read(self.c, 'story', event_id=equal['event_id'])['total'], 1)
+        for source in (letter, hidden['event_id']):
+            self.reject('not_found', self.c, 'story', dict(event_id=source), '')
+        self.reject('not_found', self.c, 'send', dict(describe='self', original_id=linked['event_id']))
+        self.assertFalse(self.read(self.b, 'objects', keyword='打雷')['items'])
+        self.assertEqual(self.read(self.b, 'objects', keyword='豆包')['items'][0]['object_id'], self.seed)
+        page = dict(object_id=self.seed, oldest=True, page_size=2)
+        old = self.read(self.c, 'story', **page)
+        self.assertEqual(old['total'], 3)
+        self.assertEqual(old['items'][-1], second)
+        last = self.read(self.c, 'story', **page, before=old['next_before'])
+        self.assertEqual([item['body'] for item in last['items']], ['豆包'])
+        self.assertIsNone(last['next_before'])
+        self.assertFalse(self.read(self.c, 'movements', **page)['items'])
+        self.assertEqual(self.read(self.a, 'movements', **page)['items'][0]['action'], 'take-object')
+        self.assert_ledger(1000)
+
     def test_story_is_not_a_custody_log_or_a_public_archive(self):
         alice = self.read(self.a, 'me')['member_id']
         bob = self.read(self.b, 'me')['member_id']

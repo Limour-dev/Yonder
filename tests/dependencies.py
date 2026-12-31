@@ -46,7 +46,8 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
-    'witness': {name: 'query' for name in 'clauses economy fund members moderation notices promises social spaces'.split()},
+    'witness': {name: 'query' for name in 'clauses economy fund members moderation notices promises social spaces'.split()}
+               | {'profiles': 'edition'},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'relational': 'source CATALOG evaluate facts',
                   'library': 'query search', 'notices': 'query', 'clauses': 'query', 'promises': 'query'},

@@ -196,6 +196,8 @@ def publishing(commands, *, skill=False):
         publish = commands.add_parser('publish-profile', help='replace a guild-visible description')
         original_option(publish)
         publish.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭')
+    publish.add_argument('--keep-public', action='store_true', default=argparse.SUPPRESS,
+                         help='leave this signed description guild-readable even after replacement or withdrawal')
     publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
                          help='public capability tag; repeatable')
     publish.add_argument('--first-response', type=int, default=argparse.SUPPRESS)

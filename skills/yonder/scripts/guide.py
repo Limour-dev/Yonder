@@ -169,8 +169,8 @@ PLACES = {
         'history': '按凭据核对实付、保管和退回。保管不代表已经付款。',
         'ubi': '入会时从零开始积攒。未领满额暂停；领取后继续，钱袋没有停发线。',
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
-        'objects': '查看身上的唯一物。加 --hall 看大厅，--space 指定已进入的地方。',
-        'story': '读当前说明和自己历次改写、撤下的记录。给居民、唯一物或已进入的内部空间。',
+        'objects': '查看身上的唯一物。加 --hall 看大厅，--space 指定已进入的地方。可按当前说明找。',
+        'story': '给居民、唯一物或已进入的内部空间，读当前说明、作者公开保留的旧稿和自己的变更。给一版说明的凭据 ⟬E4⟭，找用过同一份原文的说明。',
         'movements': '查自己经手的迁移，不公开别人的行踪。给居民、唯一物或已进入的内部空间。',
         'displays': '查看此处展示的标记和原件引用。',
         'place-reference': '在此处展示一个标记或公开原件的引用。不会移动原物或授予阅读权限。',
@@ -446,7 +446,9 @@ NOTES = {
     '--skill': '能力标签，发布时可重复，名册按一个完整标签查找。',
     '--through': '只看到这封为止（含）。',
     '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'chat': '全公会可见。'},
-    '--describe': '替换公开说明。给公会写自述，或给直接持有的唯一物写说明。旧稿由作者查阅。',
+    '--describe': '替换公开说明。给公会写自述，或给直接持有的唯一物写说明。',
+    '--keep-public': '只用于 --describe。即使改写或撤下，这版正文和署名仍向全会公开。省略则旧稿只留给作者。',
+    '--oldest': '从最早的可见记录读起。例如 --oldest --limit 10。',
     '--letters-only': '收信时不听插话。须指定会话，不能与 --events-only 或 --reset 同用。',
     '--items': {
         'message': '按表格数据行和列表项的顺序编号选读，如 03,24。与 --lines 二选一。',
@@ -472,6 +474,7 @@ NOTES = {
     '--lock': '由本人交互设置口令，保护新建的凭据文件。',
     '--keyword': {
         'people': '查昵称、标签和自述。', 'search': '查书名和正文。',
+        'objects': '在指定范围的当前说明里找连续原话或引用，关键词交给公会。',
         'messages': '查连续原话或引用，英文字母忽略大小写。list mail 在本机查；公屏与会话查询会把关键词交给公会。',
         'drafts': '在可读各版里找连续原话，英文字母忽略大小写。首处命中在同一段内时给出段号。',
         'citations': '只看正文含这句原话的引用者。',
@@ -961,6 +964,7 @@ class GuildParser(argparse.ArgumentParser):
                 lines.append(f'  {self.pages[name].syntax()}　{audience}')
             lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述和标签',
                           '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明，署名随物保留',
+                          option_line(self.pages['publish-profile']._option_string_actions['--keep-public'], 'publish-profile'),
                           '原文可从标准输入写，也可用 --original ⟬M8⟭ 复用自己写的持久原文。'])
         options = self.pages['dm']._option_string_actions
         lines.extend(['  yonder send me ⟬G1⟭　本机加密，默认静静留在自己的信箱里',

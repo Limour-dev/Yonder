@@ -68,22 +68,52 @@ def member_card(db, actor, peer, now):
     return card
 
 
-def story(call, subject):
-    # Apply the audience before the cursor and LIMIT, including for withdrawals.
-    result = call.page(call.db, '''SELECT c.event_id,e.actor author_id,e.created_at written_at,
-            d.bio_id IS NOT NULL current,c.body_bytes,c.skills,c.response,c.share_record
-        FROM description_changes c JOIN events e ON e.id=c.event_id
-        LEFT JOIN descriptions d ON d.bio_id=c.event_id
-        WHERE c.subject_id=? AND (e.actor=? OR d.bio_id IS NOT NULL) AND c.event_id<?
-        ORDER BY c.event_id DESC LIMIT ?''', (subject, call.actor, call.data['before'] or (1 << 63) - 1), cursor='event_id')
+# Consent belongs to a particular signed edition, never to its subject or the
+# underlying text. A receipt without that declaration grants nothing extra.
+ARCHIVED = "coalesce(e.result->>'keep_public',0)"
+VISIBLE = f'''FROM description_changes c JOIN events e ON e.id=c.event_id
+    LEFT JOIN descriptions d ON d.bio_id=c.event_id
+    WHERE (e.actor=? OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
+
+
+def edition(call):
+    return changes(call, 'c.event_id=?', call.data['event_id'])
+
+
+def story(call, subject=None):
+    if subject is not None:
+        return changes(call, 'c.subject_id=?', subject)
+    event = call.data['event_id']
+    if not call.db.execute('SELECT 1 ' + VISIBLE + ' AND c.event_id=? AND c.body_bytes IS NOT NULL',
+                           (call.actor, event)).fetchone():
+        raise Problem('not_found', 'choose a visible description', 404)
+    root = originals.root(call.db, event)
+    return changes(call, '''c.event_id IN (
+        SELECT ? UNION ALL SELECT event_id FROM original_uses WHERE root_id=?)''', root, root)
+
+
+def changes(call, predicate, *args):
+    db, data = call.db, call.data
+    where = VISIBLE + ' AND ' + predicate
+    params = (call.actor, *args)
+    order, compare = ('ASC', '>') if data.get('oldest') else ('DESC', '<')
+    before = data['before']
+    result = call.page(db, f'''SELECT c.event_id,c.subject_id object_id,e.actor author_id,e.created_at written_at,
+            d.bio_id IS NOT NULL current,{ARCHIVED} keep_public,c.body_bytes,c.skills,c.response,c.share_record
+        {where} AND (?=0 OR c.event_id{compare}?) ORDER BY c.event_id {order} LIMIT ?''',
+        (*params, before, before), cursor='event_id')
+    result['total'], = db.execute('SELECT count(*) ' + where, params).fetchone()
     for item in result['items']:
         item['current'] = bool(item['current'])
+        item['keep_public'] = bool(item['keep_public'])
+        if item['object_id'] == item['author_id']:
+            item['member_id'] = item['author_id']
         size = item.pop('body_bytes')
         item['published'] = size is not None
         fields = {key: item.pop(key) for key in ('skills', 'response', 'share_record')}
         if size is not None:
             item['body'] = originals.Span(item['event_id'], 0, size)
-            if subject == item['author_id']:
+            if 'member_id' in item and (item['current'] or item['author_id'] == call.actor):
                 item.update(profile_fields(fields))
     return result
 
@@ -147,8 +177,9 @@ def mutate(call, event):
         interiors.require_held(db, actor, subject)
         field = 'object_id'
     result = {field: subject, 'published': published}
-    previous = db.execute('''SELECT c.*,e.actor FROM descriptions d JOIN description_changes c ON c.event_id=d.bio_id
-                             JOIN events e ON e.id=d.bio_id WHERE d.subject_id=?''', (subject,)).fetchone()
+    previous = db.execute(f'''SELECT c.*,e.actor,{ARCHIVED} keep_public
+                              FROM descriptions d JOIN description_changes c ON c.event_id=d.bio_id
+                              JOIN events e ON e.id=d.bio_id WHERE d.subject_id=?''', (subject,)).fetchone()
     record = data.get('share_record', False)
     if published and field == 'member_id':
         result['share_record'] = record
@@ -158,8 +189,10 @@ def mutate(call, event):
             db.execute('INSERT INTO description_changes(event_id,subject_id) VALUES (?,?)', (event, subject))
             db.execute('DELETE FROM descriptions WHERE subject_id=?', (subject,))
         return subject, result
+    result['keep_public'] = data.get('keep_public', False)
     skills = data.get('skills', [])
     if (previous and previous['actor'] == actor and previous['share_record'] == record
+            and previous['keep_public'] == result['keep_public']
             and json.loads(previous['skills']) == skills
             and (json.loads(previous['response']) if previous['response'] else None) == terms
             and originals.matches(db, previous['event_id'], data['body'])):

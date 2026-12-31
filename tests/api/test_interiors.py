@@ -22,6 +22,26 @@ class Interiors(GuildTest):
         self.call(self.a, 'invite', dict(invite_hash=digest(code), **self.fund, **destination))
         return self.call(self.c, 'join', dict(invite=code))
 
+    def test_search_current_descriptions_and_follow_birth_separately(self):
+        first, other, last = [self.mint(key) for key in ('first', 'other', 'last')]
+        for obj in (first, other, last):
+            self.call(self.a, 'send', dict(describe=obj, body='搬家的时候用。'), obj)
+        self.call(self.a, 'send', dict(describe=other, body='不用了。'), 'edit')
+        query = dict(keyword='搬家', page_size=1)
+        found = self.read(self.a, 'objects', **query)
+        self.assertEqual(found['items'][0]['object_id'], last)
+        more = self.read(self.a, 'objects', before=found['next_before'], **query)
+        self.assertEqual(more['items'][0]['object_id'], first)
+        self.assertIsNone(more['next_before'])
+        self.call(self.a, 'place-object', dict(object_id=last))
+        self.assertEqual(self.read(self.b, 'objects', hall=True, **query)['items'][0]['object_id'], last)
+        trail = dict(object_id=last, oldest=True, page_size=1)
+        birth = self.read(self.a, 'movements', **trail)
+        self.assertEqual(birth['items'][0]['action'], 'create-object')
+        move = self.read(self.a, 'movements', before=birth['next_before'], **trail)
+        self.assertEqual(move['items'][0]['action'], 'place-object')
+        self.assertFalse(self.read(self.b, 'movements', **trail)['items'])
+
     def test_displays_copy_references_not_things_or_reading_rights(self):
         hall = self.read(self.a, 'spaces')['items'][0]['space_id']
         ref = dict(space_id=self.open(self.mint('gallery'))['space_id'])

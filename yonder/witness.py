@@ -4,7 +4,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from . import access, clauses, economy, fund, members, moderation, notices, promises, social, spaces
+from . import access, clauses, economy, fund, members, moderation, notices, profiles, promises, social, spaces
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTIONS
 from .references import Reference
@@ -31,6 +31,10 @@ class Edition(c.ClauseResult):
 
 class Completion(c.PromiseResult):
     view: Literal['promise']
+
+
+class Description(r.Story):
+    view: Literal['story']
 
 
 class Transfers(r.History):
@@ -71,7 +75,7 @@ class KeyOffers(r.PageInfo):
 
 
 type ReceiptView = Annotated[
-    Notice | Edition | Completion | Transfers | Collaboration | Allocation | Issued | Incoming | Evidence | Letter | KeyOffers,
+    Notice | Edition | Completion | Description | Transfers | Collaboration | Allocation | Issued | Incoming | Evidence | Letter | KeyOffers,
     Field(discriminator='view'),
 ]
 
@@ -103,6 +107,8 @@ def event(call, ref, action, parent):
     elif action in ('send', 'send-space') and call.db.execute(
             'SELECT 1 FROM space_messages WHERE message_id=?', (ref,)).fetchone():
         return read(call, social.query, 'message', message_id=ref)
+    elif call.db.execute('SELECT 1 FROM description_changes WHERE event_id=?', (ref,)).fetchone():
+        return read(call, profiles.edition, 'story', event_id=ref)
     elif action == 'propose-record' or action is None:  # Temporary records have no durable event.
         return read(call, social.query, 'records', record_id=ref)
     else:

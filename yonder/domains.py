@@ -246,7 +246,7 @@ OPERATIONS = {
                       'Append to public=true, a space_id at its roster version, or a member_id or room_id '
                       '(the last two require mail_epoch from mail-window; stop on receipt_lost). '
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
-                      'The current description follows its subject. Replaced and withdrawn editions remain in the author’s story.',
+                      'Only keep_public=true keeps this edition guild-readable after replacement or withdrawal.',
                       upload='body', check=check_dispatch, defer=delivery.defer, receipt_view=social.receipt_view),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'propose-record': write(social, q.RecordProposal, r.RecordReceipt, 'Offer this exact summary for member publication after peer approval.'),
@@ -297,18 +297,18 @@ OPERATIONS = {
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
     'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
-                    'Open a visible original by event_id or entry_id. Only personal transfers paginate. Replaced editions conflict; a receipt grants no access.', download=True),
+                    'Open a visible original by event_id or entry_id. Description editions stay exact. Replaced clauses conflict. A receipt grants no access.', download=True),
     'history': read(economy, q.History, r.History, 'Your transfers. Filter by event_id, payments or counterparty_id.'),
     'ubi': read(economy, q.AccountRead, r.Income, 'Inspect accrued income and eligibility.'),
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),
     'fund': read(fund, q.FundPage, r.Page[r.PublicFund], 'List public accounts, optionally by seal_id.'),
     'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes.'),
     'object': read(fund, q.ObjectId | q.ByMark | q.MemberId | q.SpaceAnchor, r.ObjectIdentity, 'Resolve a resident, visited interior, object or permanent mark and read its current description without disclosing custody.', download=True),
-    'story': read(fund, q.SubjectPage, r.Page[r.DescriptionChange],
-                  'Read the current description and your own past editions and withdrawals, newest first. Only your own text can be reused by event_id.', download=True),
+    'story': read(fund, q.SubjectPage | q.SameOriginal, r.Story,
+                  'Read current and voluntarily archived descriptions plus your own changes. By event_id, follow one original across descriptions. Newest first unless oldest=true.', download=True),
     'movements': read(fund, q.SubjectPage, r.Page[r.Movement],
-                      'Your own movement receipts for this identity, newest first. Neither a mark nor custody reveals other residents’ movements.'),
-    'objects': read(fund, q.Objects, r.Page[r.Possession], 'List objects on you, or in a visited interior by space_id or hall=true.'),
+                      'Your own movement receipts, newest first unless oldest=true. Neither a mark nor custody reveals other residents’ movements.'),
+    'objects': read(fund, q.Objects, r.Page[r.Possession], 'List objects on you or in a visited place. Search current descriptions with keyword.', check=references.check_keyword),
     'displays': read(interiors, q.SpacePage, r.Page[r.Display], 'See references on display in a visited interior.'),
     'place-reference': write(interiors, q.Display, r.DisplayReceipt, 'Display a reference here. No transfer of custody or reading rights.'),
     'take-reference': write(interiors, q.Display, r.DisplayReceipt, 'Remove one display here and keep the reference.'),

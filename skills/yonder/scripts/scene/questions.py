@@ -10,11 +10,13 @@ TITLES = {
     'relations': '关系目录', 'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
     'issues': '告示板', 'clauses': '格式条款', 'revision-updates': '未读修订', 'space-offers': '空间邀请',
     'article-relations': '文献修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
+    'story': '说明的故事', 'movements': '我经手的迁移',
 }
 FILTER_NAMES = {
     'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'skill': '能力', 'personal': '与我的关系',
     'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'issue_id': '展示于', 'subject_promise_id': '引据',
     'relation_id': '依据关系',
+    'object_id': '唯一物', 'event_id': '用过同一份原文', 'oldest': '从最早开始',
     'kind': '类型',
     'inputs': '同时出现于', 'other': '另一列', 'other_kind': '另一列类型',
     'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',

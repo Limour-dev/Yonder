@@ -1002,8 +1002,13 @@ class PendingMail(Page, total=False):
     kind: Literal['dm', 'group']
 
 
+KeepPublic = Annotated[Flag, Field(description=(
+    'Keep this signed text readable to the guild in story even after replacement or withdrawal. Applies only to this edition.'))]
+
+
 class PublishProfile(Body):
     describe: Literal['self']
+    keep_public: NotRequired[KeepPublic]
     response: NotRequired[ResponseTerms]
     skills: NotRequired[Annotated[list[Annotated[str, Field(pattern=r'^[\w+.-]+$')]],
                                   Field(min_length=1, json_schema_extra={'uniqueItems': True}), AfterValidator(distinct_ids)]]
@@ -1019,6 +1024,7 @@ class PublishProfile(Body):
 
 class ObjectProfile(Body):
     describe: Identifier
+    keep_public: NotRequired[KeepPublic]
 
 
 class HideProfile(Empty, total=False):
@@ -1243,19 +1249,31 @@ class ByMark(Empty):
     mark: Annotated[str, Field(pattern=r'^z(:[0-7][0-9a-f]{15}){3}$')]
 
 
-class ByObjectPage(ObjectId, Page):
+class Timeline(Page):
+    oldest: NotRequired[Annotated[Flag, Field(description='Start with the earliest visible change. Continue with next_before in the same order.')]]
+
+
+class ByObjectPage(ObjectId, Timeline):
     pass
 
 
-class ByMarkPage(ByMark, Page):
+class ByMarkPage(ByMark, Timeline):
     pass
 
 
-class ByMemberPage(MemberId, Page):
+class ByMemberPage(MemberId, Timeline):
     pass
 
 
-SubjectPage = ByObjectPage | ByMarkPage | ByMemberPage | SpacePage
+class BySpacePage(SpaceAnchor, Timeline):
+    pass
+
+
+class SameOriginal(Timeline):
+    event_id: Annotated[Identifier, Field(description='A visible description edition. Find descriptions using that same original, not equal words.')]
+
+
+SubjectPage = ByObjectPage | ByMarkPage | ByMemberPage | BySpacePage
 
 
 class ObjectAtSpace(ObjectId):
@@ -1335,6 +1353,7 @@ class FundHistory(AccountPage):
 
 
 class Objects(AccountPage, total=False):
+    keyword: Prose
     hall: Flag
     space_id: Identifier
 

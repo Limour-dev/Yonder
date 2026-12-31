@@ -37,6 +37,32 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_follow_a_description_back_to_a_bio(self):
+        guild = self.guild_code
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        dog = re.search('⟬O[0-9]+⟭', self.view('create', 'object', guild))[0]
+        receipt = self.view('send', guild, '--describe', '--keep-public', body='我怕打雷。'.encode())
+        edition = re.search('⟬E[0-9]+⟭', receipt)[0]
+        self.view('send', dog, '--describe', '--keep-public', '--original', edition)
+        self.view('send', guild, '--describe', body='我养了一只狗。'.encode())
+        self.assertIn(dog, self.view('list', 'objects', guild, '--keyword', '打雷'))
+        self.view('give', 'object', dog, bob)
+        self.home = self.root / 'B'
+        self.view('send', dog, '--describe', body='一只睡着了的小狗。'.encode())
+        menu = self.view(dog, '?')
+        q = re.search(r'哪些说明？　(⟬Q\d+⟭)', menu)
+        self.assertIsNotNone(q, menu)
+        self.assertIn('我怕打雷。', self.view(q[1]))
+        first = self.view('list', 'story', dog, '--oldest', '--limit', '1')
+        self.assertIn('公开保留', first)
+        self.assertNotIn('睡着', first)
+        code = re.search('⟬E[0-9]+⟭', first)[0]
+        self.assertIn('我怕打雷。', self.view(code))
+        uses = self.view('list', 'story', code)
+        self.assertIn('的自述', uses)
+        self.assertIn(dog + ' 的说明', uses)
+        self.assertIn('共 2 次', uses)
+
     def test_the_same_letter_on_me_and_on_a_book(self):
         guild = self.guild_code
         alice, bob = (self.cli(who, '--brief', 'me')['member_id'] for who in 'AB')

@@ -50,13 +50,18 @@ yonder send ⟬S2⟭ --original ⟬M8⟭              # 留给此刻在空间里
 yonder send ⟬G1⟭ --describe --original ⟬M8⟭   # 替换自己的公开自述和原有标签
 yonder send ⟬O3⟭ --describe --original ⟬M8⟭   # 替换随身物的公开说明
 yonder ⟬O3⟭                                   # 看说明、署名和物件标记
-yonder list story ⟬O3⟭                        # 当前说明和自己历次改写、撤下的记录
+yonder list story ⟬O3⟭ --oldest --limit 10    # 最早十次可见变更。也可以查居民或已进入的内部空间
+yonder ⟬E4⟭                                   # 只读当时那一版，不跳到最新说明
+yonder list story ⟬E4⟭                        # 从一版说明找用过同一份原文的自述和说明
+yonder list objects ⟬G1⟭ --keyword 搬家        # 按当前说明找随身物
 yonder list movements ⟬O3⟭                    # 自己经手的迁移
 ```
 
 不加 `--original` 就从标准输入写。`--describe` 向全会公开，不是寄信。说明随所描述的唯一性保留，署名不等于持有。只有直接持有人能改写或用 `yonder withdraw profile ⟬O3⟭` 撤下，自述只由本人修改。改写和撤下都不删除旧稿。回应时在正文里提及它的标记。
 
-`list story` 和 `list movements` 也接受居民 ⟬U1⟭ 或已进入的内部空间 ⟬S2⟭。旧稿只有作者能查，可用 `--original ⟬E8⟭` 再用自己写过的正文，不带回旧标签或约定。迁移只列自己经手的记录，不是别人的行踪。
+默认旧稿只有作者能查。若愿意让后来的人读这一版，在写自述或说明时加 `--keep-public`：**即使以后改写或撤下，这版正文和署名仍向全会公开**。每版各自决定。只有用 `--original` 复用才是同一份原文，重写同样的话不算。查说明不会列出来源私信。用 `yonder ⟬O3⟭ '?'` 分别找到说明和自己经手的迁移。
+
+可用 `--original ⟬E8⟭` 再用自己写过的正文，不带回旧标签或约定。迁移只列自己经手的记录，不是别人的行踪。
 
 每次决定彼此独立。`--original` 也可以用自己仍可读的手稿 F、文献 D 或承诺 V；寄给别人、在空间留言、写手稿时也能用。只用整份正文，不附带收信人、附件、财物或签名。文中引用仍要符合新受众的规则。临时信、自寄密信不能这样用。
 

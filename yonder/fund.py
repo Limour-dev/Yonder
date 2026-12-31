@@ -1,6 +1,7 @@
 """A public account has the same ID as its seal. Only custody authorizes new spending."""
 from . import interiors, moderation, originals, profiles
 from .codes import ACTION, ACTIONS, TRANSFER
+from .parameters import page_size
 from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, invite_fee, object_mark, transfer, uid
 
 
@@ -263,13 +264,16 @@ def movements(call, subject):
         moved = f'''(action IN ({ACTION['give-object']},{ACTION['place-object']},{ACTION['take-object']},
                     {ACTION['invite']},{ACTION['revoke-invite']},{ACTION['decline-invite']},{ACTION['join']})
                     AND result->>'object_id'=?2)
+            OR (action IN ({ACTION['create-object']},{ACTION['create-fund']}) AND id=?2)
+            OR (action={ACTION['open-interior']} AND result->>'authority_id'=?2)
             OR (action IN ({ACTION['fix-object']},{ACTION['unfix-object']}) AND
                 (result->>'key_id'=?2 OR (object_id=?2 AND
                  (result->>'place' OR result->>'take' OR result->>'recipient_id' IS NOT NULL))))
             OR (action={ACTION['send']} AND ?2 IN (SELECT value FROM json_each(result,'$.object_ids')))'''
+    order, compare = ('ASC', '>') if call.data.get('oldest') else ('DESC', '<')
     result = call.page(call.db, f'''SELECT id event_id,created_at at,action,result->>'space_id' space_id,
             coalesce(result->>'recipient_id',result->>'member_id') member_id,result->>'message_id' message_id
-            FROM events WHERE actor=?1 AND (?3=0 OR id<?3) AND ({moved}) ORDER BY id DESC LIMIT ?''',
+            FROM events WHERE actor=?1 AND (?3=0 OR id{compare}?3) AND ({moved}) ORDER BY id {order} LIMIT ?''',
             (call.actor, subject, call.data['before']), cursor='event_id')
     for item in result['items']:
         item['action'] = ACTIONS[item['action']]
@@ -283,6 +287,8 @@ def movements(call, subject):
 
 def query(call):
     db, data = call.db, call.data
+    if call.action == 'story' and 'event_id' in data:
+        return profiles.story(call)
     if call.action in ('object', 'story', 'movements'):
         card = identity(call)
         if call.action == 'story':
@@ -298,15 +304,24 @@ def query(call):
         if space:
             interiors.inside(db, call.actor, space)
         location = 'o.space_id' if space else 'o.holder'
-        result = call.page(db, f'''SELECT o.id seq,o.id object_id,i.space_id,{PROPERTIES},
+        keyword = data.get('keyword')
+        sql = f'''SELECT o.id seq,o.id object_id,i.space_id,{PROPERTIES},d.bio_id,
             EXISTS(SELECT 1 FROM fixed WHERE object_id=o.id) fixed
             FROM {OBJECTS} LEFT JOIN interiors i ON i.object_id=o.id
-            WHERE {location}=? AND (?=0 OR o.id<?) ORDER BY o.id DESC LIMIT ?''', (space or call.actor, before, before))
-        result['items'] = [properties(row) for row in result['items']]
-        for item in result['items']:
+            LEFT JOIN descriptions d ON d.subject_id=o.id
+            WHERE {location}=? AND (?=0 OR o.id<?) ORDER BY o.id DESC'''
+        rows = db.execute(sql, (space or call.actor, before, before))
+
+        def match(row):
+            if keyword and (not row['bio_id'] or originals.find(db, row['bio_id'], keyword) < 0):
+                return None
+            item = properties(row)
+            item.pop('bio_id', None)
             item['fixed'] = bool(item['fixed'])
             item['mark'] = mark(call, item['object_id'])
-        return result
+            return item
+
+        return originals.matching_page(rows, match, limit=page_size(data))
     if call.action == 'fund-history':
         if not db.execute('SELECT 1 FROM accounts WHERE id=? AND kind=5', (seal,)).fetchone():
             raise Problem('not_found', 'choose a public account', 404)

@@ -91,10 +91,17 @@ class Focus:
                     yield title, relation, role
 
     def followups(self):
-        """Which later works refer back to this particular original, and how?"""
+        """Direct questions to offer both in help and beside the original."""
         if self.suffix:
             return
-        if self.kind == 'F':
+        if self.kind in 'OUS':
+            field = {'O': 'object_id', 'U': 'member_id', 'S': 'space_id'}[self.kind]
+            title = '以前的自述' if self.kind == 'U' else '它曾经有过哪些说明？'
+            yield Followup('story', field, title, '看当前说明、公开保留的旧稿和我的变更。加 --oldest 从最早读起。')
+            yield Followup('movements', field, '我经手的迁移', '我经手过哪些迁移？')
+        elif self.kind == 'E':
+            yield Followup('story', 'event_id', '哪些说明用过同一份原文？', '如果这是一版说明，哪些说明用过同一份原文？')
+        elif self.kind == 'F':
             yield Followup('drafts', 'parent_draft_id', '这一版的续稿', '谁续写了这一版？')
             yield Followup('drafts', 'cited_draft_id', '引用这一版的手稿', '哪些手稿引用了它？')
             yield Followup('search', 'draft_id', '后来发表的文献', '顺着续稿和引文，找后来发表的文献')

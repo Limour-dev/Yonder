@@ -246,9 +246,14 @@ def save_terms(db, event, criteria, notes):
     return total - len(prefix), {k: len(v.encode()) for k, v in notes.items()}
 
 
+def root(db, event):
+    row = db.execute('SELECT root_id FROM original_uses WHERE event_id=?', (event,)).fetchone()
+    return row[0] if row else event
+
+
 def matches(db, event, body):
     if isinstance(body, references.Stored):
-        return event == body.event or text_digest(db, event) == text_digest(db, body.event)
+        return root(db, event) == root(db, body.event)
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     try:
         for raw in wire_blocks(db, event):
@@ -272,9 +277,8 @@ def save(db, event, body, *, prefix=b''):
     if isinstance(body, references.Stored):
         if db.schema != 'main' or prefix:
             raise Problem('invalid_fields', 'reuse requires a complete persistent original')
-        db.execute('''INSERT INTO original_uses(event_id,source_id,root_id)
-                      VALUES (?1,?2,coalesce((SELECT root_id FROM original_uses WHERE event_id=?2),?2))''',
-                   (event, body.event))
+        db.execute('INSERT INTO original_uses(event_id,source_id,root_id) VALUES (?,?,?)',
+                   (event, body.event, root(db, body.event)))
         return body.size
     if not prefix:
         return references.save(db, event, BytesIO(body.encode()) if isinstance(body, str) else body, BLOCK, mailbox.append_original)

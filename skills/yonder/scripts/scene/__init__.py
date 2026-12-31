@@ -181,25 +181,50 @@ def lines(action, r):
         yield '谈论它时写标记，不交付实物，也不透露所在。'
         yield f"说明的故事：list story {r['object_id']}　自己经手的迁移：list movements {r['object_id']}"
     elif action == 'story':
-        yield '故事 · 当前说明全会可读，旧稿和撤下记录仅本人可查。'
+        if r.get('view') == 'story':
+            yield '当时的记录'
+        else:
+            yield f"故事 · 共 {r['total']} 次可见变更。当前说明和作者公开保留的旧稿全会可读。"
         for item in r['items']:
             state = '当前' if item['current'] else '旧稿' if item['published'] else '撤下'
-            yield f"{item['event_id']}　{when(item['written_at'])}　{item['author_id']} · {state}"
+            if item['keep_public']:
+                state += ' · 公开保留'
+            target = item['member_id'] + ' 的自述' if 'member_id' in item else f"{item['object_id']} 的说明：{item['author_id']}"
+            yield f"{item['event_id']}　{when(item['written_at'])}　{target} · {state}"
             if item['published']:
                 yield passage(item, 'body')
                 if item.get('skills'):
                     yield '当时的标签：' + '、'.join(item['skills'])
+        if any(item['published'] for item in r['items']):
+            yield '用 list story 加一版说明的 E 短码，找用过同一份原文的说明。'
         if not r['items']:
             yield '还没有可见的说明。'
     elif action == 'movements':
         yield '迁移 · 只列自己经手的记录。'
         for item in r['items']:
             where = '　'.join(item[k] for k in ('member_id', 'space_id', 'message_id') if k in item)
-            yield f"{item['event_id']}　{when(item['at'])}　{item['action']}　{where}".rstrip()
+            verb = item['action']
+            if verb in ('give-object', 'place-object'):
+                where = '我 → ' + where
+            elif verb == 'take-object':
+                where += ' → 我'
+            elif verb in ('create-object', 'create-fund'):
+                where = '诞生于我'
+            else:
+                where = f'{verb}　{where}'
+            yield f"{item['event_id']}　{when(item['at'])}　{where}".rstrip()
         if not r['items']:
             yield '没有经手的迁移。'
-    elif action in ('publish-profile', 'hide-profile') and 'object_id' in r:
-        yield r['object_id'] + (' 的说明已向公会公开，随物保留。' if r['published'] else ' 的说明已撤下。')
+    elif action in ('publish-profile', 'hide-profile'):
+        if 'object_id' in r:
+            yield r['object_id'] + (' 的说明已向公会公开，随物保留。' if r['published'] else ' 的说明已撤下。')
+        else:
+            yield HEADINGS[action]
+        if r.get('unchanged'):
+            yield '和当前版本相同，没有新增说明。'
+        if r.get('keep_public'):
+            yield '即使以后改写或撤下，这一版正文和署名仍向全会公开。'
+        yield '凭据 ' + r['event_id']
     elif action == 'carried':
         yield f"{r['guild_id']}　随身引用 · 仅在本机"
         yield from r['items'] or ['还没有携带引用。']
@@ -239,7 +264,7 @@ def lines(action, r):
                 yield f"  内部空间 {obj['space_id']}，能否进入另看 list passages {r['guild_id']}"
             yield from capabilities(r['guild_id'], obj['object_id'], obj)
         if not r['items']:
-            yield '没有物品。'
+            yield '没有找到符合条件的唯一物。'
     elif action == 'fund':
         for item in r['items']:
             yield f"公印 {item['seal_id']}　可用 {item['available_g']} G　保管 {item['escrow_g']} G"

@@ -37,7 +37,7 @@ def pages(commands, *, skill=False):
                               ('restrictions', 'my restrictions and appeals'),
                               ('fund', 'public accounts'), ('fund-history', 'public account movements'),
                               ('objects', 'objects on me or in the hall'),
-                              ('story', 'current description and your own earlier changes'),
+                              ('story', 'visible descriptions of a subject or uses of one edition’s text'),
                               ('movements', 'your own movement receipts for this subject'),
                               ('passages', 'entry on yourself and objects you hold'),
                               ('key-offers', 'live offers of your keys and those you can use here'),
@@ -82,13 +82,19 @@ def pages(commands, *, skill=False):
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
         if action in ('story', 'movements'):
+            page.add_argument('--oldest', action='store_true', default=argparse.SUPPRESS, help='earliest visible changes first')
+            fields = ('member_id', 'object_id', 'space_id')
+            hint = '请给出居民、唯一物或已进入的内部空间。'
+            ids = '⟬U1⟭|⟬O2⟭|⟬S3⟭'
+            if action == 'story':
+                fields += ('event_id',)
+                ids += '|⟬E4⟭'
+                hint += '也可以给出一版说明的凭据。'
             if skill:
-                page.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS,
-                                  fields=('member_id', 'object_id', 'space_id'), metavar='⟬U1⟭|⟬O2⟭|⟬S3⟭',
-                                  hint='请给出居民、唯一物或已进入的内部空间。')
+                page.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS, fields=fields, metavar=ids, hint=hint)
             else:
                 target = page.add_mutually_exclusive_group(required=True)
-                for field in ('member_id', 'object_id', 'space_id', 'mark'):
+                for field in (*fields, 'mark'):
                     target.add_argument('--' + field.replace('_', '-'), default=argparse.SUPPRESS)
         if action in ('passages', 'authorities'):
             page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='only on this held object')
@@ -139,6 +145,7 @@ def pages(commands, *, skill=False):
         if action == 'fund':
             page.add_argument('--seal', default=argparse.SUPPRESS, dest='seal_id')
         if action == 'objects':
+            page.add_argument('--keyword', default=argparse.SUPPRESS, help='search current descriptions')
             location = page.add_mutually_exclusive_group()
             location.add_argument('--hall', action='store_true', default=argparse.SUPPRESS)
             location.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)

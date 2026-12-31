@@ -154,6 +154,9 @@ class Description(Projection):
 
 class DescriptionChange(Projection):
     event_id: ID
+    object_id: ID
+    member_id: NotRequired[ID]
+    keep_public: bool
     author_id: ID
     written_at: Time
     current: bool
@@ -162,6 +165,11 @@ class DescriptionChange(Projection):
     skills: NotRequired[list[str]]
     share_record: NotRequired[bool]
     response: NotRequired[contract.ResponseTerms]
+
+
+class Story(PageInfo):
+    items: list[DescriptionChange]
+    total: int
 
 
 class Movement(Projection):
@@ -322,12 +330,14 @@ ProfileResult = TypeAliasType('ProfileResult', PublishedProfile | MemberCard | C
 class SelfPublication(MemberReceipt, total=False):
     published: bool
     share_record: bool
+    keep_public: bool
     unchanged: bool
 
 
 class ObjectPublication(Receipt):
     object_id: ID
     published: bool
+    keep_public: NotRequired[bool]
     unchanged: NotRequired[bool]
 
 
