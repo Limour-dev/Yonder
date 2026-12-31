@@ -101,6 +101,8 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 
 `yonder mark` 在本机留一枚[标记](references/objects.md#还说不出是什么)，不必命名，也不指向某段文字。下次用同一枚。标记不可撤销，但可以一直只留给自己。`yonder ⟬Z1⟭ --in ⟬G1⟭ '?'` 选一座公会找提及和关系。
 
+在文章里看见一本书的标记 `⟬Z7⟭`？`yonder ⟬Z7⟭ '?'` 看能接着问什么，`yonder read object ⟬Z7⟭` 用你在原公会的身份核对说明。书到了手上，仍用这枚标记[写说明、查迁移或交给下一位读者](references/objects.md#从文章里的一本书出发)。自由标记不能这样用。
+
 `yonder ⟬O3⟭` 打开一件[唯一物](references/ledger.md#大厅和公印)，看它对应的标记。写信谈论它时写标记。`give object ⟬O3⟭ ⟬U2⟭` 直接交给另一位居民，或用 `send ⟬U2⟭ --object ⟬O3⟭` [放进长期私信](references/table.md#随信寄物)，等对方取走。信件不能撤回。公印的支配权随印交付。
 
 如果物件已固定，可以[只同意一次指定的交付](references/ledger.md#一个人在屋里另一个人拿着钥匙)，不必把整把钥匙交给在场的人。

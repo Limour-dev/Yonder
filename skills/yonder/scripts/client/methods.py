@@ -137,7 +137,7 @@ def browse(visits, output, ref, using, resume=False, place=None):
         scope = question.scope_of(here.address, here.suffix)
         reader = visits.at(here.address.origin).reader(local=True)
     if inputs:
-        origins = {o.address.origin for o in inputs if o.address.origin}
+        origins = {o.address.subject.origin for o in inputs if o.address.subject.origin}
         if len(origins) > 1:
             raise brief.WrongOrigin
         origin = next(iter(origins), work.address.origin if work else None)

@@ -167,7 +167,7 @@ def lines(action, r):
         if 'member_id' in r:
             yield f"居民 {r['member_id']}，只能自己决定去哪里。"
         if 'space_id' in r:
-            yield f"内部空间 {r['space_id']}"
+            yield f"内部空间 {r['space_id']}　接着问：yonder {r['space_id']} '?'"
         if held := r.get('held'):
             if held['seal']:
                 yield f"随身公印，支配权随物交付。核对收支：list fund-history {r['object_id']}"

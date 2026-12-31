@@ -6,7 +6,7 @@ from types import MappingProxyType
 
 from . import brief, cli_questions, question, text_refs
 from .relation import BUILTINS, REVISED, bound_address, remember
-from .addresses import Address, AddressBook, address_in
+from .addresses import Address, AddressBook, ORIGINAL_KINDS, address_in
 from .answers import Answer, common
 from .cli_request import InvalidRequest
 from .enclosures import LOCAL
@@ -127,7 +127,7 @@ def validate(origin, operation, values, reuse):
         if operation not in REUSABLE:
             raise InvalidRequest(*INVALID)
         roles = {k: v for k, v in cmd.roles.items() if v[1] not in ('body', 'statement')}
-        cmd = replace(cmd, roles=roles | {'原文': ('MFDVE', 'original_id')}, advance=None,
+        cmd = replace(cmd, roles=roles | {'原文': (ORIGINAL_KINDS, 'original_id')}, advance=None,
                       effect=cmd.effect + '复用自己写的整份原文，不是引用。请先读完，核对新受众。',
                       consent='+'.join(filter(None, (cmd.consent, '复用原文'))))
     if not isinstance(values, dict):
@@ -156,13 +156,14 @@ def validate(origin, operation, values, reuse):
                 if not match or match[2]:
                     raise InvalidRequest(*INVALID)
                 address = Address.parse(match[1])
-                if address[:2] != origin:
-                    raise brief.WrongOrigin
-                if kind == 'O' and address.tag in ('O', 'z'):
+                if kind == 'O':
                     # Name the object by its birth mark. A method is never a parcel.
-                    values[name] = address._replace(tag='z').frame()
-                elif address.tag not in kind:
+                    address = address.subject
+                    values[name] = address.citation.frame()
+                if address.kind not in kind:
                     raise InvalidRequest(*INVALID)
+                if address.origin != origin:
+                    raise brief.WrongOrigin
     return cmd
 
 
@@ -220,17 +221,17 @@ class CommandForm(Original):
         return set(question.frames(dict(self.sources)))
 
     def accepts(self, name, kind):
-        """Only address roles and literal citations can receive an address."""
+        """A column may contain a suitable address. Check the actual pick separately."""
         accepted, field = self.definition.roles.get(name, ('', ''))
         if field in ('body', 'statement'):
-            accepted = 'UDIVHKAM'
-        return accepted.isupper() and (kind == '*' or kind in accepted)
+            accepted = text_refs.CROSS_GUILD + 'M'
+        return accepted.isupper() and (kind == '*' or kind in accepted or kind == 'Z' and accepted == 'O')
 
     def local(self, name):
         kind, field = self.definition.roles[name]
         if kind == 'O':
             mark = Address.parse(text_refs.FRAME.fullmatch(self.fixed[name])[1])
-            return intern(mark._replace(tag='O'))
+            return intern(mark.subject)
         return text_refs.local(self.fixed[name], sql=field == 'sql')
 
     @property
@@ -689,10 +690,12 @@ def pick(reader, form, pairs):
         values = {}
         for pair in fields:
             name, _, code = pair.partition('=')
-            address = AddressBook().lookup([code])[code]
-            if address.origin != reader.origin:
+            address = AddressBook().lookup([code])[code].citation
+            # Keep a mark for a citation. Object roles also check its origin and
+            # reject free marks in validate(), just like a hand-filled command.
+            if address.origin not in (None, reader.origin):
                 raise brief.WrongOrigin
-            if name in values or name not in part.sources or not part.accepts(name, address.kind):
+            if name not in part.sources or name in values or not part.accepts(name, address.kind):
                 raise InvalidRequest('invalid_link', '请指定接入答案列且类型相合的角色。')
             q, column = next(question.frames(part.sources[name]))
             questions.add(q)
@@ -706,22 +709,22 @@ def pick(reader, form, pairs):
         raise InvalidRequest('invalid_link', '请一次从同一问题选择。')
     reading = reader.inspect(questions.pop())
     columns = reading.columns()
-    if any(columns.get(k) not in (a.kind, '*') for k, a in choices.items()):
+    if any(columns.get(k) not in (a.kind, a.subject.kind, '*') for k, a in choices.items()):
         raise InvalidRequest('invalid_link', '请核对原问题、答案列和所选地址的类型。')
     # Separate projections lose co-occurrence. Stop at the first visible witness.
     role = next(iter(choices)) if len(choices) == 1 else None
-    expected = {k: a.frame() for k, a in choices.items()}
+    expected = {k: {a.frame(), a.subject.frame()} for k, a in choices.items()}
     for status, rows in reading.projection(role):
         if status != 200:
             raise InvalidRequest('unavailable', '现在无法核对答案，未填写。')
         for row in rows:
             values = {role: row['value']} if role else row.values
-            if expected.items() <= values.items():
+            if all(values.get(k) in alternatives for k, alternatives in expected.items()):
                 return result
     raise InvalidRequest('not_an_answer', '当前可见答案中没有这样的一行。请重新打开原问题。')
 
 
-def keep(notes, form):
+def store(notes, form):
     if form.origin != notes.origin:
         raise brief.WrongOrigin
     text = form.text()
@@ -729,7 +732,11 @@ def keep(notes, form):
     prior = notes.stored(slot)
     if not prior or prior[0] != text:
         notes.store(slot, text, {})
-    return intern(form.address)
+    return form.address
+
+
+def keep(notes, form):
+    return intern(store(notes, form))
 
 
 def command_code(notes, operation, values):
@@ -823,7 +830,25 @@ def describe_step(form):
     return result
 
 
-def catalogue(reader, action, focus, selected):
+def applications(origin, focus=None, *, kind=None, reuse=False):
+    """An unfocused catalogue, a whole original or a column. Never read the answers."""
+    if not kind and not reuse:
+        subject = Address.parse(text_refs.FRAME.fullmatch(focus)[1]).subject if focus else None
+        for op, _, name, _ in roles_for(subject.kind if subject else None):
+            yield CommandForm(origin, op, {name: subject.frame()} if subject else {}), name
+        return
+    for op in COMMANDS:
+        if kind:
+            form = CommandForm(origin, op, {})
+            for name in openings(form, kind):
+                yield replace(form, sources={name: focus}), name
+        if op in REUSABLE and (reuse or kind == '*' or kind in ORIGINAL_KINDS):
+            fixed = {'原文': focus} if reuse else {}
+            sources = {} if reuse else {'原文': focus}
+            yield CommandForm(origin, op, fixed, sources, reuse=True), '原文'
+
+
+def catalogue(reader, action, args, selected):
     if action == 'effects':
         # Filling a command does not change its operation. Keep the actual C in the answer.
         operations = ESTABLISHES
@@ -838,9 +863,11 @@ def catalogue(reader, action, focus, selected):
             for relation in ESTABLISHES.get(op, ()):
                 yield {'命令': code, '关系': relation.address(reader.origin).frame()}
         return
-    for op, cmd, name, kind in roles_for(focus[2] if focus else None):
-        code = command_code(reader.notes, op, {name: focus} if focus else {})
-        yield {'命令': text_refs.expand(code), '名称': f"'{cmd.title}'", '角色': f"'{name}'", '类型': f"'{kind}'"}
+    forms = applications(reader.origin, args.get('focus'), kind=args.get('kind'), reuse=args.get('reuse'))
+    for form, name in forms:
+        title = ('复用原文 · ' if form.reuse else '') + form.definition.title
+        yield {'命令': store(reader.notes, form).frame(), '名称': f"'{title}'", '角色': f"'{name}'",
+               '类型': f"'{form.definition.roles[name][0]}'"}
 
 
 def reviews(reader):
@@ -896,7 +923,7 @@ def choices(reader, action, args):
     elif action == 'reviews':
         rows = reviews(reader)
     else:
-        rows = catalogue(reader, action, args.get('focus'), filters.get('命令'))
+        rows = catalogue(reader, action, args, filters.get('命令'))
     source = next(iter(fields))
     items = (Answer(row, row[source]).record()
              for row in rows if all(row[k] == v for k, v in filters.items()))

@@ -25,6 +25,7 @@ def relations(target, action, data):
 
     def frame(value):
         obj, suffix = book.resolve(value)
+        obj = obj.citation
         if obj.kind in 'MFL' and (action == 'relate' or target.origin != obj[:2]):
             raise InvalidRequest('invalid_reference', '请在原公会查找；独立声明对全会公开，不可写入信件、手稿或提案地址。')
         if action == 'find' and obj.origin not in (None, target.origin) and 'scope' not in data:
@@ -58,7 +59,7 @@ def relations(target, action, data):
     if action == 'relations':
         if focus := data.pop('focus', None):
             obj, _ = book.resolve(focus)
-            target.origin = target.origin or obj.origin
+            target.origin = target.origin or obj.subject.origin
             if not target.origin:
                 raise InvalidRequest('scope_required', '标记没有所属公会。请用 --in 选择查找范围。')
             if obj.kind != 'G':
@@ -101,6 +102,7 @@ def meeting(target, action, data):
         if field not in places or 'hidden' in data:
             raise InvalidRequest('invalid_place', '请用 G、S 或 R 指定在哪里相遇。')
         obj, suffix = AddressBook().resolve(data.pop('around'))
+        obj = obj.citation
         if obj.kind not in 'ZDFIVMLUHKAQ':
             raise InvalidRequest('invalid_reference', '请指定一件可读的原件或一枚标记。')
         if obj.kind != 'Z' and obj[:2] != target.origin:
@@ -124,7 +126,7 @@ def mentions(target, data):
         target.origin = scope[:2]
         data['scope'] = question.scope_of(scope)
     else:
-        origins = {a.origin for a, _ in targets if a.origin}
+        origins = {a.subject.origin for a, _ in targets if a.subject.origin}
         if not origins:
             raise InvalidRequest('scope_required', '标记没有所属公会。请用 --in 选择查找范围，标记地址会交给该公会。')
         if len(origins) != 1:
@@ -132,6 +134,7 @@ def mentions(target, data):
         target.origin = origins.pop()
     data['targets'] = []
     for address, suffix in targets:
+        address = address.citation
         if address.kind not in text_refs.CROSS_GUILD + 'M':
             raise InvalidRequest('invalid_reference', '只查正文能提及的对象。自寄信中的提及用 list mail ⟬G1⟭ --keyword 短码。')
         if address.kind == 'M' and address[:2] != target.origin:
@@ -166,7 +169,9 @@ class TypedRefs(argparse.Action):
             values = [values]
         for value in values:
             match = CODE.fullmatch(value) or STABLE.fullmatch(value)
-            field = self.fields.get(match[1]) if match else None
+            kind = match[1].upper() if match else None
+            # Both marks look like Z. Only Target.expand can distinguish them.
+            field = self.fields.get(kind) or (self.fields.get('O') if kind == 'Z' else None)
             if not field:
                 parser.error(self.hint)
             if field.endswith('_ids'):

@@ -15,7 +15,7 @@ def literal(text):
     return text.replace('⟬', '⟬⟬').replace('⟭', '⟭⟭')
 
 
-def expand_chunks(chunks, *, verbatim=False, private=False, parcels=()):
+def expand_chunks(chunks, *, verbatim=False, private=False, parcels=(), references_only=False):
     decoder = codecs.getincrementaldecoder('utf8')()
     tail = ''
     for chunk in chunks:
@@ -54,10 +54,10 @@ def expand_chunks(chunks, *, verbatim=False, private=False, parcels=()):
                 raise InvalidRequest('invalid_reference', '请核对原件的位置或问题角色。尚未发送。') from None
             for code, (address, suffix) in zip(codes, AddressBook().resolve_many(refs), strict=True):
                 if address.kind == 'O':
-                    if address not in parcels:
+                    if not references_only and address not in parcels:
                         raise InvalidRequest('invalid_reference', f'谈论 {code} 请写标记；要寄出实物须另加 --object {code}。尚未发送。')
                     # Only the envelope carries custody. The original always says Z.
-                    address = address._replace(tag='z')
+                    address = address.citation
                 if address.kind == 'C' and address.node == address.guild:
                     raise InvalidRequest('invalid_reference', '家里的安排和邀请命令不能随信传递。')
                 if not private and address.kind not in CROSS_GUILD + 'M':
@@ -78,7 +78,7 @@ def expand_sql(text):
     # state. Never consult the address book for characters inside a literal.
     if '\0' in text:
         raise InvalidRequest('invalid_text', 'NUL is not text; nothing sent')
-    expanded = "'".join(part if i % 2 else expand(part) for i, part in enumerate(text.split("'")))
+    expanded = "'".join(part if i % 2 else expand(part, references_only=True) for i, part in enumerate(text.split("'")))
     return sql_names(expanded, local=False)
 
 
@@ -187,7 +187,7 @@ def with_parcels(text, attachments, origin):
     for obj in attachments:
         if not obj['taken']:
             address = Address(*origin, 'O', int(obj['object_id'], 16))
-            live[address._replace(tag='z').frame()] = address.frame()
+            live[address.citation.frame()] = address.frame()
     return FRAME.sub(lambda m: live.pop(m[0], m[0]), text) if live else text
 
 
@@ -238,7 +238,8 @@ def contains(body, query):
     start = 0
     for frame in FRAME.finditer(query):
         parts.append(re.escape(query[start:frame.start()]))
-        parts.append(re.escape(frame[0][:-1]))
+        # ASCII case folding is for words, never the tag (Z vs z) or a role name.
+        parts.append('(?-i:' + re.escape(frame[0][:-1]) + ')')
         if not frame[2]:
             parts.append('(?::' + SUFFIX + ')?')
         parts.append('}')

@@ -1,0 +1,130 @@
+"""A definition travels neither with the sender's authority nor with the whole envelope."""
+from unittest.mock import patch
+from yonder import questions, store
+from yonder.common import hex_id
+from .guild import GuildTest
+from .test_mentions import address
+from .test_questions import search
+
+
+def key(text):
+    return hex_id(questions.identity(text))
+
+
+class Methods(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.call(self.c, 'join', self.invitation())
+        self.peer = self.read(self.b, 'me')
+        self.to = dict(member_id=self.peer['member_id'])
+        self.other = dict(member_id=self.read(self.c, 'me')['member_id'])
+        self.leaf = search('search', keyword='共读')
+        self.query = search('ask', sql='SELECT 文献 FROM ' + self.frame('Q', self.leaf))
+        self.role = self.frame('Q', self.query)[:-1] + ':文献}'
+        self.form = search('command', type='send', values={'取_读物': self.role})
+        self.command = self.frame('C', self.form)
+        self.extra = search('people', keyword='only in the letter')
+        self.content = dict(body='一起试试 ' + self.command + ' ' + self.role,
+                            enclosures=[self.leaf, self.query, self.extra, self.form])
+
+    def frame(self, kind, text):
+        return address(kind, self.peer | dict(question_id=key(text)), 'question_id')
+
+    def test_same_conversation_not_same_reader_or_same_bytes(self):
+        first = self.call(self.a, 'send', self.to | self.content)
+        source = dict(original_id=first['message_id'])
+        self.reject('invalid_fields', self.a, 'send', self.to | source | dict(enclosures=[self.form]), 'again')
+        self.reject('invalid_reference', self.a, 'send', self.other | source, 'again')
+        self.reject('invalid_reference', self.a, 'send', self.other | dict(body=self.content['body']), 'again')
+        self.reject('not_found', self.b, 'send', self.other | source)
+        again = self.call(self.a, 'send', self.to | source, 'again')
+        self.assertEqual(again, self.call(self.a, 'send', self.to | source, 'again'))
+        third = self.call(self.a, 'send', dict(room_id=first['room_id'], original_id=again['message_id']), 'third')
+        self.assertEqual(self.read(self.b, 'message', message_id=third['message_id'])['body'], self.content['body'])
+        for text in self.form, self.query, self.leaf:
+            self.assertEqual(self.read(self.b, 'question', question_id=key(text))['definition'], text)
+            self.reject('not_found', self.c, 'question', dict(question_id=key(text)), '')
+        self.assertFalse(self.read(self.b, 'answers', question_id=key(self.query))['registered'])
+        result = self.read(self.b, 'question', question_id=key(self.form), with_dependencies=True)
+        self.assertEqual(result['dependencies'], [self.leaf, self.query])
+        with store.connect(self.path, readonly=True) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM enclosures').fetchone()[0], 4)
+            self.assertFalse(db.execute('SELECT 1 FROM questions').fetchone())
+
+    def test_no_partial_packet_or_borrowing_from_another_letter(self):
+        self.call(self.a, 'send', self.to | self.content)
+        self.call(self.a, 'send', self.to | dict(body=self.frame('Q', self.leaf), enclosures=[self.leaf]), 'other')
+        query = dict(question_id=key(self.form), with_dependencies=True)
+        with patch.object(questions, 'DEPENDENCY_BYTES', len((self.form + self.query).encode())):
+            self.reject('resource_unavailable', self.b, 'question', query, '')
+            self.assertEqual(self.read(self.b, 'question', question_id=key(self.form))['definition'], self.form)
+        with store.connect(self.path) as db:
+            db.execute('DELETE FROM enclosures WHERE question_id=? AND message_id=(SELECT message_id FROM enclosures WHERE question_id=?)',
+                       (questions.identity(self.leaf), questions.identity(self.form)))
+            db.commit()
+        self.reject('invalid_question', self.b, 'question', query, '')
+
+    def test_publication_is_explicit_and_does_not_lift_dependencies(self):
+        first = self.call(self.a, 'send', self.to | self.content)
+        source = dict(original_id=first['message_id'])
+        again = self.call(self.a, 'send', self.to | source, 'again')
+        article = dict(original_id=again['message_id'], share_with_guild=True)
+        publish = article | dict(publish_commands=[key(self.form)])
+        self.reject('invalid_reference', self.a, 'publish-article', publish)
+        self.reject('not_found', self.b, 'publish-article', publish)
+        self.reject('invalid_fields', self.a, 'publish-article', dict(body=self.command, share_with_guild=True,
+                                                                     publish_commands=[key(self.form)]))
+        self.reject('invalid_reference', self.b, 'send', self.other | dict(body=self.command))
+        self.reject('not_found', self.c, 'question', dict(question_id=key(self.form)), '')
+        self.call(self.a, 'register-question', dict(definitions=[self.leaf, self.query]))
+        self.reject('invalid_reference', self.a, 'publish-article', article)
+        self.reject('invalid_reference', self.a, 'publish-article', article | dict(publish_commands=[key(self.extra)]))
+        self.reject('invalid_reference', self.a, 'publish-article', article | dict(publish_commands=[key(self.form), key(self.extra)]))
+        self.reject('not_found', self.c, 'question', dict(question_id=key(self.form)), '')
+        work = self.call(self.a, 'publish-article', publish)
+        self.assertEqual(work['published_commands'], [key(self.form)])
+        self.assertEqual(work, self.call(self.a, 'publish-article', publish))
+        self.reject('idempotency_conflict', self.a, 'publish-article', article)
+        page = self.read(self.c, 'article', article_id=work['article_id'])
+        self.assertEqual(page['body'], self.content['body'])
+        for private in first['message_id'], again['message_id'], first['room_id'], self.peer['member_id']:
+            self.assertNotIn(private, str(page))
+        self.reject('not_found', self.c, 'question', dict(question_id=key(self.extra)), '')
+        self.reject('not_found', self.c, 'uses', dict(event_id=work['article_id']), '')
+        for text in self.form, self.query, self.leaf:
+            method = self.read(self.c, 'question', question_id=key(text))
+            self.assertEqual(method['definition'], text)
+            self.assertNotIn('enclosed', method)
+        self.assertTrue(self.read(self.c, 'answers', question_id=key(self.query))['registered'])
+        result = self.read(self.c, 'question', question_id=key(self.form), with_dependencies=True)
+        self.assertEqual(result['dependencies'], [self.leaf, self.query])
+        self.reject('invalid_question', self.c, 'answers', dict(question_id=key(self.form)), '')
+        for kind, wrong in [('Q', self.form), ('C', self.query)]:
+            self.reject('invalid_reference', self.b, 'send', dict(public=True, body=self.frame(kind, wrong)))
+        self.call(self.b, 'send', self.other | dict(body='试一下 ' + self.command))
+        space = self.call(self.a, 'create-space')['space_id']
+        self.call(self.a, 'send', dict(space_id=space, version=1, original_id=work['article_id']), 'space')
+        self.assert_ledger(1000)
+
+    def test_space_reuse_must_not_reach_a_newcomer(self):
+        scope = dict(space_id=self.call(self.a, 'create-space')['space_id'])
+        first = self.call(self.a, 'send', dict(scope, version=1, **self.content))
+        source = dict(scope, original_id=first['message_id'])
+        self.call(self.a, 'send', dict(source, version=1), 'same')
+        self.reject('invalid_fields', self.a, 'send', dict(source, version=1, enclosures=[self.extra]), 'extra')
+        offer = self.call(self.a, 'offer-space', dict(scope, version=1, kind='invite', **self.to))
+        self.call(self.b, 'decide-space', dict(offer_id=offer['offer_id'], response='accept'))
+        self.reject('invalid_reference', self.a, 'send', dict(source, version=2), 'late')
+        self.reject('not_found', self.b, 'question', dict(question_id=key(self.form)), '')
+
+    def test_private_input_cannot_be_hidden_behind_a_command(self):
+        first = self.call(self.a, 'send', self.to | self.content)
+        private = address('M', first, 'message_id')
+        for value in (private, self.role, self.command):
+            form = search('command', type='send', values={'正文': value})
+            packet = dict(body=self.frame('C', form), enclosures=[form])
+            self.reject('invalid_reference', self.a, 'send', self.other | packet, 'private')
+        new = search('command', type='send', values={'正文': '橙皮可以改写'})
+        self.call(self.b, 'send', self.other | dict(body=self.frame('C', new), enclosures=[new]))
+        self.assertEqual(self.read(self.c, 'question', question_id=key(new))['definition'], new)
+        self.reject('not_found', self.c, 'question', dict(question_id=key(self.form)), '')

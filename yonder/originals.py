@@ -232,7 +232,7 @@ def root(db, event):
 
 def matches(db, event, body):
     if isinstance(body, references.Stored):
-        return root(db, event) == root(db, body.event)
+        return root(db, event) == body.root
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     try:
         for raw in wire_blocks(db, event):
@@ -257,7 +257,7 @@ def save(db, event, body):
         if db.schema != 'main':
             raise Problem('invalid_fields', 'reuse requires a complete persistent original')
         db.execute('INSERT INTO original_uses(event_id,source_id,root_id) VALUES (?,?,?)',
-                   (event, body.event, root(db, body.event)))
+                   (event, body.event, body.root))
         return body.size
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     return references.save(db, event, source, BLOCK, mailbox.append_original)

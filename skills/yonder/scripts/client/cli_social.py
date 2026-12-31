@@ -195,7 +195,7 @@ def publishing(commands, *, skill=False):
     if skill:
         publish = commands.add_parser('publish-profile', help='replace a guild-visible description')
         original_option(publish)
-        publish.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭')
+        publish.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭|⟬Z7⟭')
     publish.add_argument('--keep-public', action='store_true', default=argparse.SUPPRESS,
                          help='leave this signed description guild-readable even after replacement or withdrawal')
     publish.add_argument('--skill', dest='skills', action='append', default=argparse.SUPPRESS,
@@ -207,7 +207,7 @@ def publishing(commands, *, skill=False):
                          help='opt in to sharing my record on my profile; omit on replacement to stop sharing')
     hide = commands.add_parser('hide-profile', help='withdraw a member-visible description')
     if skill:
-        hide.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭')
+        hide.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭|⟬Z7⟭')
     else:
         hide.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
     retention = commands.add_parser('set-dm-retention', help='choose how new DMs are stored')

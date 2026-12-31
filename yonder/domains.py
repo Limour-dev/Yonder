@@ -122,7 +122,7 @@ def authored(call, event_id):
     row = call.db.execute(AUTHORED, (call.actor, event_id)).fetchone()
     if not row:
         raise Problem('not_found', 'choose your own readable persistent original', 404)
-    return references.Stored(event_id, row['size'])
+    return references.Stored(event_id, row['size'], originals.root(call.db, event_id))
 
 
 def resolve_text(call, field):
@@ -164,6 +164,11 @@ def write(owner, model, result, description, *, upload=None, check=None):
 def prose(owner, model, result, description, *, field='body'):
     def check(call):
         resolve_text(call, field)
+        if 'publish_commands' in call.data:
+            body = call.data[field]
+            if body.root != body.event:
+                authored(call, body.root)
+            questions.publish_commands(call)
         if field in call.data:  # A vote need not give a reason.
             references.check(call, call.data[field])
         for blank in call.data.get('fields', ()):
@@ -259,7 +264,7 @@ OPERATIONS = {
     'relations': read(relations, k.Discover, k.Discoveries, 'List definitions or discover roles occupied by a focus frame in visible facts.'),
     'find': read(questions, k.Find, k.Facts, 'Use the defining article, message or K ID as relation_id, with the original conversation scope for letters. Bind literal frames or Q:role projections. Roles from one question must match the same row. Optional questions supplies canonical definitions for this snapshot only. Use describe_only for a typed dependency outline before submitting reductions. Single-leaf reads include their outline directly. For a resident declaration, claims[].at identifies that occurrence in the visible use; quote it like its source. To inspect its roles, ask SELECT * FROM bindings WHERE 出处=<frame>.'),
     'register-question': write(questions, k.Register, k.Registered, 'Intern public definitions, or submit a proof unifying two registered CQs. Only the canonical ID is returned; existing addresses keep working. Never stores results.'),
-    'question': read(questions, k.QuestionQuery, k.Question, 'Read the immutable search and its roles. Repeat the named read as yourself for current answers.'),
+    'question': read(questions, k.QuestionQuery, k.Question, 'Read a Q or inert C by its numeric ID. Private definitions require a readable letter. Only Q can have answers, as yourself.'),
     'answers': read(questions, k.AnswersQuery, k.Answers, (
         'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with D/M/K/Q frames via questions. '
         'SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. '
@@ -345,12 +350,14 @@ OPERATIONS = {
                       'List your still-readable uses of one original, newest first, including the named event_id. '
                       'Only the author may follow this history. Each use retains its own audience.'),
     'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
-                    'Open a visible original by event_id or entry_id. Description editions stay exact. Replaced clauses conflict. A receipt grants no access.', download=True),
+                    'Open an exact event or a visible entry. Your together lists event_ids in order; each step links back by together_id. '
+                    'Movements and passages describe your act then, not custody or access now. Only paid_ids paid at confirmation. '
+                    'Originals keep their own audience. Replaced clauses conflict. An address grants no access.', download=True),
     'history': read(economy, q.History, r.History, 'Your transfers. Filter by event_id, payments or counterparty_id.'),
     'ubi': read(economy, q.AccountRead, r.Income, 'Inspect accrued income and eligibility.'),
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),
     'fund': read(fund, q.FundPage, r.Page[r.PublicFund], 'List public accounts, optionally by seal_id.'),
-    'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes.'),
+    'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes. Optionally restrict to one event_id.'),
     'object': read(fund, q.ObjectId | q.ByMark | q.MemberId | q.SpaceAnchor, r.ObjectIdentity, 'Resolve a resident, visited interior, object or permanent mark and read its current description without disclosing custody.', download=True),
     'story': read(fund, q.SubjectPage | q.SameOriginal, r.Story,
                   'Read current and voluntarily archived descriptions plus your own changes. By event_id, follow one original across descriptions. Newest first unless oldest=true.', download=True),

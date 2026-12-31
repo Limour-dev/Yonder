@@ -174,6 +174,9 @@ class Registered(r.Receipt):
 
 class QuestionQuery(q.ReadOptions):
     question_id: q.Identifier
+    with_dependencies: NotRequired[Annotated[q.Flag, Field(description=(
+        'Also return the exact definitions of all locally referenced Q and C, dependencies first, once per ID. '
+        'No answers or authority. Foreign addresses remain assertions.'))]]
 
 
 class Question(r.Read):
@@ -181,6 +184,7 @@ class Question(r.Read):
     definition: str
     roles: list[str]
     enclosed: NotRequired[bool]
+    dependencies: NotRequired[list[str]]
 
 
 class AnswersQuery(q.Page, Planning):

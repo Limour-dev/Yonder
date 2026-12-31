@@ -477,6 +477,100 @@ class Business(SkillCase):
         self.assertIn(f'carry reference {guild} {mark}', taken)
         self.assertNotIn(mark, self.view('list', 'displays', hall))
 
+    def test_one_mark_from_a_strangers_article_to_the_next_reader(self):
+        def code(kind, text):
+            return re.search(rf'⟬{kind}\d+⟭', text)[0]
+
+        def paths(ref):
+            data = json.loads(self.view(ref, '--format', 'json', '?'))
+            return {p['title']: p['ref'] for p in data['paths']}
+
+        guild = self.guild_code
+        alice, bob = (self.cli(who, '--brief', 'me')['member_id'] for who in 'AB')
+        mark = code('Z', self.view('create', 'object', guild))
+        self.view('send', mark, '--describe', body=b'first, private later')
+        self.view('send', mark, '--describe', body=b'read me')
+        article = code('D', self.view('publish', 'article', guild, '在河上', body=f'那本书 {mark}'.encode()))
+        space = code('S', self.view('open', 'interior', mark, '--title', '河心'))
+        self.home = self.root / 'B'
+        found = code('Z', self.view(article))
+        with patch.object(client_rpc, 'send', side_effect=AssertionError('exploration must stay local')):
+            obj = code('O', self.view(found))
+            routes = paths(found)
+            self.assertIn('read object ' + found, routes['核对物件、说明与可见的内部空间'])
+            other = paths(obj)
+            for name in ('交付唯一物 · 物品', '它曾经有过哪些说明？', '我经手的迁移', '提到这里的原件'):
+                self.assertEqual(routes[name], other[name])
+            self.assertNotIn(space, str(routes))
+            self.view('give', 'object', alice, bob, failed=True)
+            free = code('Z', self.view('mark'))
+            self.view('give', 'object', free, alice, failed=True)
+            self.view('list', 'story', free, failed=True)
+        check = self.view('read', 'object', found)
+        self.assertIn('read me', check)
+        self.assertNotIn(space, check)
+        self.assertNotIn('private later', self.view('list', 'story', found))
+        self.assertIn('没有经手', self.view(routes['我经手的迁移']))
+        self.assertIn(article, self.view(routes['提到这里的原件']))
+        self.assertIn(article, self.view('mentions', obj))
+        self.assertIn(found, self.view('carry', 'reference', guild, obj))
+        self.view('give', 'object', found, alice, failed=True)
+        self.view('send', found, '--describe', body=b'not mine', failed=True)
+        self.home = self.root / 'A'
+        self.assertNotIn(space, self.view('read', 'object', mark))
+        self.view('enter', space)
+        self.assertIn(space, self.view('read', 'object', mark))
+        self.view('give', 'object', mark, bob)
+        self.home = self.root / 'B'
+        self.view('send', found, '--describe', body=b'next chapter')
+        self.assertIn('next chapter', self.view(obj))
+        versions = routes['它曾经有过哪些说明？'][:-1] + ':版本⟭'
+        receipt = code('E', self.view(versions))
+        self.assertIn('next chapter', self.view(receipt))
+        self.assertIn('next chapter', self.view(paths(receipt)['哪些说明用过同一份原文？']))
+        self.assertNotIn(space, self.view('read', 'object', found))
+        self.view('give', 'object', found, alice)
+        self.assertIn(alice, self.view('list', 'movements', found))
+        self.assertIn(alice, self.view(routes['我经手的迁移']))
+
+    def test_choose_a_birth_mark_not_just_any_mark_and_reuse_a_whole_letter(self):
+        def read(*args, mode=()):
+            return json.loads(self.view(*args, '--format', 'json', *mode))
+
+        def menu(ref, title):
+            paths = read(ref, mode=('?',))['paths']
+            directory = next(p['ref'] for p in paths if p['title'].startswith(title))
+            return [dict((b['name'], b['value']) for b in row['bindings']) for row in read(directory, '--all')['items']]
+
+        guild = self.guild_code
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        created = self.view('create', 'object', guild)
+        obj, mark = (re.search(rf'⟬{k}\d+⟭', created)[0] for k in 'OZ')
+        free = read('mark')['mark']
+        k = read('define', 'relation', guild, '借阅', '--role', '书:Z', '--role', '读者:U')['relation_id']
+        for item in (obj, free):
+            self.view('relate', k, '书=' + item, '读者=' + bob)
+        self.assertIn(mark, self.view(k, '书=' + obj))
+        column = k[:-1] + ':书⟭'
+        with patch.object(client_rpc, 'send', side_effect=AssertionError('no answers yet')):
+            rows = menu(column, '从这列选一件')
+            give = next(r['命令'] for r in rows if r['名称'] == "'交付唯一物'")
+            empty = read(give, '物品=', mode=('?',))['command_id']
+            self.assertEqual(read(column, '--then', empty, '--into', '物品')['command_id'], give)
+        self.view(give, '--pick', '物品=' + free, failed=True)
+        missing = re.search(r'⟬Z\d+⟭', self.view('create', 'object', guild))[0]
+        self.assertIn('当前可见答案', self.view(give, '--pick', '物品=' + missing, failed=True))
+        chosen = read(give, '--pick', '物品=' + mark)
+        self.assertEqual(chosen, read(give, '--pick', '物品=' + obj))
+        self.assertIn(obj, self.view('list', 'objects', guild))
+        letter = re.search(r'⟬M\d+⟭', self.view('send', bob, body=f'传给下一位 {mark}'.encode()))[0]
+        with patch.object(client_rpc, 'send', side_effect=AssertionError('do not read the letter')):
+            rows = menu(letter, '若是我写的')
+            sign = next(r['命令'] for r in rows if '签署承诺' in r['名称'])
+            self.assertIn(letter, self.view(sign))
+        pledge = self.view(sign, '对象=' + guild, '确认=复用原文', '!')
+        self.assertIn(mark, self.view(re.search(r'⟬V\d+⟭', pledge)[0]))
+
     def test_letter_holds_a_star_until_its_recipient_takes_it(self):
         star = self.view('create', 'object', self.guild_code)
         obj, mark = (re.search(rf'⟬{kind}\d+⟭', star)[0] for kind in 'OZ')

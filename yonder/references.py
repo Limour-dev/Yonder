@@ -17,7 +17,7 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDIVHMKAQCZz'
+PROSE_KINDS = b'UDIVHMKAQCZzE'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 # A claim begins at the K frame in compact UTF-8, not in expanded wire text.
 # Include the visible edition: one V, L or profile can have several originals.
@@ -164,7 +164,7 @@ PUBLIC = {
     'H': 'SELECT 1 FROM clauses WHERE clause_id=target.value',
     'K': 'SELECT 1 FROM relations WHERE relation_id=target.value',
     'A': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['relate']}",
-    'Q': '''SELECT 1 FROM questions WHERE question_id=target.value
+    'Q': '''SELECT 1 FROM questions WHERE question_id=target.value AND json_extract(definition,'$[0]')!='command'
             UNION ALL SELECT 1 FROM question_aliases WHERE alias_id=target.value''',
 }
 
@@ -179,6 +179,18 @@ class Stored(NamedTuple):
     """A complete original already authorized in this transaction."""
     event: int
     size: int
+    root: int
+
+    def same_readers(self, db, room, space):
+        # Every reader can already resolve the complete private packet. A room is
+        # fixed; in a space even one later arrival (including a return) matters.
+        if room is not None:
+            return db.execute('SELECT 1 FROM main.letters WHERE message_id=? AND room_id=?',
+                              (self.root, room)).fetchone()
+        if space is not None:
+            return db.execute('''SELECT 1 FROM space_messages m WHERE message_id=? AND space_id=?
+                AND NOT EXISTS (SELECT 1 FROM space_members p WHERE p.space_id=m.space_id
+                                AND p.joined_version>m.version)''', (self.root, space.space_id)).fetchone()
 
 
 def stored_addresses(db, event):
@@ -214,10 +226,15 @@ def check(call, body, room=None, *, space=None):
     visitor = call.action in ('send', 'say') and not db.execute('SELECT 1 FROM members WHERE id=?', (call.actor,)).fetchone()
     temporary = False
     stream = stored_addresses(db, body.event) if isinstance(body, Stored) else addresses(body, STREAM_CHUNK_BYTES)
+    private = isinstance(body, Stored) and body.same_readers(db, room, space)
     while batch := set(islice(stream, 1024)):
         groups = {}
         for ref in batch:
             kind, node, guild, target = ref.address
+            # An E is a citation, not evidence. Never turn validation (including
+            # reusing someone's words) into an oracle for private events.
+            if kind == 'E':
+                continue
             # Free marks have no target. An object mark can be verified at its origin.
             if ref.kind == 'Z' and (kind == 'Z' or (node, guild) != origin):
                 continue
@@ -235,9 +252,14 @@ def check(call, body, room=None, *, space=None):
                         raise Problem(*INVALID)
                 if kind == 'K' and target in BUILTINS:
                     continue
-                if kind == 'C':
-                    if target not in call.data.get('_commands', ()):
-                        raise Problem(*INVALID)
+                if private and kind in ('Q', 'C'):
+                    row = db.execute('''SELECT json_extract(definition,'$[0]'),roles FROM main.enclosures
+                                        WHERE message_id=? AND question_id=?''', (body.root, target)).fetchone()
+                    if row:
+                        if (kind == 'C') != (row[0] == 'command') or ref.locator and ref.locator not in json.loads(row[1]):
+                            raise Problem(*INVALID)
+                        continue
+                if kind == 'C' and target in call.data.get('_commands', ()):
                     continue
                 if kind == 'Q' and (roles := call.data.get('_enclosed', {}).get(target)) is not None:
                     if ref.locator and ref.locator not in roles:
@@ -266,6 +288,9 @@ def check(call, body, room=None, *, space=None):
             elif kind == 'I' and space is not None:
                 count, = db.execute('''SELECT count(*) FROM issues WHERE (space_id IS NULL OR space_id=?)
                     AND issue_id IN (SELECT value FROM json_each(?))''', (space.space_id, ids)).fetchone()
+            elif kind == 'C':  # Only locally published forms. A foreign C cannot be verified here.
+                count, = db.execute('''SELECT count(*) FROM json_each(?) t JOIN questions q ON q.question_id=t.value
+                                       WHERE json_extract(q.definition,'$[0]')='command' ''', (ids,)).fetchone()
             elif kind in PUBLIC:
                 # A correlated lookup per distinct target, not a scan of all visible objects.
                 count, = db.execute(f'''SELECT count(*) FROM json_each(?) AS target

@@ -308,7 +308,8 @@ Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
     '{K:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
-    'K is U,D,I,V,H,K (relation),A (assertion),Q (question),Z (mark), C (command) or M. M requires a visible original in the same conversation or space. '
+    'K is U,D,E,I,V,H,K (relation),A (assertion),Q (question),Z (mark), C (command) or M. M requires a visible original in the same conversation or space. '
+    'E cites an event_id without verifying its existence. Use receipt at its origin to check it with your own access. '
     'Z has no target, suffix or issuing authority. Generate its three IDs independently at random offline. '
     'Together they are one permanent opaque name, not a node, guild, credential or proof of authorship. '
     'Lowercase z is also a Z mark, but its three IDs identify a unique object. It never moves the object. '
@@ -354,7 +355,8 @@ class ClauseId(Empty):
 OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, give the event_id of your own still-readable persistent message, draft, article, '
     'description, notice, signature, delivery, poll or vote reason. Only the complete text travels; '
-    'no envelope, attachments, links, consent or permissions. References must fit the new audience.'))]
+    'no envelope, attachments, links, consent or permissions. References must fit the new audience. '
+    'Private Q/C definitions stay readable in the same conversation, not by later arrivals.'))]
 
 
 LETTER_ONLY = {'memory_id', 'temporary', 'object_ids', 'enclosures', 'after_seconds',
@@ -395,7 +397,7 @@ class RecordDecision(Empty):
     record_id: Identifier
 
 
-RoleKind = Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
+RoleKind = Literal['U', 'D', 'E', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
 
 
 class Role(Empty):
@@ -861,11 +863,23 @@ class AccountPage(AccountRead, Page):
 
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body') | {
+    'dependentRequired': {'publish_commands': ['original_id']}})
 class PublishArticle(Work):
     title: NotRequired[Text]
     share_with_guild: Flag
+    publish_commands: NotRequired[Annotated[Identifiers, Field(description=(
+        'With original_id only. Declare that you authored these C definitions in this persistent original and '
+        'publish them permanently for guild members to read and cite. Verify all values. Q dependencies must already be registered. '
+        'No other enclosures, authority or results travel. Omit to cite only already public methods.'))]]
     relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
     draft_sources: NotRequired[Annotated[list[DraftSource], Field(min_length=1)]]
+
+    @model_validator(mode='after')
+    def command_source(self):
+        if 'publish_commands' in self and 'original_id' not in self:
+            raise ValueError('publish commands from a persistent original')
+        return self
 
 
 class Article(ArticleQuery, ReadOptions):
@@ -1111,8 +1125,13 @@ class LeaveSpace(SpaceAnchor):
     version: Version
 
 
+@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', {'enclosures'}))
 class SendSpace(LeaveSpace, Work):
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
+
+    @model_validator(mode='after')
+    def one_text(self):
+        return one_original(self, incompatible={'enclosures'})
 
 
 class WriteDraft(SpaceAnchor, Body):
@@ -1385,6 +1404,7 @@ class FundPage(AccountPage, total=False):
 
 class FundHistory(AccountPage):
     seal_id: Identifier
+    event_id: NotRequired[Identifier]
 
 
 class Objects(AccountPage, total=False):

@@ -117,6 +117,30 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(Problem, 'not_found'):
             self.live(self.b, 'question', **key)
 
+    async def test_command_and_its_dependencies_cannot_escape_live_mail_by_reference(self):
+        from .test_mentions import address
+        from .test_methods import key
+        from .test_questions import search
+        origin = self.read(self.a, 'me')
+        leaf = search('search', keyword='temporary leaf')
+        role = address('Q', dict(origin, question_id=key(leaf)), 'question_id')[:-1] + ':文献}'
+        form = search('command', type='send', values={'取_甲': role, '取_乙': role})
+        body = address('C', dict(origin, question_id=key(form)), 'question_id')
+        sent = await self.write(self.a, 'send', member_id=self.peer, temporary=True, body=body, enclosures=[leaf, form])
+        query = dict(question_id=key(form), with_dependencies=True)
+        self.assertEqual(self.live(self.b, 'question', **query)['dependencies'], [leaf])
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            await self.write(self.a, 'publish-article', original_id=sent['message_id'], share_with_guild=True,
+                             publish_commands=[key(form)])
+        with self.assertRaisesRegex(Problem, 'invalid_reference'):
+            await self.write(self.a, 'send', 'persistent', member_id=self.peer, body=body)
+        with connect(self.path, readonly=True) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM questions UNION ALL SELECT 1 FROM enclosures').fetchone())
+        await self.expire_mail()
+        for actor in self.a, self.b:
+            with self.assertRaisesRegex(Problem, 'not_found'):
+                self.live(actor, 'question', **query)
+
     async def test_temporary_definition_does_not_outlive_its_original(self):
         from .test_mentions import address
         fields = [dict(name='谁', kind='U')]
@@ -603,6 +627,9 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.live(self.a, 'inbox')['total_unread'], 0)
         self.assertEqual(self.counts(), before)
         self.assertEqual(self.live(self.a, 'records', member_id=self.peer)['items'], [])
+        for ref in first['event_id'], proposal['record_id']:
+            with self.assertRaisesRegex(Problem, 'not_found'):
+                self.live(self.a, 'receipt', event_id=ref)
         with self.assertRaisesRegex(Problem, 'receipt_lost'):
             await self.write(self.a, 'send', **data)
         self.assertEqual(self.live(self.b, 'inbox')['total_unread'], 0)

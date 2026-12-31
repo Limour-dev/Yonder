@@ -750,6 +750,7 @@ class Relations(Read, Shelf):
 
 
 class ArticleReceipt(Receipt, total=False):
+    published_commands: list[ID]
     roles: contract.Roles
     relations: list[contract.ArticleRelation]
     article_id: ID
