@@ -392,11 +392,36 @@ class RecordDecision(Empty):
     record_id: Identifier
 
 
-class PublicLetter(Body):
+RoleKind = Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
+
+
+class Role(Empty):
+    name: Text
+    kind: RoleKind
+
+
+def distinct_roles(roles):
+    names = {r['name'] for r in roles}
+    if len(names) != len(roles) or not all(name.isidentifier() for name in names):
+        raise ValueError('give each role a distinct identifier')
+    return roles
+
+
+Roles = Annotated[list[Role], Field(min_length=1, description=(
+    'Define a relation on this exact work. Ordered distinct identifiers; * accepts any prose frame. '
+    'Use the whole D or M frame followed by （role：value，…）. A claim is only its writer’s statement. '
+    'Reusing text does not copy roles.')), AfterValidator(distinct_roles)]
+
+
+class Work(Body):
+    roles: NotRequired[Roles]
+
+
+class PublicLetter(Work):
     public: Flag
 
 
-class Send(Body):
+class Send(Work):
     object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any seal authority, in an immediate persistent DM. No recall.')]]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms shared only with this letter, in dependency order. No publication or answers.')]]
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
@@ -823,7 +848,7 @@ class AccountPage(AccountRead, Page):
 
 
 
-class PublishArticle(Body):
+class PublishArticle(Work):
     title: NotRequired[Text]
     share_with_guild: Flag
     relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
@@ -840,9 +865,6 @@ class Relations(Page, ArticleQuery):
 
 class Revision(Empty):
     revision_id: Identifier
-
-
-RoleKind = Literal['U', 'D', 'I', 'V', 'H', 'K', 'M', 'A', 'Q', 'Z', '*', 'text', 'number', 'time']
 
 
 class Search(Page, total=False):
@@ -1076,7 +1098,7 @@ class LeaveSpace(SpaceAnchor):
     version: Version
 
 
-class SendSpace(LeaveSpace, Body):
+class SendSpace(LeaveSpace, Work):
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
 
 

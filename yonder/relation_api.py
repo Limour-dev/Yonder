@@ -5,13 +5,8 @@ from pydantic import Field
 from . import contract as q, responses as r
 
 
-class Role(q.Empty):
-    name: q.Text
-    kind: q.RoleKind
-
-
 class Define(q.Title):
-    roles: Annotated[list[Role], Field(min_length=1)]
+    roles: q.Roles
 
 
 class Defined(r.Receipt):
@@ -22,15 +17,20 @@ class RelationId(q.Empty):
     relation_id: q.Identifier
 
 
-class RelationQuery(RelationId, q.ReadOptions):
+class Scoped(q.ReadOptions):
+    scope: NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery]
+
+
+class RelationQuery(RelationId, Scoped):
     pass
 
 
 class Definition(r.Projection):
     relation_id: r.ID
+    kind: Literal['K', 'D', 'M']
     creator_id: r.ID | None
     title: str
-    roles: list[Role]
+    roles: list[q.Role]
     occupied: NotRequired[list[str]]
 
 
@@ -71,10 +71,6 @@ class Statement(r.Read):
     author_id: r.ID
     statement: str
     written_at: r.Time
-
-
-class Scoped(q.ReadOptions):
-    scope: NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery]
 
 
 class Discover(q.Page, Scoped):
@@ -136,7 +132,7 @@ class Fold(q.Empty):
 
 
 class Register(q.Empty):
-    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <K or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
+    definitions: NotRequired[Annotated[list[q.Text], Field(min_length=1, description='For a relational question use ["ask",{"sql":"SELECT ... FROM <D, K or Q frame>"}], optional bindings and scope. Canonical JSON [operation, filters] strings, dependencies first. UTF-8, sorted keys, compact separators. No credentials, projection or pagination. ID = first 8 bytes of SHA-256, big-endian, high bit cleared.')]]
     proof: NotRequired[Annotated[list[Fold], Field(min_length=2, max_length=2, description=(
         'Instead of definitions, prove two registered questions equivalent. Retractions must yield identical '
         'scoped leaves, equality classes, directed parts and ordered named typed outputs under the given orders. '
@@ -183,4 +179,4 @@ class Answers(r.PageInfo):
     roles: list[str]
     items: list[Answer]
     outline: NotRequired[list[Expression]]
-    columns: NotRequired[list[Role]]
+    columns: NotRequired[list[q.Role]]

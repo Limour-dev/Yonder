@@ -10,9 +10,9 @@ from .store import Problem
 
 
 CATALOG = {
-    'roles': {'关系': 'K', '序号': 'number', '角色': 'text', '类型': 'text'},
-    'bindings': {'记录': 'text', '关系': 'K', '角色': 'text', '对象': '*', '出处': '*', '声明者': 'U'},
-    'connections': {'关系': 'K', '左角色': 'text', '左项': '*', '右角色': 'text', '右项': '*', '出处': '*'},
+    'roles': {'关系': '*', '序号': 'number', '角色': 'text', '类型': 'text'},
+    'bindings': {'记录': 'text', '关系': '*', '角色': 'text', '对象': '*', '出处': '*', '声明者': 'U'},
+    'connections': {'关系': '*', '左角色': 'text', '左项': '*', '右角色': 'text', '右项': '*', '出处': '*'},
     'citations': {'文献': 'D', '所引文献': 'D', '所引位置': 'D'},
 }
 
@@ -21,6 +21,7 @@ CATALOG = {
 class Source:
     key: int | str
     walk: relations.Walk
+    definition: dict | None = None
 
     @property
     def predicate(self):
@@ -38,9 +39,10 @@ class Source:
                 yield event, list(values.values()), [proof['source'].wire().decode(), None]
             return
         if self.key == 'roles':
-            for key, roles in walk.db.execute('SELECT relation_id, roles FROM ' + statements.catalog()):
-                ref = walk.local('K', key)
-                for index, (role, kind) in enumerate(json.loads(roles).items(), 1):
+            for row in walk.db.execute('SELECT * FROM ' + walk.catalog, walk.params):
+                key = row['relation_id']
+                ref = walk.local(row['kind'], key)
+                for index, (role, kind) in enumerate(statements.unpack(row)['roles'].items(), 1):
                     yield key, [ref, str(index), f"'{role}'", f"'{kind}'"], (ref.wire().decode(),)
             return
         if self.key == 'citations':
@@ -59,7 +61,7 @@ class Source:
                         yield event, [doc, whole, target], (source.wire().decode(),)
             return
         if self.key == 'bindings':
-            for key, in walk.db.execute('SELECT relation_id FROM ' + statements.catalog()):
+            for key, kind in walk.db.execute('SELECT relation_id,kind FROM ' + walk.catalog, walk.params):
                 for event, values, proof in walk.records(key, {}, relations.MAX_ID):
                     index = values['原文献'].address[3] if key == relations.REVISED else 0
                     # Event IDs are unique within the origin. An occurrence, not a row number,
@@ -67,7 +69,7 @@ class Source:
                     record = f"'{key}:{event}:{proof.get('occurrence', index)}'"
                     for name, ref in values.items():
                         if isinstance(ref, references.Reference):
-                            yield event, [record, walk.local('K', key), f"'{name}'", ref, proof['source'],
+                            yield event, [record, walk.local(kind, key), f"'{name}'", ref, proof['source'],
                                           walk.local('U', proof['author_id'])], (proof['source'].wire().decode(),)
             return
         for event, values, proof in walk.links(wanted, relations.MAX_ID):
@@ -81,8 +83,14 @@ class Source:
         return (proof['source'].wire().decode(),)
 
 
-def source(call, key, wanted=None):
-    return Source(key, relations.scope(call, key, wanted or {}))
+def source(call, key, wanted=None, kind=None):
+    wanted = wanted or {}
+    walk = relations.scope(call, key, wanted)
+    if isinstance(key, str):
+        return Source(key, walk)
+    info = walk.definition(key, kind)
+    relations.validate_bindings(info, wanted)
+    return Source(key, walk, info)
 
 
 def wire(value):

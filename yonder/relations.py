@@ -11,23 +11,28 @@ MAX_ID = (1 << 63) - 1
 
 
 def describe(info):
-    return dict(relation_id=info['relation_id'], creator_id=info['creator'], title=info['title'],
+    return dict(relation_id=info['relation_id'], kind=info['kind'], creator_id=info['creator'], title=info['title'],
                 roles=[dict(name=k, kind=v) for k, v in info['roles'].items()])
 
 
-def bind(info, pairs, *, writing=False):
+def bind(key, pairs, *, writing=False):
     values = {}
     for pair in pairs:
         name = pair['name']
-        source = info['relation_id'] == MENTIONED and name == '出处' and not writing
+        source = key == MENTIONED and name == '出处' and not writing
         value = pair['value']
         ref = mentions.parse(value, source=source) if value.startswith('\0') else statements.scalar(value)
-        if name in values or not statements.accepts(info['roles'], name, ref):
+        if name in values:
             raise Problem(*statements.INVALID)
         values[name] = ref
+    return values
+
+
+def validate_bindings(info, values, *, writing=False):
+    if not all(statements.accepts(info['roles'], name, ref) for name, ref in values.items()):
+        raise Problem(*statements.INVALID)
     if writing and (info['creator'] is None or values.keys() != info['roles'].keys()):
         raise Problem(*statements.INVALID)
-    return values
 
 
 def assertion(db, key):
@@ -41,16 +46,15 @@ def assertion(db, key):
 def mutate(call, event):
     db, data = call.db, call.data
     if call.action == 'define-relation':
-        roles = {r['name']: r['kind'] for r in data['roles']}
-        if len(roles) != len(data['roles']) or not all(name.isidentifier() for name in roles):
-            raise Problem('invalid_fields', 'give each role a distinct identifier')
+        roles = statements.role_map(data['roles'])
         db.execute('INSERT INTO relations VALUES(?,?,?,?)', (event, call.actor, data['title'], json.dumps(roles)))
         return event, dict(relation_id=event)
-    info = statements.definition(db, data['relation_id'])
-    bindings = bind(info, data['bindings'], writing=True)
+    info = Walk(call, []).definition(data['relation_id'])
+    values = bind(data['relation_id'], data['bindings'], writing=True)
+    validate_bindings(info, values, writing=True)
     origin = call.guild['node_id'], call.guild['guild_id']
-    head = mentions.frame(origin, 'K', data['relation_id'])
-    text = head + '（' + '，'.join(name + '：' + bindings[name].wire().decode() for name in info['roles']) + '）'
+    head = mentions.frame(origin, info['kind'], data['relation_id'])
+    text = head + '（' + '，'.join(name + '：' + values[name].wire().decode() for name in info['roles']) + '）'
     if evidence := data.get('evidence'):
         text += '\n' + mentions.parse(evidence).wire().decode()
     references.check(call, text)
@@ -66,6 +70,13 @@ class Walk:
         self.sources = mentions.sources(call, *self.scope)
         if self.sources.single and not self.sources.visible(self.sources.single):
             raise Problem('not_found', 'check the original and your access', 404)
+        self.catalog, self.params = statements.catalog(self.db, self.sources)
+
+    def definition(self, key, kind=None):
+        row = self.db.execute(f'SELECT * FROM {self.catalog} WHERE relation_id=?', (*self.params, key)).fetchone()
+        if not row or kind and kind != row['kind']:
+            raise Problem('not_found', 'check the definition address and scope', 404)
+        return statements.unpack(row)
 
     def local(self, kind, key):
         return references.Reference((kind, *self.origin, key), None)
@@ -201,18 +212,20 @@ def discover(call):
     focus = mentions.parse(data['focus'], source=True) if 'focus' in data else None
     focus = references.resolve(call.db, focus)
     ceiling = data['before'] or MAX_ID
+    walk = Walk(call, [focus] if focus else [])
     if not focus:
-        page = call.page(call.db, f'SELECT * FROM {statements.catalog()} WHERE relation_id<? ORDER BY relation_id DESC LIMIT ?',
-                         (ceiling,), cursor='relation_id')
-        page['items'] = [describe(row | dict(roles=json.loads(row['roles']))) for row in page['items']]
+        page = call.page(call.db, f'SELECT * FROM {walk.catalog} WHERE relation_id<? ORDER BY relation_id DESC LIMIT ?',
+                         (*walk.params, ceiling), cursor='relation_id')
+        page['items'] = [describe(statements.unpack(row)) for row in page['items']]
         return page
-    walk = Walk(call, [focus])
-    candidates = call.db.execute(f'''SELECT relation_id FROM {statements.catalog()} WHERE relation_id<?5 AND (creator IS NULL OR
-        relation_id IN (SELECT relation_id FROM text_claims WHERE event_id IN (SELECT event_id FROM mentions
-        WHERE {references.TARGET}))) ORDER BY relation_id DESC''', (*focus.address, ceiling))
+    candidates = call.db.execute(f'''WITH used AS (SELECT relation_id FROM text_claims WHERE event_id IN
+        (SELECT event_id FROM mentions WHERE {references.TARGET}))
+        SELECT * FROM {walk.catalog} WHERE relation_id<? AND (creator IS NULL OR relation_id IN used)
+        ORDER BY relation_id DESC''', (*focus.address, *walk.params, ceiling))
     page = dict(focus=focus.wire().decode(), scope=mentions.frame(walk.origin, *walk.scope), items=[], next_before=None)
-    for key, in candidates:
-        info = statements.definition(call.db, key)
+    for row in candidates:
+        info = statements.unpack(row)
+        key = info['relation_id']
         roles = [name for name in info['roles'] if statements.accepts(info['roles'], name, focus)
                  and next(walk.records(key, {name: focus}, MAX_ID), None)]
         if roles:
@@ -237,4 +250,4 @@ def query(call):
         item = assertion(call.db, data['assertion_id'])
         item['statement'] = references.render(call.db, item['assertion_id'], 0, item['statement'])
         return item
-    return describe(statements.definition(call.db, data['relation_id']))
+    return describe(Walk(call, []).definition(data['relation_id']))

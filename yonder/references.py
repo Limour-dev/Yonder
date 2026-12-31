@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 from typing import NamedTuple
 
-from .statements import BUILTINS, Declarations, definition
+from .statements import BUILTINS, Declarations, k_roles
 from .codes import ACTION
 from .store import Problem
 
@@ -202,7 +202,7 @@ def check(call, body, room=None, *, space=None):
                     if kind != 'M':
                         raise Problem(*INVALID)
                 if kind == 'K' and ref.locator:
-                    if ref.locator not in definition(db, target)['roles']:
+                    if ref.locator not in k_roles(db, target):
                         raise Problem(*INVALID)
                 if kind == 'K' and target in BUILTINS:
                     continue

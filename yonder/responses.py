@@ -360,6 +360,7 @@ class Attachment(Marked):
 
 
 class Message(MessageIdentity, total=False):
+    roles: contract.Roles
     attachments: list[Attachment]
     memory_id: ID
     unread: bool
@@ -486,6 +487,7 @@ class RoundView(Receipt, total=False):
 
 
 class Sent(RoundView):
+    roles: NotRequired[contract.Roles]
     queued: NotRequired[bool]
     sealed: NotRequired[bool]
     newer_mail: NotRequired[bool]
@@ -736,6 +738,7 @@ class Shelf(Projection, total=False):
 
 
 class Article(Read, Shelf):
+    roles: NotRequired[contract.Roles]
     body: Text
     paragraph: NotRequired[int]
     paragraph_count: int
@@ -747,6 +750,7 @@ class Relations(Read, Shelf):
 
 
 class ArticleReceipt(Receipt, total=False):
+    roles: contract.Roles
     relations: list[contract.ArticleRelation]
     article_id: ID
     published: bool

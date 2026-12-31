@@ -5,7 +5,7 @@ from hashlib import sha256
 from io import BytesIO
 import re
 
-from . import mailbox, parameters, references
+from . import mailbox, parameters, references, statements
 from .common import encode
 from .store import Problem, connect
 
@@ -472,6 +472,8 @@ def message_detail(db, item, data, *, space=False):
 
 def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
     owner = ('space-message' if space else 'message') if ref == 'message_id' else None
+    if owner and (roles := statements.work_roles(db, item[ref])):
+        item['roles'] = roles
     item[field] = Span(item[ref], start, item.pop('body_bytes'), owner=owner, position=position)
     return item
 

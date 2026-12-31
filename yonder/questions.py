@@ -59,7 +59,7 @@ SEARCHES = {
     'ask': (relation_api.Ask, None, {}),
     'find': (relation_api.Find, relations.query, {}),
     'mentions': (contract.Mentions, mentions.evidence, {'原件': ('*', 'source')}),
-    'relations': (relation_api.Discover, relations.query, {'关系': ('K', 'relation_id')}),
+    'relations': (relation_api.Discover, relations.query, {'关系': ('*', 'relation_id')}),
     'search': (contract.Search, shelf, {'文献': ('D', 'article_id'), '作者': ('U', 'author')}),
     'people': (contract.People, profiles.query, {'居民': ('U', 'member_id')}),
     'article-relations': (contract.Relations, library.query,
@@ -374,9 +374,9 @@ class Snapshot:
     def expand(self, graph, action, data):
         call = replace(self.call, action=action, data=data)
 
-        def base(key, wanted=None):
-            roles = relational.CATALOG[key] if isinstance(key, str) else statements.definition(call.db, key)['roles']
-            leaf = relational.source(call, key, wanted)
+        def base(key, wanted=None, kind=None):
+            leaf = relational.source(call, key, wanted, kind)
+            roles = leaf.definition['roles'] if leaf.definition else relational.CATALOG[key]
             return graph.atom(leaf.predicate, roles, leaf, located=leaf.located)
 
         def table(value):
@@ -385,8 +385,8 @@ class Snapshot:
             ref = cq.reference(value)
             if ref.locator or ref.address[1:3] != self.origin:
                 raise Problem(*INVALID)
-            if ref.address[0] == 'K':
-                return base(ref.address[3])
+            if ref.kind in ('K', 'D', 'M'):
+                return base(ref.address[3], kind=ref.kind)
             return self.dependency(graph, ref.address)
 
         if action not in ('ask', 'find'):
@@ -397,9 +397,8 @@ class Snapshot:
             return graph.atom(encode([action, data]).decode(), fields, records)
         literals, groups = split(data)
         if action == 'find':
-            info = statements.definition(call.db, data['relation_id'])
-            wanted = relations.bind(info, literals)
-            head = base(data['relation_id'], wanted)
+            key = data['relation_id']
+            head = base(key, relations.bind(key, literals))
         else:
             head = graph.select(cq.parse(data['sql']), table)
         for pair in literals:
@@ -437,6 +436,8 @@ class Snapshot:
                 row = {}
                 for role, (kind, name) in fields.items():
                     value = data['article_id'] if name == 'original' else item[name]
+                    if action == 'relations':
+                        kind = item['kind']
                     row[role] = references.Reference((kind, *self.origin, value), None)
                 source = item.get('source') or next(iter(row.values())).wire().decode()
                 path = [source, *item.get('witnesses', ())]
@@ -499,9 +500,9 @@ def query(call):
             return Snapshot(call).answers()
         snapshot = Snapshot(call)
         snapshot.build('find', call.data)
-        definition = statements.definition(call.db, call.data['relation_id'])
+        source = snapshot.program[-1].atoms[0].source
+        definition, walk = source.definition, source.walk
         if call.data.get('describe_only'):
-            walk = snapshot.program[-1].atoms[0].source.walk
             return dict(items=[], next_before=None, relation=relations.describe(definition),
                         scope=mentions.frame(walk.origin, *walk.scope), outline=[q.outline() for q in snapshot.program])
         page = relational.facts(call, snapshot.execute(), definition)
