@@ -23,7 +23,7 @@ class Declare(Signature, total=False):
 
 
 class Back(Signature):
-    seal_id: NotRequired[q.Identifier]
+    source_id: NotRequired[q.Identifier]
     work_id: q.Identifier
     recipient_id: q.Identifier
     reviewer_ids: q.Identifiers
@@ -58,7 +58,8 @@ class Mint(q.Empty):
 
 
 class Allocate(q.Payment):
-    action: Literal['create-fund']
+    action: Literal['deposit-g']
+    source_id: NotRequired[q.Identifier]
     object_step: q.Positive
 
 
@@ -106,7 +107,7 @@ class PromiseReceipt(r.Receipt):
 
 
 class Backed(PromiseReceipt):
-    seal_id: NotRequired[r.ID]
+    source_id: NotRequired[r.ID]
     amount_g: int
     recipient_id: r.ID
     reviewer_ids: list[r.ID]
@@ -128,7 +129,7 @@ class Confirmation(r.Projection):
 
 
 class Guarantee(r.Projection):
-    seal_id: NotRequired[r.ID]
+    source_id: NotRequired[r.ID]
     amount_g: int
     recipient_id: r.ID
     reviewer_ids: list[r.ID]

@@ -586,7 +586,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_rejection_and_replay_leave_no_changes_on_reused_connection(self):
         with self.assertRaisesRegex(Problem, 'insufficient_funds'):
-            await self.writer.run(service.invoke, self.a, 'create-fund', dict(amount_g=1001), 'poor')
+            await self.writer.run(service.invoke, self.a, 'deposit-g', dict(object_id=self.seed, amount_g=1001), 'poor')
         self.assertFalse(self.batches)
         peer = self.read(self.b, 'me')['member_id']
         data = dict(member_id=peer, body='private', mail_epoch=await self.window(self.a))

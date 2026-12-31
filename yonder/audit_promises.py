@@ -23,8 +23,9 @@ class PromiseReplay:
         clock = tick(book.db, at)
         if action in ('make-promise', 'back-promise', 'fulfil-promise'):
             root = originals.root(book.db, event)
-            require(book.db.execute("SELECT 1 FROM original_lives WHERE root_id=? AND state='held'",
-                                    (root,)).fetchone(), 'signed evidence')
+            life = book.db.execute('SELECT state FROM original_lives WHERE root_id=?', (root,)).fetchone()
+            require(life, 'signature root')
+            faded = life[0] in ('clearing', 'gone')
         if action in ('make-promise', 'back-promise'):
             row = book.db.execute('SELECT * FROM promises WHERE promise_id=?', (obj,)).fetchone()
             require(row and obj == event == data['promise_id'] and row['issuer'] == actor in book.members, 'signature')
@@ -62,8 +63,7 @@ class PromiseReplay:
                 self.remaining[obj] = len(reviewers)
                 source = self.sources[obj] = book.payer(actor, data)
                 if source != actor:
-                    request['seal_id'] = source
-                book.open(obj, 'promise', actor if source == actor else None)
+                    request['source_id'] = source
                 book.move('reserve', obj, source, obj, amount)
         elif action in ('fulfil-promise', 'withdraw-promise'):
             require(obj in self.work and obj not in self.closed and actor == self.signers[obj], 'delivery signer')
@@ -103,12 +103,18 @@ class PromiseReplay:
                 self.closed[ref] = event
             require(data['paid_ids'] == paid, 'approval consequences')
         field = 'body' if 'body' in request else 'statement' if 'statement' in request else None
+        if action in ('make-promise', 'back-promise', 'fulfil-promise'):
+            proof = book.db.execute('SELECT proof FROM signature_proofs WHERE event_id=?', (event,)).fetchone()
+            require(proof and proof[0] == store.request_digest([event, fingerprint.hex(), request]), 'signature proof')
+            if faded and field:
+                return
         actual = originals.stored_digest(book.db, event, request, field) if field else store.request_digest(request)
         require(actual == fingerprint, 'signed promise request')
 
     def finish(self):
         db = self.ledger.db
-        require({r[0]: tuple(r)[1:] for r in db.execute('SELECT * FROM reservations')} == self.live, 'reservations')
-        require({(p, m): v for p, m, v in db.execute('SELECT * FROM reviewers')} == self.votes, 'confirmations')
+        expected = {v: (*terms, self.sources[v], self.signers[terms[0]]) for v, terms in self.live.items()}
+        require({r[0]: tuple(r)[1:] for r in db.execute('SELECT * FROM commitments')} == expected, 'commitments')
+        require({(p, m): v for p, m, v in db.execute('SELECT * FROM consents')} == self.votes, 'confirmations')
         require(dict(db.execute('SELECT promise_id,completion_id FROM promises')) ==
                 {p: self.closed.get(p) for p in self.signers}, 'completion evidence')

@@ -27,6 +27,10 @@ DRAFTS = {
 # relation name or expose sequence numbers, credentials or request material.
 IDENTITY = {
     '自身': View({'主体': 'U'}, 'SELECT id,id FROM members WHERE id=:actor'),
+    '自身余额': View({'主体': 'U', '可用': 'text'}, '''SELECT m.id,m.id,coalesce(b.available,'0')
+                  FROM members m LEFT JOIN balances b ON b.id=m.id WHERE m.id=:actor'''),
+    '随身余额': View({'物品': 'O', '可用': 'text'}, '''SELECT o.id,o.id,coalesce(b.available,'0')
+                  FROM objects o LEFT JOIN balances b ON b.id=o.id WHERE o.holder=:actor'''),
     '公会主体': View({'主体': 'U'}, 'SELECT host_u,host_u FROM world'),
     '公开主体': View({'主体': 'U'}, 'SELECT id,id FROM members'),
     '我的行动': View({'主体': 'U', '事件': 'E'},
@@ -45,13 +49,13 @@ VIEWS = {
     '签署': View({'签署人': 'U', '承诺': 'V'}, 'SELECT promise_id,issuer,promise_id FROM promises'),
     '引据': View({'原承诺': 'V', '新承诺': 'V'},
                  'SELECT promise_id,subject_promise_id,promise_id FROM promises WHERE subject_promise_id IS NOT NULL'),
-    '指定确认': View({'资金承诺': 'V', '确认人': 'U'}, 'SELECT promise_id,promise_id,member_id FROM reviewers'),
+    '指定确认': View({'资金承诺': 'V', '确认人': 'U'}, 'SELECT promise_id,promise_id,member_id FROM consents'),
     '发言': View({'发言人': 'U', '信件': 'M'}, '''SELECT message_id,sender,message_id FROM letters WHERE room_id=:room
                 UNION ALL SELECT message_id,sender,message_id FROM discussion WHERE membership_id=:membership'''),
     '保障': View({'工作承诺': 'V', '资金承诺': 'V', '出资人': 'U', '受益人': 'U'},
                  '''SELECT p.promise_id,w.promise_id,p.promise_id,p.issuer,w.issuer FROM promises p
                     JOIN promises w ON p.subject_promise_id=w.promise_id
-                    WHERE EXISTS (SELECT 1 FROM reviewers r WHERE r.promise_id=p.promise_id)'''),
+                    WHERE EXISTS (SELECT 1 FROM consents r WHERE r.promise_id=p.promise_id)'''),
     '回应': View({'问题': 'E', '回应人': 'U', '回应': 'E'}, 'SELECT b.event_id,p.message_id,b.member_id,b.event_id' + RESPONSES),
 }
 
@@ -123,7 +127,10 @@ class Walk:
             if name in IDENTITY:
                 if self.scope[0] != 'G':
                     return
-                row = dict(code='U' if len(values) == 1 else 'E', ref=event, author_id=values[0])
+                if name in ('自身余额', '随身余额'):
+                    row = dict(code='U' if name == '自身余额' else 'O', ref=event, author_id=self.actor)
+                else:
+                    row = dict(code='U' if len(values) == 1 else 'E', ref=event, author_id=values[0])
             else:
                 row = self.sources.visible(event)
             if not row:

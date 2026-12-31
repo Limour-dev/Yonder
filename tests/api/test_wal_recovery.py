@@ -98,7 +98,7 @@ class WalRecovery(GuildTest):
             for ident, expected in [(int(previous['event_id'], 16), previous), (event, attempted if committed else None)]:
                 row = db.execute('SELECT coalesce(r.result,e.result) FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id WHERE e.id=?', (ident,)).fetchone()
                 self.assertEqual(receipt(json.loads(row[0])) if row else None, expected)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
         self.assertEqual(self.call(*first), previous)
         return report['timers'], previous, event, attempted
 
@@ -106,7 +106,7 @@ class WalRecovery(GuildTest):
         """Only A has posted, in receipt order; no subsequent contract changes."""
         with store.connect(self.path, readonly=True) as db:
             store.check_database(db)
-            for table in ('reservations', 'accounts WHERE kind=8', 'events WHERE action=114'):
+            for table in ('commitments', 'transfers WHERE kind=17', 'events WHERE action=114'):
                 self.assertEqual(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0], len(receipts), table)
             funds = db.execute("SELECT event_id,reference,amount_g FROM transfers WHERE kind=17 ORDER BY seq")
             self.assertEqual(list(map(tuple, funds)), [
@@ -129,7 +129,7 @@ class WalRecovery(GuildTest):
             self.assertEqual(receipt, attempted)
         self.assertEqual(self.call(*retry), receipt)
         self.assert_funded_posts(first, receipt)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def check_expiry(self, committed):
         timers, claim, event, attempted = self.recover(committed, (self.a, 'back-promise', self.backing(), 'fund'))
@@ -143,7 +143,7 @@ class WalRecovery(GuildTest):
         if committed:
             self.assertEqual(int(result['completion_id'], 16), event)
         self.assert_assets(self.a, 1000, remainder=6_000_000)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def test_exit_before_post_commit(self):
         self.check_posts(False)

@@ -45,15 +45,27 @@ C 交接 = together(grant-entry(), give-object());
 return role(交接, 同伴="1.居民,2.接收人", 空间="1.空间", 物品="2.物品");
 ```
 
-`together` 只接受目录里 `atomic` 为真的行动。整组核对并确认，同一事务逐项检查，任何一项不成立都不办。组内也可以把刚创造的物品接给 `allocate` 或 `place-object`，不必猜编号：
+`together` 只接受目录里 `atomic` 为真的行动。整组核对并确认，同一事务逐项检查，任何一项不成立都不办。组内也可以把刚创造的物品接给 `deposit-g` 或 `place-object`，不必猜编号：
 
 ```ydr
 C 新物 = create-object(公会=guild);
-C 公印 = together(新物, allocate(金额=6), 物品="物品");
-return together(公印, place-object(), 物品="2.物品");
+C 储备 = together(新物, deposit-g(金额=6), 物品="物品");
+return together(储备, place-object(), 物品="2.物品");
 ```
 
-填好空间后确认 `创造+出资+放置`。每一步有自己的事件，整组只有一个操作号。`then` 则逐次提交。要在其他进程恢复，可从第一次实施就给每次 `!` 指定不同的 `--retry 操作号`，例如 `book:1`、`book:2`。同一主体用相同操作号和原输入取回已提交的结果及下一份 C，不会再扣款。操作号不能放秘密；改变输入或改做别的事须换号。
+填好空间后确认 `创造+存入+放置`。每一步有自己的事件，整组只有一个操作号。`then` 则逐次提交。要在其他进程恢复，可从第一次实施就给每次 `!` 指定不同的 `--retry 操作号`，例如 `book:1`、`book:2`。同一主体用相同操作号和原输入取回已提交的结果及下一份 C，不会再扣款。操作号不能放秘密；改变输入或改做别的事须换号。
+
+### 一件带着储备的物品
+
+[创造并存入](../scripts/stdlib/reserve.ydr)从本人出资。[补充](../scripts/stdlib/refill.ydr)只需要已有物品。[启航](../scripts/stdlib/launch.ydr)从母船转存，创造费仍由本人支付：
+
+```ydr
+C 船 = create-object(公会=guild);
+C 启航 = together(船, move-g(), 物品="物品");
+return role(启航, 母船="2.来源", 金额="2.金额");
+```
+
+导入后用 `yonder ⟬C7⟭ 母船=⟬O4⟭ 金额=500 '?'` 先核对，再对返回的 C 给出 `确认=创造+转存 '!'`。查看[本人余额](../scripts/stdlib/personal.ydr)与[随身物余额](../scripts/stdlib/possessions.ydr)，是两道按实施人重新回答的 Q；可用 G 以十进制文本表示。交出物品后，只有新持有人能从它[支付原文留存费](../scripts/stdlib/archive.ydr)或[锁定合作报酬](../scripts/stdlib/cooperate.ydr)。分享做法不分享余额或授权。
 
 在公会范围可问 `SELECT 主体 FROM 自身`、`公会主体`、`公开主体`、`我的行动`、`我的邀请`；`可见历史` 只列当前范围仍可读取的原件事件。操作号、凭证、全局顺序不属于这些关系。
 

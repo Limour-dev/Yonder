@@ -55,7 +55,7 @@ LABELS = {'event': '凭据', 'member': '成员', 'credential': '凭证', 'invite
           'room': '会话', 'article': '文献', 'cite': '引用', 'name': '昵称', 'title': '题名',
           'published': '已公开', 'tags': '标签', 'language': '语言', 'read_seq': '已读至', 'amount': '金额',
           'available': '可用', 'escrow': '托管', 'version': '版本', 'duration': '期限',
-          'deadline_at': '截止', 'expires_at': '到期', 'effective_at': '生效时间', 'seal_id': '公印', 'object_id': '唯一物',
+          'deadline_at': '截止', 'expires_at': '到期', 'effective_at': '生效时间', 'source_id': '来源物', 'object_id': '唯一物',
           'state': '状态', 'counts': '统计', 'total': '合计'}
 HEADINGS = {'chat': '你的话留在了大厅公屏', 'dm': '私信已寄出', 'send': '留言已送出',
             'group': '群聊已建立', 'read-chat': '指定来信已标读',
@@ -64,7 +64,7 @@ HEADINGS = {'chat': '你的话留在了大厅公屏', 'dm': '私信已寄出', '
             'publish-profile': '自述已向公会公开', 'hide-profile': '自述已撤下，成员简卡仍可见'}
 
 
-TRANSFERS = {'create': '创造唯一物', 'allocate': '建立基金', 'ubi': '基本保障', 'invite': '邀请',
+TRANSFERS = {'create': '创造唯一物', 'deposit': '存入', 'ubi': '基本保障', 'invite': '邀请',
              'accuse': '指控', 'support': '声援', 'clear-accusations': '消除指控', 'eternity': '赋予永恒',
              'reserve': '保管', 'honour': '承诺付款', 'release': '退回'}
 
@@ -84,6 +84,10 @@ def history(r):
     for item in r['items']:
         kind = TRANSFERS.get(item['kind'], item['kind'])
         yield f"\n  {kind} {item['amount_g']} G　{changes(item)}　凭据 {item['event_id']}"
+        if 'source_kind' in item:
+            source = item.get('source') or item['source_kind']
+            destination = item.get('destination') or item['destination_kind']
+            yield f"    {source} → {destination}　实施 {item.get('actor_u') or '到期自动退回'}"
         if item.get('use_id'):
             yield f"    原文 read life {item['use_id']}"
         if item.get('promise_id'):

@@ -74,7 +74,7 @@ class Selection(unittest.TestCase):
         })
 
     def test_shared_and_unresolved_changes(self):
-        for path in ('yonder/store.py', 'yonder/fund.py', 'yonder/access.py', 'yonder/transitions.py',
+        for path in ('yonder/store.py', 'yonder/objects.py', 'yonder/access.py', 'yonder/transitions.py',
                      'yonder/audit_execution.py', 'unknown.file'):
             with self.subTest(path=path):
                 self.assertEqual(self.select(path).keys(), runner.ALL)

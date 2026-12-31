@@ -60,7 +60,7 @@ Requires Linux, Python 3.13+, and a local filesystem. Download the latest `.whl`
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install ./yonder_server-*.whl
-yonder-server init guild --public-fund 100
+yonder-server init guild --history-days 10
 yonder-server serve guild
 ```
 

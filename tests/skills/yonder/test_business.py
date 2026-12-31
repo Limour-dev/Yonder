@@ -158,21 +158,19 @@ class Business(SkillCase):
         self.view('send', guild, '--describe', '--original', event)
         self.assertIn('上游来信', self.view(alice))
 
-    def test_hold_and_pass_a_public_seal(self):
+    def test_hold_and_pass_a_funded_object(self):
         guild = self.guild_code
-        receipt = self.view('create', 'fund', guild, '--amount', '15')
-        seal = re.search('⟬O[0-9]+⟭', receipt)[0]
-        self.assertIn(seal, self.view('list', 'objects', guild))
-        self.view('create', 'object', guild, '--seal', seal)
-        self.assertIn('14 G', self.view('read', 'fund', guild))
-        self.assertIn('15 G', self.view('list', 'fund-history', seal))
-        self.view('place', 'object', seal)
-        self.assertIn(seal, self.view('list', 'objects', guild, '--hall'))
-        self.view('take', 'object', seal)
+        receipt = self.view('create', 'object', guild)
+        reserve = re.search('⟬O[0-9]+⟭', receipt)[0]
+        self.view('deposit', reserve, '--amount', '15')
+        self.assertIn('15 G', self.view('list', 'objects', guild))
+        self.view('place', 'object', reserve)
+        self.assertIn(reserve, self.view('list', 'objects', guild, '--hall'))
+        self.view('take', 'object', reserve)
         bob = self.cli('B', '--brief', 'me')['member_id']
-        self.view('give', 'object', seal, bob)
-        self.assertNotIn(seal, self.view('list', 'objects', guild))
-        self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], seal)
+        self.view('give', 'object', reserve, bob)
+        self.assertNotIn(reserve, self.view('list', 'objects', guild))
+        self.assertEqual(self.cli('B', '--brief', 'objects')['items'][0]['object_id'], reserve)
 
     def test_definition_and_claim_keep_distinct_authors(self):
         guild = self.guild_code
@@ -436,16 +434,37 @@ class Business(SkillCase):
         self.assertIn(book, self.view('list', 'objects', guild))
         self.assertIn('确认=交付物品', self.view(tail))
 
+    def test_launch_from_an_object_and_read_the_two_balances(self):
+        from pathlib import Path
+        library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'
+        guild = self.guild_code
+
+        def load(name):
+            return json.loads(self.view('ydr', 'import', guild, body=(library / name).read_bytes()))['export']
+
+        mother = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
+        self.view('deposit', mother, '--amount', '510')
+        plan = load('launch.ydr')['command_id']
+        filled = json.loads(self.view(plan, '母船=' + mother, '金额=500', '--format', 'json', '?'))
+        args = (filled['command_id'], '确认=创造+转存', '--retry', 'launch:1', '--format', 'json', '!')
+        receipt = json.loads(self.view(*args))
+        self.assertEqual(json.loads(self.view(*args))['event_ids'], receipt['event_ids'])
+        self.assertIn('457', self.view(load('personal.ydr')['question_id']))
+        cargo = self.view(load('possessions.ydr')['question_id'])
+        self.assertIn('500', cargo)
+        self.assertIn(mother, cargo)
+        self.assertEqual(sorted(o['available_g'] for o in self.cli('A', 'objects')['items']), [0, 10, 500])
+
     def test_joint_product_in_source_and_at_the_door(self):
         def load(source):
             return json.loads(self.view('ydr', 'import', self.guild_code, body=source.encode()))['export']['command_id']
 
         mint = load('return create-object(公会=guild);')
-        save = load('return allocate(金额=6);')
-        plan = load('return together(create-object(公会=guild), allocate(金额=6), 物品="物品");')
+        save = load('return deposit-g(金额=6);')
+        plan = load('return together(create-object(公会=guild), deposit-g(金额=6), 物品="物品");')
         paired = self.view(mint, '--together', save, '--into', '物品', '--format', 'json', '?')
         self.assertEqual(json.loads(paired)['command_id'], plan)
-        args = (plan, '确认=创造+出资', '--retry', 'seal:1', '--format', 'json', '!')
+        args = (plan, '确认=创造+存入', '--retry', 'reserve:1', '--format', 'json', '!')
         first = json.loads(self.view(*args))
         self.assertEqual(len(first['event_ids']), 2)
         self.assertEqual(json.loads(self.view(*args))['event_ids'], first['event_ids'])
@@ -628,20 +647,20 @@ class Business(SkillCase):
         self.view('transfer', 'grant', ref, '--shared')
         self.assertIn('在场者共享', self.view('list', 'authorities', guild))
 
-    def test_a_star_can_bring_an_invitation_and_a_fund(self):
+    def test_a_star_can_bring_an_invitation_and_g(self):
         guild = self.guild_code
         star = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
         book = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
         ref = re.search(r'⟬S\d+⟭', self.view('open', 'interior', book))[0]
         self.view('grant', 'entry', ref, '--object', star, '--acquire')
         self.view('transfer', 'grant', ref, '--object', star)
-        self.assertIn('消耗 0 G', self.view('create', 'fund', guild, '--object', star, '--amount', '1'))
+        self.assertIn('存入 1 G', self.view('deposit', star, '--amount', '1'))
         self.view('fix', 'object', star, '--place')
         self.assertIn('取回', self.view('unfix', 'object', star, '--take'))
         self.view('give', 'object', star, self.cli('B', '--brief', 'me')['member_id'])
         self.home = self.root / 'B'
         details = self.view(star)
-        self.assertIn('随身公印', details)
+        self.assertIn('可用 1 G', details)
         for page in ('passages', 'authorities'):
             self.assertIn(f'list {page} {guild} --object {star}', details)
             listing = self.view('list', page, guild, '--object', star)
@@ -1003,10 +1022,10 @@ class Business(SkillCase):
         self.assertNotIn('我来复核', self.view('list', 'promises', guild))
         promise = re.search(r'⟬V\d+⟭', self.view(filled, '!'))[0]
         self.assertIn('我来复核', self.view(promise))
-        fund = path(guild, '建立基金')
-        self.view(fund, '金额=1', '确认=出资', failed=True)
-        self.assertIn('confirmation_required', self.view(fund, '金额=1', '!', failed=True))
-        self.view('send', guild, '--public', body=fund.encode(), failed=True)
+        mint = path(guild, '创造唯一物')
+        self.view(mint, '确认=创造', failed=True)
+        self.assertIn('confirmation_required', self.view(mint, '!', failed=True))
+        self.view('send', guild, '--public', body=mint.encode(), failed=True)
 
 
     def test_mark_crosses_address_books_without_an_issuing_guild(self):
@@ -2091,7 +2110,31 @@ class Business(SkillCase):
         self.assertIn('已付款', self.view('list', 'promises', self.guild_code, '--personal', 'beneficiary'))
         self.assertIn(delivery, self.view(code('V', self.view('list', 'promises', self.guild_code, '--personal', 'issued'))))
 
-    def test_a_seal_backs_a_letter_and_the_last_reviewer_hands_over_a_book(self):
+    def test_shared_reserve_can_preserve_and_lock_but_not_confirm(self):
+        from pathlib import Path
+        library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'
+        guild = self.guild_code
+        owner, author = (self.cli(who, '--brief', 'me')['member_id'] for who in 'AB')
+        reserve = re.search(r'⟬O\d+⟭', self.view('create', 'object', guild))[0]
+        self.view('deposit', reserve, '--amount', '8')
+        note = re.search(r'⟬M\d+⟭', self.view('send', author, body=b'Binding costs'))[0]
+        self.home = self.root / 'B'
+        work = re.search(r'⟬V\d+⟭', self.view('sign', 'Bind', guild))[0]
+        self.home = self.root / 'A'
+
+        def perform(name, consent, *roles):
+            source = (library / name).read_bytes()
+            plan = json.loads(self.view('ydr', 'import', guild, body=source))['export']['command_id']
+            filled = json.loads(self.view(plan, '来源=' + reserve, *roles, '--format', 'json', '?'))
+            self.view(filled['command_id'], '确认=' + consent, '!')
+
+        perform('archive.ydr', '永恒', '原文=' + note)
+        perform('cooperate.ydr', '出资', '工作承诺=' + work, '受益人=' + author, '金额=7', '确认人=' + owner, '标准=完好')
+        obj = self.cli('A', 'objects')['items'][0]
+        self.assertEqual((obj['available_g'], obj['escrow_g']), (0, 7))
+        self.assertEqual(self.cli('B', 'wallet')['available_g'], 0)
+
+    def test_an_object_backs_a_letter_and_the_last_reviewer_hands_over_a_book(self):
         def code(kind, text):
             return re.search(rf'⟬{kind}\d+⟭', text)[0]
 
@@ -2101,7 +2144,8 @@ class Business(SkillCase):
 
         guild = self.guild_code
         owner, author = (self.cli(who, '--brief', 'me')['member_id'] for who in 'AB')
-        seal = code('O', self.view('create', 'fund', guild, '--amount', '8'))
+        reserve = code('O', self.view('create', 'object', guild))
+        self.view('deposit', reserve, '--amount', '8')
         letter = code('M', self.view('send', author, body=b'Binding costs'))
         book = code('O', self.view('create', 'object', guild))
         self.home = self.root / 'B'
@@ -2109,7 +2153,7 @@ class Business(SkillCase):
         self.view('fulfil', work, body=b'Bound')
         self.home = self.root / 'A'
         pledge = code('V', self.view('back', work, author, '--original', letter, '--amount', '7',
-                                    '--duration-seconds', '3600', '--reviewer', owner, '--seal', seal))
+                                    '--duration-seconds', '3600', '--reviewer', owner, '--source', reserve))
         self.assertIn('Binding costs', self.view(pledge))
         pending = path(guild, '等待我确认的交付')
         pay = code('C', self.view(pending[:-1] + ':确认此项⟭'))
@@ -2119,7 +2163,7 @@ class Business(SkillCase):
         result = self.view(code('C', preview), '确认=交付物品+确认交付', '!')
         self.assertIn('已一起办妥', result)
         self.assertIn(re.findall(r'⟬E\d+⟭', result)[1], self.view(pledge))
-        self.assertIn(seal, self.view('list', 'objects', guild))
+        self.assertIn(reserve, self.view('list', 'objects', guild))
         self.home = self.root / 'B'
         self.assertIn(book, self.view('list', 'objects', guild))
         self.assertIn('7 G', self.view('read', 'wallet', guild))

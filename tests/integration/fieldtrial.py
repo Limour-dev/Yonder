@@ -75,7 +75,7 @@ def verify(db, files):
     require(valid_id(ref), 'invalid pledge reference')
     row = db.execute('''SELECT p.issuer,w.issuer,r.member_id,w.promise_id,w.completion_id,p.completion_id,t.amount_g
                         FROM promises p JOIN promises w ON w.promise_id=p.subject_promise_id
-                        JOIN reviewers r ON r.promise_id=p.promise_id AND r.confirmation_id=p.completion_id
+                        JOIN consents r ON r.promise_id=p.promise_id AND r.confirmation_id=p.completion_id
                         JOIN transfers t ON t.event_id=p.completion_id AND t.reference=p.promise_id AND t.kind=18
                         WHERE p.promise_id=?''', (int(ref, 16),)).fetchall()
     require(len(row) == 1, 'expected one reviewer and a settled payment')

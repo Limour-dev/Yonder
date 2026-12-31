@@ -2,7 +2,7 @@
 
 from hashlib import sha256
 
-from . import fund, interiors, names
+from . import objects, interiors, names
 from .store import FORBIDDEN, HALL, Problem, birth, uid
 from .transaction import Source
 
@@ -39,7 +39,7 @@ def mutate_authenticated(call, event):
             db.execute('UPDATE invitations SET revoked_event=? WHERE id=?', (event, row['invite_id']))
             result = dict(invite_id=row['invite_id'])
             if row['admission']:
-                result['object_id'] = fund.collect(db, row['invite_id'], row['issuer'])
+                result['object_id'] = objects.collect(db, row['invite_id'], row['issuer'])
             return row['invite_id'], result
         if row['issuer'] == actor or row['recipient'] is not None:
             raise Problem(*FORBIDDEN)
@@ -59,7 +59,7 @@ def mutate_authenticated(call, event):
                              VALUES (?,?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING''',
                           (invitation, actor, bytes.fromhex(data['invite_hash']), description, obj, destination, event)).rowcount:
             raise Problem('duplicate_invite', 'use a new invitation file', 409)
-        result = fund.deposit(call, event, invitation) if action == 'invite' else {}
+        result = objects.deposit(call, event, invitation) if action == 'invite' else {}
         return invitation, result | {'invite_id': invitation}
     if action == 'revoke-invite':
         invitation = data['invite_id']
@@ -72,7 +72,7 @@ def mutate_authenticated(call, event):
         db.execute('UPDATE invitations SET revoked_event=? WHERE id=?', (event, invitation))
         result = dict(invite_id=invitation, state='revoked')
         if row['admission']:
-            result['object_id'] = fund.collect(db, invitation, actor)
+            result['object_id'] = objects.collect(db, invitation, actor)
         return invitation, result
     return change_key(db, actor, call.credential, action, data, now, event)
 
@@ -96,9 +96,8 @@ def admit(call, event):
     if row['issuer'] == actor:
         raise Problem(*FORBIDDEN)
     db.execute('UPDATE invitations SET accepted_event=? WHERE id=?', (event, row['invite_id']))
-    if db.execute('INSERT OR IGNORE INTO participation VALUES (?,?)', (actor, event)).rowcount:
-        db.execute('INSERT INTO accounts VALUES (?,0,?)', (actor, actor))
-    obj = fund.collect(db, row['invite_id'], actor)
+    db.execute('INSERT OR IGNORE INTO participation VALUES (?,?)', (actor, event))
+    obj = objects.collect(db, row['invite_id'], actor)
     return dict(member_id=actor, object_id=obj) | interiors.admit(call, row['invite_id'], event, obj)
 
 

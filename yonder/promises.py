@@ -53,12 +53,12 @@ def describe(db, row, *, detail=False):
 def guarantee(db, ref, receipt):
     """Terms survive settlement in the signed receipt; approvals accumulate separately."""
     terms = json.loads(receipt)
-    confirmed = db.execute('''SELECT r.member_id,e.id event_id,e.created_at at FROM reviewers r
+    confirmed = db.execute('''SELECT r.member_id,e.id event_id,e.created_at at FROM consents r
                               JOIN events e ON e.id=r.confirmation_id
                               WHERE r.promise_id=? ORDER BY e.id''', (ref,))
     result = {k: terms[k] for k in ('amount_g', 'reviewer_ids', 'recipient_id', 'duration_seconds', 'deadline_at')}
-    if 'seal_id' in terms:
-        result['seal_id'] = terms['seal_id']
+    if 'source_id' in terms:
+        result['source_id'] = terms['source_id']
     result['confirmations'] = [dict(r) for r in confirmed]
     return result
 
@@ -103,8 +103,8 @@ def invitations(call, where, args):
     # Withdrawal ends the invitation, not the hold. Invitations can precede delivery.
     select = f'''SELECT {PUBLICATION}, CASE WHEN w.space_id IS NULL THEN w.completion_id END review_delivery
                  {SIGNATURES}
-                 JOIN reviewers r ON r.promise_id=p.promise_id
-                 JOIN reservations h ON h.promise_id=p.promise_id
+                 JOIN consents r ON r.promise_id=p.promise_id
+                 JOIN commitments h ON h.promise_id=p.promise_id
                  JOIN promises w ON w.promise_id=h.work_id'''
     where += '''AND r.member_id=? AND r.confirmation_id IS NULL AND h.deadline_at>?
                 AND (w.completion_id IS NULL OR w.delivery_bytes IS NOT NULL)'''

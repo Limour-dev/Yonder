@@ -39,14 +39,14 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
         identity = db.execute('SELECT node_id,guild_id,contract_rules FROM world').fetchone()
-        economy = db.execute('''SELECT policy,created_at AS effective_at,public_fund_g,daily_g,
+        economy = db.execute('''SELECT policy,created_at AS effective_at,opened_at,daily_g,
                                 unclaimed_cap_g FROM world''').fetchone()
         now = epoch_ms(clock())
         issued = check_snapshot(db)
         due = tick(db, now)
         timers = db.execute('''SELECT count(*) active_count,min(deadline_at) earliest_deadline_at,
-                               count(*) FILTER (WHERE deadline_at<=?) due_count FROM reservations''', (due,)).fetchone()
-        escrow = sum(n for n, in db.execute('SELECT amount_g FROM reservations'))
+                               count(*) FILTER (WHERE deadline_at<=?) due_count FROM commitments''', (due,)).fetchone()
+        escrow = sum(n for n, in db.execute('SELECT amount_g FROM commitments'))
         report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers, escrow_g=escrow)}
         report['schema_hash'] = db.schema_hash
         report['economy'] = dict(economy)

@@ -430,9 +430,9 @@ class Objects(SkillCase):
         self.assertTrue(rows[1]['result']['published'])
 
     def test_resume_skips_confirmed_slots_after_middle_commit(self):
-        existing = len(self.cli('B', 'fund')['items'])
-        fund = dict(action='create-fund', amount_g=7)
-        body = json.dumps([fund, fund, dict(action='send', member_id=self.b, body='private batch text')]).encode()
+        obj = self.cli('A', 'objects')['items'][0]
+        deposit = dict(action='deposit-g', object_id=obj['object_id'], amount_g=7)
+        body = json.dumps([deposit, deposit, dict(action='send', member_id=self.b, body='private batch text')]).encode()
         original = client_rpc.send
         keys = []
 
@@ -449,7 +449,7 @@ class Objects(SkillCase):
             self.assertEqual((status, partial['failed']), (207, 1))
             self.assertEqual([row['status'] for row in partial['items']], [200, 1, 200])
             self.assertEqual(partial['items'][1]['result']['outcome'], 'unknown')
-        # Refusing this connection cannot undo the second fund. The other two
+        # Refusing this connection cannot undo the second deposit. The other two
         # receipts already exist; neither needs another trip to the guild.
         with patch.object(sys, 'stdin') as stdin, patch.object(client_rpc, 'send', return_value=(403, dict(error='forbidden'))) as send:
             stdin.buffer.read.side_effect = [body, b'']
@@ -459,18 +459,18 @@ class Objects(SkillCase):
             self.assertEqual(send.call_args.args[-1], keys[1])
             self.assertEqual(refused['items'][1]['result']['outcome'], 'unknown')
         self.assertNotIn(b'private batch text', (self.home / 'writes.sqlite3').read_bytes())
-        self.assertEqual(len(self.cli('B', 'fund')['items']), existing + 2)
+        self.assertEqual(self.cli('A', 'objects')['items'][0]['available_g'], 14)
         rows = self.cli('A', 'batch', body=body)['items']
         self.assertEqual([r['result'].get('skipped', False) for r in rows], [True, False, True])
         self.assertTrue(rows[1]['result']['resumed'])
         self.assertEqual(len({r['result']['event_id'] for r in rows}), 3)
-        self.assertEqual(len(self.cli('B', 'fund')['items']), existing + 2)
+        self.assertEqual(self.cli('A', 'objects')['items'][0]['available_g'], 14)
         self.cli('A', 'batch', body=body)
-        self.assertEqual(len(self.cli('B', 'fund')['items']), existing + 4)
+        self.assertEqual(self.cli('A', 'objects')['items'][0]['available_g'], 28)
 
     def test_a_refusal_only_settles_its_own_slot(self):
-        fund = dict(action='create-fund', amount_g=7)
-        body = json.dumps([fund, fund]).encode()
+        deposit = dict(action='deposit-g', object_id=self.cli('A', 'objects')['items'][0]['object_id'], amount_g=7)
+        body = json.dumps([deposit, deposit]).encode()
         refused = 403, dict(error='forbidden', outcome='rejected')
 
         def submit(*replies):

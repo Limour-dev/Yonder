@@ -20,9 +20,9 @@ class Identity(SerialClientCase):
         me = self.cli('host', '--key', key, 'me')
         self.assertEqual(me['member_id'], self.cli('A', 'me')['invited_by'])
         self.assertIsNone(me['invited_by'])
-        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 0)
+        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 967)
         self.cli('host', '--key', key, 'claim-ubi', '--amount', '2')
-        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 2)
+        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 969)
         self.inspect(self.guild)
 
     def test_wrong_or_missing_key_cannot_take_over_state(self):
@@ -160,13 +160,12 @@ class Identity(SerialClientCase):
         self.cli('new', 'enroll-recovery', self.root / 'second', error='credential_used')
         self.inspect(self.guild)
 
-    def test_first_arrival_and_seal_grant_no_office(self):
+    def test_first_arrival_and_possession_grant_no_office(self):
         letter, = self.cli('A', 'objects')['items']
         self.assertEqual(letter['object_id'], self.joined['object_id'])
-        seal, = [item for item in self.cli('A', 'objects', '--hall')['items'] if item.get('seal')]
-        self.assertTrue(seal['seal'])
-        self.assertEqual(self.cli('A', 'fund')['items'][0]['available_g'], 100)
-        self.cli('A', 'take-object', seal['object_id'])
+        obj = self.cli('A', 'create-object')['object_id']
+        self.cli('A', 'deposit-g', obj, '--amount', '5')
+        self.assertEqual(self.cli('A', 'object', obj)['held']['available_g'], 5)
         self.cli('A', 'invite', self.root / 'join')
         b = self.cli('B', 'join', '', self.root / 'join')['member_id']
         self.cli('A', 'invite', self.root / 'stale')

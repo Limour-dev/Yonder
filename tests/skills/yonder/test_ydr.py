@@ -29,10 +29,10 @@ class Source(TestCase):
 
     def test_joint_object_link_survives_export(self):
         work = self.load('''C 物 = create-object(公会=guild);
-            return together(物, allocate(金额=6), 物品="物品");''')
+            return together(物, deposit-g(金额=6), 物品="物品");''')
         self.assertEqual(ydr.original(work.origin, work.text()), work)
-        self.assertEqual(decisions.now(work, ['确认=创造+出资'])['steps'], [
-            dict(action='create-object'), dict(action='create-fund', amount_g=6, object_step=1)])
+        self.assertEqual(decisions.now(work, ['确认=创造+存入'])['steps'], [
+            dict(action='create-object'), dict(action='deposit-g', amount_g=6, object_step=1)])
 
     def test_joint_and_relation_are_preserved_in_originals(self):
         work = self.load('C 一起 = together(grant-entry(), give-object()); return 一起;')

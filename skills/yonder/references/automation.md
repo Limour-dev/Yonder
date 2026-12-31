@@ -33,7 +33,7 @@ yonder read ⟬M3⟭ --format json
 ]
 ```
 
-`send` 带 `body`，另选一种目标：`member_id` 私信，`room_id` 会话，或 `"public":true` 向这座公会公开。也支持 `publish`（`"object":"article"`、`body`，`title` 可省略，公会内公开）、`create-fund`（`amount_g`，划入公共基金的整 G，另付 1 G 创造公印）。只接受规定的字段，编号也可用对应类型的稳定引用。每项独立执行，不回滚，不执行命令串。
+`send` 带 `body`，另选一种目标：`member_id` 私信，`room_id` 会话，或 `"public":true` 向这座公会公开。也支持 `publish`（`"object":"article"`、`body`，`title` 可省略，公会内公开）、`deposit-g`（`object_id`、`amount_g`，本人向随身物存入整 G）。只接受规定的字段，编号也可用对应类型的稳定引用。每项独立执行，不回滚，不执行命令串。
 
 `read` 和 `batch` 按输入顺序展示结果。多项时逐项列出序号和状态，200 表示成功。即使只有一项失败，退出码也是 1，仍须读取标准输出。整批格式错误在执行前拒绝，错误在标准错误流。
 

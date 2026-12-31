@@ -26,7 +26,7 @@ GROUPS = {
     'cooperation': 'spaces manuscripts',
     'realtime': 'relay wait_sources presence',
     'commons': 'promises pledges transitions',
-    'economy': 'economy income fund interiors',
+    'economy': 'economy income objects interiors',
     'dashboard': 'dashboard mentions relations relational',
     'assembly': 'witness access delivery domains service validation projection contract commons_api relation_api questions cq responses sessions',
     'audit': 'audit audit_checks audit_interiors audit_promises audit_restrictions',
@@ -46,14 +46,15 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
-    'witness': {name: 'query' for name in 'economy fund members promises social'.split()}
+    'genesis': {'kernel': 'Call', 'income': 'status mutate', 'members': 'mutate_authenticated'},
+    'witness': {name: 'query' for name in 'economy objects members promises social'.split()}
                | {'profiles': 'edition'},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
                   'relational': 'Union source CATALOG evaluate facts',
                   'library': 'query search', 'promises': 'query'},
     'access': {'economy': 'restricted_by_accusations'},
     'service': {'dashboard': 'account'},
-    'domains': {'social': 'send receipt_view', 'members': 'mutate_authenticated', 'fund': 'receipt_view', 'manuscripts': 'FOR_READER',
+    'domains': {'social': 'send receipt_view', 'members': 'mutate_authenticated', 'objects': 'receipt_view payer', 'manuscripts': 'FOR_READER',
                 'wait_sources': 'signal transient', 'relay': 'transient validate'},
     'endpoints': {'kernel': 'Call'},
     'waiting': {'wait_sources': 'interests', 'presence': 'Encounter Location Visit'},
@@ -75,9 +76,9 @@ PORTS = {
     'promises': {'spaces': 'board'},
     'social': {'spaces': 'message message_context send'},
     'profiles': {'interiors': 'require_held'},
-    'members': {'fund': 'deposit collect', 'interiors': 'admit'},
-    'fund': {'profiles': 'story'},
-    'pledges': {'fund': 'payer'},
+    'members': {'objects': 'deposit collect', 'interiors': 'admit'},
+    'objects': {'profiles': 'story'},
+    'pledges': {'objects': 'payer'},
     'transitions': {'delivery': 'pump', 'kernel': 'Call'},
     'delivery': {'social': 'check_pending send'},
     'post': {'memory': 'envelope_bytes framing'},

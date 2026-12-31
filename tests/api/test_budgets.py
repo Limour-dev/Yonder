@@ -13,7 +13,6 @@ from .guild import GuildTest
 
 class Budgets(GuildTest):
     funded = True
-    policy = dict(public_fund_g=10000)
 
     def fund(self, key):
         bob = self.read(self.b, 'me')['member_id']
@@ -77,7 +76,8 @@ class Budgets(GuildTest):
         count = 12
         for i in range(count * 2):
             self.fund(str(i))
-        self.now = '2030-02-02T03:04:05.000+00:00'
+        # Isolate the deadline backlog from the separate 30-day prose reclamation queue.
+        self.now = '2030-01-03T03:04:05.000+00:00'
 
         async def exercise():
             app = server.GuildServer(self.path)
@@ -112,6 +112,6 @@ class Budgets(GuildTest):
             asyncio.run(exercise())
         self.assertEqual(self.scan(), ExpiryBatch(0, False))
         with connect(self.path, readonly=True) as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM reservations').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM commitments').fetchone()[0], 0)
             self.assertEqual(db.execute('SELECT count(*) FROM messages').fetchone()[0], count - 1)
         self.assert_ledger(12000)

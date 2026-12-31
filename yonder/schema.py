@@ -22,12 +22,12 @@ def install_guards(db):
     db.execute('''CREATE TRIGGER world_parameters BEFORE UPDATE ON world WHEN
         NEW.high_water<=OLD.high_water OR NEW.node_id<>OLD.node_id OR NEW.guild_id<>OLD.guild_id OR
         NEW.host_u<>OLD.host_u OR NEW.created_at<>OLD.created_at OR NEW.daily_g<>OLD.daily_g OR
-        NEW.unclaimed_cap_g<>OLD.unclaimed_cap_g OR NEW.public_fund_g<>OLD.public_fund_g
+        NEW.unclaimed_cap_g<>OLD.unclaimed_cap_g OR NEW.opened_at<>OLD.opened_at
         BEGIN SELECT RAISE(ABORT,'immutable world'); END''')
     db.execute("CREATE TRIGGER retain_world BEFORE DELETE ON world BEGIN SELECT RAISE(ABORT,'immutable world'); END")
     for table in ('entities', 'participation', 'receipts', 'outages', 'response_audience', 'responses',
                   'drafts', 'draft_paragraphs', 'draft_citations',
-                  'accounts', 'transfers', 'events'):
+                  'signature_proofs', 'transfers', 'events'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
@@ -45,13 +45,12 @@ def install_guards(db):
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
         db.execute(f'''CREATE TRIGGER immutable_refs_{op} BEFORE {op} ON original_references
                        WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
-                         OR EXISTS (SELECT 1 FROM promises WHERE promise_id IN ({ids}))
                        BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
 
 
 def create_schema(db):
     scripts = (sql('schema.sql'), sql('question_aliases.sql'), sql('enclosures.sql'),
-               reference_schema('main'), sql('uses.sql'))
+               reference_schema('main'), sql('uses.sql'), sql('ledger.sql'))
     db.executescript('BEGIN IMMEDIATE;\n' + '\n'.join(scripts))
     install_guards(db)
 

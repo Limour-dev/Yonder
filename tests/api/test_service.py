@@ -11,7 +11,6 @@ from yonder.store import connect
 
 
 class Issuance(GuildTest):
-    policy = dict(public_fund_g=100000)
 
     def test_claim_once_and_keep_fractional_income(self):
         self.now = '2030-01-03T09:04:05.000+00:00'  # 30 hours after joining
@@ -21,17 +20,17 @@ class Issuance(GuildTest):
         self.assert_assets(self.a, 10, pending=2, remainder=DAY_MS // 2)
         self.now = '2030-02-02T03:04:05.000+00:00'
         self.assert_assets(self.b, 0, pending=300)
-        self.assert_ledger(100010)
+        self.assert_ledger(1010)
 
     def test_balanced_transfers_cannot_hide_an_early_claim(self):
         # Simulate a faulty projection authorizing issuance one millisecond early.
         self.now = '2030-01-02T05:28:04.999+00:00'
-        with patch.object(income, 'status', return_value=dict(pending_g=1)):
+        with patch.object(income, 'status', return_value=dict(pending_g=1, pending_remainder=0)):
             self.call(self.b, 'claim-ubi', dict(amount_g=1))
         self.now = '2030-01-04T03:04:05.000+00:00'
         self.call(self.a, 'claim-ubi', dict(amount_g=1))
         with self.assertRaisesRegex(audit.AuditError, 'unearned basic income'):
-            self.assert_ledger(100002)
+            self.assert_ledger(1002)
 
     def test_audit_detects_missing_fractional_accrual(self):
         self.now = '2030-01-02T04:16:05.000+00:00'
@@ -43,7 +42,7 @@ class Issuance(GuildTest):
 
         with patch.object(income, 'status', rounded):
             with self.assertRaisesRegex(audit.AuditError, 'basic income projection'):
-                self.assert_ledger(100000)
+                self.assert_ledger(1000)
 
 
 class Operations(GuildTest):
@@ -127,7 +126,7 @@ class Operations(GuildTest):
 
     def test_issuer_only_invite_status_and_revocation(self):
         code = invite_code()
-        data = dict(invite_hash=digest(code), seal_id=self.seed)
+        data = dict(invite_hash=digest(code), source_id=self.seed, object_id=self.seed)
         issued = self.call(self.a, 'invite', data)
         ref = {'invite_id': issued['invite_id']}
         self.assertEqual(self.read(self.b, 'invites')['items'], [])
@@ -180,7 +179,7 @@ class Operations(GuildTest):
         before = self.read(self.b, 'me')
         space = self.call(self.a, 'create-space', dict(title='Another'))['space_id']
         token = invite_code()
-        fields = dict(invite_hash=digest(token), seal_id=self.seed, space_id=space)
+        fields = dict(invite_hash=digest(token), source_id=self.seed, object_id=self.seed, space_id=space)
         self.call(self.a, 'invite', fields, 'new-space')
         joined = self.call(self.b, 'join', dict(invite=token), 'second-stay')
         self.assertEqual(joined['space_id'], space)

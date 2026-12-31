@@ -97,21 +97,21 @@ class LocalActivity(GuildTest):
         self.call(self.a, 'fix-object', dict(fixed, place=True), 'first')
         self.call(self.a, 'unfix-object', fixed)
         frame = '\0{' + self.read(self.a, 'object', object_id=obj)['mark'] + '}'
-        seal = dict(seal_id=self.seed)
-        balance = self.read(self.a, 'fund', **seal)
+        source = dict(source_id=self.seed)
+        balance = self.read(self.a, 'object', object_id=self.seed)['held']
         work = self.call(self.b, 'make-promise', dict(statement='work'))['promise_id']
         self.limit_activity(self.a)
-        for action, fields in [('create-object', {}), ('create-object', seal), ('create-fund', dict(seal, amount_g=1)),
-                               ('create-fund', dict(object_id=obj, amount_g=1)), ('create-space', {}),
-                               ('open-interior', dict(seal, object_id=obj)), ('invite', dict(seal, invite_hash=digest('door'), object_id=obj)),
-                               ('fix-object', dict(seal, space_id=home, object_id=obj, place=True)),
+        for action, fields in [('create-object', {}), ('deposit-g', dict(source, object_id=obj, amount_g=1)),
+                               ('deposit-g', dict(object_id=obj, amount_g=1)), ('create-space', {}),
+                               ('open-interior', dict(object_id=obj)), ('invite', dict(source, invite_hash=digest('door'), object_id=obj)),
+                               ('fix-object', dict(space_id=home, object_id=obj, place=True)),
                                ('place-object', dict(object_id=obj)), ('place-reference', dict(space_id=self.hall, reference=frame)),
                                ('send', dict(describe=obj, body='海报')), ('make-promise', dict(statement='new')),
-                               ('back-promise', dict(seal, work_id=work, statement='offer', amount_g=1, duration_seconds=60,
+                               ('back-promise', dict(source, work_id=work, statement='offer', amount_g=1, duration_seconds=60,
                                                      recipient_id=self.bob, reviewer_ids=[self.alice]))]:
             with self.subTest(action=action, fields=fields):
                 self.reject('restricted', self.a, action, fields, 'new')
-        self.assertEqual(self.read(self.a, 'fund', **seal), balance)
+        self.assertEqual(self.read(self.a, 'object', object_id=self.seed)['held'], balance)
         self.assertEqual(self.call(self.a, 'fix-object', fixed)['cost_g'], 0)
         self.call(self.a, 'place-object', dict(space_id=home, object_id=obj))
         self.call(self.a, 'place-reference', dict(space_id=home, reference=frame))

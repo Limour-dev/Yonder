@@ -127,7 +127,7 @@ class Interiors:
         event = self.ledger.event
         require(actor in self.ledger.members, 'resident')
         ref = data.get('space_id', store.HALL)
-        request = {k: data[k] for k in ('space_id', 'member_id', 'object_id', 'title', 'seal_id', 'acquire') if k in data}
+        request = {k: data[k] for k in ('space_id', 'member_id', 'object_id', 'title', 'acquire') if k in data}
         if action in ('offer-key', 'withdraw-key'):
             request = self.offer(action, actor, obj, data)
             require(store.request_digest(request) == fingerprint, 'key request')
@@ -162,7 +162,7 @@ class Interiors:
             key = data['authority_id']
             require(request.pop('space_id') == event and obj == data['object_id'] and self.objects[obj] == (actor, None)
                     and data['cost_g'] == store.CREATE_G and key == event + 1, 'open interior')
-            self.ledger.mint(actor, self.ledger.payer(actor, data), key)
+            self.ledger.mint(actor, key)
             self.places[ref] = obj, key, data.get('title', '')
             self.versions[ref] = 1
             self.grant(actor, ref)
@@ -218,7 +218,7 @@ class Interiors:
             key = data['key_id']
             if obj not in self.keys:
                 require(action == 'fix-object' and key == event and data['cost_g'] == store.CREATE_G, 'first fixing')
-                self.ledger.mint(actor, self.ledger.payer(actor, data))
+                self.ledger.mint(actor)
                 self.keys[obj] = key
             else:
                 require(key == self.keys[obj] and data['cost_g'] == 0, 'same key')

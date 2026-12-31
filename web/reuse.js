@@ -174,8 +174,8 @@ function compose(original) {
       const profile = await full('profile', {member_id: member});
       review(description('self', profile));
     }), search, list);
-    const find = () => relatedPage(list, 'objects', {keyword: proseInput(keyword.value.trim()) || undefined}, ({object_id, seal}) => {
-      const choose = socialButton(`${seal ? '公印' : '唯一物'} · ${object_id}`, async () => {
+    const find = () => relatedPage(list, 'objects', {keyword: proseInput(keyword.value.trim()) || undefined}, ({object_id}) => {
+      const choose = socialButton(`唯一物 · ${object_id}`, async () => {
         const obj = await full('object', {object_id});
         if (!choose.isConnected) return;
         if (!obj.held || obj.object_id !== object_id) throw Error('请重新核对随身物件。');

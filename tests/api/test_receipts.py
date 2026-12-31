@@ -31,9 +31,9 @@ class Receipts(GuildTest):
         self.assertEqual(self.read(self.a, 'receipt', event_id=given['event_id'])['action'], 'give-object')
 
     def test_a_passage_is_not_a_visit_or_the_power_to_make_another_grant(self):
-        room = self.call(self.a, 'open-interior', dict(object_id=self.seed, title='private', seal_id=self.seed))
+        room = self.call(self.a, 'open-interior', dict(object_id=self.seed, title='private'))
         opening = self.read(self.a, 'receipt', event_id=room['event_id'])
-        self.assertEqual((opening['authority_id'], opening['cost_g'], opening['seal_id']), (room['authority_id'], 1, self.seed))
+        self.assertEqual((opening['authority_id'], opening['cost_g']), (room['authority_id'], 1))
         self.assertNotIn('title', opening)
         space = dict(space_id=room['space_id'])
         card = dict(object_id=self.call(self.a, 'create-object')['object_id'])
@@ -85,9 +85,8 @@ class Receipts(GuildTest):
         invite = dict(entry_id=issued['invite_id'])
         self.assertEqual(self.read(self.a, 'receipt', **invite)['items'], [issued])
         self.reject('not_found', self.b, 'receipt', invite, '')
-        opened = self.call(self.a, 'create-fund', dict(amount_g=1))
-        entry = dict(entry_id=opened['object_id'])
-        self.assertEqual(self.read(self.b, 'receipt', **entry)['items'][0]['available_g'], 1)
+        opened = self.call(self.a, 'deposit-g', dict(object_id=self.seed, amount_g=1))
+        self.reject('not_found', self.b, 'receipt', dict(entry_id=self.seed), '')
         ref = dict(event_id=opened['event_id'])
         self.reject('not_found', self.b, 'receipt', ref, '')
         self.assertEqual(self.read(self.a, 'receipt', **ref), self.read(self.a, 'history', **ref) | dict(view='history'))

@@ -180,10 +180,7 @@ def lines(action, r):
         if 'space_id' in r:
             yield f"内部空间 {r['space_id']}　接着问：yonder {r['space_id']} '?'"
         if held := r.get('held'):
-            if held['seal']:
-                yield f"随身公印，支配权随物交付。核对收支：list fund-history {r['object_id']}"
-            else:
-                yield '在你身上。'
+            yield f"随身物　可用 {held['available_g']} G　锁定 {held['escrow_g']} G"
             yield from capabilities(r['guild_id'], r['object_id'], held)
             yield f"给它写说明，全会可读：send {r['object_id']} --describe"
         if note := r.get('description'):
@@ -217,7 +214,7 @@ def lines(action, r):
                 where = '我 → ' + where
             elif verb == 'take-object':
                 where += ' → 我'
-            elif verb in ('create-object', 'create-fund'):
+            elif verb in ('create-object', 'deposit-g'):
                 where = '诞生于我'
             else:
                 where = f'{verb}　{where}'
@@ -268,22 +265,14 @@ def lines(action, r):
         yield f"已撤回 {r['release_id']}，未移动钥匙 {r['key_id']}。"
     elif action == 'objects':
         for obj in r['items']:
-            yield f"{obj['object_id']}　{'公印' if obj['seal'] else '唯一物'}　标记 {obj['mark']}"
+            yield f"{obj['object_id']}　唯一物　标记 {obj['mark']}"
+            if 'available_g' in obj:
+                yield f"  可用 {obj['available_g']} G　锁定 {obj['escrow_g']} G"
             if 'space_id' in obj:
                 yield f"  内部空间 {obj['space_id']}，能否进入另看 list passages {r['guild_id']}"
             yield from capabilities(r['guild_id'], obj['object_id'], obj)
         if not r['items']:
             yield '没有找到符合条件的唯一物。'
-    elif action == 'fund':
-        for item in r['items']:
-            yield f"公印 {item['seal_id']}　可用 {item['available_g']} G　保管 {item['escrow_g']} G"
-        if not r['items']:
-            yield '没有基金。'
-    elif action == 'fund-history':
-        for item in r['items']:
-            yield f"{item['event_id']}　{item['kind']} {item['amount_g']} G　{item['source']} → {item['destination']}"
-        if not r['items']:
-            yield '没有收支。'
     elif action == 'passages':
         for item in r['items']:
             obj, space = item.get('object_id'), item['space_id']
@@ -316,9 +305,9 @@ def lines(action, r):
             yield f"已进入 {r['space_id']}　版本 {r['version']}"
         if r['acquired']:
             yield '今后可凭本人进入，这次邀请已用过，物件仍在身上。'
-    elif action in ('create-object', 'create-fund', 'give-object', 'place-object', 'take-object',
+    elif action in ('create-object', 'deposit-g', 'give-object', 'place-object', 'take-object',
                     'open-interior', 'fix-object', 'unfix-object'):
-        yield f"{'公印' if action == 'create-fund' else '唯一物'} {r['object_id']}　标记 {r['mark']}　凭据 {r['event_id']}"
+        yield f"唯一物 {r['object_id']}　标记 {r['mark']}　凭据 {r['event_id']}"
         if action == 'open-interior':
             yield f"可进入 enter {r['space_id']}　可授予进入资格的物件 {r['authority_id']}"
         elif action == 'fix-object':
@@ -332,7 +321,7 @@ def lines(action, r):
                 if 'release_id' in r:
                     yield f"用钥匙的同意 {r['release_id']} 来自 {r['issuer']}。"
         if 'amount_g' in r:
-            yield f"划入公共基金 {r['amount_g']} G"
+            yield f"存入 {r['amount_g']} G"
         if 'cost_g' in r:
             yield f"消耗 {r['cost_g']} G"
     elif action == 'history':

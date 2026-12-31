@@ -14,12 +14,12 @@ from .schema import expected_schema_hash, schema_hash
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
-INITIAL_FUND_G = 100
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
 
-ISSUANCE, PUBLIC_FUND, PUBLIC_ROOM, CONSUMED = 1, 2, 3, 4
+TIME, USED = 'TIME', 'USED'
+PUBLIC_ROOM = 3
 HALL = 5
 CREATE_G, INVITE_DAYS = 1, 3
 
@@ -105,6 +105,7 @@ def connect(directory: Path, *, readonly=False):
     with closing(sqlite3.connect(uri, uri=True, isolation_level=None, factory=Connection)) as db:
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
+        install_arithmetic(db)
         db.execute('PRAGMA synchronous=FULL')
         db.schema_hash = schema_hash(db)
         expected = expected_schema_hash()
@@ -135,30 +136,42 @@ class Problem(Exception):
         self.code, self.hint, self.status = code, hint, status
 
 
-# Each transfer fits in SQLite, but neither lifetime issuance nor accumulated
-# wealth has a ceiling. Stream the two indexed ranges into Python integers.
-_DELTAS = '''SELECT -amount_g FROM transfers WHERE source=?1
-             UNION ALL SELECT amount_g FROM transfers WHERE destination=?1'''
+def install_arithmetic(db):
+    db.create_function('add_g', 2, lambda n, delta: str(int(n) + delta), deterministic=True)
 
 
-def balance(db, account):
-    return sum(delta for delta, in db.execute(_DELTAS, (account,)))
+def balance(db, entity):
+    row = db.execute('SELECT available FROM balances WHERE id=?', (entity,)).fetchone()
+    return int(row[0]) if row else 0
 
 
-def transfer(db, event, kind, ref, source, destination, amount):
+def transfer(db, event, kind, ref, source, destination, amount, *, actor):
+    """Internal posting, never a resident command. Authority is checked before custody changes."""
     limit = transfer_limit(kind)
     if type(amount) is not int or not 0 < amount <= limit:
         raise Problem('invalid_amount', f'use 1 to {limit} whole G per transfer')
-    if source != ISSUANCE and amount > balance(db, source):
-        raise Problem('insufficient_funds', 'check wallet and contract amounts', 409)
-    cursor = db.execute('''INSERT INTO transfers(event_id,kind,reference,source,destination,amount_g)
-                           VALUES (?,?,?,?,?,?)''', (event, TRANSFER_CODE[kind], ref, source, destination, amount))
-    return cursor.lastrowid
+    if source == destination:
+        raise Problem('invalid_fields', 'choose a different destination')
+    if source != TIME and amount > balance(db, source):
+        raise Problem('insufficient_funds', 'check available G at the source', 409)
+
+    def endpoint(entity):
+        if entity in (TIME, USED):
+            return entity, None
+        if kind == 'reserve' and entity == event:  # birth event is appended last
+            return 'V', entity
+        row = db.execute('SELECT kind FROM entities WHERE id=?', (entity,)).fetchone()
+        if not row or row[0] not in ('U', 'O', 'V'):
+            raise Problem(*FORBIDDEN)
+        return row[0], entity
+
+    db.execute('''INSERT INTO transfers(event_id,actor_u,kind,reference,source_kind,source,
+                  destination_kind,destination,amount_g) VALUES (?,?,?,?,?,?,?,?,?)''',
+               (event, actor, TRANSFER_CODE[kind], ref, *endpoint(source), *endpoint(destination), amount))
 
 
-def escrow_balance(db, actor):
-    accounts = db.execute('SELECT id FROM accounts WHERE owner=? AND kind=8', (actor,))
-    return sum(balance(db, account) for account, in accounts)
+def escrow_balance(db, origin):
+    return sum(n for n, in db.execute('SELECT amount_g FROM commitments WHERE origin=?', (origin,)))
 
 
 def wallet(db, actor):

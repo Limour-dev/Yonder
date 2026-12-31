@@ -35,7 +35,7 @@ class WrongOrigin(ValueError):
 # Only known roles name objects. Never turn an unfamiliar *_member_id into a person.
 ROLES = {
     'G': 'guild_id context_guild_id',
-    'U': 'member_id member_ids audience_ids sender sender_id author author_id actor recipient recipient_id invited_by '
+    'U': 'member_id member_ids audience_ids sender sender_id author author_id actor actor_u recipient recipient_id invited_by '
          'reviewer_id reviewer_ids issuer counterparty_id creator_id peer_id source_author_id on_sender_id unless_sender_id '
          'context_member_id continue_member_id read_member_id revoke_member_id',
     'D': 'article_id source_article_id on_article_id first_revision_id revision_id',
@@ -48,7 +48,7 @@ ROLES = {
     'F': 'draft_id draft_ids cited_draft_id common_draft_id compare_draft_id compare_path_draft_ids '
          'parent_draft_id path_draft_ids source_draft_id',
     'X': 'credential_id revoked_credential_id recovery_id invite invite_id watch_id',
-    'O': 'object_id object_ids seal_id authority_id key_id unlocks_id',
+    'O': 'object_id object_ids source_id authority_id key_id unlocks_id',
     'B': 'parcel_id', 'C': 'command_id', 'Y': 'presence_id',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
@@ -156,6 +156,8 @@ class Address(NamedTuple):
 
 
 def record_kind(record, field):
+    if field in ('source', 'destination') and record.get(field + '_kind') in ('U', 'O', 'V'):
+        return record[field + '_kind']
     if field == 'revision_id' and 'restricted' in record:
         return 'E'
     if field == 'authority_id' and 'version' in record and 'space_id' in record:

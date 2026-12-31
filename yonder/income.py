@@ -1,6 +1,6 @@
 """Only joining and claiming affect the unclaimed reservoir. Never round between claims."""
 from .common import DAY_MS
-from .store import CREATE_G, ISSUANCE, Problem, invite_fee, transfer, wallet
+from .store import CREATE_G, TIME, Problem, invite_fee, transfer, wallet
 
 
 def status(db, actor, now):
@@ -9,11 +9,10 @@ def status(db, actor, now):
     ceiling = policy['unclaimed_cap_g'] * DAY_MS
     daily = policy['daily_g']
     policy.update(invite_g=invite_fee(daily), create_g=CREATE_G)
+    last = db.execute('SELECT at,units FROM accrual WHERE subject=?', (actor,)).fetchone()
     units = 0
-    for at, amount in db.execute('''SELECT e.created_at,t.amount_g FROM transfers t JOIN events e ON e.id=t.event_id
-                                    WHERE t.destination=? AND t.kind=7 ORDER BY t.seq''', (actor,)):
-        units = min(ceiling, units + (at - previous) * daily) - amount * DAY_MS
-        previous = at
+    if last:
+        previous, units = last[0], int(last[1])
     if now < previous:
         raise Problem('clock_error', 'server time precedes joining or last claim', 409)
     units = min(ceiling, units + (now - previous) * daily)
@@ -27,7 +26,11 @@ def status(db, actor, now):
 
 def mutate(call, event):
     amount = call.data['amount_g']
-    if amount > status(call.db, call.actor, call.now)['pending_g']:
+    info = status(call.db, call.actor, call.now)
+    if amount > info['pending_g']:
         raise Problem('ubi_limit', 'refresh ubi and check pending_g', 409)
-    transfer(call.db, event, 'ubi', event, ISSUANCE, call.actor, amount)
+    transfer(call.db, event, 'ubi', event, TIME, call.actor, amount, actor=call.actor)
+    units = (info['pending_g'] - amount) * DAY_MS + info['pending_remainder']
+    call.db.execute('''INSERT INTO accrual VALUES (?,?,?) ON CONFLICT(subject)
+                       DO UPDATE SET at=excluded.at,units=excluded.units''', (call.actor, call.now, str(units)))
     return call.actor, call.data

@@ -178,7 +178,7 @@ def main():
     init = commands.add_parser('init', help='create a NEW private directory with a first subject')
     init.add_argument('directory', type=Path)
     init.add_argument('--host-key-hash', help='minimal world: fingerprint of a separately held first member key')
-    init.add_argument('--public-fund', type=int, help='furnished world: opening seal balance (0 omits the seal)')
+    init.add_argument('--history-days', type=int, help='days lived by the furnished world’s first U (default 10)')
     init.add_argument('--ubi-daily', type=int, default=DAILY_G, help='trial G per 24 hours')
     init.add_argument('--ubi-cap', type=int, default=UNCLAIMED_CAP_G, help='maximum unclaimed G')
     inspect = commands.add_parser('inspect', help='check database, ledger, timers and selected IDs without writing')
@@ -205,7 +205,7 @@ def main():
     args = parser.parse_args()
     try:
         if args.action == 'init':
-            initialize(args.directory, daily_g=args.ubi_daily, unclaimed_cap_g=args.ubi_cap, public_fund_g=args.public_fund,
+            initialize(args.directory, daily_g=args.ubi_daily, unclaimed_cap_g=args.ubi_cap, history_days=args.history_days,
                        host_key_hash=args.host_key_hash)
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,

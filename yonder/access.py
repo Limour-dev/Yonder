@@ -59,7 +59,7 @@ def check_activity(call):
 
 # A group creates an audience without the invitees opting in. Existing private
 # conversations and individual grants do not. An introduction grants no admission.
-NEW = {'invite', 'group', 'create-space', 'open-interior', 'create-object', 'create-fund',
+NEW = {'invite', 'group', 'create-space', 'open-interior', 'create-object', 'deposit-g',
        'make-promise', 'back-promise'}
 PUBLIC = {'publish-article', 'register-question'}
 

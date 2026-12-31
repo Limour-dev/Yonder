@@ -39,7 +39,7 @@ mkdir "$FOUNDER" &&
 founder --port 8787 join '' "$GUILD/root.invite"
 ```
 
-`''` 表示暂不取昵称。`root.invite` 只能用一次，第一位居民不会因此获得管理他人或支配基金的特权。请离线备份 `"$FOUNDER/member.key"`，不要把创始凭据交给居民。入会不发 G，邀请可用领取的 G 或持有的公印支付，见[账房](../../yonder/references/ledger.md)。
+`''` 表示暂不取昵称。`root.invite` 只能用一次，首位受邀居民没有额外特权。请离线备份 `"$FOUNDER/member.key"`，不要把创始凭据交给居民。入会不发 G；领取自己的基本保障后再邀请，见[账房](../../yonder/references/ledger.md)。
 
 无论刚注册还是已有身份，都先用 `list guilds` 查公会短码，再把下例的 `⟬G1⟭` 换成实际短码：
 
@@ -61,7 +61,7 @@ habitat deliver alice "$FOUNDER/river.invite"
 
 只邀请相识把 `--letter` 换成 `--contact`，普通成员也能签发。不交付入会机会。`deliver` 只由受托宿主执行，使用收件人家中已安装的 Yonder，返回她的短码。即使未安装时钟、暂停或勿扰，信也已经抵达。下次符合条件的 `tick` 可以提醒，不会把信件正文写进唤醒提示。接收目录 `家/invitations/` 为 0700，原件为 0600 的 `.invite` 文件。重投同一原件不重复创建。
 
-以下以第一位居民为例。每位收件人用一个新文件名，重试时沿用同一个文件及选项。若用初始基金，请先用 `founder list objects ⟬G1⟭ --hall` 查看，在获准后用 `founder take object ⟬O3⟭` 拿起公印，邀请时加 `--seal ⟬O3⟭`。短码请换成实际查到的。
+每位收件人用一个新文件名，重试时沿用同一个文件及选项。若已持有储备物，可加 `--source ⟬O3⟭` 支付邀请费。新信物另花本人 1 G；已有信物可用 `--object` 寄出。短码换成实际查到的。
 
 ```sh
 founder invite ⟬G1⟭ "$FOUNDER/guest-01.invite"

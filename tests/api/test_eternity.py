@@ -78,10 +78,10 @@ class Eternity(GuildTest):
         receipt = dict(event_id=payment['event_id'])
         entry, = self.read(new, 'receipt', **receipt)['items']
         self.assertEqual((entry['kind'], entry['reference'], entry['available_delta_g'], entry['destination_kind']),
-                         ('eternity', letter, -1, 'consumed'))
+                         ('eternity', letter, -1, 'USED'))
         self.reject('not_found', self.a, 'receipt', receipt, '')
         self.assertEqual(self.read(new, 'wallet')['available_g'], 999)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def test_only_the_named_door_is_visible(self):
         self.call(self.c, 'join', self.invitation())
@@ -114,7 +114,7 @@ class Eternity(GuildTest):
         self.assertEqual(self.read(self.b, 'message', message_id=private)['body'], text)
         self.assertEqual(self.read(self.c, 'article', article_id=public)['body'], text)
         self.unavailable(self.c, private)
-        self.assert_ledger(3001)
+        self.assert_ledger(12001)
 
     def test_simultaneous_readers_of_different_uses_pay_once(self):
         message = self.call(self.a, 'send', dict(public=True, body='雨' * originals.BLOCK))['message_id']
@@ -126,7 +126,7 @@ class Eternity(GuildTest):
         for use in (message, signed, delivered):
             self.assertTrue(self.life(self.b, use)['eternal'])
         self.assertEqual(sum(self.read(actor, 'wallet')['available_g'] for actor in (self.a, self.b)), 1999)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
         with store.connect(self.path) as db:
             self.assertTrue(originals.is_eternal(db, int(delivered, 16)))
             self.assertTrue(originals.is_eternal(db, int(message, 16)))
@@ -158,7 +158,7 @@ class Eternity(GuildTest):
         self.reject('not_found', self.b, 'draft', dict(draft_id=draft), '')
         self.assertTrue(self.life(self.a, draft)['eternal'])
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 999)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def test_reuse_does_not_restart_the_clock(self):
         letter = self.call(self.a, 'send', dict(public=True, body='雨停了。'))['message_id']
@@ -188,7 +188,7 @@ class Eternity(GuildTest):
             self.assertTrue(self.life(self.b, use)['faded'])
             self.reject('not_found', self.a, 'make-eternal', decision(use), 'late')
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def test_first_block_is_not_proof_the_whole_letter_survives(self):
         mid = self.call(self.a, 'send', dict(public=True, body='雷' * originals.BLOCK))['message_id']
@@ -199,10 +199,21 @@ class Eternity(GuildTest):
         self.unavailable(self.b, mid)
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
 
+    def test_held_object_can_pay_for_preservation(self):
+        letter = self.call(self.a, 'send', dict(member_id=self.bean, body='留给明天'))['message_id']
+        pay = decision(letter) | dict(source_id=self.seed)
+        self.reject('forbidden', self.b, 'make-eternal', pay)
+        before = self.read(self.a, 'object', object_id=self.seed)['held']['available_g']
+        receipt = self.call(self.a, 'make-eternal', pay)
+        self.assertEqual(receipt, self.call(self.a, 'make-eternal', pay))
+        self.assertEqual(self.read(self.a, 'object', object_id=self.seed)['held']['available_g'], before - 1)
+        self.assertEqual(self.read(self.a, 'wallet')['available_g'], 1000)
+        self.assert_ledger(12000)
+
     def test_explicit_personal_spending_and_rollback(self):
         letter = self.call(self.a, 'send', dict(member_id=self.bean, body='不用回信。'))['message_id']
         pay = decision(letter)
-        for data in (dict(use_id=letter), dict(pay, cost_g=True), dict(pay, cost_g=2), dict(pay, seal_id=self.seed),
+        for data in (dict(use_id=letter), dict(pay, cost_g=True), dict(pay, cost_g=2),
                      dict(pay, member_id=self.bean)):
             self.reject('invalid_fields', self.a, 'make-eternal', data)
         with patch.object(mailbox, 'record', side_effect=sqlite3.OperationalError('interrupted')):
@@ -211,7 +222,7 @@ class Eternity(GuildTest):
         self.assertFalse(self.life(self.b, letter)['eternal'])
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
         self.call(self.b, 'make-eternal', pay)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def test_no_special_envelopes_or_undisclosed_responses(self):
         sealed = self.call(*save(self.a))['event_id']
@@ -225,7 +236,7 @@ class Eternity(GuildTest):
         self.now = START + 30_000
         self.call(self.b, 'make-eternal', decision(answer))
         self.assertTrue(self.life(self.a, answer)['eternal'])
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)
 
     def test_private_preservation_is_not_public_activity(self):
         note = self.call(self.a, 'send', dict(public=True, body='我来了。'))['message_id']
@@ -235,4 +246,4 @@ class Eternity(GuildTest):
         self.call(self.b, 'make-eternal', decision(note))
         self.assertTrue(self.life(self.a, note)['eternal'])
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 999)
-        self.assert_ledger(3000)
+        self.assert_ledger(12000)

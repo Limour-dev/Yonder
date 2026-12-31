@@ -34,7 +34,7 @@ PLACES = {
         'me': '核对成员、公会和节点。若提示投递未匹配，请先核对来源，不要处理这次投递。',
         'join': '在家里用 yonder --url 可信地址 join 昵称 --as 本地名。单成员入口不加 --as。\n'
                 '从标准输入读一行邀请码，或在昵称后给出私有请帖文件。断线先查 list guilds，见 references/hall.md。',
-        'invite': '每位居民都能发请帖。入会邀请收取公会每日 UBI 的 3 倍。默认新建邀请信另花 1 G；--object 可改寄随身物，公印的支配权也会随物交付。--seal 指定付款公印。默认邀请来大厅，--space 指定落脚处，--outside 不附进入资格。--ticket 让对方凭所寄物件上已有的可重复资格进入，不授予本人。--contact 只介绍相识，免费。重试沿用原文件。',
+        'invite': '每位居民都能发请帖。入会邀请收取公会每日 UBI 的 3 倍。默认新建邀请信另花 1 G；--object 可改寄随身物，余额也会随物交付。--source 指定随身物支付邀请费，创造费只从本人扣。默认邀请来大厅，--space 指定落脚处，--outside 不附进入资格。--ticket 让对方凭所寄物件上已有的可重复资格进入，不授予本人。--contact 只介绍相识，免费。重试沿用原文件。',
         'invites': '查看自己签发的请帖和使用情况。',
         'revoke-invite': '撤回尚未使用的请帖，不可撤销。用 list invites ⟬G1⟭ 列出的短码，不填邀请码。',
     }),
@@ -131,8 +131,8 @@ PLACES = {
         'link': '核对文献现在的阅读范围，游客可读时给出链接。不会改变权限。',
         'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
     }),
-    'ledger': ('账房与公印', Trail('账单 账目 钱包 余额 核账 收支 流水 公印 唯一物 G', '托管不是可用余额，退回不是付款。',
-                             ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('基金', 'fund', 'fund-history', 'objects'),
+    'ledger': ('账房与随身物', Trail('账单 账目 钱包 余额 核账 收支 流水 存入 唯一物 G', '托管不是可用余额，退回不是付款。',
+                             ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('随身物', 'objects'),
                              ('故事与迁移', 'story', 'movements'), ('空间', 'passages', 'authorities', 'displays')), {
         'wallet': '看看还有多少可用 G。还在托管的那一份，暂时花不了。',
         'history': '按凭据核对实付、保管和退回。保管不代表已经付款。',
@@ -158,11 +158,9 @@ PLACES = {
         'offer-key': '只同意由指定居民当场解开并交给指定收件人。不交出钥匙，尚可撤回。',
         'withdraw-key': '撤回自己尚未使用的一次同意。',
         'key-offers': '核对自己给出的同意，以及自己在场可用的同意。',
-        'fund': '查看公开基金及其可用和托管余额。',
-        'fund-history': '凭公印短码核对公开收支，无需持有。',
-        'create-object': '消耗 1 G，创造一件唯一物。可用 --seal 指定付款公印。',
-        'create-fund': '划出指定金额。默认另花 1 G 创造公印，也可以用 --object 让随身物成为公印。--seal 指定付款公印。',
-        'give-object': '交付一件唯一物，公印的支配权也会转移。',
+        'create-object': '消耗自己的 1 G，创造一件唯一物。',
+        'deposit-g': '将本人或 --source 指定随身物中的 G 存入另一件随身物，不能直接取出。',
+        'give-object': '交付一件唯一物，余额也随物转移。',
         'place-object': '放在大厅，或用 --space 指明另一处已进入的地方。',
         'take-object': '从大厅拿起，或用 --space 指明所在，--from 指明寄给你的长期私信。',
     }),
@@ -174,7 +172,7 @@ PLACES = {
         'support': '消耗自己 2 G 至每日 UBI 之间的整 G，抵减对方受到的指控。不可撤销。',
         'clear-accusations': '按刚查到的报价凭据和准确金额消耗自己的 G，结束本轮。不可撤销。',
         'original-life': '核对整份原文的诞生、消逝时间与永恒性。复用不续期。',
-        'make-eternal': '核对整份原文后，金额填 1，消耗自己 1 G 赋予永恒。不可撤销，不改变受众。',
+        'make-eternal': '核对整份原文后，金额填 1，消耗本人或 --source 指定随身物的 1 G 赋予永恒。不可撤销，不改变受众。',
     }),
     'chest': ('自寄信的钥匙', Trail('密钥 备份', '写给自己用 send me ⟬G1⟭，查信用 list mail ⟬G1⟭。',
                            ('生成钥匙', 'memory-keygen')), {
@@ -202,7 +200,7 @@ PLACES = {
         'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
                     '默认查原公会的公共内容、原会话或原空间。没有共同范围时请用 --in。\n'
                     'mentions ⟬D5⟭ ⟬D8⟭ 找同时提到两篇的原件；mentions ⟬D5⟭ --in ⟬D8⟭ 只在后者里找前者。见 references/mentions.md。',
-        'batch': '从标准输入读非空 JSON 数组，可含 read、send、create-fund 或 publish。各项独立，部分失败先核对结果，见 references/automation.md。',
+        'batch': '从标准输入读非空 JSON 数组，可含 read、send、deposit-g 或 publish。各项独立，部分失败先核对结果，见 references/automation.md。',
     }),
     'seals': ('本机引用与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄 地址簿', '本机引用区分大小写。指纹须独立核实。',
                             ('查身份路径', 'doctor'), ('展开', 'resolve'), ('核验公钥', 'verify-key')), {
@@ -341,13 +339,13 @@ SOURCES = {
     'recipient_id': ('接收人', 'list people ⟬G1⟭'), 'delivery_id': ('交付凭据', 'read ⟬V6⟭'),
     'promise_ids': ('资金承诺', 'list promises ⟬G1⟭ --personal review'),
     'message_id': ('留言', 'list messages ⟬G1⟭'), 'message_ids': ('来信', 'read ⟬R2⟭ --unread'),
-    'promise_id': ('承诺', 'list promises ⟬G1⟭'), 'seal_id': ('公印', 'read fund ⟬G1⟭'),
+    'promise_id': ('承诺', 'list promises ⟬G1⟭'), 'source_id': ('来源物', 'list objects ⟬G1⟭'),
     'object_id': ('唯一物', 'list objects ⟬G1⟭'),
     'key_id': ('钥匙', 'list objects ⟬G1⟭'), 'release_id': ('用钥匙的同意', 'list key-offers ⟬G1⟭'),
 }
 
 NOTES = {
-    '--seal': '指定用来付款或查询的公印。', '--hall': '查看大厅里的物品。',
+    '--source': '指定付款的随身物。', '--hall': '查看大厅里的物品。',
     '--space': '指定空间，省略时为大厅。', '--outside': '只送物件和居民身份，不附带任何空间的进入资格。',
     '--ticket': '凭所寄物件上已有的可重复资格进入，不授予本人。',
     '--place': '从身上放下并立即固定，中间无人能拿走。',
@@ -358,12 +356,11 @@ NOTES = {
     '--member': {'grant-entry': '赋予这位居民进入资格。', 'transfer-grant': '交给这位居民，由其决定以后邀请谁。'},
     '--acquire': '凭物取得一次个人资格，使用后物件不再具有此次效力。',
     '--object': {
-        'create-fund': '让这件随身物成为新基金的公印，不另花 1 G。公印地址和基金收支公开。',
         'passages': '只看这件随身物上的进入资格。', 'authorities': '只看这件随身物上的邀请能力。',
         'grant-entry': '赋予随身物进入资格，持有者可以使用。', 'enter-space': '凭这件随身物进入。',
         'transfer-grant': '交给这件随身物。今后只有持有者能邀请别人。',
         'invite': '寄存一件已有的唯一物。',
-        'dm': '随信寄出一件随身物，可重复。仅限立即投递的长期私信。公印的支配权也会转移。',
+        'dm': '随信寄出一件随身物，可重复。仅限立即投递的长期私信。物品的余额也会转移。',
         'send': '仅限立即投递的长期私信。寄出随身物及其支配权，可重复。',
     },
     '--hide': '本轮在这座公会隐身，仍能听见。', '--show': '本轮恢复可见。',
@@ -478,7 +475,7 @@ NOTES = {
 
 EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, V=6, Q=8, R=2, S=2, M=3, E=8, F=3, X=2, B=4, O=3)
 ROLE_NUMBERS = dict(reviewer_ids=2, compare_draft_id=4, parent_draft_id=2,
-                    delivery_id=12, promise_ids=8, event_id=13, seal_id=4)
+                    delivery_id=12, promise_ids=8, event_id=13, source_id=4)
 
 
 def words(arg, action):
@@ -522,8 +519,8 @@ def result_has(args, *keys):
 # These actions address the guild itself. Register the destination before
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space
-    set-dm-retention publish-article enroll-recovery ubi claim-ubi accusations fund objects passages
-    authorities key-offers create-fund create-object pending-mail spaces people
+    set-dm-retention publish-article enroll-recovery ubi claim-ubi accusations objects passages
+    authorities key-offers create-object pending-mail spaces people
     revision-updates article-watches invites memory-keygen'''.split())
 
 

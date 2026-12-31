@@ -57,7 +57,9 @@ class Mentions(GuildTest):
         bob = self.read(self.b, 'me')['member_id']
         obj = dict(object_id=self.seed)
         mark = self.read(self.a, 'object', **obj)['mark']
-        space = self.call(self.a, 'open-interior', dict(**obj, seal_id=self.seed))['space_id']
+        self.now = '2030-01-03T03:04:05.000+00:00'
+        self.call(self.a, 'claim-ubi', dict(amount_g=1))
+        space = self.call(self.a, 'open-interior', obj)['space_id']
         self.call(self.a, 'enter-space', dict(space_id=space))
         first = self.call(self.a, 'send', dict(describe=self.seed, body='渡口 ' + REMOTE))
         self.call(self.a, 'give-object', dict(**obj, member_id=bob))
@@ -79,7 +81,7 @@ class Mentions(GuildTest):
         self.assertEqual((move['action'], move['member_id'], take['action']), ('give-object', bob, 'take-object'))
         self.assertIn(space, [m['space_id'] for m in self.read(self.a, 'movements', member_id=alice)['items']])
         self.assertFalse(self.read(self.b, 'movements', member_id=alice)['items'])
-        self.assert_ledger(1000)
+        self.assert_ledger(1001)
 
     def test_return_to_an_old_description_after_withdrawal(self):
         alice = self.read(self.a, 'me')['member_id']
@@ -105,7 +107,7 @@ class Mentions(GuildTest):
         self.assertFalse(self.read(self.b, 'people', keyword='桥')['items'])
         self.assertEqual(self.read(self.b, 'people', keyword='渡口')['items'][0]['member_id'], alice)
 
-    def test_one_original_on_a_resident_a_letter_a_space_and_a_seal(self):
+    def test_one_original_on_a_resident_a_letter_a_space_and_an_object(self):
         alice = self.read(self.a, 'me')['member_id']
         bob = self.read(self.b, 'me')['member_id']
         obj = dict(object_id=self.seed)
@@ -120,7 +122,7 @@ class Mentions(GuildTest):
         self.reject('not_found', self.b, 'send', dict(describe='self', **use))
         self.reject('forbidden', self.b, 'send', dict(body=body, describe=self.seed))
         self.reject('forbidden', self.a, 'send', dict(body=body, describe=bob), 'peer')
-        note = self.call(self.a, 'send', dict(describe=self.seed, **use), 'seal')
+        note = self.call(self.a, 'send', dict(describe=self.seed, **use), 'object')
         self.assertEqual(self.read(self.b, 'profile', member_id=alice)['bio'], body)
         self.assertEqual(self.read(self.b, 'object', object_id=alice)['description']['body'], body)
         self.assertEqual(len(self.read(self.b, 'people')['items']), 1)

@@ -31,7 +31,6 @@ def prepare(action, data, view, open_page):
 
 def pages(commands, *, skill=False):
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
-                              ('fund', 'public accounts'), ('fund-history', 'public account movements'),
                               ('objects', 'objects on me or in the hall'),
                               ('story', 'visible descriptions of a subject or uses of one edition’s text'),
                               ('movements', 'your own movement receipts for this subject'),
@@ -107,10 +106,6 @@ def pages(commands, *, skill=False):
                               help='with --personal issued: your own signatures in the hall and all current spaces')
         if action == 'pending-mail':
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
-        if action == 'fund-history':
-            page.add_argument('seal_id')
-        if action == 'fund':
-            page.add_argument('--seal', default=argparse.SUPPRESS, dest='seal_id')
         if action == 'objects':
             page.add_argument('--keyword', default=argparse.SUPPRESS, help='search current descriptions')
             location = page.add_mutually_exclusive_group()

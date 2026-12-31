@@ -7,12 +7,12 @@ import sqlite3
 
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 
-from . import identity, ownership, store
-from .common import encode, epoch_ms
+from . import identity, income, members, ownership, store
+from .common import DAY_MS, encode, epoch_ms
+from .kernel import Call
 from .schema import create_schema
-from .secret_files import create_invite, private_file
-from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UNCLAIMED_CAP_G,
-                    birth, check_database, transfer, uid, utc_now)
+from .secret_files import invite_code, private_file
+from .store import DAILY_G, DB_NAME, MAX_G, UNCLAIMED_CAP_G, birth, check_database, uid, utc_now
 
 
 def starter_key(path):
@@ -28,63 +28,66 @@ def starter_key(path):
     return key
 
 
-def first_invitation(db, now, host, credential, key, code):
-    # One finite opening endowment in the furnished layout. No standing
-    # exemption from admission costs and no unsigned resident actions.
-    obj, letter = uid(db), uid(db)
-    data = dict(invite_hash=sha256(code.encode()).hexdigest(), object_id=obj, space_id=store.HALL)
-    nonce, request = secrets.token_hex(32), secrets.token_hex(16)
-    sig = key.sign(identity.message(nonce, 'issue-entry', data, request))
-    public = identity.b64(key.public_key().public_bytes_raw())
-    proof = f'{identity.PROOF_SCHEME} {nonce} {public} {identity.b64(sig)}'
-    handle = identity.verify_request(proof, nonce, 'issue-entry', data, request)
-    if not db.execute('SELECT 1 FROM credentials WHERE id=? AND member_id=? AND key_hash=? AND revoked_at IS NULL',
-                      (credential, host, bytes.fromhex(handle))).fetchone():
-        raise ValueError('invalid opening credential')
-    birth(db, letter, 'I', obj)
-    db.execute('''INSERT INTO invitations(id,issuer,digest,object_o,destination_s,issued_event)
-                  VALUES (?,?,?,?,?,?)''', (letter, host, bytes.fromhex(data['invite_hash']), obj, store.HALL, obj))
-    db.execute('INSERT INTO objects(id,deposit) VALUES (?,?)', (obj, letter))
-    result = encode(dict(invite_id=letter, object_id=obj, event_id=obj, at=now)).decode()
-    db.execute('INSERT INTO receipts VALUES (?,?,149,?,?,?,?)', (obj, host, request, store.request_digest(data), now, result))
-    db.execute('''INSERT INTO events(id,action,actor,credential_id,receipt_id,step,object_id,created_at,result)
-                  VALUES (?,149,?,?,?,0,?,?,?)''',
-               (obj, host, credential, obj, letter, now, encode(dict(invite_id=letter, object_id=obj)).decode()))
+class Opening(sqlite3.Connection):
+    schema = 'main'
 
 
-def furnish(db, now, public_fund_g):
+def _furnish(db, host, credential, key, code):
+    guild = dict(db.execute('SELECT * FROM world').fetchone())
+    now = guild['opened_at']
+
+    def act(at, action, data, write):
+        nonce, request = secrets.token_hex(32), secrets.token_hex(16)
+        sig = key.sign(identity.message(nonce, action, data, request))
+        public = identity.b64(key.public_key().public_bytes_raw())
+        proof = f'{identity.PROOF_SCHEME} {nonce} {public} {identity.b64(sig)}'
+        handle = identity.verify_request(proof, nonce, action, data, request)
+        if not db.execute('SELECT 1 FROM credentials WHERE id=? AND member_id=? AND key_hash=? AND revoked_at IS NULL',
+                          (credential, host, bytes.fromhex(handle))).fetchone():
+            raise ValueError('invalid opening credential')
+        call = Call(db, host, credential, False, guild, at, action, data, request)
+        call.complete(uid(db), store.request_digest(data), write)
+
+    # Whole days, claiming before the next day would overflow the reservoir.
+    stride = max(1, guild['unclaimed_cap_g'] // guild['daily_g']) * DAY_MS
+    at = guild['created_at']
+    while at < now:
+        at = min(at + stride, now)
+        amount = income.status(db, host, at)['pending_g']
+        act(at, 'claim-ubi', dict(amount_g=amount), income.mutate)
     db.execute('INSERT INTO rooms(id,kind) VALUES (?,0)', (store.PUBLIC_ROOM,))
     db.executemany("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,'{}')",
                    ((store.PUBLIC_ROOM, 150, store.PUBLIC_ROOM, now), (store.HALL, 129, store.HALL, now)))
     db.execute("INSERT INTO spaces(space_id,title,version,authority_id) VALUES (?,'大厅',1,?)", (store.HALL, store.HALL))
-    space, shell, key = uid(db), uid(db), uid(db)
-    facts = dict(title='告示板', object_id=shell, key_id=key, via_space_id=store.HALL)
-    db.execute('INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,?)',
-               (space, store.ACTION['found-interior'], shell, now, encode(facts).decode()))
+    db.execute('INSERT INTO space_members VALUES (?,?,?,?,1)', (store.HALL, host, store.HALL, now))
+    act(now, 'found-interior', dict(title='告示板'), _board)
+    act(now, 'invite', dict(invite_hash=sha256(code.encode()).hexdigest()), members.mutate_authenticated)
+
+
+def _board(call, space):
+    db = call.db
+    shell, key = uid(db), uid(db)
+    facts = dict(title=call.data['title'], object_id=shell, key_id=key, via_space_id=store.HALL)
     for obj in (shell, key):
         birth(db, obj, 'O', space)
+        store.transfer(db, space, 'create', obj, call.actor, store.USED, store.CREATE_G, actor=call.actor)
         db.execute('INSERT INTO objects(id,space_id) VALUES (?,?)', (obj, store.HALL))
     db.execute('INSERT INTO fastenings VALUES (?,?)', (shell, key))
     db.execute('INSERT INTO spaces VALUES (?,?,1,?,?)', (space, facts['title'], shell, shell))
     db.execute('INSERT INTO passages(space_id,bearer,acquire) VALUES (?,?,0)', (space, store.HALL))
-    if public_fund_g:
-        db.execute('INSERT INTO accounts VALUES (?,5,NULL)', (PUBLIC_FUND,))
-        db.execute('INSERT INTO objects(id,space_id) VALUES (?,?)', (PUBLIC_FUND, store.HALL))
-        db.execute('INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,0,?,?,?)',
-                   (PUBLIC_FUND, PUBLIC_FUND, now, encode({'amount_g': public_fund_g}).decode()))
-        transfer(db, PUBLIC_FUND, 'seed_fund', PUBLIC_FUND, ISSUANCE, PUBLIC_FUND, public_fund_g)
+    return shell, facts
 
 
-def initialize(directory: Path, *, clock=utc_now, public_fund_g=None, daily_g=DAILY_G,
+def initialize(directory: Path, *, clock=utc_now, history_days=None, daily_g=DAILY_G,
                unclaimed_cap_g=UNCLAIMED_CAP_G, host_key_hash=None):
     amounts = (daily_g, unclaimed_cap_g)
     if any(type(n) is not int or not 0 < n <= MAX_G for n in amounts):
         raise ValueError(f'income and cap must be integers between 1 and {MAX_G}')
     starter = host_key_hash is None
-    if public_fund_g is None:
-        public_fund_g = store.INITIAL_FUND_G if starter else 0
-    if type(public_fund_g) is not int or not 0 <= public_fund_g <= MAX_G or (not starter and public_fund_g):
-        raise ValueError('invalid public fund for this layout')
+    if history_days is None:
+        history_days = 10 if starter else 0
+    if type(history_days) is not int or not 0 <= history_days <= 3660 or (not starter and history_days):
+        raise ValueError('invalid history length for this layout')
     if not starter and len(bytes.fromhex(host_key_hash)) != 32:
         raise ValueError('expected host key fingerprint')
     directory.mkdir(mode=0o700)
@@ -93,26 +96,28 @@ def initialize(directory: Path, *, clock=utc_now, public_fund_g=None, daily_g=DA
         host_key_hash = identity.fingerprint(key.public_key())
     path = directory / DB_NAME
     private_file(path).close()
-    with closing(sqlite3.connect(path, isolation_level=None)) as db:
+    with closing(sqlite3.connect(path, isolation_level=None, factory=Opening)) as db:
         db.execute('PRAGMA journal_mode=WAL')
         db.execute('PRAGMA foreign_keys=ON')
         create_schema(db)
         now = epoch_ms(clock())
         node, guild = secrets.randbelow(2**63 - 1) + 1, secrets.randbelow(2**63 - 1) + 1
-        # Reserve the trial ledger's endpoints and optional layout addresses.
-        reserved = max(ISSUANCE, CONSUMED, PUBLIC_FUND, store.PUBLIC_ROOM, store.HALL)
+        db.row_factory = sqlite3.Row
+        store.install_arithmetic(db)
+        start = now - history_days * DAY_MS
+        if start <= 0:
+            raise ValueError('world epoch must be positive')
+        reserved = max(store.PUBLIC_ROOM, store.HALL)
         db.execute('INSERT INTO world VALUES (1,?,?,?,?,0,?,?,?,?,?,?)',
                    (node, guild, reserved + 1, reserved, store.INCOME_POLICY, store.CONTRACT_RULES,
-                    public_fund_g, *amounts, now))
-        host, credential = store.register(db, bytes.fromhex(host_key_hash), now)
+                    now, *amounts, start))
+        host, credential = store.register(db, bytes.fromhex(host_key_hash), start)
         db.execute('INSERT INTO participation VALUES (?,?)', (host, host))
-        db.execute('INSERT INTO accounts VALUES (?,0,?)', (host, host))
-        for endpoint, kind in ((ISSUANCE, 4), (CONSUMED, 6)):
-            birth(db, endpoint, 'A', host)
-            db.execute('INSERT INTO accounts VALUES (?,?,NULL)', (endpoint, kind))
         if starter:
-            furnish(db, now, public_fund_g)
-            first_invitation(db, now, host, credential, key, create_invite(directory / 'root.invite'))
+            code = invite_code()
+            _furnish(db, host, credential, key, code)
+            with private_file(directory / 'root.invite') as stream:
+                stream.write(code + '\n')
         check_database(db)
         db.commit()
     ownership.initialize(directory, f'{node:016x}', f'{guild:016x}')

@@ -11,10 +11,10 @@ from .secret_files import read_input
 
 HELP = '''stdin: JSON array of objects. Each has action and these fields:
 read ref; send body with member_id, room_id, public=true, space_id + version,
-or describe (self or held object ID, guild-visible); create-fund amount_g;
+or describe (self or held object ID, guild-visible); deposit-g object_id amount_g;
 publish article [title] body (guild only). Independent, not atomic. Partial failure:
 inspect items on stdout; retry identical input to skip confirmed writes.'''
-FIELDS = {'read': {'ref'}, 'create-fund': {'amount_g'}, 'publish': {'object', 'title', 'body'}}
+FIELDS = {'read': {'ref'}, 'deposit-g': {'object_id', 'amount_g'}, 'publish': {'object', 'title', 'body'}}
 
 
 def parse(raw):

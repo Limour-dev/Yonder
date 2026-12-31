@@ -94,14 +94,14 @@ class CollectiveWill(GuildTest):
 
     def test_only_personal_available_balance(self):
         data = dict(self.ref, amount_g=2)
-        self.reject('insufficient_funds', self.a, 'accuse', data)  # Holds the public seal.
+        self.reject('insufficient_funds', self.a, 'accuse', data)  # Holds the funded object.
         self.reject('not_found', self.a, 'accuse', dict(data, member_id=self.seed))
         for action in ('accuse', 'support'):
             self.reject('self_target', self.b, action, data)
             self.reject('invalid_amount', self.a, action, dict(data, amount_g=11))
             for value in (1, True, 2.5):
                 self.reject('invalid_fields', self.a, action, dict(data, amount_g=value))
-            self.reject('invalid_fields', self.a, action, dict(data, seal_id=self.seed))
+            self.reject('invalid_fields', self.a, action, dict(data, source_id=self.seed))
         self.fund()
         work = self.call(self.a, 'make-promise', dict(statement='等风来'))
         who = self.read(self.a, 'me')['member_id']
@@ -189,6 +189,7 @@ class CollectiveWill(GuildTest):
                 with self.assertRaises(sqlite3.IntegrityError):
                     db.execute(f'UPDATE {table} SET {change}')
                 db.execute(f'DROP TRIGGER immutable_{table}_UPDATE')
+                db.execute('PRAGMA ignore_check_constraints=ON')
                 db.execute(f'UPDATE {table} SET {change}')
                 with self.assertRaises(audit.AuditError):
                     audit.verify(db)
@@ -206,7 +207,8 @@ class DailyMinimum(GuildTest):
 
 
 class LargeRound(GuildTest):
-    policy = dict(public_fund_g=store.MAX_G, daily_g=store.MAX_G // 4, unclaimed_cap_g=store.MAX_G)
+    history_days = 16
+    policy = dict(daily_g=store.MAX_G // 4, unclaimed_cap_g=store.MAX_G)
 
     def test_one_authorization_across_posting_limit(self):
         unit = self.policy['daily_g']
@@ -227,8 +229,8 @@ class LargeRound(GuildTest):
         self.assertEqual(self.call(*clear), result)
         rows = self.read(self.b, 'history', event_id=result['event_id'])
         self.assertEqual(rows['event_totals']['available_delta_g'], -quote['amount_g'])
-        self.assertTrue(all(r['destination_kind'] == 'consumed' and r['source'] == target for r in rows['items']))
-        self.assert_ledger(18 * unit)
+        self.assertTrue(all(r['destination_kind'] == 'USED' and r['source'] == target for r in rows['items']))
+        self.assert_ledger(30 * unit)
 
 
 class Restart(GuildTest):

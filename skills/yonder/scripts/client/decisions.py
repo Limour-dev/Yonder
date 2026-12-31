@@ -42,9 +42,9 @@ def now(form, pairs, visit=None):
             raise InvalidRequest('confirmation_required', '请先填完并核对整组，再逐项确认：确认=' + form.consent + " '!'")
         steps = []
         for i, part in enumerate(form.forms[:form.first_end]):
-            source = form.links.get((i, '物品')) if part.operation in ('allocate', 'place-object') else None
+            source = form.links.get((i, '物品')) if part.operation in ('deposit-g', 'move-g', 'place-object') else None
             if (part.vacant - ({'物品'} if source else set()) or part.sources or
-                    (part.operation in ('allocate', 'place-object') and not source)):
+                    (part.operation in ('deposit-g', 'move-g', 'place-object') and not source)):
                 raise InvalidRequest('incomplete_command', '请先填写或选定每一项，核对新 C 后再实施。')
             step = _member_request(bind_actor(part, visit))
             del step['key']
@@ -165,8 +165,12 @@ def _member_request(form):
             request['relations'] = [dict(source_article_id=code, relation='revision') for code in request.pop('original')]
     elif operation in ('write-draft', 'continue-draft'):
         request.update(action='write-draft', share_with_future=True)
-    elif operation == 'allocate':
-        request['action'] = 'create-fund'
+    elif operation == 'move-g':
+        request['action'] = 'deposit-g'
+    elif operation == 'keep-from-object':
+        request['action'] = 'make-eternal'
+    elif operation == 'back-from-object':
+        request['action'] = 'back-promise'
     elif operation == 'describe-object':
         request['action'] = 'publish-profile'
     elif operation == 'ask':

@@ -346,7 +346,8 @@ class OriginalLife(ReadOptions):
 
 class MakeEternal(Empty):
     use_id: UseId
-    cost_g: Annotated[int, Field(ge=1, le=1, description='Authorize one irreversible G from your available balance.')]
+    cost_g: Annotated[int, Field(ge=1, le=1, description='Authorize one irreversible G.')]
+    source_id: NotRequired[Identifier]
 
 
 OriginalId = Annotated[Identifier, Field(description=(
@@ -416,7 +417,7 @@ class PublicLetter(Work):
 
 @with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', LETTER_ONLY))
 class Send(Work):
-    object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any seal authority, in an immediate persistent DM. No recall.')]]
+    object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any G, in an immediate persistent DM. No recall.')]]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms shared only with this letter, in dependency order. No publication or answers.')]]
     mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
     after_seconds: NotRequired[Annotated[Positive, Field(le=315537897599)]]
@@ -805,7 +806,7 @@ class Search(Page, total=False):
     keyword: Prose
     mine: Flag
     draft_id: Identifier
-    method_inputs: Annotated[list[RoleKind | Literal['F']], Field(min_length=1, max_length=2,
+    method_inputs: Annotated[list[RoleKind | Literal['F', 'O']], Field(min_length=1, max_length=2,
         description='Find articles citing distinct open roles of one public question compatible with these types. No values or answers are needed.')]
 
 
@@ -1023,7 +1024,7 @@ class Join(Empty):
 class Invitation(Empty):
     invite_hash: Digest
     description_hash: NotRequired[Digest]
-    seal_id: NotRequired[Identifier]
+    source_id: NotRequired[Identifier]
     object_id: NotRequired[Identifier]
     space_id: NotRequired[Identifier]
     outside: NotRequired[Flag]
@@ -1118,12 +1119,9 @@ class Payment(Empty):
     amount_g: Annotated[Version, Field(description='Positive amount in whole G, never fractional')]
 
 
-class Funding(Empty, total=False):
-    seal_id: Identifier
-
-
-class CreateFund(Funding, Payment):
-    object_id: NotRequired[Annotated[Identifier, Field(description='Make this held object the public seal instead of minting one.')]]
+class Deposit(Payment):
+    object_id: Identifier
+    source_id: NotRequired[Identifier]
 
 
 class Display(SpaceAnchor):
@@ -1169,7 +1167,7 @@ class ObjectAtSpace(ObjectId):
     space_id: NotRequired[Identifier]
 
 
-class Fix(ObjectAtSpace, Funding):
+class Fix(ObjectAtSpace):
     place: NotRequired[Annotated[Flag, Field(description='Place from your hands and fix in a single transaction.')]]
 
 
@@ -1200,7 +1198,7 @@ class TakeLetter(ObjectId):
     message_id: Identifier
 
 
-class Interior(ObjectId, Funding):
+class Interior(ObjectId):
     title: NotRequired[Text]
 
 
@@ -1237,13 +1235,6 @@ class Give(ObjectId, MemberId):
     pass
 
 
-class FundPage(AccountPage, total=False):
-    seal_id: Identifier
-
-
-class FundHistory(AccountPage):
-    seal_id: Identifier
-    event_id: NotRequired[Identifier]
 
 
 class Objects(AccountPage, total=False):

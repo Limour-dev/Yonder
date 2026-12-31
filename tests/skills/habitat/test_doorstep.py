@@ -153,8 +153,8 @@ class Doorstep(ClientCase):
         q = re.search('⟬Q[0-9]+⟭', articles)[0]
         start = pick('留意每一个新答案', self.run_cli(y, q, '?'))
         dm = pick('寄信', self.run_cli(y, u, '?'))
-        fund = pick('建立基金', self.run_cli(y, g, '?'))
-        refused = subprocess.run([h, start, '便=' + fund, '填金额=1', '!'], capture_output=True, timeout=15)
+        mint = pick('创造唯一物', self.run_cli(y, g, '?'))
+        refused = subprocess.run([h, start, '便=' + mint, '!'], capture_output=True, timeout=15)
         self.assertNotEqual(refused.returncode, 0)
         schedule = self.run_cli(h, start, '准备=' + dm, '填正文=读读{这次.文献}', '!')
         w = pick('已建立', schedule)

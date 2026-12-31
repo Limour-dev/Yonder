@@ -33,6 +33,9 @@ class Expressions(GuildTest):
         self.assertEqual(facts(self.a, 'SELECT 状态 FROM 我的邀请'), [("'used'",)])
         self.assertFalse(facts(self.b, 'SELECT 状态 FROM 我的邀请'))
         self.assertFalse(set(facts(self.a, 'SELECT 事件 FROM 我的行动')) & set(facts(self.b, 'SELECT 事件 FROM 我的行动')))
+        self.assertEqual(facts(self.a, 'SELECT 可用 FROM 自身余额'), [("'0'",)])
+        self.assertIn(("'453'",), facts(self.a, 'SELECT 可用 FROM 随身余额'))
+        self.assertEqual(facts(self.b, 'SELECT 可用 FROM 随身余额'), [("'0'",)])
 
     def test_independent_originals_and_reopening(self):
         msg = self.call(self.a, 'send', self.plan)

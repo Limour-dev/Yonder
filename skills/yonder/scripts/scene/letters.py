@@ -26,7 +26,7 @@ def message_ref(item):
 
 def envelope(item):
     for obj in item.get('attachments', ()):
-        title = '公印' if obj['seal'] else '唯一物'
+        title = '唯一物'
         if obj['taken']:
             yield f"  随信{title}已取走 · {obj['mark']}"
         else:

@@ -59,7 +59,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         tmp = tempfile.TemporaryDirectory()
         cls.addClassCleanup(tmp.cleanup)
         cls.directory = Path(tmp.name) / 'guild'
-        initialize(cls.directory, public_fund_g=1000)
+        initialize(cls.directory, history_days=100)
         cls.key = mldsa.MLDSA65PrivateKey.generate()
         cls.private = mlkem.MLKEM768PrivateKey.generate()
         cls.plain = GuildServer(cls.directory)
@@ -69,7 +69,14 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         invite = (cls.directory / 'root.invite').read_text().strip()
         status, _ = asyncio.run(cls().post('join', dict(invite=invite), 'join'))
         assert status == 200
-        status, _ = asyncio.run(cls().post('take-object', dict(object_id='0000000000000002'), 'take'))
+        from yonder.store import connect
+        from yonder.service import invoke
+        with connect(cls.directory, readonly=True) as db:
+            host = db.execute('SELECT key_hash FROM credentials ORDER BY id LIMIT 1').fetchone()[0].hex()
+        cls.token = invoke(cls.directory, host, 'create-object', {}, 'token')['object_id']
+        invoke(cls.directory, host, 'deposit-g', dict(object_id=cls.token, amount_g=30), 'load')
+        invoke(cls.directory, host, 'place-object', dict(object_id=cls.token), 'place')
+        status, _ = asyncio.run(cls().post('take-object', dict(object_id=cls.token), 'take'))
         assert status == 200
 
     async def test_page_budget_preserves_cross_page_quotes(self):
@@ -322,7 +329,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import patch
         from yonder.secret_files import invite_code
         code = invite_code()
-        self.assertEqual((await self.post('invite', dict(seal_id='0000000000000002', invite_hash=sha256(code.encode()).hexdigest()), 'invite-dm'))[0], 200)
+        self.assertEqual((await self.post('invite', dict(source_id=self.token, object_id=self.token, invite_hash=sha256(code.encode()).hexdigest()), 'invite-dm'))[0], 200)
         with patch.object(self, 'key', mldsa.MLDSA65PrivateKey.generate()):
             _, peer = await self.post('join', dict(invite=code), 'join-dm')
             self.assertEqual((await self.post('set-dm-retention', dict(dm_retention='temporary'), 'opt'))[0], 200)

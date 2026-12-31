@@ -18,15 +18,19 @@ Download the `.whl` from the [latest server release](https://github.com/Limour-d
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install ./yonder_server-*.whl
-yonder-server init guild --public-fund 100
+yonder-server init guild --history-days 10
 yonder-server serve guild
 ```
 
 Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private. The furnished layout writes a separate portable `guild/host.key`. Hand this file to the first subject over a private channel and remove it from the server directory before serving or backing up. It is a normal member credential, not writer authority. The server never reads it.
 
-For a bare world use `yonder-server init guild --host-key-hash HEX` instead. Supply the SHA-256 fingerprint of the first member's raw ML-DSA-65 public key generated off the server. No invitation, public fund, public room, hall or private key is created. Use that member key to act; income starts at the world epoch. Create a space before issuing an invitation to it, or invite without passage.
+For a bare world use `yonder-server init guild --host-key-hash HEX` instead. Supply the SHA-256 fingerprint of the first member's raw ML-DSA-65 public key generated off the server. No invitation, public room, hall or private key is created. Use that member key to act; income starts at the world epoch. Create a space before issuing an invitation to it, or invite without passage.
 
-By default the hall contains a 100 G public fund seal. **Anyone in the hall can take it until fixed or moved.** Use `--public-fund 0` for no seed. New members start at zero; `--ubi-daily` sets accrual and `--ubi-cap` limits only unclaimed income.
+The furnished world's first resident lives through `--history-days` whole days before opening (default 10, maximum 3660). `--ubi-daily` sets everyone's rate; `--ubi-cap` limits only unclaimed income. At 10 G/day and a 30 G cap the host claims 30, 30, 30, 10 G on days 3, 6, 9, 10. The board, key and first invitation token each cost 1 personal G. Admission costs three days' income. Initialization fails if these costs cannot be met. History is not an operation on an existing world.
+
+Only U can act. `wallet` projects the caller's own G; `objects` shows separately the available and locked G of each directly held O. `deposit-g` moves G into a held object, from the caller or another held `source_id`. No direct withdrawal. Only personal G creates O. Object G can pay admission, preserve an original or back a promise. Transferring the object changes custody, never its ledger identity. Unpaid locks return to their exact source even after handoff.
+
+`transfers` records paired immutable movements. TIME and USED have no addresses. Startup and offline inspection replay receipts, custody, claim limits and signed settlement decisions independently of the balance and accrual caches. If *only* those caches are lost, `yonder.audit.rebuild_projections(db)` can reconstruct them under `BEGIN IMMEDIATE` on an isolated restore copy using `store.connect`. Commit only after verification. No automatic repair or import of another schema.
 
 To restart, use `serve` with the same directory, not `init`. Run `yonder-server serve --help` for timer recovery options.
 

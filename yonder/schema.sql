@@ -8,7 +8,7 @@ CREATE TABLE world (
     currency INTEGER NOT NULL CHECK (currency=0), -- G
     policy INTEGER NOT NULL CHECK (policy=2),
     contract_rules INTEGER NOT NULL CHECK (contract_rules=1), -- settlement-v1
-    public_fund_g INTEGER NOT NULL CHECK (public_fund_g >= 0),
+    opened_at INTEGER NOT NULL CHECK(opened_at>=created_at),
     daily_g INTEGER NOT NULL CHECK (daily_g > 0),
     unclaimed_cap_g INTEGER NOT NULL CHECK (unclaimed_cap_g > 0),
     created_at INTEGER NOT NULL
@@ -26,7 +26,7 @@ CREATE TABLE outages (
 -- are canonical definitions, never allocated by this registry.
 CREATE TABLE entities (
     id INTEGER PRIMARY KEY CHECK(id>0),
-    kind TEXT NOT NULL CHECK(kind IN ('U','O','S','M','D','V','F','R','I','K','A','E')),
+    kind TEXT NOT NULL CHECK(kind IN ('U','O','S','M','D','V','F','R','I','K','E')),
     birth_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 CREATE INDEX born ON entities(birth_event);
@@ -95,17 +95,17 @@ CREATE TABLE events (
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER,
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
-        action IN (0,19,20,31,41,42,47,49,51,52,54,62,64,65,69,70,71,72,83,88,89,
+        action IN (19,20,31,41,42,47,49,51,52,54,62,64,65,69,70,71,72,83,88,89,
                    91,92,93,94,95,99,100,109,110,111,114,115,116,
-                   120,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,
-                   139,141,142,143,144,145,146,147,148,149,150)
+                   120,121,122,123,124,126,127,128,129,130,131,132,133,134,135,136,137,138,
+                   139,141,142,143,144,145,146,147,148,151,150)
     ),
     receipt_id INTEGER,
     step INTEGER CHECK(step>=0),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     result TEXT NOT NULL CHECK(json_type(result)='object'),
-    CHECK ((action IN (0,100,129,145,148,150)) = (actor IS NULL)),
+    CHECK ((action IN (100,129,148,150)) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (receipt_id IS NULL)),
     CHECK ((actor IS NULL) = (step IS NULL)),
@@ -134,7 +134,6 @@ CREATE INDEX accusation_stance ON events(object_id,actor,sequence) WHERE action 
 -- This internal index names the root; the posting names only the edition read.
 CREATE UNIQUE INDEX eternal_originals ON events(object_id) WHERE action=144;
 
--- A seal is the unique object with the same ID as a public account.
 -- Only an immediate location is stored. Moving a vessel never rewrites its contents.
 CREATE TABLE objects (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
@@ -375,32 +374,6 @@ CREATE TABLE memories (
 CREATE INDEX memories_by_owner ON memories(owner);
 CREATE INDEX memory_usage ON memories(owner,size_bytes);
 
-CREATE TABLE accounts (
-    id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
-    kind INTEGER NOT NULL CHECK (kind IN (0,4,5,6,8)), -- codes.ACCOUNT
-    owner INTEGER REFERENCES identities(id),
-    CHECK ((kind=0 AND owner IS id) OR (kind IN (4,5,6) AND owner IS NULL) OR kind=8)
-) STRICT;
--- Visit one member's escrows in account ID order without fetching account rows.
-CREATE INDEX accounts_by_owner ON accounts(owner,id,kind);
-
--- One positive amount and two endpoints enforce paired entries by construction.
-CREATE TABLE transfers (
-    seq INTEGER PRIMARY KEY,
-    event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    kind INTEGER NOT NULL CHECK (kind IN (7,15,16,17,18,19,20,21,22,23,24,25)), -- codes.TRANSFER
-    reference INTEGER NOT NULL,
-    source INTEGER NOT NULL REFERENCES accounts(id),
-    destination INTEGER NOT NULL REFERENCES accounts(id),
-    amount_g INTEGER NOT NULL CHECK (amount_g > 0),
-    CHECK (source <> destination),
-    UNIQUE (kind,reference)
-) STRICT;
--- Cover both sides of every balance; history cursors can still seek by seq.
-CREATE INDEX by_source ON transfers(source,seq,amount_g);
-CREATE INDEX by_destination ON transfers(destination,seq,amount_g);
--- Within one receipt, rowid (= seq) already orders the transfers.
-CREATE INDEX transfers_by_event ON transfers(event_id);
 
 
 CREATE VIEW invite_status AS
@@ -490,6 +463,12 @@ CREATE TABLE resolutions (
     UNIQUE(room_id,seq)
 ) STRICT;
 
+-- Bind the request fingerprint to the non-prose conditions while the original
+-- exists. After reclamation, auditing a V requires no surviving letter.
+CREATE TABLE signature_proofs (
+    event_id INTEGER PRIMARY KEY REFERENCES events(id),
+    proof BLOB NOT NULL CHECK(length(proof)=32)
+) STRICT;
 CREATE TABLE promises (
     promise_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     issuer INTEGER NOT NULL REFERENCES identities(id),
@@ -504,22 +483,31 @@ CREATE TABLE promises (
 CREATE INDEX by_issuer ON promises(issuer,promise_id);
 CREATE INDEX by_subject ON promises(subject_promise_id,promise_id);
 CREATE INDEX by_audience ON promises(space_id,promise_id);
-CREATE TABLE reservations (
+-- Live funding projection. Signed terms and outcomes remain in immutable events.
+CREATE TABLE commitments (
     promise_id INTEGER PRIMARY KEY REFERENCES promises(promise_id),
     work_id INTEGER NOT NULL REFERENCES promises(promise_id),
     amount_g INTEGER NOT NULL CHECK(amount_g>0),
     deadline_at INTEGER NOT NULL,
-    last_at INTEGER NOT NULL
+    last_at INTEGER NOT NULL,
+    origin INTEGER NOT NULL REFERENCES entities(id),
+    recipient INTEGER NOT NULL REFERENCES identities(id)
 ) STRICT;
-CREATE INDEX reservations_due ON reservations(deadline_at);
-CREATE INDEX reserved_for ON reservations(work_id);
-CREATE TABLE reviewers (
+CREATE INDEX commitments_due ON commitments(deadline_at);
+CREATE INDEX reserved_for ON commitments(work_id);
+CREATE INDEX locked ON commitments(origin,amount_g);
+CREATE TABLE consents (
     promise_id INTEGER NOT NULL REFERENCES promises(promise_id),
     member_id INTEGER NOT NULL REFERENCES identities(id),
     confirmation_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     PRIMARY KEY(promise_id,member_id)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX pending_review ON reviewers(member_id,promise_id) WHERE confirmation_id IS NULL;
+CREATE INDEX pending_review ON consents(member_id,promise_id) WHERE confirmation_id IS NULL;
+-- A nomination is not consent. V is the terms version. Only the signed event
+-- naming that V and the precise delivery expresses assent.
+CREATE TRIGGER single_consent BEFORE UPDATE ON consents WHEN OLD.confirmation_id IS NOT NULL
+    OR NEW.promise_id<>OLD.promise_id OR NEW.member_id<>OLD.member_id
+BEGIN SELECT RAISE(ABORT,'immutable consent'); END;
 
 CREATE TRIGGER immutable_signature BEFORE UPDATE OF promise_id,issuer,space_id,
     subject_promise_id,statement_bytes,text_digest,inherited_space ON promises

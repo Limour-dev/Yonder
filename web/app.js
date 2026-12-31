@@ -158,10 +158,10 @@ async function enter(joined = false) {
 $('invite').onclick = () => run(async () => {
   const {invite_g, create_g} = await api('ubi');
   const newLetter = invite_g + create_g;
-  const object = prompt(`留空创造新邀请信（${newLetter} G），或输入要寄存的随身物完整 ID（${invite_g} G）。若寄存公印，基金支配权也将交给来人。`);
+  const object = prompt(`留空创造新邀请信（${newLetter} G），或输入要寄存的随身物完整 ID（${invite_g} G）。物品的余额也将交给来人。`);
   if (object === null) return;
-  const seal = prompt('留空用钱包，或输入随身公印完整 ID 从公共基金支付。');
-  if (seal === null) return;
+  const source = prompt('邀请费留空由本人支付，或输入随身物完整 ID。新物创造费只能本人支付。');
+  if (source === null) return;
   const destination = prompt('来人在哪里落脚？留空为大厅，输入空间完整 ID 直达该处，输入 - 则不授予任何进入资格。');
   if (destination === null) return;
   let ticket = false;
@@ -173,10 +173,10 @@ $('invite').onclick = () => run(async () => {
   }
   const arrival = destination === '-' ? '不另授进入资格' :
     `${ticket ? '凭物进入' : '授予本人永久资格并进入'} ${destination || '大厅'}`;
-  if (!confirm(`${object ? '寄存 ' + object + ' 及其权利' : '创造邀请信'}，${arrival}，从${seal ? '公印 ' + seal : '钱包'}消耗 ${object ? invite_g : newLetter} G？撤回不退费。`)) return;
+  if (!confirm(`${object ? '寄存 ' + object + ' 及其权利' : '本人花 1 G 创造邀请信'}，${arrival}，从${source || '本人'}消耗邀请费 ${invite_g} G？撤回不退费。`)) return;
   const value = inviteCode();
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
-  const data = {invite_hash: hash, ...(seal ? {seal_id: seal} : {}), ...(object ? {object_id: object} : {})};
+  const data = {invite_hash: hash, ...(source ? {source_id: source} : {}), ...(object ? {object_id: object} : {})};
   if (destination === '-') data.outside = true;
   else if (destination) data.space_id = destination;
   if (ticket) data.ticket = true;

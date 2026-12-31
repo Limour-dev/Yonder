@@ -5,7 +5,7 @@ from typing import Annotated, Literal, NotRequired
 
 from pydantic import Field
 
-from . import access, economy, fund, members, originals, profiles, promises, social
+from . import access, economy, objects, members, originals, profiles, promises, social
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTION, ACTIONS, TRANSFER_CODE
 from .store import HALL, READABLE_RESPONSE, Problem, object_mark
@@ -17,7 +17,7 @@ class Event(q.Page):
 
 
 class Entry(q.ReadOptions):
-    """A fund or issued invitation."""
+    """An issued invitation."""
     entry_id: q.Identifier
 
 
@@ -47,9 +47,6 @@ class Transfers(r.History):
     view: Literal['history']
 
 
-class Allocation(r.PageInfo):
-    items: list[r.PublicFund]
-    view: Literal['fund']
 
 
 class Issued(r.PageInfo):
@@ -141,7 +138,7 @@ class Movement(Effect, r.Marked):
     recipient_id: NotRequired[r.ID]
     issuer: NotRequired[r.ID]
     cost_g: NotRequired[int]
-    seal_id: NotRequired[r.ID]
+    source_id: NotRequired[r.ID]
     ticket: NotRequired[bool]
     outside: NotRequired[bool]
 
@@ -168,14 +165,11 @@ class Consumption(r.AccusationReceipt, r.Read):
     action: Literal['accuse', 'support', 'clear-accusations']
 
 
-class FundTransfers(r.PageInfo):
-    view: Literal['fund-history']
-    items: list[r.FundMovement]
 
 
 type ReceiptView = Annotated[
-    Completion | Description | Transfers | Allocation | Issued
-    | Response | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
+    Completion | Description | Transfers | Issued
+    | Response | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | Consumption,
     Field(discriminator='view'),
 ]
 
@@ -241,13 +235,12 @@ def movement(call, act, data):
         if 'message_id' not in item and not item.get('outside'):
             item.setdefault('space_id', HALL)
     if action in ('create-object', 'open-interior', 'fix-object', 'invite'):
-        # Reusing a key costs nothing, even if a seal was supplied to fix-object.
         costs = call.db.execute('SELECT source,amount_g FROM transfers WHERE event_id=?', (act['event_id'],))
         item['cost_g'] = 0
         for source, amount in costs:
             item['cost_g'] += amount
             if source != call.actor:
-                item['seal_id'] = source
+                item['source_id'] = source
     return item
 
 
@@ -280,7 +273,7 @@ def event(call, ref, action, parent, actor):
         letter = read(call, social.query, 'message', message_id=ref)
         return letter | responses(call, ref)
     if action == 'offer-key':
-        return read(call, fund.query, 'key-offers', release_id=ref)
+        return read(call, objects.query, 'key-offers', release_id=ref)
     if action == 'make-promise':
         return read(call, promises.query, 'promise', promise_id=ref)
     elif action in ('fulfil-promise', 'withdraw-promise'):
@@ -301,22 +294,11 @@ def event(call, ref, action, parent, actor):
     elif actor == call.actor and (action in PASSAGES or action in MOVES or action in ('send', 'together', 'confirm-delivery')):
         return own_act(call, ref, action)
     else:
-        # A seal has no personal owner. Reopen the issuer's posting on the
-        # originating fund, including a system refund after the seal moved on.
-        if action in ('create-fund', 'back-promise', 'expire-promise'):
-            source = parent if action == 'expire-promise' else ref
-            seal = call.db.execute('''SELECT t.source FROM transfers t JOIN events e ON e.id=t.event_id
-                JOIN accounts a ON a.id=t.source WHERE e.id=? AND e.actor=? AND a.kind=5 LIMIT 1''',
-                (source, call.actor)).fetchone()
-            if seal:
-                return read(call, fund.query, 'fund-history', seal_id=seal[0], **call.data)
         # A beneficiary can see their own postings, not the reviewer's other decisions.
         return read(call, economy.query, 'history', **call.data)
 
 
 def entry(call, ref, action, parent):
-    if action == 'create-fund':
-        return read(call, fund.query, 'fund', seal_id=parent)
     if action is None:  # Invitation IDs are allocated separately from the issuing event.
         return read(call, members.query, 'invites', invite_id=ref)
     raise Problem(*MISSING)

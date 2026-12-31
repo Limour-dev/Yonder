@@ -1,0 +1,1 @@
+return ask("SELECT 主体, 可用 FROM 自身余额");

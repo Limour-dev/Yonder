@@ -2,8 +2,8 @@
 import json
 
 from . import income
-from .codes import ACCOUNT, TRANSFER
-from .store import CONSUMED, MAX_G, Problem, transfer, uid, wallet
+from .codes import TRANSFER
+from .store import USED, MAX_G, Problem, transfer, uid, wallet
 
 
 def query(call):
@@ -20,14 +20,15 @@ def query(call):
         return income.status(db, actor, call.now)
     if call.action == 'wallet':
         return wallet(db, actor)
-    sql = '''SELECT t.*,s.kind source_kind,d.kind destination_kind,e.created_at,
-                t.amount_g*((d.owner IS ?1 AND d.kind=0)-(s.owner IS ?1 AND s.kind=0)) available_delta_g,
-                t.amount_g*((d.owner IS ?1 AND d.kind=8)-(s.owner IS ?1 AND s.kind=8)) escrow_delta_g,
-                CASE WHEN s.owner=?1 THEN d.owner ELSE s.owner END counterparty_id
+    # Personal history includes spending decisions on objects, not their prior holders' history.
+    sql = '''SELECT t.*,e.created_at,
+                t.amount_g*((t.destination IS ?1)-(t.source IS ?1)) available_delta_g,
+                t.amount_g*((t.kind=17 AND t.source IS ?1)-(lock.source IS ?1)) escrow_delta_g,
+                CASE WHEN t.kind=18 THEN iif(t.destination=?1,lock.actor_u,t.destination) END counterparty_id
              FROM transfers t JOIN events e ON e.id=t.event_id
-             JOIN accounts s ON s.id=t.source JOIN accounts d ON d.id=t.destination
-             WHERE (?2=0 OR t.seq<?2) AND (t.source IN (SELECT id FROM accounts WHERE owner=?1)
-                OR t.destination IN (SELECT id FROM accounts WHERE owner=?1))'''
+             LEFT JOIN transfers lock ON lock.kind=17 AND lock.reference=t.source AND t.source_kind='V'
+             WHERE (?2=0 OR t.seq<?2) AND (t.actor_u=?1 OR t.destination=?1 OR
+                t.source IN (SELECT destination FROM transfers WHERE actor_u=?1 AND kind=17))'''
     args = actor, data['before']
     if 'event_id' in data:
         sql += ' AND t.event_id=?'
@@ -41,8 +42,6 @@ def query(call):
     rows = result['items']
     for row in rows:
         row['kind'] = TRANSFER[row['kind']]
-        for field in ('source_kind', 'destination_kind'):
-            row[field] = ACCOUNT[row[field]]
     if rows and 'event_id' in data and not data['before'] and not result['next_before']:
         available = sum(row['available_delta_g'] for row in rows)
         escrow = sum(row['escrow_delta_g'] for row in rows)
@@ -117,7 +116,7 @@ def _contribute(call, event):
     accusers = prior['accusers'] - (old > 0) + (new > 0)
     supporters = prior['supporters'] - (old < 0) + (new < 0)
     end = 'net_g' if net <= 0 else 'people' if supporters > accusers else None
-    transfer(db, event, call.action, event, actor, CONSUMED, amount)
+    transfer(db, event, call.action, event, actor, USED, amount, actor=actor)
     return target, dict(member_id=target, amount_g=amount, round_id=current['round_id'] if current else event,
                         ended_by=end, my_net_g=0 if end else new,
                         after=_tally() if end else _tally(net, accusers, supporters))
@@ -134,7 +133,7 @@ def _clear(call, event):
     remaining, ref = amount, event
     while remaining:
         part = min(remaining, MAX_G)
-        transfer(db, event, call.action, ref, actor, CONSUMED, part)
+        transfer(db, event, call.action, ref, actor, USED, part, actor=actor)
         remaining -= part
         if remaining:
             ref = uid(db)

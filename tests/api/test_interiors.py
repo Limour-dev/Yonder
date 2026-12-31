@@ -9,40 +9,41 @@ from yonder.secret_files import invite_code
 
 
 class Interiors(GuildTest):
+    personal = 100
+    history_days = 90
     def setUp(self):
         super().setUp()
-        self.fund = dict(seal_id=self.seed)
         self.bob = self.read(self.b, 'me')['member_id']
 
     def mint(self, key):
-        return self.call(self.a, 'create-object', self.fund, key)['object_id']
+        return self.call(self.a, 'create-object', {}, key)['object_id']
 
     def open(self, obj):
-        return self.call(self.a, 'open-interior', dict(object_id=obj, title='湖上', **self.fund), obj)
+        return self.call(self.a, 'open-interior', dict(object_id=obj, title='湖上'), obj)
 
     def join(self, **destination):
         code = invite_code()
-        self.call(self.a, 'invite', dict(invite_hash=digest(code), **self.fund, **destination))
+        self.call(self.a, 'invite', dict(invite_hash=digest(code), **destination))
         return self.call(self.c, 'join', dict(invite=code))
 
-    def test_founding_without_money(self):
+    def test_founding_charges_the_ordinary_host(self):
         self.path = self.path.with_name('unfunded')
-        initialize(self.path, public_fund_g=0, clock=lambda: self.now)
+        initialize(self.path, clock=lambda: self.now)
         with store.connect(self.path, readonly=True) as db:
-            self.assertIsNone(db.execute('SELECT 1 FROM transfers').fetchone())
+            self.assertEqual(db.execute('SELECT count(*) FROM transfers WHERE kind=20').fetchone()[0], 3)
             self.assertEqual([tuple(r) for r in db.execute('''SELECT action,actor=host_u FROM events,world
-                                                               WHERE actor IS NOT NULL''')], [(149, 1)])
-        self.assert_ledger(0)
+                                                               WHERE actor IS NOT NULL ORDER BY sequence''')], [(41, 1), (145, 1), (19, 1)])
+        self.assert_ledger(100)
         self.call(self.a, 'join', dict(invite=(self.path / 'root.invite').read_text().strip()))
         passage, = [p for p in self.read(self.a, 'passages')['items'] if p['title'] == '告示板']
         self.call(self.a, 'enter-space', dict(space_id=passage['space_id']))
         floor = self.read(self.a, 'objects', hall=True)['items']
-        self.assertFalse(any(o['seal'] for o in floor))
+        self.assertFalse(any('available_g' in o for o in floor))
         shell, = [o for o in floor if o['fixed']]
         self.assertEqual(shell['space_id'], passage['space_id'])
         self.call(self.a, 'take-object', dict(object_id=shell['key_id']))
         self.assert_assets(self.a, 0)
-        self.assert_ledger(0)
+        self.assert_ledger(100)
 
     def test_founding_interior_is_an_ordinary_movable_place(self):
         hall = self.read(self.b, 'spaces')['items'][0]['space_id']
@@ -122,7 +123,7 @@ class Interiors(GuildTest):
         self.reject('not_found', self.b, 'space', ref, '')
         book = self.mint('book')
         inside = self.open(book)['space_id']
-        self.call(self.a, 'fix-object', dict(ref, object_id=book, place=True, **self.fund))
+        self.call(self.a, 'fix-object', dict(ref, object_id=book, place=True))
         self.call(self.b, 'enter-space', ref)
         self.assertFalse(self.read(self.b, 'space', **ref)['can_grant'])
         self.reject('forbidden', self.b, 'grant-entry', dict(ref, member_id=self.bob))
@@ -229,16 +230,16 @@ class Interiors(GuildTest):
         self.reject('forbidden', self.c, 'grant-entry', dict(member_id=guest['member_id'], **ref))
         self.assert_ledger(1000)
 
-    def test_fix_from_hand_is_atomic_even_when_the_seal_pays_for_its_own_key(self):
+    def test_fix_from_hand_is_atomic_and_personal(self):
         book = self.mint('book')
         ref = dict(space_id=self.open(book)['space_id'])
         self.call(self.a, 'enter-space', ref)
-        self.reject('containment_cycle', self.a, 'fix-object', dict(object_id=book, place=True, **ref, **self.fund))
-        data = dict(object_id=self.seed, place=True, **self.fund)
+        self.reject('containment_cycle', self.a, 'fix-object', dict(object_id=book, place=True, **ref))
+        data = dict(object_id=self.seed, place=True)
         receipt, thief = self.race((self.a, 'fix-object', data), (self.b, 'take-object', dict(object_id=self.seed)))
         self.assertEqual(thief, 'forbidden')
         self.assertEqual(receipt, self.call(self.a, 'fix-object', data))
-        self.assertEqual(self.read(self.b, 'fund')['items'][0]['available_g'], 1000 - 31 - 2 - 1)
+        self.assertEqual(self.read(self.a, 'wallet')['available_g'], 97)
         self.call(self.a, 'unfix-object', dict(object_id=self.seed))
         self.call(self.b, 'take-object', dict(object_id=self.seed))
         again = self.call(self.b, 'fix-object', dict(object_id=self.seed, place=True))
@@ -247,7 +248,7 @@ class Interiors(GuildTest):
 
     def test_unlock_and_take_does_not_leave_the_object_on_the_floor(self):
         book = dict(object_id=self.mint('book'))
-        fixed = self.call(self.a, 'fix-object', dict(place=True, **book, **self.fund))
+        fixed = self.call(self.a, 'fix-object', dict(place=True, **book))
         self.call(self.a, 'give-object', dict(member_id=self.bob, object_id=fixed['key_id']))
         request = book | dict(take=True)
         self.reject('forbidden', self.a, 'unfix-object', request)
@@ -269,7 +270,7 @@ class Interiors(GuildTest):
         room = dict(space_id=self.open(self.mint('cabinet'))['space_id'])
         visit = self.call(self.a, 'enter-space', room)
         book = dict(object_id=self.seed)
-        fixed = self.call(self.a, 'fix-object', dict(place=True, **book, **room, **self.fund))
+        fixed = self.call(self.a, 'fix-object', dict(place=True, **book, **room))
         key = fixed['key_id']
         self.call(self.a, 'give-object', dict(object_id=key, member_id=self.bob))
         terms = dict(key_id=key, peer_id=alice, recipient_id=reader, **book)
@@ -298,7 +299,7 @@ class Interiors(GuildTest):
         self.call(self.a, 'enter-space', room, 'return')
         self.call(self.b, 'offer-key', terms | dict(recipient_id=alice), 'alternative')
         self.assert_ledger(1000)
-        self.reject('forbidden', self.b, 'create-object', self.fund)
+        self.reject('forbidden', self.b, 'deposit-g', dict(object_id=self.seed, amount_g=1))
         result, theft = self.race((self.a, 'unfix-object', delivery), (self.a, 'take-object', book | room))
         self.assertEqual(theft, 'forbidden')
         self.assertEqual(result['issuer'], self.bob)
@@ -311,12 +312,12 @@ class Interiors(GuildTest):
         self.reject('not_found', self.c, 'receipt', dict(event_id=offer['event_id']), '')
         self.assertEqual(self.read(self.c, 'object', **book)['held']['key_id'], key)
         self.assertFalse(self.read(self.c, 'spaces')['items'])
-        self.call(self.c, 'create-object', self.fund)
+        self.assertGreater(self.read(self.c, 'object', object_id=self.seed)['held']['available_g'], 0)
         self.assert_ledger(1000)
 
     def test_moving_a_key_even_temporarily_ends_consent(self):
         book = dict(object_id=self.mint('book'))
-        key = self.call(self.a, 'fix-object', dict(place=True, **book, **self.fund))['key_id']
+        key = self.call(self.a, 'fix-object', dict(place=True, **book))['key_id']
         terms = dict(key_id=key, peer_id=self.bob, recipient_id=self.bob, **book)
 
         def offer(label):
@@ -345,7 +346,7 @@ class Interiors(GuildTest):
         self.call(self.c, 'join', self.invitation())
         alice = self.read(self.a, 'me')['member_id']
         book = dict(object_id=self.mint('book'))
-        key = self.call(self.a, 'fix-object', dict(place=True, **book, **self.fund))['key_id']
+        key = self.call(self.a, 'fix-object', dict(place=True, **book))['key_id']
         self.call(self.a, 'give-object', dict(member_id=self.bob, object_id=key))
         terms = dict(key_id=key, peer_id=alice, recipient_id=alice, **book)
         ref = dict(release_id=self.call(self.b, 'offer-key', terms)['release_id'])
@@ -360,34 +361,30 @@ class Interiors(GuildTest):
 
     def test_offers_are_reconciled_even_before_anyone_uses_them(self):
         book = dict(object_id=self.mint('book'))
-        key = self.call(self.a, 'fix-object', dict(place=True, **book, **self.fund))['key_id']
+        key = self.call(self.a, 'fix-object', dict(place=True, **book))['key_id']
         self.call(self.a, 'offer-key', dict(key_id=key, peer_id=self.bob, recipient_id=self.bob, **book))
         with store.connect(self.path) as db:
             db.execute('DELETE FROM key_offers')
         with self.assertRaisesRegex(audit.AuditError, 'key offers'):
             self.assert_ledger(1000)
 
-    def test_the_book_itself_can_become_a_public_seal(self):
+    def test_the_book_itself_carries_g(self):
         book = dict(object_id=self.mint('book'))
         original = self.read(self.a, 'object', **book)
         ref = dict(space_id=self.open(book['object_id'])['space_id'])
-        args = dict(amount_g=12, **self.fund, **book)
-        self.reject('insufficient_funds', self.a, 'create-fund', args | dict(amount_g=1000))
-        self.assertFalse(self.read(self.a, 'object', **book)['held']['seal'])
-        self.reject('forbidden', self.b, 'create-fund', dict(amount_g=1, **book))
-        receipt = self.call(self.a, 'create-fund', args)
-        self.assertEqual((receipt['mark'], receipt['cost_g']), (original['mark'], 0))
-        self.reject('already_seal', self.a, 'create-fund', args, 'another')
-        self.assertEqual(self.read(self.a, 'fund', **self.fund)['items'][0]['available_g'], 1000 - 31 - 2 - 12)
+        args = dict(amount_g=12, source_id=self.seed, **book)
+        self.reject('insufficient_funds', self.a, 'deposit-g', args | dict(amount_g=1000))
+        self.assertEqual(self.read(self.a, 'object', **book)['held']['available_g'], 0)
+        self.reject('forbidden', self.b, 'deposit-g', dict(amount_g=1, **book))
+        receipt = self.call(self.a, 'deposit-g', args)
+        self.assertEqual(receipt['mark'], original['mark'])
+        self.call(self.a, 'deposit-g', dict(amount_g=1, **book), 'another')
         self.call(self.a, 'give-object', dict(member_id=self.bob, **book))
-        self.assertEqual(receipt, self.call(self.a, 'create-fund', args))
+        self.assertEqual(receipt, self.call(self.a, 'deposit-g', args))
         self.reject('forbidden', self.b, 'enter-space', ref)
         self.call(self.a, 'enter-space', ref)
-        seal = dict(seal_id=book['object_id'])
-        self.reject('forbidden', self.a, 'create-object', seal)
-        self.call(self.b, 'create-object', seal)
-        summary, = self.read(self.a, 'receipt', entry_id=receipt['event_id'])['items']
-        self.assertEqual((summary['seal_id'], summary['available_g']), (seal['seal_id'], 11))
+        self.reject('forbidden', self.a, 'deposit-g', args, 'late')
+        self.assertEqual(self.read(self.b, 'object', **book)['held']['available_g'], 13)
         self.assert_ledger(1000)
 
     def test_object_powers_follow_custody_and_acquisition_need_not_begin_a_stay(self):
@@ -452,7 +449,7 @@ class Interiors(GuildTest):
         self.call(self.a, 'send', dict(version=version, body='昨日', **ref), 'yesterday')
         item = dict(object_id=table, **ref)
         self.call(self.a, 'place-object', item)
-        fixed = self.call(self.a, 'fix-object', item | self.fund)
+        fixed = self.call(self.a, 'fix-object', item)
         self.assertEqual(fixed['cost_g'], 1)
         sent = self.call(self.a, 'send', dict(member_id=self.bob, body='船', object_ids=[ship]))
         self.call(self.b, 'take-object', dict(object_id=ship, message_id=sent['message_id']))
@@ -523,7 +520,7 @@ class Interiors(GuildTest):
         for obj in (card['object_id'], self.seed):
             self.call(self.a, 'give-object', dict(member_id=self.bob, object_id=obj), obj)
         code = invite_code()
-        letter = dict(invite_hash=digest(code), **ref, **self.fund)
+        letter = dict(invite_hash=digest(code), **ref, source_id=self.seed)
         self.reject('forbidden', self.b, 'invite', letter)
         self.call(self.b, 'invite', letter | card)
         receipt = self.call(self.c, 'join', dict(invite=code))
@@ -540,7 +537,7 @@ class Interiors(GuildTest):
         for obj in (ticket['object_id'], self.seed):
             self.call(self.a, 'give-object', dict(member_id=self.bob, object_id=obj), obj)
         code = invite_code()
-        letter = dict(invite_hash=digest(code), **ref, **self.fund)
+        letter = dict(invite_hash=digest(code), **ref, source_id=self.seed)
         self.reject('forbidden', self.b, 'invite', letter | ticket)
         self.reject('forbidden', self.b, 'invite', dict(ticket=True, object_id=self.seed, **letter))
         self.call(self.b, 'invite', dict(ticket=True, **letter, **ticket))

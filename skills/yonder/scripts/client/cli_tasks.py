@@ -21,7 +21,7 @@ def discovery(commands, *, skill=False):
         text.add_argument('statement', nargs='?')
         text.add_argument('--original', dest='original_id', help='sign your whole existing text, not a citation')
     promise_refs(sign, skill=skill)
-    back.add_argument('--seal', dest='seal_id', help='pay from this held public seal')
+    back.add_argument('--source', dest='source_id', help='lock G from this held object')
     back.add_argument('--amount', dest='amount_g', type=int, required=True)
     back.add_argument('--duration-seconds', type=int, required=True)
     back.add_argument('--reviewer', dest='reviewer_ids', action='append', required=True)

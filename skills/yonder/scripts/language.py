@@ -27,14 +27,14 @@ class Form:
 
 
 FORMS = {
-    **{name: Form('list ' + name) for name in '''guilds objects story movements passages authorities fund-history history promises spaces
+    **{name: Form('list ' + name) for name in '''guilds objects story movements passages authorities history promises spaces
         drafts citations people invites pins methods'''.split()},
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
     'messages': Form('list messages'), 'space-messages': Form('list messages', 'S'),
     'draft-grants': Form('list grants'),
     'search': Form('list articles'), 'article-watches': Form('list watches'),
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
-    **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'fund', 'attention')},
+    **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'attention')},
     'accusations': Form('read accusations', 'G'), 'my-stance': Form('read stance', 'U'),
     'original-life': Form('read life', 'MFDVE'), 'make-eternal': Form('make eternal', 'MFDVE'),
     'clear-accusations': Form('clear accusations', 'E'),
@@ -49,7 +49,7 @@ FORMS = {
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
     'group': Form('create group'), 'create-space': Form('create space'),
-    'write-draft': Form('create draft'), 'create-fund': Form('create fund'), 'create-object': Form('create object'),
+    'write-draft': Form('create draft'), 'deposit-g': Form('deposit'), 'create-object': Form('create object'),
     'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
     'open-interior': Form('open interior'), 'fix-object': Form('fix object'), 'unfix-object': Form('unfix object'),
     'offer-key': Form('offer key'), 'withdraw-key': Form('withdraw key'), 'key-offers': Form('list key-offers'),

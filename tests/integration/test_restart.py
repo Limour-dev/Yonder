@@ -25,7 +25,7 @@ def serve_source():
 
 class Restart(SerialClientCase):
     def boot(self):
-        initialize(self.guild, clock=source_time, unclaimed_cap_g=1000, public_fund_g=0)
+        initialize(self.guild, clock=source_time, unclaimed_cap_g=1000)
         self.port = '0'
 
     def start_source(self, *options):
@@ -131,6 +131,7 @@ class Restart(SerialClientCase):
         with store.connect(self.guild) as db:
             guard = db.execute("SELECT sql FROM sqlite_master WHERE name='immutable_transfers_UPDATE'").fetchone()[0]
             db.execute('DROP TRIGGER immutable_transfers_UPDATE')
+            db.execute('PRAGMA ignore_check_constraints=ON')
             db.execute('UPDATE transfers SET reference=999999 WHERE kind=17')
             db.execute(guard)
             store.check_database(db)
@@ -141,7 +142,7 @@ class Restart(SerialClientCase):
                 result = self.refused_command(*args)
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stdout, b'')
-                self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 4\n')
+                self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 9\n')
                 self.assertEqual(path.read_bytes(), before)
         with store.connect(self.guild, readonly=True) as db:
             self.assertEqual(store.balance(db, int(post['promise_id'], 16)), 40)

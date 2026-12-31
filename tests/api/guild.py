@@ -26,7 +26,9 @@ def key_hash():
 class GuildTest(unittest.TestCase):
     now = NOW
     funded = False
-    policy = dict(public_fund_g=1000)
+    policy = {}
+    history_days = 100
+    personal = 0
 
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -36,13 +38,24 @@ class GuildTest(unittest.TestCase):
         if self.funded:
             self.now = '2029-12-23T03:04:05.000+00:00'
             policy.update(daily_g=100, unclaimed_cap_g=1000)
-        initialize(self.path, clock=lambda: self.now, **policy)
+        start = epoch_ms(self.now)
+        if self.personal:
+            self.now = start - self.personal * DAY_MS // 10
+        initialize(self.path, clock=lambda: self.now, history_days=self.history_days, **policy)
         self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
+        with connect(self.path, readonly=True) as db:
+            self.host = db.execute('SELECT key_hash FROM credentials').fetchone()[0].hex()
         self.root = (self.path / 'root.invite').read_text(encoding='ascii').strip()
-        self.call(self.a, 'join', dict(invite=self.root, name='same'))
-        self.seed = next(o['object_id'] for o in self.read(self.a, 'objects', hall=True)['items'] if o['seal'])
+        self.alice = self.call(self.a, 'join', dict(invite=self.root, name='same'))['member_id']
+        self.seed = self.call(self.host, 'create-object')['object_id']
+        reserve = min(10**15, self.read(self.host, 'wallet')['available_g'] // 2)
+        self.call(self.host, 'deposit-g', dict(object_id=self.seed, amount_g=reserve))
+        self.call(self.host, 'place-object', dict(object_id=self.seed))
         self.call(self.a, 'take-object', dict(object_id=self.seed), 'seed')
         self.call(self.b, 'join', self.invitation())
+        if self.personal:
+            self.now = NOW
+            self.call(self.a, 'claim-ubi', dict(amount_g=self.personal), 'tools')
         if self.funded:
             self.now = NOW
             for actor in (self.a, self.b):
@@ -63,7 +76,12 @@ class GuildTest(unittest.TestCase):
 
     def invitation(self):
         code = invite_code()
-        self.call(self.a, 'invite', {'invite_hash': digest(code), 'seal_id': self.seed}, key=secrets.token_hex(8))
+        if self.policy.get('daily_g', 10) > 10**12:
+            self.call(self.host, 'invite', dict(invite_hash=digest(code)), secrets.token_hex(8))
+            return dict(invite=code)
+        token = self.call(self.host, 'create-object', {}, secrets.token_hex(8))['object_id']
+        self.call(self.host, 'give-object', dict(object_id=token, member_id=self.alice), secrets.token_hex(8))
+        self.call(self.a, 'invite', dict(invite_hash=digest(code), source_id=self.seed, object_id=token), secrets.token_hex(8))
         return dict(invite=code)
 
     def limit_activity(self, actor):

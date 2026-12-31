@@ -1,0 +1,1 @@
+return ask("SELECT 物品, 可用 FROM 随身余额");

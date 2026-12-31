@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from enum import Enum, auto
 from typing import Literal
 
-from . import (dashboard, economy, fund, library, manuscripts, members, memory, mentions, names,
+from . import (dashboard, economy, objects, library, manuscripts, members, memory, mentions, names,
                inbox, interiors, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 from . import promises, pledges, commons_api as c
@@ -12,7 +12,7 @@ from . import relation_api as methods
 from . import delivery, questions, references, witness
 from . import access, originals
 from .parameters import page_size
-from .store import (CONSUMED, PUBLIC_ROOM, READABLE_RESPONSE, VISIBLE_DESCRIPTION,
+from .store import (USED, PUBLIC_ROOM, READABLE_RESPONSE, VISIBLE_DESCRIPTION,
                     Problem, transfer, uid)
 
 
@@ -176,8 +176,8 @@ def make_eternal(call, event):
         raise Problem('already_eternal', 'no payment needed', 409)
     if not life['cost_g']:
         raise Problem('not_found', 'no eligible original', 404)
-    transfer(call.db, event, 'eternity', life['use_id'], call.actor, CONSUMED, life['cost_g'])
-    return root, dict(use_id=life['use_id'], cost_g=life['cost_g'], compact_bytes=life['compact_bytes'], eternal=True)
+    transfer(call.db, event, 'eternity', life['use_id'], objects.payer(call), USED, life['cost_g'], actor=call.actor)
+    return root, call.data | dict(compact_bytes=life['compact_bytes'], eternal=True)
 
 
 def check_dispatch(call):
@@ -210,7 +210,7 @@ def prose(owner, model, result, description, *, field='body'):
 
 def authenticated(model, result, description, *, target=None):
     return Operation(Access.WRITE, members.mutate_authenticated, model, result, description, target=target,
-                     receipt_view=fund.receipt_view if result in (r.Join, r.Invite) else None)
+                     receipt_view=objects.receipt_view if result in (r.Join, r.Invite) else None)
 
 
 def together(call, event):
@@ -235,7 +235,7 @@ def together(call, event):
             return target, result if source is None else result | dict(object_step=source)
 
         receipt = part.complete(uid(call.db), None, perform)
-        if action in ('create-object', 'create-fund'):
+        if action in ('create-object', 'deposit-g'):
             products[len(ids) + 1] = receipt['object_id']
         if action == 'confirm-delivery' and receipt['paid_ids'] != fields['promise_ids']:
             raise Problem('not_settled', 'each named reservation must pay now; nothing committed', 409)
@@ -253,7 +253,7 @@ OPERATIONS = {
     'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read signed text, financial guarantees and any delivery.', download=True),
     'withdraw-promise': write(promises, c.PromiseId, c.PromiseReceipt, 'Withdraw your open personal declaration, never a protected reservation.'),
     'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Declare fulfilment with one immutable delivery. This is not approval.'),
-    'back-promise': prose(pledges, c.Back, c.Backed, 'Reserve available G from your wallet or a held seal for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own persistent original. No duty imposed on reviewers.', field='statement'),
+    'back-promise': prose(pledges, c.Back, c.Backed, 'Reserve available G from yourself or a held object (source_id) for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own persistent original. No duty imposed on reviewers.', field='statement'),
     'confirm-delivery': write(pledges, c.Confirm, c.Confirmed, 'Irrevocably approve this delivery against exactly the named reservations. Last confirmation pays each immediately.'),
     'together': Operation(Access.WRITE, together, c.Together, c.JointReceipt,
                           'Apply these acts of one resident in order in one transaction. object_step is the one-based position of an earlier creation or allocation in the group. Every confirmation must pay all named reservations now. Returns individual event_ids in order. Retry the entire request with the same key.'),
@@ -264,7 +264,7 @@ OPERATIONS = {
     'lobby': read(dashboard, q.Lobby, r.Lobby,
                   'Explore chat alongside your queues. Set chat_limit to zero to omit the preview.'),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
-    'invite': authenticated(q.Invitation, r.Invite, 'Admission costs three days of UBI. Deposit a held object or pay 1 G more to create one. Optional seal_id pays. Grant arrival at space_id (default hall), or set outside=true for no passage. With ticket=true arrive using the deposited object’s reusable passage instead of granting personal entry. Submit SHA256 hex of a random invitation code.'),
+    'invite': authenticated(q.Invitation, r.Invite, 'Admission costs three days of UBI. Deposit a held object or pay 1 G more to create one. Optional held source_id pays admission only. Creation always spends your own G. Grant arrival at space_id (default hall), or set outside=true for no passage. With ticket=true arrive using the deposited object’s reusable passage instead of granting personal entry. Submit SHA256 hex of a random invitation code.'),
     'introduce': authenticated(q.Introduction, r.Invite, 'Offer correspondence without granting admission.'),
     'meet': authenticated(q.Meet, r.MemberReceipt, 'Establish a private contact without joining.'),
     'decline-invite': authenticated(q.Meet, r.Invite, 'Relinquish an invitation; keep existing correspondence.'),
@@ -363,7 +363,7 @@ OPERATIONS = {
                                'Only eternal originals have no expiry. Signed evidence survives separately '
                                'without extending reuse rights. Temporary and sealed mail excluded.'),
     'make-eternal': Operation(Access.WRITE, make_eternal, q.MakeEternal, r.EternalReceipt,
-                              'Irreversibly spend 1 available G for the original behind this exact readable use_id. '
+                              'Irreversibly spend 1 G from yourself or a held source_id for the original behind this exact readable use_id. '
                               'No publication, ownership or future reading rights. Already eternal: no charge.'),
     'uses': Operation(Access.READ, uses, witness.Event, r.Page[witness.Use],
                       'List your still-readable uses of one original, newest first, including the named event_id. '
@@ -386,18 +386,16 @@ OPERATIONS = {
                      'Consume available G to support another guild member under accusation. Offsets your own accusations first. No carryover.'),
     'clear-accusations': write(economy, q.ClearAccusations, r.AccusationReceipt,
                                'End your own round by consuming exactly cost_g. Pass it as amount_g with revision_id from accusations. On state_changed review again before deciding.'),
-    'fund': read(fund, q.FundPage, r.Page[r.PublicFund], 'List public accounts, optionally by seal_id.'),
-    'fund-history': read(fund, q.FundHistory, r.Page[r.FundMovement], 'Read public movements including escrow outcomes. Optionally restrict to one event_id.'),
-    'object': read(fund, q.ObjectId | q.ByMark | q.MemberId | q.SpaceAnchor, r.ObjectIdentity, 'Resolve a resident, visited interior, object or permanent mark and read its current description without disclosing custody.', download=True),
-    'story': read(fund, q.SubjectPage | q.SameOriginal, r.Story,
+    'object': read(objects, q.ObjectId | q.ByMark | q.MemberId | q.SpaceAnchor, r.ObjectIdentity, 'Resolve a resident, visited interior, object or permanent mark and read its current description without disclosing custody.', download=True),
+    'story': read(objects, q.SubjectPage | q.SameOriginal, r.Story,
                   'Read current and voluntarily archived descriptions plus your own changes. By event_id, follow one original across descriptions. Newest first unless oldest=true.', download=True),
-    'movements': read(fund, q.SubjectPage, r.Page[r.Movement],
+    'movements': read(objects, q.SubjectPage, r.Page[r.Movement],
                       'Your own movement receipts, newest first unless oldest=true. Neither a mark nor custody reveals other residents’ movements.'),
-    'objects': read(fund, q.Objects, r.Page[r.Possession], 'List objects on you or in a visited place. Search current descriptions with keyword.', check=references.check_keyword),
+    'objects': read(objects, q.Objects, r.Page[r.Possession], 'List objects on you or in a visited place. Search current descriptions with keyword.', check=references.check_keyword),
     'displays': read(interiors, q.SpacePage, r.Page[r.Display], 'See references on display in a visited interior.'),
     'place-reference': write(interiors, q.Display, r.DisplayReceipt, 'Display a reference here. No transfer of custody or reading rights.'),
     'take-reference': write(interiors, q.Display, r.DisplayReceipt, 'Remove one display here and keep the reference.'),
-    'open-interior': write(fund, q.Interior, r.ObjectReceipt, 'Spend 1 G on an interior and a separate grant object. You receive personal entry.'),
+    'open-interior': write(objects, q.Interior, r.ObjectReceipt, 'Spend 1 G on an interior and a separate grant object. You receive personal entry.'),
     'grant-entry': write(interiors, q.PersonalEntry | q.ObjectEntry | q.SpaceEntry, r.EntryReceipt,
                          'Grant entry to a resident, a held object, or all current and future occupants of a space you are in (via_space_id). '
                          'With acquire=true the object grants one resident permanent entry once.'),
@@ -407,16 +405,16 @@ OPERATIONS = {
     'passages': read(interiors, q.BearerPage, r.Page[r.Passage], 'List personal, carried and current space passages. Optionally filter by a held object.'),
     'enter-space': write(interiors, q.Enter | q.AcquireOnly, r.EntryReceipt,
                          'Visit using a personal passage or one through a current stay, or name a held object. With acquire_only=true, redeem a held one-use invitation without a visit.'),
-    'fix-object': write(fund, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. With place=true, place and fix atomically.'),
-    'offer-key': write(fund, q.OfferKey, r.ObjectReceipt, 'Offer your held key for one exact delivery by a named resident. No transfer yet. Moving the key ends all its offers.'),
-    'withdraw-key': write(fund, q.KeyOffer, r.ObjectReceipt, 'Withdraw one live offer of your key.'),
-    'key-offers': read(fund, q.Page, r.Page[r.KeyOffer], 'Your live offers and those addressed to you for objects where you are present.'),
-    'unfix-object': write(fund, q.Unfix | q.Deliver, r.ObjectReceipt, 'Release here, optionally taking or delivering directly. For delivery use your key or an exact release_id.'),
-    'create-object': write(fund, q.Funding, r.ObjectReceipt, 'Consume 1 G from wallet or held seal to create a unique object.'),
-    'create-fund': write(fund, q.CreateFund, r.ObjectReceipt, 'Commit amount_g to a public fund. Use a held object_id as its seal or spend 1 G minting one.'),
-    'give-object': write(fund, q.Give, r.ObjectReceipt, 'Transfer exclusive possession including any spending authority.'),
-    'place-object': write(fund, q.ObjectAtSpace, r.ObjectReceipt, 'Leave in a visited space, default hall.'),
-    'take-object': write(fund, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default hall) or a received letter.'),
+    'fix-object': write(objects, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. With place=true, place and fix atomically.'),
+    'offer-key': write(objects, q.OfferKey, r.ObjectReceipt, 'Offer your held key for one exact delivery by a named resident. No transfer yet. Moving the key ends all its offers.'),
+    'withdraw-key': write(objects, q.KeyOffer, r.ObjectReceipt, 'Withdraw one live offer of your key.'),
+    'key-offers': read(objects, q.Page, r.Page[r.KeyOffer], 'Your live offers and those addressed to you for objects where you are present.'),
+    'unfix-object': write(objects, q.Unfix | q.Deliver, r.ObjectReceipt, 'Release here, optionally taking or delivering directly. For delivery use your key or an exact release_id.'),
+    'create-object': write(objects, q.Empty, r.ObjectReceipt, 'Consume 1 of your own G to create a unique object.'),
+    'deposit-g': write(objects, q.Deposit, r.ObjectReceipt, 'Deposit into a held object from yourself or another held source_id. No direct withdrawal.'),
+    'give-object': write(objects, q.Give, r.ObjectReceipt, 'Transfer exclusive possession including any spending authority.'),
+    'place-object': write(objects, q.ObjectAtSpace, r.ObjectReceipt, 'Leave in a visited space, default hall.'),
+    'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default hall) or a received letter.'),
 
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,
                           'Find visible turns. A route records a visit for up to 30 minutes or changes visibility for this turn.'),

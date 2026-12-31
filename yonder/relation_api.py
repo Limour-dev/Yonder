@@ -7,7 +7,7 @@ from . import contract as q, responses as r
 
 class Column(q.Empty):
     name: q.Text
-    kind: q.RoleKind | Literal['value', 'F']
+    kind: q.RoleKind | Literal['value', 'F', 'O']
 
 
 class DraftScope(q.Empty):

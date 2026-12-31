@@ -45,18 +45,26 @@ def record(call, event, digest, receipt):
     if db.schema != 'main' or receipt.get('sealed'):
         return
     signed = ACTION[call.action] in SIGNED
-    if 'original_id' in call.data:
-        if signed:
-            db.execute("UPDATE original_lives SET state='held' WHERE root_id=? AND state='waiting'",
-                       (root(db, event),))
-    elif signed or 'body' in call.data:
+    if signed:
+        field = 'body' if call.action == 'fulfil-promise' else 'statement'
+        terms = call.data.copy()
+        terms.pop(field, None)
+        if 'original_id' not in terms:
+            if field == 'body':
+                size, = db.execute('SELECT delivery_bytes FROM promises WHERE promise_id=?', (terms['promise_id'],)).fetchone()
+            else:
+                size, = db.execute('SELECT statement_bytes FROM promises WHERE promise_id=?', (event,)).fetchone()
+            terms[field] = size
+        db.execute('INSERT INTO signature_proofs VALUES (?,?)',
+                   (event, request_digest([event, digest.hex(), terms])))
+    if 'original_id' not in call.data and (signed or 'body' in call.data):
         proof = None
         if receipt.get('object_ids'):
             header, size = db.execute('''SELECT header,body_bytes FROM letter_details JOIN messages USING(message_id)
                                          WHERE message_id=?''', (event,)).fetchone()
             proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
         db.execute('INSERT INTO original_lives VALUES (?,?,?,?)',
-                   (event, call.now, 'held' if signed else 'waiting', proof))
+                   (event, call.now, 'waiting', proof))
 
     # Index through the ordinary text view only once the birth or use is visible.
     if call.action == 'publish-article':
@@ -66,7 +74,7 @@ def record(call, event, digest, receipt):
 
 
 def available(db, event, now, *, evidence=False):
-    """After authorization. A hold preserves evidence, never a right to republish."""
+    """Signing, forwarding and quoting do not extend the original's life."""
     original = root(db, event)
     row = db.execute('SELECT born,state FROM original_lives WHERE root_id=?', (original,)).fetchone()
     if not row:
@@ -81,10 +89,6 @@ def available(db, event, now, *, evidence=False):
         return False
     if now < expiry(born):
         return True
-    if evidence and state == 'held':
-        action, = db.execute('SELECT action FROM events WHERE id=?', (event,)).fetchone()
-        if action in SIGNED:
-            return True
     return is_eternal(db, original)
 
 

@@ -132,7 +132,7 @@ class Fading(GuildTest):
             self.assertNotIn('private phrase', db.execute('SELECT header FROM letter_details').fetchone()[0])
             self.assertFalse(db.execute('SELECT 1 FROM enclosures').fetchone())
         self.call(self.b, 'take-object', dict(object_id=self.seed, **envelope))
-        self.call(self.b, 'create-object', dict(seal_id=self.seed))
+        self.assertGreater(self.read(self.b, 'object', object_id=self.seed)['held']['available_g'], 0)
         self.assert_ledger(1000)
 
     def test_parcel_and_escrow_cross_the_same_deadline(self):
@@ -150,7 +150,7 @@ class Fading(GuildTest):
         for letter in (chat, note):
             self.assertEqual(self.read(self.b, 'message', message_id=letter['message_id'])['body'], {'faded': True})
         self.assertEqual(self.read(self.a, 'wallet')['escrow_g'], 5)
-        self.assertEqual(self.read(self.b, 'promise', promise_id=backing)['statement'], '亲自验收')
+        self.assertEqual(self.read(self.b, 'promise', promise_id=backing)['statement'], {'faded': True})
         self.call(self.b, 'take-object', dict(message_id=note['message_id'], object_id=self.seed))
         sent = self.call(self.b, 'fulfil-promise', dict(promise_id=work, body='地图'))
         self.call(self.a, 'confirm-delivery', dict(delivery_id=sent['event_id'], promise_ids=[backing]))
@@ -166,7 +166,7 @@ class Fading(GuildTest):
         self.drain()
         self.assertFalse(self.read(self.b, 'messages', keyword='雨')['items'])
         self.assertFalse(self.read(self.b, 'mentions', scope='guild', targets=[REMOTE])['items'])
-        self.assertEqual(self.read(self.a, 'promise', promise_id=signed)['statement'], text)
+        self.assertEqual(self.read(self.a, 'promise', promise_id=signed)['statement'], {'faded': True})
         self.reject('not_found', self.b, 'promise', dict(promise_id=signed), '')
         self.reject('not_found', self.a, 'send', dict(public=True, original_id=signed), 'reuse')
         self.call(self.a, 'fulfil-promise', dict(promise_id=signed, body='雨停了'))

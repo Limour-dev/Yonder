@@ -60,6 +60,7 @@ class Lifetime(Read):
 
 class EternalReceipt(Receipt):
     use_id: ID
+    source_id: NotRequired[ID]
     compact_bytes: int
     cost_g: int
     eternal: Literal[True]
@@ -172,7 +173,8 @@ class Marked(Projection):
 
 
 class Held(Projection):
-    seal: bool
+    available_g: NotRequired[int]
+    escrow_g: NotRequired[int]
     grant_count: int
     passage_count: NotRequired[int]
     key_id: NotRequired[ID]
@@ -244,7 +246,7 @@ class Invite(Receipt):
     invite_id: ID
     object_id: NotRequired[ID]
     mark: NotRequired[ObjectMark]
-    seal_id: NotRequired[ID]
+    source_id: NotRequired[ID]
     cost_g: NotRequired[int]
     invite_days: NotRequired[int]
     outside: NotRequired[bool]
@@ -328,7 +330,6 @@ class MessageIdentity(Projection):
 
 
 class Attachment(Marked):
-    seal: bool
     taken: bool
 
 
@@ -872,8 +873,9 @@ class Totals(Projection):
 
 class Transfer(Projection, total=False):
     reference: ID | None
-    source_kind: Literal[*codes.ACCOUNT.values()]
-    destination_kind: Literal[*codes.ACCOUNT.values()]
+    actor_u: ID | None
+    source_kind: Literal['TIME', 'U', 'O', 'V']
+    destination_kind: Literal['U', 'O', 'V', 'USED']
     available_delta_g: int
     escrow_delta_g: int
     seq: int
@@ -946,7 +948,7 @@ class ObjectReceipt(Receipt, Marked):
     title: NotRequired[str]
     message_id: NotRequired[ID]
     member_id: NotRequired[ID]
-    seal_id: NotRequired[ID]
+    source_id: NotRequired[ID]
     amount_g: NotRequired[int]
     cost_g: NotRequired[int]
     peer_id: NotRequired[ID]
@@ -966,22 +968,6 @@ class KeyOffer(Projection):
     state: Literal['live', 'delivered', 'withdrawn', 'ended']
 
 
-class PublicFund(Projection):
-    seq: int
-    seal_id: ID
-    available_g: int
-    escrow_g: int
-
-
-class FundMovement(Projection):
-    seq: int
-    event_id: ID
-    created_at: Time
-    amount_g: int
-    kind: Literal[*codes.TRANSFER.values()]
-    source: ID
-    destination: ID
-    reference: ID
 
 
 

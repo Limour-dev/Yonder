@@ -7,9 +7,9 @@ from .guild import GuildTest
 
 class Codes(GuildTest):
     def test_writer_and_schema_agree_on_actions_and_authority(self):
-        system = {'create-subject', 'create-room', 'found-hall', 'found-interior', 'seed-fund', 'expire-promise'}
+        system = {'create-subject', 'create-room', 'found-hall', 'expire-promise'}
         resident = {name for name, op in domains.OPERATIONS.items() if op.access.name == 'WRITE'}
-        self.assertEqual(set(codes.ACTION), resident | system | {'issue-entry'})
+        self.assertEqual(set(codes.ACTION), resident | system | {'found-interior'})
         with store.connect(self.path) as db:
             db.execute('BEGIN')
             (a, signer), (_, other) = db.execute('SELECT member_id,id FROM credentials LIMIT 2')
@@ -25,16 +25,19 @@ class Codes(GuildTest):
                         accepted = True
                     db.execute('ROLLBACK TO probe')
                     db.execute('RELEASE probe')
-                    allowed = codes.ACTIONS.get(code) in ((resident - {'together'}) | {'issue-entry'} if actor else system) and key != other
+                    allowed = codes.ACTIONS.get(code) in ((resident - {'together'}) | {'found-interior'} if actor else system) and key != other
                     self.assertEqual(accepted, allowed, (code, actor, key))
 
-    def test_owner_is_not_an_optional_wallet_label(self):
+    def test_no_boundary_or_custody_bypass(self):
         with store.connect(self.path) as db:
             db.execute('BEGIN')
-            member = db.execute('SELECT id FROM members LIMIT 1').fetchone()[0]
-            for kind in range(-1, 10):
-                for owner in (None, member):
-                    if kind == 8 or (owner is None and kind in (4, 5, 6)):
-                        continue
-                    with self.assertRaises(sqlite3.IntegrityError):
-                        db.execute('INSERT INTO accounts VALUES (10000,?,?)', (kind, owner))
+            actor, obj = int(self.alice, 16), int(self.seed, 16)
+            for source, src, destination, dst, reason in [
+                    ('TIME', None, 'O', obj, 7), ('O', obj, 'U', actor, 26),
+                    ('O', obj, 'USED', None, 20), ('U', actor, 'TIME', None, 20),
+                    ('USED', None, 'U', actor, 7), ('V', obj, 'U', actor, 18)]:
+                with self.assertRaises(sqlite3.IntegrityError):
+                    db.execute('INSERT INTO transfers VALUES (NULL,10000,?,?,10000,?,?,?,?,1)',
+                               (actor, reason, source, src, destination, dst))
+            with self.assertRaises(sqlite3.IntegrityError):
+                db.execute('INSERT INTO objects(id,holder) VALUES (10000,?)', (actor,))

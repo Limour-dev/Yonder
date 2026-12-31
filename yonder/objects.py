@@ -1,8 +1,8 @@
-"""A public account has the same ID as its seal. Only custody authorizes new spending."""
+"""Possession, movement, creation and deposits into ordinary O."""
 from . import interiors, originals, profiles
-from .codes import ACTION, ACTIONS, TRANSFER
+from .codes import ACTION, ACTIONS
 from .parameters import page_size
-from .store import CONSUMED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, balance, birth, invite_fee, object_mark, transfer, uid
+from .store import USED, CREATE_G, FORBIDDEN, HALL, INVITE_DAYS, Problem, birth, invite_fee, object_mark, transfer, uid, wallet
 
 
 def mark(call, obj):
@@ -15,18 +15,17 @@ def receipt_view(call, receipt):
 
 
 def payer(call):
-    if 'seal_id' not in call.data:
+    if 'source_id' not in call.data:
         return call.actor
-    seal = call.data['seal_id']
-    if not call.db.execute('''SELECT 1 FROM objects JOIN accounts USING(id)
-                              WHERE id=? AND kind=5 AND holder=?''', (seal, call.actor)).fetchone():
-        raise Problem(*FORBIDDEN)
-    return seal
+    source = call.data['source_id']
+    interiors.require_held(call.db, call.actor, source)
+    return source
 
 
-def create(call, event, source, *, obj=None):
-    transfer(call.db, event, 'create', event, source, CONSUMED, CREATE_G)
-    call.db.execute('INSERT INTO objects(id,holder) VALUES (?,?)', (obj or event, call.actor))
+def create(call, event, obj=None):
+    obj = obj or event
+    transfer(call.db, event, 'create', obj, call.actor, USED, CREATE_G, actor=call.actor)
+    call.db.execute('INSERT INTO objects(id,holder) VALUES (?,?)', (obj, call.actor))
 
 
 def open_interior(call, event):
@@ -37,7 +36,7 @@ def open_interior(call, event):
         raise Problem('already_open', 'this object already contains a space', 409)
     authority = uid(db)
     birth(db, authority, 'O', event)
-    create(call, event, payer(call), obj=authority)
+    create(call, event, obj=authority)
     interiors.create(call, event, authority, obj)
     return obj, data | dict(space_id=event, authority_id=authority, cost_g=CREATE_G)
 
@@ -104,7 +103,7 @@ def fastening(call, event):
     if call.action == 'unfix-object':
         data = data | release(call, obj, key, space)
     elif key is None:
-        create(call, event, payer(call))
+        create(call, event)
         key, cost = event, CREATE_G
         db.execute('INSERT INTO fastenings VALUES (?,?)', (obj, key))
     elif not db.execute('UPDATE objects SET holder=?,attached_to=NULL WHERE id=? AND attached_to=?',
@@ -123,17 +122,17 @@ def deposit(call, event, invite):
     fee = invite_fee(call.guild['daily_g'])
     cost = fee
     if 'object_id' not in call.data:
-        create(call, event, source)
+        create(call, event)
         cost += CREATE_G
     obj = call.data.get('object_id', event)
+    transfer(call.db, event, 'invite', event, source, USED, fee, actor=call.actor)
     if not call.db.execute('UPDATE objects SET holder=NULL,deposit=? WHERE id=? AND holder=?',
                            (invite, obj, call.actor)).rowcount:
         raise Problem(*FORBIDDEN)
-    transfer(call.db, event, 'invite', event, source, CONSUMED, fee)
     result = dict(object_id=obj, cost_g=cost, invite_days=INVITE_DAYS)
     result.update({k: call.data[k] for k in ('space_id', 'outside', 'ticket') if k in call.data})
     if source != call.actor:
-        result['seal_id'] = source
+        result['source_id'] = source
     return result
 
 
@@ -147,19 +146,14 @@ def collect(db, invite, recipient):
 
 def mutate(call, event):
     db, action, data = call.db, call.action, call.data
-    if action in ('create-object', 'create-fund'):
-        source = payer(call)
-        if 'object_id' in data:
-            obj, cost = data['object_id'], 0
-            interiors.require_held(db, call.actor, obj)
-        else:
-            obj, cost = event, CREATE_G
-            create(call, event, source)
-        if action == 'create-fund':
-            if not db.execute('INSERT INTO accounts VALUES (?,5,NULL) ON CONFLICT(id) DO NOTHING', (obj,)).rowcount:
-                raise Problem('already_seal', 'this object already controls a fund', 409)
-            transfer(db, event, 'allocate', obj, source, obj, data['amount_g'])
-        return obj, data | dict(object_id=obj, cost_g=cost)
+    if action == 'create-object':
+        create(call, event)
+        return event, dict(object_id=event, cost_g=CREATE_G)
+    if action == 'deposit-g':
+        obj = data['object_id']
+        interiors.require_held(db, call.actor, obj)
+        transfer(db, event, 'deposit', event, payer(call), obj, data['amount_g'], actor=call.actor)
+        return obj, data
     if action == 'open-interior':
         return open_interior(call, event)
     if action in ('offer-key', 'withdraw-key'):
@@ -170,16 +164,15 @@ def mutate(call, event):
 
 
 # Use the same facts for a held object's detail and the list of possessions.
-PROPERTIES = '''a.kind IS 5 seal, f.key_id, k.object_id unlocks_id,
+PROPERTIES = '''f.key_id, k.object_id unlocks_id,
     (SELECT count(*) FROM spaces WHERE authority_id=o.id) grant_count,
     CASE WHEN o.holder IS NOT NULL THEN (SELECT count(*) FROM passages WHERE bearer=o.id) END passage_count'''
-OBJECTS = '''objects o LEFT JOIN accounts a ON a.id=o.id
+OBJECTS = '''objects o
     LEFT JOIN fastenings f ON f.object_id=o.id LEFT JOIN fastenings k ON k.key_id=o.id'''
 
 
 def properties(row):
     result = {k: v for k, v in dict(row).items() if v is not None}
-    result['seal'] = bool(result['seal'])
     return result
 
 
@@ -220,7 +213,7 @@ def identity(call):
         held = db.execute(f'SELECT {PROPERTIES} FROM {OBJECTS} WHERE o.id=? AND o.holder=?',
                           (obj, call.actor)).fetchone()
         if held:
-            result['held'] = properties(held)
+            result['held'] = properties(held) | wallet(db, obj)
     if ref and db.execute('SELECT 1 FROM space_members WHERE space_id=? AND member_id=?', (ref, call.actor)).fetchone():
         result['space_id'] = ref
     return result
@@ -261,7 +254,7 @@ def movements(call, subject):
         moved = f'''(action IN ({ACTION['give-object']},{ACTION['place-object']},{ACTION['take-object']},
                     {ACTION['invite']},{ACTION['revoke-invite']},{ACTION['decline-invite']},{ACTION['join']})
                     AND result->>'object_id'=?2)
-            OR (action IN ({ACTION['create-object']},{ACTION['create-fund']}) AND id=?2)
+            OR (action ={ACTION['create-object']} AND id=?2)
             OR (action={ACTION['open-interior']} AND result->>'authority_id'=?2)
             OR (action IN ({ACTION['fix-object']},{ACTION['unfix-object']}) AND
                 (result->>'key_id'=?2 OR (object_id=?2 AND
@@ -294,7 +287,7 @@ def query(call):
         if call.action == 'movements':
             return movements(call, card['object_id'])
         return card
-    before, seal = data['before'], data.get('seal_id')
+    before = data['before']
     if call.action == 'key-offers':
         return key_offers(call)
     if call.action == 'objects':
@@ -316,30 +309,9 @@ def query(call):
             item = properties(row)
             item.pop('bio_id', None)
             item['fixed'] = bool(item['fixed'])
+            if not space:
+                item.update(wallet(db, item['object_id']))
             item['mark'] = mark(call, item['object_id'])
             return item
 
         return originals.matching_page(rows, match, limit=page_size(data))
-    if call.action == 'fund-history':
-        if not db.execute('SELECT 1 FROM accounts WHERE id=? AND kind=5', (seal,)).fetchone():
-            raise Problem('not_found', 'choose a public account', 404)
-        sql = '''SELECT t.*,e.created_at FROM transfers t JOIN events e ON e.id=t.event_id
-                 WHERE (t.source=? OR t.destination=? OR t.source IN
-                        (SELECT destination FROM transfers WHERE source=? AND kind=17))
-                 AND (?=0 OR t.seq<?)'''
-        args = (seal, seal, seal, before, before)
-        if 'event_id' in data:
-            sql += ' AND t.event_id=?'
-            args += (data['event_id'],)
-        result = call.page(db, sql + ' ORDER BY t.seq DESC LIMIT ?', args)
-        for item in result['items']:
-            item['kind'] = TRANSFER[item['kind']]
-        return result
-    result = call.page(db, '''SELECT id seq,id seal_id FROM accounts WHERE kind=5 AND (? IS NULL OR id=?)
-                              AND (?=0 OR id<?) ORDER BY id DESC LIMIT ?''', (seal, seal, before, before))
-    for item in result['items']:
-        item['available_g'] = balance(db, item['seal_id'])
-        held = db.execute('''SELECT r.amount_g FROM transfers t JOIN reservations r ON r.promise_id=t.destination
-                             WHERE t.kind=17 AND t.source=?''', (item['seal_id'],))
-        item['escrow_g'] = sum(amount for amount, in held)
-    return result

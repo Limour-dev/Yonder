@@ -45,18 +45,6 @@ async function loadIncome(preferred) {
   $('incomeAmount').value = pending_g || '';
   $('collect').disabled = $('incomeAmount').disabled = !pending_g;
   await loadObjects(preferred);
-  const funds = $('publicFunds');
-  funds.replaceChildren();
-  await appendPage(funds, 'fund', {}, ({seal_id, available_g, escrow_g}) => {
-    const entry = document.createElement('details');
-    entry.append(text('summary', `公印 ${seal_id} · 可用 ${money(available_g)} · 保管 ${money(escrow_g)}`));
-    entry.ontoggle = () => {
-      if (!entry.open || entry.childElementCount > 1) return;
-      run(() => appendPage(entry, 'fund-history', {seal_id}, row =>
-        text('p', `${row.kind} · ${money(row.amount_g)} · ${row.source} → ${row.destination} · 凭据 ${row.event_id}`)));
-    };
-    return entry;
-  });
 }
 $('surroundings').onclick = $('income').onclick = $('refreshIncome').onclick = () => run(loadIncome);
 function moveFunds(action, data, message) {
@@ -86,10 +74,15 @@ function objectWrite(action, data, message) {
 }
 
 $('mint').onclick = () => objectWrite('create-object', {}, '从钱包消耗 1 G 创造唯一物？');
-$('newFund').onclick = () => {
-  const amount_g = Number(prompt('从钱包划入公开账户多少整 G？'));
+$('depositG').onclick = () => {
+  const object_id = prompt('存入哪件随身物？请输入完整 ID');
+  if (!object_id) return;
+  const source_id = prompt('留空用本人 G，或输入另一件随身物完整 ID');
+  if (source_id === null) return;
+  const amount_g = Number(prompt('单向存入多少整 G？'));
   if (Number.isSafeInteger(amount_g) && amount_g > 0)
-    objectWrite('create-fund', {amount_g}, `划出 ${money(amount_g)}，另消耗 1 G 创造公印？收支公开。`);
+    objectWrite('deposit-g', {object_id, amount_g, ...(source_id ? {source_id} : {})},
+      `从 ${source_id || '本人'} 存入 ${object_id} ${money(amount_g)}？不能直接取回，余额随物交付。`);
 };
 
 async function appendPage(group, action, data, render) {
@@ -249,8 +242,8 @@ async function showObjects() {
     const group = text('div', held ? '身上' : place);
     box.append(group);
     await appendPage(group, 'objects', held ? {} : {space_id}, obj => {
-      const {object_id, seal, mark, fixed, key_id, grant_count} = obj;
-      const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
+      const {object_id, available_g, escrow_g, mark, fixed, key_id, grant_count} = obj;
+      const label = `唯一物 ${object_id}` + (available_g === undefined ? '' : ` · 可用 ${money(available_g)} · 锁定 ${money(escrow_g)}`);
       const line = text('p', `${label}　标记 ⟬${mark}⟭`);
       if (obj.space_id) {
         const inside = Array.from(select.options).find(option => option.value === obj.space_id);

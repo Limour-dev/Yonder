@@ -9,11 +9,11 @@ test('An invitation quotes the guild rate before charging the wallet', async t =
   await evaluate(`window.prompt = text => { (window.prompts ??= []).push(text); return ''; };
     window.confirm = text => { window.quote = text; return true; }`);
   await click('#invite');
-  await check(`prompts[0].includes('21 G') && quote.includes('22 G') && q('issued').open`);
+  await check(`prompts[0].includes('22 G') && quote.includes('本人花 1 G') && quote.includes('邀请费 21 G') && q('issued').open`);
   if (cli(['wallet'], '', 'A').available_g !== 0) throw Error('incorrect admission fee');
 });
 
-test('A resident can claim income and put a new seal in the hall', async t => {
+test('A resident can claim income and put a funded object in the hall', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   await login('A');
@@ -22,25 +22,26 @@ test('A resident can claim income and put a new seal in the hall', async t => {
   await evaluate(`q('incomeAmount').value='12'; window.prompt=()=> '10'`);
   await click('#collect');
   await check(`q('available').textContent === '12 G'`);
-  await click('#newFund');
-  await check(`q('available').textContent === '1 G' && q('publicFunds').textContent.includes('可用 10 G')`);
-  await click('#publicFunds summary');
-  await until(async () => (await evaluate(`q('publicFunds').textContent.includes('凭据')`)).value);
-  const seal = cli(['objects'], '', 'A').items.find(obj => obj.seal);
+  await click('#mint');
+  await check(`q('available').textContent === '11 G'`);
+  const parcel = cli(['objects'], '', 'A').items[0];
+  await evaluate(`window.prompt=(()=>{const answers=['${parcel.object_id}','','10'];return ()=>answers.shift()})()`);
+  await click('#depositG');
+  await check(`q('available').textContent === '1 G' && q('possessions').textContent.includes('可用 10 G')`);
   await click('#possessions details summary');
-  await evaluate(`q('possessions').querySelector('textarea').value = '渡船公印'`);
+  await evaluate(`q('possessions').querySelector('textarea').value = '渡船'`);
   await click('#possessions textarea + button');
   await check(`q('message').textContent.includes('说明已公开')`);
   await click('#possessions p button');
   await check(`q('possessions').lastChild.textContent.includes('拿起')`);
-  if (!cli(['objects', '--hall'], '', 'A').items.some(obj => obj.object_id === seal.object_id)) throw Error('no seal in hall');
-  await evaluate(`const placed = Array.from(q('possessions').lastChild.querySelectorAll('p')).find(p => p.textContent.includes('${seal.object_id}'));
+  if (!cli(['objects', '--hall'], '', 'A').items.some(obj => obj.object_id === parcel.object_id)) throw Error('no parcel in hall');
+  await evaluate(`const placed = Array.from(q('possessions').lastChild.querySelectorAll('p')).find(p => p.textContent.includes('${parcel.object_id}'));
     placed.nextElementSibling.id = 'placedSeal'`);
   await click('#placedSeal summary');
   await click('#placedSeal button');
-  await check(`document.querySelector('dialog[open] pre').textContent === '渡船公印'`);
+  await check(`document.querySelector('dialog[open] pre').textContent === '渡船'`);
   await click('dialog[open] .stack button');
-  await check(`document.querySelector('dialog[open] .stack pre').textContent === '渡船公印'`);
+  await check(`document.querySelector('dialog[open] .stack pre').textContent === '渡船'`);
 });
 
 test('A resident outside the hall can enter the star and fix an object there', async t => {

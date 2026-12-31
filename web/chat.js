@@ -44,8 +44,8 @@ function chatLine(item, room) {
   prose(content, shown, attachments);
   line.append(content);
   for (const obj of attachments) {
-    const {object_id, seal, mark, taken} = obj;
-    const label = `${seal ? '公印' : '唯一物'} ${object_id}`;
+    const {object_id, mark, taken} = obj;
+    const label = `唯一物 ${object_id}`;
     const note = text('small', taken ? `已取走 · ⟬${mark}⟭` : `随信寄出 · ${label} · ⟬${mark}⟭`);
     line.append(note);
     if (taken || member === sender) continue;
@@ -445,7 +445,7 @@ function composer(action, {room_id, recipient = ''} = {}) {
     if (!$('encloseLabel').hidden && objects) {
       data.object_ids = objects.split(/\s+/);
       if (!data.object_ids.every(id => /^[0-7][0-9a-f]{15}$/.test(id))) return notice('请填写完整的随身物品 ID。');
-      if (!confirm(`把 ${data.object_ids.join('、')} 寄给 ${data.member_id || recipient}？发出后无法取回。公印的支配权也会随物交出。`)) return;
+      if (!confirm(`把 ${data.object_ids.join('、')} 寄给 ${data.member_id || recipient}？发出后无法取回。物品的余额也会随物交出。`)) return;
     }
     run(async () => {
       if (!data.public) data.mail_epoch = await mailEpoch();

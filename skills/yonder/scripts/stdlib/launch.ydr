@@ -1,0 +1,4 @@
+# 自己付创造费，母船只付转存额。
+C 船 = create-object(公会=guild);
+C 启航 = together(船, move-g(), 物品="物品");
+return role(启航, 母船="2.来源", 金额="2.金额");

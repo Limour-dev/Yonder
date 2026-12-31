@@ -17,8 +17,11 @@ def reused(db, event, actor, size, digest):
     row = db.execute('''SELECT u.source_id FROM original_uses u
         JOIN events e ON e.id=u.source_id LEFT JOIN original_uses s ON s.event_id=e.id
         WHERE u.event_id=? AND e.actor=? AND u.root_id=coalesce(s.root_id,e.id)''', (event, actor)).fetchone()
-    stored, = db.execute('SELECT sum(length(content)) FROM text_blocks WHERE event_id=?', (event,)).fetchone()
-    require(row and size == stored and originals.text_digest(db, event) == digest, 'signed original')
+    require(row, 'signed original')
+    state, = db.execute('SELECT state FROM original_lives WHERE root_id=?', (originals.root(db, event),)).fetchone()
+    if state not in ('clearing', 'gone'):
+        stored, = db.execute('SELECT sum(length(content)) FROM text_blocks WHERE event_id=?', (event,)).fetchone()
+        require(size == stored and originals.text_digest(db, event) == digest, 'signed original')
     return row[0]
 
 

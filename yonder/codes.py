@@ -5,7 +5,7 @@ indexed columns. 0 and 1 require no payload bytes in SQLite records.
 """
 
 ACTIONS = {
-    0: 'seed-fund', 19: 'invite', 20: 'revoke-invite', 31: 'join',
+    19: 'invite', 20: 'revoke-invite', 31: 'join',
     41: 'claim-ubi', 42: 'create-space', 47: 'enroll-recovery', 49: 'forget-memory',
     51: 'group', 52: 'hide-profile', 54: 'leave-space',
     62: 'publish-article', 64: 'read-chat', 65: 'recover',
@@ -17,17 +17,16 @@ ACTIONS = {
     114: 'back-promise', 115: 'confirm-delivery', 116: 'unwatch-article',
     120: 'register-question',
     121: 'introduce', 122: 'meet', 123: 'decline-invite', 124: 'create-object',
-    125: 'create-fund', 126: 'give-object', 127: 'place-object', 128: 'take-object',
+    126: 'give-object', 127: 'place-object', 128: 'take-object',
     129: 'found-hall', 130: 'open-interior', 131: 'grant-entry', 132: 'enter-space',
     133: 'fix-object', 134: 'unfix-object', 135: 'transfer-grant',
     136: 'place-reference', 137: 'take-reference', 138: 'offer-key', 139: 'withdraw-key',
     140: 'together', 141: 'accuse', 142: 'support', 143: 'clear-accusations', 144: 'make-eternal',
     145: 'found-interior', 146: 'set-name', 147: 'respond',
-    148: 'create-subject', 149: 'issue-entry', 150: 'create-room',
+    148: 'create-subject', 150: 'create-room', 151: 'deposit-g',
 }
 ACTION = {name: code for code, name in ACTIONS.items()}
-ACCOUNT = {0: 'wallet', 4: 'issuance', 5: 'public_fund', 6: 'consumed', 8: 'promise'}
-TRANSFER = {7: 'ubi', 15: 'seed_fund', 16: 'allocate', 17: 'reserve', 18: 'honour', 19: 'release',
+TRANSFER = {7: 'ubi', 26: 'deposit', 17: 'reserve', 18: 'honour', 19: 'release',
             20: 'create', 21: 'invite', 22: 'accuse', 23: 'support', 24: 'clear-accusations', 25: 'eternity'}
 TRANSFER_CODE = {name: code for code, name in TRANSFER.items()}
 CREDENTIAL = {0: 'login', 1: 'recovery'}

@@ -1,0 +1,3 @@
+# 本人另付 1 G，存入金额仍由你决定。第二步不成立，第一步也不办。
+C 新物 = create-object(公会=guild);
+return together(新物, deposit-g(), 物品="物品");

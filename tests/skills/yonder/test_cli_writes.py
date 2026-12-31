@@ -199,7 +199,8 @@ class Writes(SkillCase):
     def boot(self):
         self.server_command('init', self.guild, '--ubi-cap', '1000')
         self.start(self.guild)
-        self.a = self.cli('A', 'join', 'A', self.guild / 'root.invite')['member_id']
+        joined = self.cli('A', 'join', 'A', self.guild / 'root.invite')
+        self.a, self.obj = joined['member_id'], joined['object_id']
         self.cli('A', 'claim-ubi', '--amount', '1000')
         self.cli('A', 'invite', self.root / 'inv')
         self.b = self.cli('B', 'join', 'B', self.root / 'inv')['member_id']
@@ -388,7 +389,7 @@ class Writes(SkillCase):
 
         def disconnect(port, member, action, data, key, *args, **kwargs):
             reply = request(port, member, action, data, key, *args, **kwargs)
-            if action == 'create-fund':
+            if action == 'deposit-g':
                 self.assertEqual(reply[0], 200)
                 attempts.append((key, reply[1]['event_id']))
                 if len(attempts) == 1:
@@ -396,12 +397,12 @@ class Writes(SkillCase):
             return reply
 
         with patch.object(client_rpc, 'request', side_effect=disconnect):
-            self.assertEqual(self.invoke('create-fund', '--amount', '17')[0], 200)
+            self.assertEqual(self.invoke('deposit-g', self.obj, '--amount', '17')[0], 200)
         first, second = attempts
         self.assertEqual(first, second)
 
     def test_uncertain_timeout_keeps_the_original_key(self):
-        allocation = ('create-fund', '--amount', '17')
+        allocation = ('deposit-g', self.obj, '--amount', '17')
         with patch.object(client_rpc, 'send', return_value=(408, dict(error='timeout', recovery='retry', outcome='unknown'))) as send:
             self.assertEqual(self.invoke(*allocation)[0], 408)
             self.assertEqual(self.invoke(*allocation)[0], 408)
@@ -409,7 +410,7 @@ class Writes(SkillCase):
             self.assertEqual(first.args[-3:], retry.args[-3:])  # operation, input and key, not the new client instance
 
     def test_malformed_success_does_not_release_intent(self):
-        allocation = ('create-fund', '--amount', '17')
+        allocation = ('deposit-g', self.obj, '--amount', '17')
         original = client_rpc.exchange
         keys = []
 
@@ -426,13 +427,12 @@ class Writes(SkillCase):
             self.assertEqual(self.invoke(*allocation)[1]['error'], 'invalid_receipt')
         self.assertEqual(keys[0], keys[1])
         self.assertTrue(self.cli('A', *allocation)['resumed'])
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 951)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 952)
 
     def test_lost_allocation_restarts_in_skill_and_deliberate_repeat_is_new(self):
-        existing = len(self.cli('B', 'fund')['items'])
-        allocation = ('create-fund', '--amount', '17')
+        allocation = ('deposit-g', self.obj, '--amount', '17')
         self.lose(*allocation)
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 951)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 952)
         # A refusal before receipt lookup must not discard the key.
         with patch.object(client_rpc, 'send', return_value=(403, {'error': 'forbidden'})):
             refused = self.invoke(*allocation, call=prepare)
@@ -441,19 +441,19 @@ class Writes(SkillCase):
             self.assertEqual(refused.present(BytesIO(), stderr, structured=True), 1)
             self.assertEqual(json.loads(stderr.getvalue())['status'], 'uncertain')
         script = SCRIPTS / 'run.py'
-        guild = self.cli('A', '--brief', 'me')['guild_id']
+        target = self.cli('A', '--brief', 'objects')['items'][0]['object_id']
         receipt = subprocess.check_output([sys.executable, '-I', '-B', script, '--home', self.root / 'A',
-                                           'create', 'fund', guild, '--amount', '17'],
+                                           'deposit', target, '--amount', '17'],
                                           cwd=self.root, timeout=10).decode()
         self.assertIn('接续', receipt)
         event = re.search(r'⟬E[1-9][0-9]*⟭', receipt)[0]
         recovered = self.cli('A', 'resolve', event)['ids'][0]
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 951)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 952)
         second = self.cli('A', *allocation)
         self.assertNotIn('resumed', second)
         self.assertNotEqual(second['event_id'], recovered)
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 933)
-        self.assertEqual(len(self.cli('B', 'fund')['items']), existing + 2)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 935)
+        self.assertEqual(self.cli('A', 'objects')['items'][0]['available_g'], 34)
 
     def test_before_dispatch_private_state_and_scope(self):
         body = b'only the guild should receive this text'
@@ -480,14 +480,14 @@ class Writes(SkillCase):
             return original(*request)
 
         args = vars(self.parser.parse_args(['--home', str(self.root / 'A'), '--port', self.port,
-                                            'create-fund', '--amount', '7']))
+                                            'deposit-g', self.obj, '--amount', '7']))
         args.pop('view')
         with patch.object(client_rpc, 'send', side_effect=together), ThreadPoolExecutor(2) as workers:
             replies = list(workers.map(run, [args, args]))
         self.assertEqual([status for status, _ in replies], [200, 200])
         self.assertEqual(len({r['event_id'] for _, r in replies}), 1)
         self.assertEqual(sum(bool(r.get('resumed')) for _, r in replies), 1)
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], 961)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 962)
 
     def test_overlapping_processes_and_late_output_do_not_erase_next_intent(self):
         message = ('dm', self.b)
