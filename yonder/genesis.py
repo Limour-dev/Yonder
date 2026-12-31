@@ -8,44 +8,10 @@ import sqlite3
 
 from . import ownership, store
 from .common import encode, epoch_ms
+from .schema import create_schema
 from .secret_files import create_invite, private_file
 from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UNCLAIMED_CAP_G,
                     check_database, transfer, uid, utc_now)
-
-
-def install_guards(db):
-    for table in ('genesis', 'outages', 'invites', 'response_audience', 'responses',
-                  'drafts', 'draft_paragraphs', 'draft_citations',
-                  'accounts', 'transfers', 'events'):
-        for op in ('UPDATE', 'DELETE'):
-            db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
-                           BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
-
-    # Bodies and references are assembled before the event seals them.
-    publications = ('fulfil-promise', 'send', 'publish-article', 'write-draft', 'make-promise',
-                    'back-promise', 'respond')
-    actions = ','.join(str(store.ACTION[name]) for name in publications)
-    for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
-        guard = f'id IN ({ids}) AND (action IN ({actions}) OR id IN (SELECT event_id FROM description_changes))'
-        if op == 'DELETE':
-            guard += " AND NOT EXISTS (SELECT 1 FROM original_lives WHERE root_id=events.id AND state='clearing')"
-        db.execute(f'''CREATE TRIGGER immutable_publication_{op} BEFORE {op} ON originals
-                       WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
-                       BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
-        db.execute(f'''CREATE TRIGGER immutable_refs_{op} BEFORE {op} ON original_references
-                       WHEN EXISTS (SELECT 1 FROM events WHERE {guard})
-                         OR EXISTS (SELECT 1 FROM promises WHERE promise_id IN ({ids}))
-                       BEGIN SELECT RAISE(ABORT, 'immutable publication'); END''')
-
-
-def create_schema(db):
-    from .references import schema
-    scripts = ''.join(Path(__file__).with_name(name).read_text(encoding='utf8')
-                      for name in ('schema.sql', 'question_aliases.sql', 'enclosures.sql'))
-    uses = Path(__file__).with_name('uses.sql').read_text(encoding='utf8')
-    db.executescript('BEGIN IMMEDIATE;\n' + scripts + schema('main') + uses)
-    install_guards(db)
-    db.execute(f'PRAGMA user_version={store.SCHEMA_VERSION}')
 
 
 def furnish(db, now, title):

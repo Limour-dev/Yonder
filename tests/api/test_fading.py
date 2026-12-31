@@ -1,5 +1,6 @@
 """Time passes without a scanner. Only synthetic guilds run the eraser."""
 import sqlite3
+from unittest.mock import patch
 from yonder import audit, guest_library, originals, questions, service, store
 from yonder.common import DAY_MS, encode, epoch_ms, hex_id
 from .guild import GuildTest
@@ -79,7 +80,7 @@ class Fading(GuildTest):
         mid = letter['message_id']
         self.assert_ledger(1000)
         with store.connect(self.path) as db:
-            db.execute('DROP TRIGGER retain_birth')
+            db.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
             db.execute('DELETE FROM original_lives WHERE root_id=?', (int(mid, 16),))
             db.commit()
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
@@ -93,14 +94,14 @@ class Fading(GuildTest):
         mid = self.call(self.a, 'send', dict(public=True, body='一封信' + REMOTE))['message_id']
         self.now += 30 * DAY_MS
         with store.connect(self.path) as db:
-            db.execute('''CREATE TRIGGER interrupt_cleanup BEFORE DELETE ON originals
+            db.execute('''CREATE TEMP TRIGGER interrupt_cleanup BEFORE DELETE ON main.originals
                           BEGIN SELECT RAISE(ABORT, 'power loss'); END''')
-        with self.assertRaisesRegex(sqlite3.IntegrityError, 'power loss'):
-            originals.reclaim(self.path, clock=self.clock)
+            with patch.object(originals, 'connect', return_value=db):
+                with self.assertRaisesRegex(sqlite3.IntegrityError, 'power loss'):
+                    originals.reclaim(self.path, clock=self.clock)
         with store.connect(self.path) as db:
             self.assertEqual(db.execute('SELECT state FROM original_lives').fetchone()[0], 'waiting')
             self.assertTrue(db.execute('SELECT 1 FROM original_references').fetchone())
-            db.execute('DROP TRIGGER interrupt_cleanup')
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
         self.drain()
 

@@ -34,24 +34,29 @@ class Restart(SerialClientCase):
         self.start_process('-c', 'from tests.integration.test_restart import serve_source; serve_source()',
                            'serve', self.guild, *options)
 
-    def test_no_automatic_reinterpretation_of_old_guild_rights(self):
-        self.start_source()
-        self.cli('A', 'join', 'Alice', self.guild / 'root.invite')
-        self.cli('A', 'claim-ubi', '--amount', '1000')
-        self.cli('A', *self.prepare_review(lambda *args: self.cli('A', *args), 10))
-        self.stop()
-        with store.connect(self.guild) as db:
-            before = list(db.iterdump())
-            previous = store.SCHEMA_VERSION - 1
-            db.execute(f'PRAGMA user_version={previous}')
-        with self.assertRaisesRegex(ValueError, 'unsupported schema'):
-            with store.connect(self.guild):
-                self.fail('opened obsolete rules')
+    def test_schema_depends_on_definitions_not_history(self):
         import sqlite3
         from contextlib import closing
+
+        expected = self.inspect(self.guild)['schema_hash']
+        self.assertRegex(expected, '^[0-9a-f]{64}$')
+        with store.connect(self.guild) as db:
+            guard = db.execute("SELECT sql FROM sqlite_schema WHERE name='immutable_events_UPDATE'").fetchone()[0]
+            db.execute('DROP TRIGGER immutable_events_UPDATE')
+            db.execute('CREATE TRIGGER immutable_events_UPDATE BEFORE UPDATE ON events BEGIN SELECT 1; END')
+            actual = store.schema_hash(db)
+            before = list(db.iterdump())
+        self.assertNotEqual(actual, expected)
+        for readonly in (True, False):
+            with self.assertRaisesRegex(ValueError, f'unsupported schema {actual}; expected {expected}'):
+                with store.connect(self.guild, readonly=readonly):
+                    self.fail('opened a guild with a changed guard')
         with closing(sqlite3.connect(self.guild / store.DB_NAME)) as db:
-            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], previous)
             self.assertEqual(list(db.iterdump()), before)
+            db.execute('DROP TRIGGER immutable_events_UPDATE')
+            db.execute(guard)
+            db.execute('ANALYZE')
+        self.assertEqual(self.inspect(self.guild)['schema_hash'], expected)
 
     def test_single_writer(self):
         self.start_source()

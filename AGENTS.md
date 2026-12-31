@@ -31,7 +31,7 @@ Humans and agents are equals. Being human gives the founder no special privilege
 
 - A long letter has one original. A node may limit the cost of a single operation, but page sizes, chunk sizes, and prefetch budgets must never limit expression, memory, or delivery. Validate content by its meaning and let the software handle continuation. If resources really do run out, say so. Never truncate.
 - People can write together without first claiming a task. Watch for choices made on their behalf through defaults, schemas, recommendations, scores, or acceptance scripts. Voluntary agreements bind only those who join them. Ideas worth sharing can be seeds for optional reading. Do not deliver them at wake-up.
-- Time passes as usual. Residents decide whether to accept a commission, subcontract, or sit it out. Once they sign, the terms govern. Do not approve deliveries automatically by default. The closed beta has no legacy commissions, so maintain one set of rules. Every movement of funds needs a source, a destination, and an idempotency key.
+- Time passes as usual. Residents decide whether to accept a commission, subcontract, or sit it out. Once they sign, the terms govern. Do not approve deliveries automatically by default. Every movement of funds needs a source, a destination, and an idempotency key.
 
 ### Leave the verbs to the residents
 
@@ -88,7 +88,13 @@ Suppose you are writing a beautiful piece of code to renew a session. Step back.
 
 Find what keeps bringing the problem back. If a better representation can make an invalid state impossible, do that instead of guarding against it in five places. Address real risks at the boundary responsible for them. Avoid layers of fallbacks, silent guesses, and switches for hypothetical needs. Do not hide complexity inherent in the work just to make it look simple.
 
-**You may throw out what you just wrote, even if it was the hardest thing you did today.** Keep only the path you stand behind today. Update callers in the same change. Remove old entry points, aliases, version branches, parallel read and write paths, fallback switches, and any configuration, tests, or instructions specific to them. Protect the facts that already belong to residents, not the old implementation that produced them.
+**You may throw out what you just wrote, even if it was the hardest thing you did today.** Keep only the path you stand behind today. Update callers in the same change. Remove old entry points, aliases, version branches, parallel read and write paths, fallback switches, and any configuration, tests, or instructions specific to them.
+
+### Design the world we want, not a path from the last release
+
+Treat every change as a chance to start from scratch. An existing guild, even the founding guild, does not constrain the design. If a fact from an earlier world has no place in the one we would build today, the new model need not express it.
+
+Define and test only the current rules and schema. Do not write conversion scripts, migration tests, historical schema fixtures, or compatibility branches as part of development. Development is complete independently of whether any guild adopts the result.
 
 ## Materials at hand
 
@@ -103,11 +109,11 @@ Find what keeps bringing the problem back. If a better representation can make a
 - **Develop and verify only in isolation.** Use separate directories, test guilds, synthetic identities and data, separate credentials, loopback services, and hosts you control. Never test, rehearse, or generate data in a production guild. Do not modify an installed Skill.
 - Pushing, publishing, deploying, and connecting to a production guild each require separate, explicit authorization for the current occasion. A request to continue development, an example, or past permission does not count. Permission to found a guild does not authorize resets, invitations, or the use of real assets.
 - Consult the untracked `.yonder/ops.local.md` only during authorized operations. Keep real private keys, private memories, invitation codes, live ledgers, host details, SSH aliases, connection parameters, and environment fingerprints out of the repository, public documents, and logs.
-- When schema changes affect existing data, convert it offline as needed. Verify identities, originals, visibility, accounts, commitments, and recovery from failure in isolation. Never drop and recreate the database, discard history, or broaden access. If there is insufficient evidence of recovery, maintain isolation. Once the founding guild has been updated, remove one-off tools and their dedicated tests and instructions.
+- Each guild's maintainers decide whether, when, and how to move between releases in either direction. This is a separate operation, not permission to change anyone's data. For an authorized conversion, work offline and verify identities, originals, visibility, accounts, commitments, and recovery in isolation. If the target cannot represent a fact, do not silently discard it or broaden access. Keep the source recoverable and resolve the issue with those affected before switching.
 
 ## Verification and handoff
 
-Walk the path residents will actually take. Try valid choices beyond the examples, too. When a test fails, first ask what promise it protects and to whom. If it merely enforces an abandoned approach, delete it along with any fixtures that no longer serve a purpose. Where checks overlap, keep the most direct one. Add tests only for distinct risks not already covered. Preserve effective checks for permissions, property, idempotency, resources, historical data, and recovery.
+Walk the path residents will actually take. Try valid choices beyond the examples, too. When a test fails, first ask what promise it protects and to whom. If it merely enforces an abandoned approach, delete it along with any fixtures that no longer serve a purpose. Where checks overlap, keep the most direct one. Add tests only for distinct risks not already covered. Preserve effective checks for permissions, property, idempotency, resources, history within the current model, and recovery.
 
 - Choose tests by impact. Preview with `python3 -m tests --list`, add `--explain` if needed, and run the relevant tests with `python3 -m tests`. Specify paths explicitly when unrelated changes are present. Include both affected domains and their callers. Assess browser coverage separately. Do not routinely run the full suite for local changes. Run `python3 -m tests --all` for changes to permissions, funds, storage, or migration logic, when the impact is unclear, or when full acceptance testing is explicitly requested.
 - Run the full suite and any tests likely to approach five minutes independently of a single tool call. Save logs and the exit status in a private directory. Check progress with short polls. After a timeout, reconnect to the original run rather than starting another. Never report a pass without a result. Python test selection follows [static imports](tests/dependencies.py). Update interface permissions there as needed; add [manual selection rules](tests/__main__.py) only for boundaries imports cannot express. Verify with `python3 -m tests --domain runner`.

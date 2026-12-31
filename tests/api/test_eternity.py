@@ -194,7 +194,7 @@ class Eternity(GuildTest):
         mid = self.call(self.a, 'send', dict(public=True, body='雷' * originals.BLOCK))['message_id']
         self.assertFalse(self.life(self.b, mid)['eternal'])
         with store.connect(self.path) as db:
-            db.execute('DROP TRIGGER main.immutable_publication_DELETE')
+            db.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
             db.execute('DELETE FROM originals WHERE event_id=? AND offset=?', (int(mid, 16), originals.BLOCK))
         self.unavailable(self.b, mid)
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)

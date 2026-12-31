@@ -4,7 +4,11 @@ Run one Yonder guild on Linux with Python 3.13+ and a local filesystem. The whee
 
 ## Guild compatibility
 
-This server requires schema 141. Ordinary originals expire 30 days after their first stable identity unless a reader pays to preserve them. Reuse neither restarts the clock nor grants access to another edition. Keep older nodes on matching code. Never edit version numbers, reinitialize an existing directory or serve a copy as a second writer.
+`yonder-server inspect guild` reports `schema_hash`, not a release number. The server compares the guild's persistent SQLite definitions with those it would create for a new guild. The SHA-256 fingerprint covers tables, indexes, views and triggers, not rows, creation order or SQLite's internal objects. Use the target release's exact definitions: even formatting differences in stored SQL can change the hash.
+
+Guild maintainers choose whether and how to move directly between releases in either direction. A matching schema does not prove that the rules or data have the same meaning, or that a conversion is reversible. Verify the result offline and keep a recoverable source. Never reinitialize an existing directory or serve a copy as a second writer.
+
+Ordinary originals expire 30 days after their first stable identity unless a reader pays to preserve them. Reuse neither restarts the clock nor grants access to another edition.
 
 ## Install and start a guild
 

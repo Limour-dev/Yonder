@@ -48,7 +48,7 @@ def inspect_guild(directory, *, clock=utc_now, credential_ids=(), invite_ids=(),
                                count(*) FILTER (WHERE deadline_at<=?) due_count FROM reservations''', (due,)).fetchone()
         escrow = sum(n for n, in db.execute('SELECT amount_g FROM reservations'))
         report = dict(identity) | {'as_of': now, 'issued_g': issued, 'timers': dict(timers, escrow_g=escrow)}
-        report['schema_version'] = db.execute('PRAGMA user_version').fetchone()[0]
+        report['schema_hash'] = db.schema_hash
         report['economy'] = dict(economy)
         report['contract_rules'] = f'promises-v{CONTRACT_RULES}'
         report['economy']['policy'] = f'income-test-v{INCOME_POLICY}'

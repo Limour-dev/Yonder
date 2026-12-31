@@ -6,7 +6,6 @@ text are always literal. The canonical wire bytes, not an address rowid, are sig
 import re
 from itertools import islice
 import json
-from pathlib import Path
 from typing import NamedTuple
 
 from .statements import Declarations
@@ -78,10 +77,6 @@ def matches(ref: Reference | None, query: Reference | None):
     if ref is None or query is None:
         return ref is query
     return ref.address == query.address and (query.locator is None or ref.locator == query.locator)
-
-
-def schema(store):
-    return Path(__file__).with_name('references.sql').read_text(encoding='utf8').replace('main.', store + '.')
 
 
 def from_frame(match):

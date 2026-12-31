@@ -9,12 +9,12 @@ import sqlite3
 
 from .codes import ACTION, TRANSFER_CODE
 from .common import encode
+from .schema import expected_schema_hash, schema_hash
 
 DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
 INITIAL_FUND_G = 100
-SCHEMA_VERSION = 141
 INCOME_POLICY = 2
 CONTRACT_RULES = 1
 
@@ -91,9 +91,10 @@ def connect(directory: Path, *, readonly=False):
         db.row_factory = sqlite3.Row
         db.execute('PRAGMA foreign_keys=ON')
         db.execute('PRAGMA synchronous=FULL')
-        actual = db.execute('PRAGMA user_version').fetchone()[0]
-        if actual != SCHEMA_VERSION:
-            raise ValueError(f'unsupported schema v{actual}; expected v{SCHEMA_VERSION}; use matching code')
+        db.schema_hash = schema_hash(db)
+        expected = expected_schema_hash()
+        if db.schema_hash != expected:
+            raise ValueError(f'unsupported schema {db.schema_hash}; expected {expected}; use matching code')
         check_rules(db)
         # REPLACE must run immutable records' DELETE guards too.
         db.execute('PRAGMA recursive_triggers=ON')

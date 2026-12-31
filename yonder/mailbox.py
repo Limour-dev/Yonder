@@ -9,6 +9,7 @@ import secrets
 from hashlib import sha256
 
 from .common import DAY_MS
+from .schema import reference_schema
 from .store import Problem, object_mark
 from .transaction import Source
 
@@ -287,8 +288,7 @@ def start(db):
 def attach(db, uri, *, initialize=False):
     db.execute('ATTACH DATABASE ? AS live', (uri,))
     if initialize:
-        from .references import schema
-        db.executescript(SCHEMA + schema('live'))
+        db.executescript(SCHEMA + reference_schema('live'))
     db.executescript(VIEWS)
     db.mailbox = uri
 

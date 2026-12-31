@@ -170,12 +170,10 @@ class Operations(GuildTest):
             self.assertEqual(revoked, self.call(self.a, 'revoke-invite', ref))
             self.assert_ledger(1000)
 
-    def test_refuse_unrecognized_database(self):
-        for field, error in (('SCHEMA_VERSION', 'unsupported schema'),
-                             ('CONTRACT_RULES', 'unsupported guild rules'),
-                             ('INCOME_POLICY', 'unsupported guild rules')):
+    def test_refuse_unrecognized_rules(self):
+        for field in ('CONTRACT_RULES', 'INCOME_POLICY'):
             with self.subTest(field=field), patch.object(store, field, -1):
-                with self.assertRaisesRegex(ValueError, error):
+                with self.assertRaisesRegex(ValueError, 'unsupported guild rules'):
                     self.call(self.a, 'me')
 
     def test_genesis_racing_join_and_immutable_records(self):
