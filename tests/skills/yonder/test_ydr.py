@@ -12,6 +12,14 @@ class Source(TestCase):
     def load(self, text, reader=None):
         return ydr.Module(text, '试读.ydr', (1, 2), reader).evaluate()
 
+    def test_interiors(self):
+        from pathlib import Path
+        library = Path(ydr.__file__).parent.parent / 'stdlib'
+        for name in ('home', 'neighbour', 'settle', 'commons', 'vessel', 'anchor'):
+            with self.subTest(name=name):
+                work = self.load((library / f'{name}.ydr').read_text())
+                self.assertEqual(ydr.original(work.origin, work.text()), work)
+
     def test_lexical_scope_forward_references_and_receipts(self):
         plan = self.load('''
             C 继续(书: C, 第二步: C) = then(书, 第二步, 物品="新书");

@@ -1205,13 +1205,23 @@ class Interior(ObjectId):
 class Enter(Empty):
     space_id: Identifier
     object_id: NotRequired[Identifier]
+    reside: NotRequired[Flag]
 
 
 class PersonalEntry(MemberId):
     space_id: Identifier
 
 
-class SpaceEntry(SpaceAnchor):
+class SpaceRight(Empty):
+    right: NotRequired[Literal['enter', 'display']]
+    revoke: NotRequired[Flag]
+
+
+class NamedRight(PersonalEntry, SpaceRight):
+    pass
+
+
+class SpaceEntry(SpaceAnchor, SpaceRight):
     via_space_id: Identifier
 
 
@@ -1227,7 +1237,7 @@ class SharedGrant(SpaceAnchor):
     shared: Flag
 
 
-class ObjectEntry(GrantObject):
+class ObjectEntry(GrantObject, SpaceRight):
     acquire: NotRequired[Flag]
 
 

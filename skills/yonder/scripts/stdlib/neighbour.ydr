@@ -1,0 +1,2 @@
+# 邀请朋友居住。朋友自己决定是否实施 reside()。
+return role(grant-entry(), 朋友="居民");

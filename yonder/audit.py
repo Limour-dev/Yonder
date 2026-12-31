@@ -111,6 +111,7 @@ class Replay:
         self.seq = 0
         self.host, = db.execute('SELECT host_u FROM world').fetchone()
         self.objects, self.issuers, self.deposits = {}, {}, {}
+        self.changes = {}
         self.interiors = audit_interiors.Interiors(self)
         self.contacts = {}
         self.members = set()
@@ -131,6 +132,7 @@ class Replay:
         # An offer is a decision of the current bearer, never a property of the key.
         self.interiors.offers.pop(obj, None)
         self.objects[obj] = holder, location
+        self.changes[obj] = self.event
 
     def payer(self, actor, data):
         require(actor in self.members, 'spending membership')
@@ -271,7 +273,8 @@ class Replay:
         elif action == 'found-interior':
             require(at == self.opened_at and actor == self.host and self.members == {actor} and
                     fingerprint == store.request_digest(dict(title=data['title'])), 'opening authority')
-            self.interiors.stays[actor, store.HALL] = store.HALL, at, 1
+            entry = self.interiors.entry
+            self.interiors.stays[actor, entry] = entry, at, 1
             self.interiors.found(event, obj, data)
             for item in (obj, data['key_id']):
                 self.move('create', item, actor, store.USED, store.CREATE_G)
@@ -395,7 +398,7 @@ class Replay:
                 expected = None if action == 'take-object' else actor
                 deposit = None
                 if action in ('place-object', 'take-object') and 'message_id' not in data:
-                    ref = data.get('space_id', store.HALL)
+                    ref = data.get('space_id', self.interiors.entry)
                     if 'space_id' in data:
                         request['space_id'] = ref
                     self.interiors.inside(actor, ref)
@@ -421,6 +424,7 @@ class Replay:
         obj = obj or self.event
         require(obj not in self.objects, 'duplicate object')
         self.objects[obj] = actor, None
+        self.changes[obj] = self.event
         self.move('create', obj, actor, store.USED, store.CREATE_G)
 
     def check_escrows(self):
@@ -435,6 +439,7 @@ class Replay:
                     location = kind, row[column]
             actual[row['id']] = row['holder'], location
         require(self.objects == actual, 'custody')
+        require(self.changes == dict(self.db.execute('SELECT id,changed_event FROM custody')), 'custody history')
         require(self.issuers == dict(self.db.execute('SELECT id,issuer FROM invitations')), 'invitations')
         contacts = self.db.execute('''SELECT i.id,c.actor,r.action=123 FROM invitations i
             LEFT JOIN events c ON c.id=i.contact_event LEFT JOIN events r ON r.id=i.revoked_event
@@ -463,7 +468,7 @@ def check_credentials(db):
             FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id ORDER BY e.sequence'''):
         require(code in codes.ACTIONS, 'unknown event action')
         action = codes.ACTIONS[code]
-        system = action in ('expire-promise', 'found-hall', 'create-subject', 'create-room')
+        system = action in ('expire-promise', 'open-entry', 'create-subject', 'create-room')
         require((actor is None) == system and (signer is None) == system, 'event authority')
         if action == 'create-subject':
             row = db.execute("SELECT id FROM entities WHERE birth_event=? AND kind='K'", (obj,)).fetchone()
@@ -559,9 +564,10 @@ def check_births(db):
         WHERE e.id IS NOT x.birth_event LIMIT 1''').fetchone(), 'primary birth')
     require(not db.execute('''SELECT 1 FROM entities x JOIN events e ON e.id=x.birth_event
         WHERE (x.kind='I' AND e.id IS NOT (SELECT issued_event FROM invitations WHERE id=x.id)) OR
+        (NOT (x.id=(SELECT home_s FROM world) AND x.kind='S' AND e.id=(SELECT host_u FROM world)) AND
         (x.id<>e.id AND x.kind NOT IN ('K','I') AND NOT (x.kind='O' AND
          ((e.action=130 AND x.id IS (e.result->>'authority_id')) OR
-          (e.action=145 AND (x.id IS e.object_id OR x.id IS (e.result->>'key_id')))))) LIMIT 1''').fetchone(), 'secondary birth')
+          (e.action=145 AND (x.id IS e.object_id OR x.id IS (e.result->>'key_id'))))))) LIMIT 1''').fetchone(), 'secondary birth')
 
 
 def rebuild_projections(db):

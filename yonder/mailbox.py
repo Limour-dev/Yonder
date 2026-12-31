@@ -165,7 +165,7 @@ def enclose(db, event, actor, data):
     # Preserve the signed envelope for custody replay, not the body or derived command state.
     envelope = {k: v for k, v in data.items() if k != 'body' and not k.startswith('_')}
     header = json.dumps({'parcel': envelope}, ensure_ascii=False)
-    moved = db.execute('''UPDATE objects SET holder=NULL,message_id=?
+    moved = db.execute('''UPDATE custody SET holder=NULL,message_id=?1,changed_event=?1
                           WHERE holder=? AND id IN (SELECT value FROM json_each(?, '$.parcel.object_ids'))''',
                        (event, actor, header))
     if moved.rowcount != len(data['object_ids']):

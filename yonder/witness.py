@@ -8,7 +8,7 @@ from pydantic import Field
 from . import access, economy, objects, members, originals, profiles, promises, social
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTION, ACTIONS, TRANSFER_CODE
-from .store import HALL, READABLE_RESPONSE, Problem, object_mark
+from .store import READABLE_RESPONSE, Problem, object_mark
 
 
 class Event(q.Page):
@@ -69,9 +69,9 @@ class KeyOffers(r.PageInfo):
 # Only completed changes with independent, durable evidence. In particular, a send
 # can be a description, a letter or a parcel. Never expose general send metadata.
 PASSAGES = {
-    'grant-entry': ('member_id', 'object_id', 'via_space_id', 'acquire'),
+    'grant-entry': ('member_id', 'object_id', 'via_space_id', 'acquire', 'right', 'revoke'),
     'transfer-grant': ('member_id', 'object_id', 'shared'),
-    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'version'),
+    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'version', 'reside'),
     'leave-space': (),
     'create-space': ('version', 'authority_id'),
 }
@@ -111,6 +111,9 @@ class Effect(Act):
 
 class Passage(Effect):
     view: Literal['passage']
+    reside: NotRequired[bool]
+    right: NotRequired[Literal['enter', 'display']]
+    revoke: NotRequired[bool]
     action: Literal[*PASSAGES]
     space_id: r.ID
     authority_id: NotRequired[r.ID]
@@ -233,7 +236,7 @@ def movement(call, act, data):
     item.update({k: data[k] for k in MOVES[action] if k in data})
     if action in ('place-object', 'take-object', 'fix-object', 'unfix-object', 'invite'):
         if 'message_id' not in item and not item.get('outside'):
-            item.setdefault('space_id', HALL)
+            item.setdefault('space_id', call.guild['entry_s'])
     if action in ('create-object', 'open-interior', 'fix-object', 'invite'):
         costs = call.db.execute('SELECT source,amount_g FROM transfers WHERE event_id=?', (act['event_id'],))
         item['cost_g'] = 0

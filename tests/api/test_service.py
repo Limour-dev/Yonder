@@ -198,7 +198,8 @@ class Operations(GuildTest):
         self.assertIsNone(me['invited_by'])
         with connect(self.path) as db:
             self.assertEqual(db.execute('SELECT host_u FROM world').fetchone()[0], int(me['member_id'], 16))
-            for name in ('objects', 'rooms', 'spaces', 'invitations', 'receipts'):
+            self.assertEqual(db.execute('SELECT space_id FROM spaces').fetchone()[0], db.execute('SELECT home_s FROM world').fetchone()[0])
+            for name in ('objects', 'rooms', 'space_members', 'invitations', 'receipts'):
                 self.assertFalse(db.execute(f'SELECT 1 FROM {name}').fetchone())
         self.assert_ledger(0)
         self.reject('insufficient_funds', host, 'create-object', {})

@@ -36,6 +36,13 @@ class Expressions(GuildTest):
         self.assertEqual(facts(self.a, 'SELECT 可用 FROM 自身余额'), [("'0'",)])
         self.assertIn(("'453'",), facts(self.a, 'SELECT 可用 FROM 随身余额'))
         self.assertEqual(facts(self.b, 'SELECT 可用 FROM 随身余额'), [("'0'",)])
+        private = self.call(self.a, 'create-space', {})['space_id']
+        for sql in ('SELECT 空间,方式 FROM 我的所在', 'SELECT 空间 FROM 可进入', 'SELECT 空间,主体 FROM 在场',
+                    'SELECT 外部,空间 FROM 内部', 'SELECT 资源,权利 FROM 我的权利'):
+            self.assertIn(private, str(facts(self.a, sql)))
+            self.assertNotIn(private, str(facts(self.b, sql)))
+        self.assertTrue(facts(self.a, 'SELECT 物品 FROM 我持有'))
+        self.assertFalse(facts(self.a, 'SELECT 空间,目标 FROM 陈列'))
 
     def test_independent_originals_and_reopening(self):
         msg = self.call(self.a, 'send', self.plan)

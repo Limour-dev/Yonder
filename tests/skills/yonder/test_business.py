@@ -434,6 +434,22 @@ class Business(SkillCase):
         self.assertIn(book, self.view('list', 'objects', guild))
         self.assertIn('确认=交付物品', self.view(tail))
 
+    def test_sail_with_personal_savings(self):
+        from pathlib import Path
+        library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'
+        plan = json.loads(self.view('ydr', 'import', self.guild_code,
+                                    body=(library / 'vessel.ydr').read_bytes()))['export']['command_id']
+
+        def do(code, *args):
+            return json.loads(self.view(code, *args, '--format', 'json', '!'))
+
+        made = do(plan, '确认=创造')
+        paid = do(made['next_command'], '金额=9', '确认=存入')
+        room = do(paid['next_command'], '名称=渡口', '确认=开辟')
+        self.assertEqual(room['object_id'], made['object_id'])
+        self.assertIn(room['space'], self.view('list', 'passages', self.guild_code))
+        self.assertIn(9, [o['available_g'] for o in self.cli('A', 'objects')['items']])
+
     def test_launch_from_an_object_and_read_the_two_balances(self):
         from pathlib import Path
         library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'

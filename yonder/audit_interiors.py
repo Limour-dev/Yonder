@@ -10,25 +10,30 @@ class Interiors:
     def __init__(self, ledger):
         self.ledger = ledger
         self.objects = ledger.objects
-        furnished = ledger.db.execute('SELECT 1 FROM events WHERE action=129').fetchone()
+        self.entry, self.home, self.guild = ledger.db.execute('SELECT entry_s,home_s,host_u FROM world').fetchone()
+        self.departed = set()
+        self.residences = set()
+        self.display_rights = set()
         self.arrivals = {}
         self.tickets = set()
-        self.places = {store.HALL: (None, store.HALL, '大厅')}
+        self.places = {}
         self.keys = {}
         self.offers = {}  # key -> {(executor, recipient): event}, only during uninterrupted custody
         self.displays = {}
         self.passages = {}
         self.stays = {}
-        self.versions = {store.HALL: 1}
-        if not furnished:
-            self.places.clear()
-            self.versions.clear()
+        self.versions = {}
+        if self.entry:
+            self.places[self.entry] = self.guild, self.entry, '大厅'
+            self.versions[self.entry] = 1
 
     def found(self, ref, obj, data):
         key, origin = data['key_id'], data['via_space_id']
-        require(obj == data['object_id'] == ref + 1 and key == obj + 1 and origin == store.HALL
+        require(obj == data['object_id'] == ref + 1 and key == obj + 1 and origin == self.entry
                 and ref not in self.places and obj not in self.objects and key not in self.objects, 'initial interior')
         self.objects[obj] = self.objects[key] = None, ('space', origin)
+        self.ledger.changes[obj] = self.ledger.changes[key] = ref
+        self.display_rights.add((ref, ref))
         self.keys[obj] = key
         self.places[ref] = obj, obj, data['title']
         self.versions[ref] = 1
@@ -48,7 +53,7 @@ class Interiors:
         if data.get('outside'):
             request['outside'] = True
             return
-        ref = data.get('space_id', store.HALL)
+        ref = data.get('space_id', self.entry)
         passage = self.passages.get((data['object_id'], ref))
         if data.get('ticket'):
             require(passage is False, 'reusable ticket')
@@ -79,6 +84,7 @@ class Interiors:
         if ticket:
             require(self.passages.get((data['object_id'], ref)) is False, 'ticket entry')
         else:
+            self.residences.add((ref, self.ledger.event))
             self.grant(actor, ref)
             if self.passages.get((data['object_id'], ref)):
                 del self.passages[data['object_id'], ref]
@@ -126,7 +132,7 @@ class Interiors:
     def apply(self, action, actor, obj, data, at, fingerprint):
         event = self.ledger.event
         require(actor in self.ledger.members, 'resident')
-        ref = data.get('space_id', store.HALL)
+        ref = data.get('space_id', self.entry)
         request = {k: data[k] for k in ('space_id', 'member_id', 'object_id', 'title', 'acquire') if k in data}
         if action in ('offer-key', 'withdraw-key'):
             request = self.offer(action, actor, obj, data)
@@ -139,17 +145,21 @@ class Interiors:
             request = dict(title=title) if title else {}
             require(data['authority_id'] == actor, 'initial grant authority')
             self.grant(actor, ref)
-            self.places[ref] = None, actor, title
+            self.places[ref] = actor, actor, title
+            self.display_rights.add((ref, ref))
             self.versions[ref] = 1
             self.stays[actor, ref] = event, at, 1
         elif action == 'leave-space':
             require(obj == ref, 'departure location')
             self.inside(actor, ref)
             request['version'] = self.versions[ref]
-            del self.stays[actor, ref]
+            self.departed.add((ref, actor, *self.stays.pop((actor, ref)), event))
             self.versions[ref] += 1
         elif action in ('place-reference', 'take-reference'):
             self.inside(actor, ref)
+            if not any(s == ref and (b == actor or b == self.home or (actor, b) in self.stays or
+                       self.objects.get(b) == (actor, None)) for b, s in self.display_rights):
+                self.authorize(actor, ref)
             request['reference'] = data['reference']
             key = ref, data['reference']
             require(obj == ref, 'display location')
@@ -164,6 +174,7 @@ class Interiors:
                     and data['cost_g'] == store.CREATE_G and key == event + 1, 'open interior')
             self.ledger.mint(actor, key)
             self.places[ref] = obj, key, data.get('title', '')
+            self.display_rights.add((ref, ref))
             self.versions[ref] = 1
             self.grant(actor, ref)
         elif action in ('grant-entry', 'transfer-grant'):
@@ -176,26 +187,38 @@ class Interiors:
             elif 'via_space_id' in data:
                 bearer = request['via_space_id'] = data['via_space_id']
                 require(action == 'grant-entry' and 'acquire' not in data, 'space passage')
-                self.inside(actor, bearer)
+                if not data.get('revoke') and bearer != self.home:
+                    self.inside(actor, bearer)
             elif 'member_id' in data:
                 bearer = data['member_id']
                 require(bearer in self.ledger.members and 'acquire' not in data, 'personal passage')
             else:
                 bearer = data['object_id']
-                require(self.objects[bearer] == (actor, None), 'grant custody')
+                if not data.get('revoke'):
+                    require(self.objects[bearer] == (actor, None), 'grant custody')
             if action == 'transfer-grant':
                 exterior, prior, title = self.places[ref]
                 require(prior not in (ref, bearer) and 'acquire' not in data, 'exclusive authority')
                 self.places[ref] = exterior, bearer, title
             else:
-                self.grant(bearer, ref, data.get('acquire', False))
+                request.update({k: data[k] for k in ('right', 'revoke') if k in data})
+                if data.get('right') == 'display':
+                    if data.get('revoke'):
+                        self.display_rights.remove((bearer, ref))
+                    else:
+                        self.display_rights.add((bearer, ref))
+                elif data.get('revoke'):
+                    del self.passages[bearer, ref]
+                else:
+                    self.grant(bearer, ref, data.get('acquire', False))
         elif action == 'enter-space':
             bearer = data.get('object_id', actor)
             if 'object_id' in data:
                 require(self.objects[bearer] == (actor, None), 'entry custody')
             elif 'via_space_id' in data:
                 bearer = data['via_space_id']
-                self.inside(actor, bearer)
+                if bearer != self.home:
+                    self.inside(actor, bearer)
             acquire = self.passages[bearer, ref]
             require(obj == ref and data['acquired'] == acquire, 'entry')
             if acquire:
@@ -205,6 +228,9 @@ class Interiors:
                 require(acquire and 'version' not in data, 'personal acquisition')
                 request['acquire_only'] = True
             else:
+                if data.get('reside'):
+                    self.residences.add((ref, event))
+                    request['reside'] = True
                 self.arrive(actor, ref, at)
                 require(data['version'] == self.versions[ref], 'stay version')
         else:
@@ -236,10 +262,12 @@ class Interiors:
         require(self.keys == dict(db.execute('SELECT object_id,key_id FROM fastenings')), 'fastenings')
         offers = {(event, key, *pair) for key, choices in self.offers.items() for pair, event in choices.items()}
         require(offers == set(map(tuple, db.execute('SELECT * FROM key_offers'))), 'key offers')
-        displays = db.execute('SELECT space_id,reference,seq FROM displays')
+        displays = db.execute('SELECT space_id,reference,seq FROM placements')
         require(self.displays == {(s, r): seq for s, r, seq in displays}, 'displays')
         require(self.arrivals == dict(db.execute('SELECT id,destination_s FROM invitations WHERE destination_s IS NOT NULL')), 'destinations')
-        places = db.execute('SELECT space_id,object_id,authority_id,title,version FROM spaces')
+        self.places[self.home] = self.guild, self.guild, ''
+        self.versions[self.home] = len(self.ledger.members)
+        places = db.execute('SELECT space_id,interior_of,authority_id,title,version FROM spaces')
         require({s: (o, k, t, v) for s, o, k, t, v in places} ==
                 {s: (*place, self.versions[s]) for s, place in self.places.items()}, 'interiors')
         grants = db.execute('SELECT bearer,space_id,acquire FROM passages')
@@ -247,3 +275,77 @@ class Interiors:
         stays = db.execute('''SELECT member_id,space_id,membership_id,joined_at,joined_version
                               FROM space_members''')
         require(self.stays == {(m, s): (i, t, v) for m, s, i, t, v in stays}, 'stays')
+        require(self.departed == set(map(tuple, db.execute('''SELECT space_id,member_id,membership_id,joined_at,
+            joined_version,left_event FROM stays WHERE left_event IS NOT NULL'''))), 'closed stays')
+        require(self.residences == set(map(tuple, db.execute('''SELECT space_id,membership_id FROM stays
+            WHERE residential AND space_id<>?''', (self.home,)))), 'residences')
+        require(self.display_rights == set(map(tuple, db.execute("SELECT subject,resource FROM live_grants WHERE permission='display'"))), 'display rights')
+        check_grants(db, self.home)
+
+
+def check_grants(db, home):
+    """Independently derive even spent and superseded rights from their receipts."""
+    import json
+    from .codes import ACTIONS
+
+    current, ended, sources = {}, set(), {}
+    for event, actor, code, raw in db.execute('''SELECT id,actor,action,result FROM events
+            WHERE action IN (31,42,89,93,94,130,131,132,145) ORDER BY sequence'''):
+        action, data = ACTIONS[code], json.loads(raw)
+
+        def assign(resource, subject, permission, issuer=actor, acquire=False):
+            key = resource, subject, 'display' if permission == 'display' else 'use'
+            previous = current.pop(key, None)
+            if previous:
+                ended.add((*previous, event))
+            if permission not in ('none', 'revoke'):
+                current[key] = issuer, resource, subject, permission, event, acquire
+
+        space = data.get('space_id')
+        if code in (42, 130, 145):
+            assign(event, data.get('via_space_id', actor), 'enter')
+            assign(event, event, 'display')
+        elif action == 'grant-entry':
+            subject = next(data[k] for k in ('object_id', 'member_id', 'via_space_id') if k in data)
+            right = data.get('right', 'enter')
+            if data.get('revoke'):
+                key = space, subject, 'display' if right == 'display' else 'use'
+                ended.add((*current.pop(key), event))
+            else:
+                assign(space, subject, right, acquire=data.get('acquire', False))
+        elif action in ('join', 'enter-space'):
+            if not space or data.get('ticket') or not data.get('acquired', action == 'join'):
+                continue
+            obj = data['object_id']
+            grant = current.get((space, obj, 'use'))
+            if grant and grant[-1]:
+                issuer = grant[0]
+                assign(space, obj, 'revoke')
+            else:
+                issuer, = db.execute('SELECT issuer FROM invitations WHERE accepted_event=?', (event,)).fetchone()
+            assign(space, actor, 'enter', issuer)
+        elif action == 'article-access':
+            assign(data['article_id'], None, 'guest' if data['guest_readable'] else 'none')
+        elif action == 'write-draft':
+            sources[event] = space, actor
+            assign(event, space, data['space_access'])
+            if data['guild_readable']:
+                assign(event, home, 'continue')
+        else:
+            draft = data['draft_id']
+            space, author = sources[draft]
+            require(actor == author, 'draft authority')
+            if 'space_access' in data:
+                assign(draft, space, data['space_access'])
+            elif 'member_id' in data:
+                assign(draft, data['member_id'], data['permission'])
+            elif data['guild_readable']:
+                assign(draft, home, 'continue')
+            else:
+                for resource, subject, _ in list(current):
+                    if resource == draft and subject != space:
+                        assign(draft, subject, 'revoke')
+    expected = ended | {(*grant, None) for grant in current.values()}
+    actual = list(map(tuple, db.execute('''SELECT issuer_u,resource,subject,permission,granted_event,acquire,
+                                         revoked_event FROM grants''')))
+    require(len(expected) == len(actual) and expected == set(actual), 'grant history')

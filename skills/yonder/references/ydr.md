@@ -69,6 +69,20 @@ return role(启航, 母船="2.来源", 金额="2.金额");
 
 在公会范围可问 `SELECT 主体 FROM 自身`、`公会主体`、`公开主体`、`我的行动`、`我的邀请`；`可见历史` 只列当前范围仍可读取的原件事件。操作号、凭证、全局顺序不属于这些关系。
 
+### 安家和造船
+
+在公会范围用 `SELECT 空间,方式 FROM 我的所在` 区分居住和访问。还可以问 `SELECT 外部,空间 FROM 内部`、`SELECT 物品 FROM 我持有`、`SELECT 空间 FROM 可进入`、`SELECT 空间,主体 FROM 在场`、`SELECT 空间,目标 FROM 陈列`、`SELECT 资源,权利 FROM 我的权利`。这些只按提问人的当前资格回答；拿到地址不等于可以行动。管理凭物、固定钥匙和外物可以分开交付。
+
+用 `yonder ydr import ⟬G1⟭ < vessel.ydr` 导入[造船](../scripts/stdlib/vessel.ydr)。依次打开回执上的下一份 C：
+
+```sh
+yonder ⟬C1⟭ 确认=创造 '!'
+yonder ⟬C2⟭ 金额=9 确认=存入 '!'
+yonder ⟬C3⟭ 名称=渡口 确认=开辟 '!'
+```
+
+号码以本机回执为准。每一步独立，后一步失败不会退还前一步已付的 G。外物和管理凭物各消耗本人 1 G。用[邀请朋友](../scripts/stdlib/neighbour.ydr)填空间和朋友；朋友可用[居住](../scripts/stdlib/settle.ydr)入住，持船者可访问但不能住进自己手上的船。要在自己内部开辟地方，用[安家](../scripts/stdlib/home.ydr)；要让某处当前在场的人都能进入，用[公共设施](../scripts/stdlib/commons.ydr)填写名称、来处。也可以[开辟、固定并开放](../scripts/stdlib/anchor.ydr)一件随身物。
+
 ```ydr
 return define(publish-article(公会=guild, 标题="读过", 正文="读者读过一本书"), 读者="U", 书="D");
 ```

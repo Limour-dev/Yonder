@@ -7,7 +7,7 @@ from .guild import GuildTest
 
 class Codes(GuildTest):
     def test_writer_and_schema_agree_on_actions_and_authority(self):
-        system = {'create-subject', 'create-room', 'found-hall', 'expire-promise'}
+        system = {'create-subject', 'create-room', 'open-entry', 'expire-promise'}
         resident = {name for name, op in domains.OPERATIONS.items() if op.access.name == 'WRITE'}
         self.assertEqual(set(codes.ACTION), resident | system | {'found-interior'})
         with store.connect(self.path) as db:
@@ -40,4 +40,4 @@ class Codes(GuildTest):
                     db.execute('INSERT INTO transfers VALUES (NULL,10000,?,?,10000,?,?,?,?,1)',
                                (actor, reason, source, src, destination, dst))
             with self.assertRaises(sqlite3.IntegrityError):
-                db.execute('INSERT INTO objects(id,holder) VALUES (10000,?)', (actor,))
+                db.execute('INSERT INTO custody(id,holder,changed_event) VALUES (10000,?1,?1)', (actor,))

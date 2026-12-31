@@ -12,7 +12,7 @@ class LocalActivity(GuildTest):
         super().setUp()
         self.alice = self.read(self.a, 'me')['member_id']
         self.bob = self.read(self.b, 'me')['member_id']
-        self.hall = hex_id(store.HALL)
+        self.hall = self.read(self.a, 'spaces')['items'][0]['space_id']
 
     def test_time_property_identity_and_refusal_are_not_publication(self):
         possessions = self.read(self.b, 'objects')['items']

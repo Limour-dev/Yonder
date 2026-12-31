@@ -77,7 +77,7 @@ class Custody(GuildTest):
                 db.rollback()
 
     def test_an_unknown_act_cannot_borrow_a_signature_or_system_authority(self):
-        for source, action in (('join', 21), ('found-hall', 1)):
+        for source, action in (('join', 21), ('open-entry', 1)):
             with self.subTest(source=source), store.connect(self.path) as db:
                 db.execute('BEGIN')
                 insert = '''INSERT INTO events SELECT NULL,?,actor,credential_id,?,receipt_id,step+1,object_id,
@@ -264,6 +264,6 @@ class Custody(GuildTest):
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 10)
         self.assert_ledger(80001)
         with store.connect(self.path) as db:
-            db.execute('UPDATE objects SET holder=NULL,space_id=? WHERE id=?', (store.HALL, int(child, 16)))
+            db.execute('UPDATE custody SET holder=NULL,space_id=(SELECT entry_s FROM world) WHERE id=?', (int(child, 16),))
         with self.assertRaisesRegex(audit.AuditError, 'custody'):
             self.assert_ledger(80001)

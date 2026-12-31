@@ -294,7 +294,7 @@ def expand_fields(action, data, target):
                 raise cli_request.InvalidRequest('invalid_reference', '请用 ⟬F3:2⟭ 这样的短码指明手稿出处的段落。')
             data.setdefault(field, []).append(source)
     if action in ('place-reference', 'take-reference'):
-        data['reference'] = text_refs.expand(data.pop('display_ref'), references_only=True)
+        data['reference'] = text_refs.expand(data.pop('display_ref'), references_only=True, placement=True)
     if 'keyword' in data:
         data['keyword'] = text_refs.expand(data['keyword'], private=bool(data.get('mailbox')), references_only=True)
     literal = data.pop('literal', False)

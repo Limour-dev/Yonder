@@ -4,6 +4,8 @@ CREATE TABLE world (
     node_id INTEGER NOT NULL,
     guild_id INTEGER NOT NULL CHECK (guild_id <> node_id),
     host_u INTEGER NOT NULL REFERENCES identities(id) DEFERRABLE INITIALLY DEFERRED,
+    home_s INTEGER NOT NULL REFERENCES spaces(space_id) DEFERRABLE INITIALLY DEFERRED,
+    entry_s INTEGER REFERENCES spaces(space_id) DEFERRABLE INITIALLY DEFERRED,
     high_water INTEGER NOT NULL CHECK(high_water>=0),
     currency INTEGER NOT NULL CHECK (currency=0), -- G
     policy INTEGER NOT NULL CHECK (policy=2),
@@ -35,11 +37,8 @@ CREATE TABLE identities (
     name TEXT,
     dm_retention TEXT NOT NULL DEFAULT 'persistent' CHECK (dm_retention IN ('persistent','temporary'))
 ) STRICT;
--- Public participation and income start with a grant, never with key creation.
-CREATE TABLE participation (
-    subject INTEGER PRIMARY KEY REFERENCES identities(id),
-    grant_event INTEGER UNIQUE NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
-) STRICT;
+CREATE VIEW participation AS SELECT member_id subject,membership_id grant_event
+    FROM stays JOIN world ON space_id=home_s WHERE (residential OR member_id=host_u) AND left_event IS NULL;
 CREATE VIEW members AS SELECT i.*,e.created_at joined_at FROM identities i
     JOIN participation p ON p.subject=i.id JOIN events e ON e.id=p.grant_event;
 CREATE TABLE invitations (
@@ -47,7 +46,7 @@ CREATE TABLE invitations (
     issuer INTEGER NOT NULL REFERENCES identities(id),
     digest BLOB NOT NULL UNIQUE CHECK(length(digest)=32),
     description_hash BLOB CHECK(length(description_hash)=32),
-    object_o INTEGER REFERENCES objects(id) DEFERRABLE INITIALLY DEFERRED,
+    object_o INTEGER REFERENCES custody(id) DEFERRABLE INITIALLY DEFERRED,
     destination_s INTEGER REFERENCES spaces(space_id),
     issued_event INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     contact_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
@@ -123,7 +122,7 @@ CREATE TRIGGER primary_birth AFTER INSERT ON events WHEN NEW.action<>148 BEGIN
         WHEN NEW.action IN (109,114) THEN 'V'
         WHEN NEW.action=72 AND (EXISTS(SELECT 1 FROM messages WHERE message_id=NEW.id)
             OR EXISTS(SELECT 1 FROM space_messages WHERE message_id=NEW.id)) THEN 'M'
-        WHEN EXISTS(SELECT 1 FROM objects WHERE id=NEW.id) THEN 'O'
+        WHEN EXISTS(SELECT 1 FROM custody WHERE id=NEW.id) THEN 'O'
         ELSE 'E' END,NEW.id;
 END;
 CREATE INDEX actor_history ON events(actor,sequence);
@@ -135,23 +134,25 @@ CREATE INDEX accusation_stance ON events(object_id,actor,sequence) WHERE action 
 CREATE UNIQUE INDEX eternal_originals ON events(object_id) WHERE action=144;
 
 -- Only an immediate location is stored. Moving a vessel never rewrites its contents.
-CREATE TABLE objects (
+CREATE TABLE custody (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
+    changed_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     holder INTEGER REFERENCES identities(id),
     deposit INTEGER UNIQUE REFERENCES invitations(id),
     message_id INTEGER REFERENCES messages(message_id),
     space_id INTEGER REFERENCES spaces(space_id),
-    attached_to INTEGER UNIQUE REFERENCES objects(id) CHECK (attached_to<>id),
+    attached_to INTEGER UNIQUE REFERENCES custody(id) CHECK (attached_to<>id),
     CHECK ((holder IS NOT NULL)+(deposit IS NOT NULL)+(message_id IS NOT NULL)+
            (space_id IS NOT NULL)+(attached_to IS NOT NULL)=1)
 ) STRICT;
-CREATE INDEX possessions ON objects(holder,id);
-CREATE INDEX contents ON objects(space_id,id);
+CREATE INDEX possessions ON custody(holder,id);
+CREATE INDEX contents ON custody(space_id,id);
+CREATE VIEW objects AS SELECT * FROM custody;
 CREATE TABLE fastenings (
-    object_id INTEGER PRIMARY KEY REFERENCES objects(id),
-    key_id INTEGER NOT NULL UNIQUE REFERENCES objects(id) CHECK(key_id<>object_id)
+    object_id INTEGER PRIMARY KEY REFERENCES custody(id),
+    key_id INTEGER NOT NULL UNIQUE REFERENCES custody(id) CHECK(key_id<>object_id)
 ) STRICT;
-CREATE VIEW fixed AS SELECT f.object_id FROM fastenings f JOIN objects k ON k.id=f.key_id
+CREATE VIEW fixed AS SELECT f.object_id FROM fastenings f JOIN custody k ON k.id=f.key_id
     WHERE k.attached_to IS NOT f.object_id;
 
 -- Only live offers. The key never leaves its holder until the agreed delivery.
@@ -163,7 +164,7 @@ CREATE TABLE key_offers (
     UNIQUE(key_id,peer_id,recipient_id)
 ) STRICT;
 CREATE INDEX offered_to ON key_offers(peer_id,release_id);
-CREATE TRIGGER end_key_offers AFTER UPDATE OF holder ON objects
+CREATE TRIGGER end_key_offers AFTER UPDATE OF holder ON custody
 WHEN OLD.holder IS NOT NULL AND NEW.holder IS NOT OLD.holder
 BEGIN
     DELETE FROM key_offers WHERE key_id=OLD.id;
@@ -172,20 +173,43 @@ END;
 CREATE UNIQUE INDEX key_outcome ON events(json_extract(result,'$.release_id')) WHERE action IN (134,139);
 
 -- Displays name originals. Removing one never changes an original or its custody.
-CREATE TABLE displays (
+CREATE TABLE placements (
     seq INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     reference TEXT NOT NULL,
     UNIQUE(space_id,reference)
 ) STRICT;
-CREATE INDEX display_order ON displays(space_id,seq);
-CREATE TABLE passages (
+CREATE INDEX display_order ON placements(space_id,seq);
+CREATE TABLE grants (
     seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    bearer INTEGER NOT NULL, -- member, space or movable object in the common ID namespace
-    acquire INTEGER NOT NULL CHECK (acquire IN (0,1)),
-    UNIQUE(bearer,space_id)
+    issuer_u INTEGER NOT NULL REFERENCES identities(id),
+    subject INTEGER REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
+    resource INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
+    permission TEXT NOT NULL CHECK(permission IN ('enter','display','read','continue','guest')),
+    acquire INTEGER NOT NULL DEFAULT 0 CHECK(acquire IN (0,1) AND (acquire=0 OR permission='enter')),
+    granted_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    revoked_event INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(revoked_event>granted_event),
+    CHECK((subject IS NULL)=(permission='guest'))
 ) STRICT;
+CREATE UNIQUE INDEX live_right ON grants(resource,ifnull(subject,0),
+    CASE WHEN permission='continue' THEN 'read' ELSE permission END) WHERE revoked_event IS NULL;
+CREATE INDEX rights_by_subject ON grants(subject,resource) WHERE revoked_event IS NULL;
+CREATE VIEW live_grants AS SELECT * FROM grants WHERE revoked_event IS NULL;
+CREATE VIEW passages AS SELECT seq,resource space_id,subject bearer,acquire FROM live_grants WHERE permission='enter';
+CREATE TRIGGER grant_scope BEFORE INSERT ON grants BEGIN
+    SELECT RAISE(ABORT,'invalid grant') WHERE NOT CASE NEW.permission
+        WHEN 'guest' THEN EXISTS(SELECT 1 FROM articles WHERE article_id=NEW.resource AND author=NEW.issuer_u)
+        WHEN 'enter' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
+        WHEN 'display' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
+        ELSE EXISTS(SELECT 1 FROM drafts WHERE draft_id=NEW.resource) END
+        OR (NEW.acquire AND NOT EXISTS(SELECT 1 FROM custody WHERE id=NEW.subject))
+        OR (NEW.subject IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE id=NEW.subject
+            UNION ALL SELECT 1 FROM custody WHERE id=NEW.subject UNION ALL SELECT 1 FROM spaces WHERE space_id=NEW.subject));
+END;
+CREATE TRIGGER stable_grant BEFORE UPDATE ON grants WHEN OLD.revoked_event IS NOT NULL
+    OR OLD.issuer_u<>NEW.issuer_u OR OLD.resource<>NEW.resource OR OLD.subject IS NOT NEW.subject
+    OR OLD.granted_event<>NEW.granted_event OR OLD.permission<>NEW.permission OR OLD.acquire<>NEW.acquire
+    OR OLD.seq<>NEW.seq OR NEW.revoked_event IS NULL BEGIN SELECT RAISE(ABORT,'immutable grant'); END;
 
 
 -- Publications survive the loss of their prose. Corrections are new works.
@@ -269,23 +293,36 @@ CREATE TABLE messages (
 
 -- Live space access is separate from fixed room participation. Events retain receipts only.
 CREATE TABLE spaces (
-    space_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    space_id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     title TEXT NOT NULL,
-    version INTEGER NOT NULL CHECK (version>0),
-    object_id INTEGER UNIQUE REFERENCES objects(id), -- optional movable exterior
-    authority_id INTEGER NOT NULL, -- resident, object or the space itself
-    CHECK (space_id<>5 OR (object_id IS NULL AND authority_id IS space_id))
+    version INTEGER NOT NULL CHECK(version>0),
+    interior_of INTEGER NOT NULL REFERENCES entities(id),
+    authority_id INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 CREATE INDEX grant_bearers ON spaces(authority_id,space_id);
-CREATE TABLE space_members (
+CREATE INDEX interiors ON spaces(interior_of,space_id);
+CREATE TRIGGER exterior BEFORE INSERT ON spaces WHEN NOT EXISTS(
+    SELECT 1 FROM identities WHERE id=NEW.interior_of UNION ALL SELECT 1 FROM custody WHERE id=NEW.interior_of)
+    BEGIN SELECT RAISE(ABORT,'invalid exterior'); END;
+CREATE TRIGGER retain_exterior BEFORE UPDATE OF space_id,interior_of ON spaces
+    BEGIN SELECT RAISE(ABORT,'immutable exterior'); END;
+CREATE TABLE stays (
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     member_id INTEGER NOT NULL REFERENCES identities(id),
-    membership_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    membership_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     joined_at INTEGER NOT NULL,
-    joined_version INTEGER NOT NULL CHECK (joined_version>0),
-    PRIMARY KEY (space_id,member_id)
+    joined_version INTEGER NOT NULL CHECK(joined_version>0),
+    residential INTEGER NOT NULL DEFAULT 0 CHECK(residential IN (0,1)),
+    left_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(left_event>membership_id),
+    PRIMARY KEY(space_id,membership_id)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX spaces_by_member ON space_members(member_id,joined_at,membership_id);
+CREATE UNIQUE INDEX uninterrupted ON stays(space_id,member_id) WHERE left_event IS NULL;
+CREATE INDEX spaces_by_member ON stays(member_id,joined_at,membership_id) WHERE left_event IS NULL;
+CREATE VIEW space_members AS SELECT * FROM stays WHERE left_event IS NULL AND space_id<>(SELECT home_s FROM world);
+CREATE TRIGGER retain_stay BEFORE UPDATE ON stays WHEN OLD.left_event IS NOT NULL OR NEW.left_event IS NULL
+    OR OLD.space_id<>NEW.space_id OR OLD.member_id<>NEW.member_id OR OLD.membership_id<>NEW.membership_id
+    OR OLD.joined_version<>NEW.joined_version OR OLD.joined_at<>NEW.joined_at OR OLD.residential<>NEW.residential
+    BEGIN SELECT RAISE(ABORT,'immutable stay'); END;
 
 -- Roster versions, not wall time, bound each uninterrupted membership. Never expose seq.
 CREATE TABLE space_messages (
@@ -308,24 +345,13 @@ CREATE TABLE drafts (
 ) STRICT;
 CREATE INDEX drafts_by_space ON drafts(space_id);
 CREATE INDEX continuations ON drafts(parent_draft_id);
--- No row: joining alone confers no rights to this version.
-CREATE TABLE space_drafts (
-    draft_id INTEGER PRIMARY KEY REFERENCES drafts(draft_id),
-    permission TEXT NOT NULL CHECK (permission IN ('read','continue')),
-    grant_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
-) STRICT;
-CREATE TABLE guild_drafts (
-    draft_id INTEGER PRIMARY KEY REFERENCES drafts(draft_id),
-    grant_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
-) STRICT;
-CREATE TABLE draft_grants (
-    draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    permission TEXT NOT NULL CHECK (permission IN ('read','continue')),
-    grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    PRIMARY KEY (draft_id,member_id)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX drafts_for_member ON draft_grants(member_id,draft_id);
+CREATE VIEW space_drafts AS SELECT g.resource draft_id,g.permission,g.granted_event grant_id
+    FROM live_grants g JOIN drafts d ON d.draft_id=g.resource AND d.space_id=g.subject
+    WHERE permission IN ('read','continue');
+CREATE VIEW guild_drafts AS SELECT resource draft_id,granted_event grant_id FROM live_grants
+    WHERE subject=(SELECT home_s FROM world) AND permission='continue';
+CREATE VIEW draft_grants AS SELECT resource draft_id,subject member_id,permission,granted_event grant_id
+    FROM live_grants JOIN identities ON subject=id WHERE permission IN ('read','continue');
 CREATE TABLE draft_paragraphs (
     draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
     paragraph INTEGER NOT NULL,
@@ -417,10 +443,7 @@ CREATE TABLE revision_notices (
 CREATE INDEX notices_by_revision ON revision_notices(revision_id);
 
 -- Revoking guest access removes the grant, never the publication.
-CREATE TABLE guest_articles (
-    article_id INTEGER PRIMARY KEY REFERENCES articles(article_id),
-    grant_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
-) STRICT;
+CREATE VIEW guest_articles AS SELECT resource article_id,granted_event grant_id FROM live_grants WHERE permission='guest';
 
 -- Only newly written text owns blocks. Later uses name that immutable root.
 CREATE TABLE originals (

@@ -3,7 +3,7 @@
 from hashlib import sha256
 
 from . import objects, interiors, names
-from .store import FORBIDDEN, HALL, Problem, birth, uid
+from .store import FORBIDDEN, Problem, birth, uid
 from .transaction import Source
 
 
@@ -39,7 +39,7 @@ def mutate_authenticated(call, event):
             db.execute('UPDATE invitations SET revoked_event=? WHERE id=?', (event, row['invite_id']))
             result = dict(invite_id=row['invite_id'])
             if row['admission']:
-                result['object_id'] = objects.collect(db, row['invite_id'], row['issuer'])
+                result['object_id'] = objects.collect(db, row['invite_id'], row['issuer'], event)
             return row['invite_id'], result
         if row['issuer'] == actor or row['recipient'] is not None:
             raise Problem(*FORBIDDEN)
@@ -53,7 +53,7 @@ def mutate_authenticated(call, event):
         if action == 'invite':
             obj = data.get('object_id', event)
             if not data.get('outside'):
-                destination = data.get('space_id', HALL)
+                destination = data.get('space_id', call.guild['entry_s'])
         description = bytes.fromhex(data['description_hash']) if 'description_hash' in data else None
         if not db.execute('''INSERT INTO invitations(id,issuer,digest,description_hash,object_o,destination_s,issued_event)
                              VALUES (?,?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING''',
@@ -72,7 +72,7 @@ def mutate_authenticated(call, event):
         db.execute('UPDATE invitations SET revoked_event=? WHERE id=?', (event, invitation))
         result = dict(invite_id=invitation, state='revoked')
         if row['admission']:
-            result['object_id'] = objects.collect(db, invitation, actor)
+            result['object_id'] = objects.collect(db, invitation, actor, event)
         return invitation, result
     return change_key(db, actor, call.credential, action, data, now, event)
 
@@ -96,8 +96,11 @@ def admit(call, event):
     if row['issuer'] == actor:
         raise Problem(*FORBIDDEN)
     db.execute('UPDATE invitations SET accepted_event=? WHERE id=?', (event, row['invite_id']))
-    db.execute('INSERT OR IGNORE INTO participation VALUES (?,?)', (actor, event))
-    obj = objects.collect(db, row['invite_id'], actor)
+    if not db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
+        home = call.guild['home_s']
+        version, = db.execute('UPDATE spaces SET version=version+1 WHERE space_id=? RETURNING version', (home,)).fetchone()
+        db.execute('INSERT INTO stays VALUES (?,?,?,?,?,1,NULL)', (home, actor, event, call.now, version))
+    obj = objects.collect(db, row['invite_id'], actor, event)
     return dict(member_id=actor, object_id=obj) | interiors.admit(call, row['invite_id'], event, obj)
 
 

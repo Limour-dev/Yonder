@@ -169,7 +169,8 @@ def mutate(call, event):
     db, actor = call.db, call.actor
 
     ref = reviewed_roster(call).space_id
-    db.execute('DELETE FROM space_members WHERE space_id=? AND member_id=?', (ref, actor))
+    db.execute('UPDATE stays SET left_event=? WHERE space_id=? AND member_id=? AND left_event IS NULL',
+               (event, ref, actor))
     db.execute('UPDATE spaces SET version=version+1 WHERE space_id=?', (ref,))
     db.changed(Source.SPACE, ref)
     return ref, dict(space_id=ref)

@@ -10,7 +10,7 @@ from typing import NamedTuple
 
 from .statements import Declarations
 from .codes import ACTION
-from .store import HALL, Problem
+from .store import Problem
 
 MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
@@ -23,6 +23,7 @@ POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NU
 CLAIM = re.compile(rb'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}')
 CLAIM_SOURCES = frozenset('DMFEUzV')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
+PLACEMENT = re.compile(ADDRESS % b'UZzOSMDVQC')
 # A manuscript can be the source of a mention, never an attachment in prose.
 SOURCE_FRAME = re.compile(ADDRESS % (PROSE_KINDS + b'F'))
 WIDTH = 55
@@ -147,8 +148,7 @@ def addresses(body, block):
 # Only guild-wide kinds travel between guilds. A foreign address is the writer's
 # citation, never evidence of existence or an instruction to contact a host.
 PUBLIC = {
-    'z': f'''SELECT 1 FROM objects WHERE id=target.value UNION ALL SELECT 1 FROM members WHERE id=target.value
-             UNION ALL SELECT 1 WHERE target.value={HALL}''',
+    'z': 'SELECT 1 FROM objects WHERE id=target.value UNION ALL SELECT 1 FROM members WHERE id=target.value',
     'U': 'SELECT 1 FROM members WHERE id=target.value',
     'D': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['publish-article']}",
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',

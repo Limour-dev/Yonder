@@ -2,7 +2,7 @@
 
 import re
 
-from .store import FORBIDDEN, HALL, PUBLIC_ROOM, Problem, register
+from .store import FORBIDDEN, PUBLIC_ROOM, Problem, register
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 
@@ -72,12 +72,12 @@ def public_place(call, place):
     if 'promise_id' in place:
         return call.db.execute('''SELECT 1 FROM promises WHERE promise_id=? AND (space_id IS NULL OR
             (space_id=? AND EXISTS (SELECT 1 FROM space_members WHERE member_id=? AND space_id=promises.space_id)))''',
-            (place['promise_id'], HALL, call.actor)).fetchone() is not None
+            (place['promise_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
     if 'draft_id' in place:
         return call.db.execute('''SELECT 1 FROM guild_drafts WHERE draft_id=?1 UNION ALL
             SELECT 1 FROM drafts JOIN space_drafts USING(draft_id) JOIN space_members USING(space_id)
-            WHERE draft_id=?1 AND space_id=?2 AND member_id=?3''', (place['draft_id'], HALL, call.actor)).fetchone() is not None
-    return place.get('space_id') == HALL
+            WHERE draft_id=?1 AND space_id=?2 AND member_id=?3''', (place['draft_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
+    return place.get('space_id') == call.guild['entry_s']
 
 
 def paused(call):
@@ -86,29 +86,29 @@ def paused(call):
         return True
     if action == 'send':
         return ('describe' in data or 'public' in data or data.get('room_id') == PUBLIC_ROOM
-                or data.get('space_id') == HALL)
+                or data.get('space_id') == call.guild['entry_s'])
     if action == 'say':
         return public_place(call, data.get('place', data))
     if action == 'article-access':
         return 'share_with_guests' in data
     if action == 'write-draft':
-        return 'share_with_guild' in data or (data['space_id'] == HALL and data.get('space_access') != 'none')
+        return 'share_with_guild' in data or (data['space_id'] == call.guild['entry_s'] and data.get('space_access') != 'none')
     if action == 'draft-access':
         if data.get('space_access') in ('read', 'continue'):
             return call.db.execute('''SELECT 1 FROM drafts d JOIN events e ON e.id=d.draft_id
-                WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, HALL)).fetchone() is not None
+                WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
         return 'share_with_guild' in data
     if action == 'grant-entry':
-        return data.get('via_space_id') == HALL
+        return not data.get('revoke') and data.get('via_space_id') in (call.guild['home_s'], call.guild['entry_s'])
     if action == 'respond':
         return call.db.execute('SELECT 1 FROM response_readers WHERE message_id=? AND reader=? AND space_id=?',
-                               (data['message_id'], call.actor, HALL)).fetchone() is not None
+                               (data['message_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
     if action in ('place-reference', 'place-object'):
-        return data.get('space_id', HALL) == HALL
+        return data.get('space_id', call.guild['entry_s']) == call.guild['entry_s']
     if action == 'fix-object':
         # First fastening mints a unique key, even inside a private space.
-        space = data.get('space_id', HALL)
-        if data.get('place') and space == HALL:
+        space = data.get('space_id', call.guild['entry_s'])
+        if data.get('place') and space == call.guild['entry_s']:
             return True
         # Never disclose whether an inaccessible object has a key.
         return call.db.execute('''SELECT 1 FROM objects o JOIN space_members m ON m.space_id=? AND m.member_id=?

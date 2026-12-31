@@ -165,6 +165,12 @@ def _member_request(form):
             request['relations'] = [dict(source_article_id=code, relation='revision') for code in request.pop('original')]
     elif operation in ('write-draft', 'continue-draft'):
         request.update(action='write-draft', share_with_future=True)
+    elif operation == 'reside':
+        request.update(action='enter-space', reside=True)
+    elif operation == 'grant-through':
+        request['action'] = 'grant-entry'
+    elif operation == 'fix-object':
+        request['place'] = True
     elif operation == 'move-g':
         request['action'] = 'deposit-g'
     elif operation == 'keep-from-object':

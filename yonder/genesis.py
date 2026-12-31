@@ -56,10 +56,11 @@ def _furnish(db, host, credential, key, code):
         amount = income.status(db, host, at)['pending_g']
         act(at, 'claim-ubi', dict(amount_g=amount), income.mutate)
     db.execute('INSERT INTO rooms(id,kind) VALUES (?,0)', (store.PUBLIC_ROOM,))
+    entry = guild['entry_s']
     db.executemany("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,'{}')",
-                   ((store.PUBLIC_ROOM, 150, store.PUBLIC_ROOM, now), (store.HALL, 129, store.HALL, now)))
-    db.execute("INSERT INTO spaces(space_id,title,version,authority_id) VALUES (?,'大厅',1,?)", (store.HALL, store.HALL))
-    db.execute('INSERT INTO space_members VALUES (?,?,?,?,1)', (store.HALL, host, store.HALL, now))
+                   ((store.PUBLIC_ROOM, 150, store.PUBLIC_ROOM, now), (entry, 129, entry, now)))
+    db.execute("INSERT INTO spaces VALUES (?,'大厅',1,?,?)", (entry, host, entry))
+    db.execute('INSERT INTO stays VALUES (?,?,?,?,1,0,NULL)', (entry, host, entry, now))
     act(now, 'found-interior', dict(title='告示板'), _board)
     act(now, 'invite', dict(invite_hash=sha256(code.encode()).hexdigest()), members.mutate_authenticated)
 
@@ -67,14 +68,17 @@ def _furnish(db, host, credential, key, code):
 def _board(call, space):
     db = call.db
     shell, key = uid(db), uid(db)
-    facts = dict(title=call.data['title'], object_id=shell, key_id=key, via_space_id=store.HALL)
+    entry = call.guild['entry_s']
+    facts = dict(title=call.data['title'], object_id=shell, key_id=key, via_space_id=entry)
     for obj in (shell, key):
         birth(db, obj, 'O', space)
         store.transfer(db, space, 'create', obj, call.actor, store.USED, store.CREATE_G, actor=call.actor)
-        db.execute('INSERT INTO objects(id,space_id) VALUES (?,?)', (obj, store.HALL))
+        db.execute('INSERT INTO custody(id,space_id,changed_event) VALUES (?,?,?)', (obj, entry, space))
     db.execute('INSERT INTO fastenings VALUES (?,?)', (shell, key))
     db.execute('INSERT INTO spaces VALUES (?,?,1,?,?)', (space, facts['title'], shell, shell))
-    db.execute('INSERT INTO passages(space_id,bearer,acquire) VALUES (?,?,0)', (space, store.HALL))
+    from .rights import issue
+    issue(db, call.actor, space, entry, 'enter', space)
+    issue(db, call.actor, space, space, 'display', space)
     return shell, facts
 
 
@@ -107,12 +111,17 @@ def initialize(directory: Path, *, clock=utc_now, history_days=None, daily_g=DAI
         start = now - history_days * DAY_MS
         if start <= 0:
             raise ValueError('world epoch must be positive')
-        reserved = max(store.PUBLIC_ROOM, store.HALL)
-        db.execute('INSERT INTO world VALUES (1,?,?,?,?,0,?,?,?,?,?,?)',
-                   (node, guild, reserved + 1, reserved, store.INCOME_POLICY, store.CONTRACT_RULES,
-                    now, *amounts, start))
+        # Addresses in this layout, not special identities in the kernel.
+        home, entry = 1, 4 if starter else None
+        reserved = entry or store.PUBLIC_ROOM
+        db.execute('INSERT INTO world VALUES (1,?,?,?,?,?,?,0,?,?,?,?,?,?)',
+                   (node, guild, reserved + 1, home, entry, reserved, store.INCOME_POLICY,
+                    store.CONTRACT_RULES, now, *amounts, start))
         host, credential = store.register(db, bytes.fromhex(host_key_hash), start)
-        db.execute('INSERT INTO participation VALUES (?,?)', (host, host))
+        birth(db, home, 'S', host)
+        db.execute("INSERT INTO spaces VALUES (?,'',1,?,?)", (home, host, host))
+        # The host is present in its own interior but does not physically contain itself.
+        db.execute('INSERT INTO stays VALUES (?,?,?,?,1,0,NULL)', (home, host, host, start))
         if starter:
             code = invite_code()
             _furnish(db, host, credential, key, code)

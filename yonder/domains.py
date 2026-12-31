@@ -396,9 +396,8 @@ OPERATIONS = {
     'place-reference': write(interiors, q.Display, r.DisplayReceipt, 'Display a reference here. No transfer of custody or reading rights.'),
     'take-reference': write(interiors, q.Display, r.DisplayReceipt, 'Remove one display here and keep the reference.'),
     'open-interior': write(objects, q.Interior, r.ObjectReceipt, 'Spend 1 G on an interior and a separate grant object. You receive personal entry.'),
-    'grant-entry': write(interiors, q.PersonalEntry | q.ObjectEntry | q.SpaceEntry, r.EntryReceipt,
-                         'Grant entry to a resident, a held object, or all current and future occupants of a space you are in (via_space_id). '
-                         'With acquire=true the object grants one resident permanent entry once.'),
+    'grant-entry': write(interiors, q.NamedRight | q.ObjectEntry | q.SpaceEntry, r.EntryReceipt,
+                         'Grant or revoke entry or display to a U, direct holder of an O, or current occupants of an S. Only entry may be redeemable (acquire).'),
     'transfer-grant': write(interiors, q.PersonalEntry | q.GrantObject | q.SharedGrant, r.EntryReceipt,
                             'Move exclusive grant authority to a resident or held object, or irrevocably share it with the space. Does not grant entry.'),
     'authorities': read(interiors, q.BearerPage, r.Page[r.Authority], 'List spaces you can grant entry to. Optionally filter by a held object.'),

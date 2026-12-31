@@ -175,7 +175,7 @@ class Marked(Projection):
 class Held(Projection):
     available_g: NotRequired[int]
     escrow_g: NotRequired[int]
-    grant_count: int
+    grant_count: NotRequired[int]
     passage_count: NotRequired[int]
     key_id: NotRequired[ID]
     unlocks_id: NotRequired[ID]
@@ -928,6 +928,9 @@ class Authority(Projection):
 
 
 class EntryReceipt(Receipt):
+    reside: NotRequired[bool]
+    right: NotRequired[Literal['enter', 'display']]
+    revoke: NotRequired[bool]
     space_id: ID
     member_id: NotRequired[ID]
     object_id: NotRequired[ID]

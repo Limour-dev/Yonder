@@ -2,7 +2,7 @@
 import json
 from typing import NamedTuple
 
-from . import mentions, references, statements
+from . import mentions, references, rights, statements
 from .store import READABLE_RESPONSE, Problem
 
 
@@ -39,8 +39,26 @@ IDENTITY = {
                    '''SELECT issued_event,i.issuer,issued_event,s.state FROM invitations i
                       JOIN invite_status s ON s.invite_id=i.id WHERE i.issuer=:actor'''),
 }
+# Restrict rows before Q joins, counts and provenance are evaluated.
+PLACES = {
+    '我的所在': View({'空间': 'S', '方式': 'text'}, '''SELECT space_id,space_id,
+        CASE residential WHEN 1 THEN '居住' ELSE '访问' END FROM stays WHERE member_id=:actor AND left_event IS NULL'''),
+    '我持有': View({'物品': 'O'}, 'SELECT id,id FROM custody WHERE holder=:actor'),
+    '在场': View({'空间': 'S', '主体': 'U'}, '''SELECT space_id,space_id,member_id FROM space_members WHERE space_id IN
+        (SELECT space_id FROM space_members WHERE member_id=:actor)'''),
+    '内部': View({'外部': '*', '空间': 'S'}, f'''SELECT space_id,kind,interior_of,space_id FROM spaces
+        JOIN entities ON id=interior_of WHERE space_id IN ({rights.KNOWN})'''.replace('?1', ':actor')),
+    '可进入': View({'空间': 'S'}, f'''SELECT DISTINCT resource,resource FROM ({rights.EFFECTIVE})
+        WHERE permission='enter' '''.replace('?1', ':actor')),
+    '我的权利': View({'资源': '*', '权利': 'text'}, f'''SELECT DISTINCT resource,kind,resource,permission
+        FROM ({rights.EFFECTIVE}) JOIN entities ON id=resource
+        UNION SELECT space_id,'S',space_id,'manage' FROM ({rights.MANAGED})'''.replace('?1', ':actor')),
+    '陈列': View({'空间': 'S', '目标': '*'}, '''SELECT seq,space_id,reference FROM placements
+        WHERE space_id IN (SELECT space_id FROM space_members WHERE member_id=:actor)'''),
+}
 VIEWS = {
     **IDENTITY,
+    **PLACES,
     '可见历史': View({'主体': 'U', '事件': 'E'}, 'SELECT id,actor,id FROM events WHERE actor IS NOT NULL ORDER BY sequence'),
     PUBLISHED: View({'作者': 'U', '文献': 'D'}, 'SELECT article_id,author,article_id FROM articles'),
     REVISED: View({'新文献': 'D', '原文献': 'D'}, 'SELECT article_id,article_id,source_id FROM article_relations'),
@@ -124,6 +142,23 @@ class Walk:
         elif self.scope[0] not in ('G', 'R', 'S'):
             return
         for event, *values in self.db.execute(sql, params):
+            if name in PLACES:
+                if self.scope[0] != 'G':
+                    return
+                if name == '陈列':
+                    ref = references.from_frame(references.PLACEMENT.fullmatch(values[1].encode()))
+                    if not rights.visible(self.db, self.actor, ref, self.origin):
+                        continue
+                    pairs = {'空间': self.local('S', values[0]), '目标': ref}
+                elif name in ('内部', '我的权利'):
+                    first, last = spec.roles
+                    tail = self.local('S', values[2]) if name == '内部' else statements.Scalar('text', f"'{values[2]}'")
+                    pairs = {first: self.local(values[0], values[1]), last: tail}
+                else:
+                    pairs = {k: statements.Scalar('text', f"'{v}'") if t == 'text' else self.local(t, v)
+                             for (k, t), v in zip(spec.roles.items(), values, strict=True)}
+                yield event, pairs, dict(source=self.local('U', self.actor), author_id=self.actor, occurrence=tuple(values))
+                continue
             if name in IDENTITY:
                 if self.scope[0] != 'G':
                     return

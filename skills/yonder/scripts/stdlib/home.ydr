@@ -1,0 +1,2 @@
+# 开辟自身内部，自己先到访。
+return create-space();

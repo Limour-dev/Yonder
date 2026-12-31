@@ -1,21 +1,20 @@
 """Being able to carry a place, visit it and invite others are three independent facts."""
-from . import references
-from .store import FORBIDDEN, HALL, Problem, object_mark
+from . import references, rights
+from .rights import check_parent
+from .store import FORBIDDEN, Problem, object_mark
 from .transaction import Source
 
 
 def inside(db, actor, space):
-    row = db.execute('''SELECT object_id FROM spaces JOIN space_members USING(space_id)
+    row = db.execute('''SELECT interior_of FROM spaces JOIN space_members USING(space_id)
                         WHERE member_id=? AND space_id=?''', (actor, space)).fetchone()
     if not row:
         raise Problem(*FORBIDDEN)
-    return HALL if space == HALL else row[0]
+    return row[0]
 
 
 # Only direct custody counts. A loose credential on a floor is not a public mandate.
-AUTHORITIES = '''SELECT i.space_id,i.title,i.authority_id FROM spaces i WHERE
-    i.authority_id=?1 OR i.authority_id IN (SELECT id FROM objects WHERE holder=?1) OR
-    (i.authority_id=i.space_id AND i.space_id IN (SELECT space_id FROM space_members WHERE member_id=?1))'''
+AUTHORITIES = rights.MANAGED
 
 
 def can_grant(db, actor, space):
@@ -35,23 +34,20 @@ def describe(call, space):
 
 
 def create(call, space, authority, exterior=None):
-    call.db.execute('''INSERT INTO spaces(space_id,title,version,object_id,authority_id) VALUES (?,?,1,?,?)''',
-                    (space, call.data.get('title', ''), exterior, authority))
-    grant(call.db, space, call.actor)
+    call.db.execute('INSERT INTO spaces VALUES (?,?,1,?,?)',
+                    (space, call.data.get('title', ''), exterior or call.actor, authority))
+    rights.issue(call.db, call.actor, space, call.actor, 'enter', space)
+    rights.issue(call.db, call.actor, space, space, 'display', space)
 
 
-def grant(db, space, bearer, acquire=False):
-    if not db.execute('''INSERT INTO passages(space_id,bearer,acquire) VALUES (?,?,?)
-                         ON CONFLICT(bearer,space_id) DO NOTHING''', (space, bearer, acquire)).rowcount:
-        raise Problem('already_granted', 'this bearer already has a passage', 409)
-
-
-def arrive(call, space, event):
+def arrive(call, space, event, residential=False):
     db, actor = call.db, call.actor
     if db.execute('SELECT 1 FROM space_members WHERE member_id=? AND space_id=?', (actor, space)).fetchone():
         raise Problem('already_inside', 'use space to read your current stay', 409)
     version, = db.execute('UPDATE spaces SET version=version+1 WHERE space_id=? RETURNING version', (space,)).fetchone()
-    db.execute('INSERT INTO space_members VALUES (?,?,?,?,?)', (space, actor, event, call.now, version))
+    if residential:
+        check_parent(db, actor, space)
+    db.execute('INSERT INTO stays VALUES (?,?,?,?,?,?,NULL)', (space, actor, event, call.now, version, residential))
     db.changed(Source.SPACE, space)
     return version
 
@@ -68,27 +64,30 @@ def check_arrival(call, space):
         authorize(call.db, call.actor, space)
 
 
-def acquire(db, actor, ref, obj):
-    grant(db, ref, actor)
-    db.execute('DELETE FROM passages WHERE bearer=? AND space_id=? AND acquire=1', (obj, ref))
+def acquire(db, actor, ref, obj, event, issuer=None):
+    grant = db.execute('''UPDATE grants SET revoked_event=? WHERE subject=? AND resource=? AND acquire=1
+                          AND revoked_event IS NULL RETURNING issuer_u''', (event, obj, ref)).fetchone()
+    rights.issue(db, grant[0] if grant else issuer, ref, actor, 'enter', event)
 
 
 def admit(call, invitation, event, obj):
     # The immutable deposit receipt records which promise was made. A resident
     # may also have deposited a ticket *with* a separate permanent grant.
-    row = call.db.execute('''SELECT i.destination_s,json_extract(e.result,'$.ticket') FROM invitations i
+    row = call.db.execute('''SELECT i.destination_s,i.issuer,json_extract(e.result,'$.ticket') FROM invitations i
                              JOIN events e ON e.id=i.issued_event
                              WHERE i.id=? AND i.destination_s IS NOT NULL''', (invitation,)).fetchone()
     if not row:
         return {}
-    space, ticket = row
+    space, issuer, ticket = row
+    passage = call.db.execute('SELECT acquire FROM passages WHERE bearer=? AND space_id=?', (obj, space)).fetchone()
     if ticket:
-        if not call.db.execute('SELECT 1 FROM passages WHERE bearer=? AND space_id=? AND acquire=0',
-                               (obj, space)).fetchone():
+        if not passage or passage[0]:
             raise Problem(*FORBIDDEN)
     else:
-        acquire(call.db, call.actor, space, obj)
-    arrive(call, space, event)
+        if not passage or not passage[0]:
+            authorize(call.db, issuer, space)
+        acquire(call.db, call.actor, space, obj, event, issuer)
+    arrive(call, space, event, not ticket)
     return dict(space_id=space, ticket=True) if ticket else dict(space_id=space)
 
 
@@ -101,7 +100,9 @@ def target(db, actor, data):
     if data.get('shared'):
         return data['space_id']
     if 'via_space_id' in data:
-        inside(db, actor, data['via_space_id'])
+        if not data.get('revoke') and not db.execute('''SELECT 1 FROM stays WHERE member_id=? AND space_id=?
+                AND left_event IS NULL''', (actor, data['via_space_id'])).fetchone():
+            raise Problem(*FORBIDDEN)
         return data['via_space_id']
     if 'member_id' in data:
         bearer = data['member_id']
@@ -109,23 +110,35 @@ def target(db, actor, data):
             raise Problem(*FORBIDDEN)
     else:
         bearer = data['object_id']
-        require_held(db, actor, bearer)
+        if not data.get('revoke'):
+            require_held(db, actor, bearer)
     return bearer
 
 
 def display(call, event, space):
     db = call.db
     inside(db, call.actor, space)
+    if not can_grant(db, call.actor, space) and not db.execute(
+            f"SELECT 1 FROM ({rights.EFFECTIVE}) WHERE permission='display' AND resource=?2",
+            (call.actor, space)).fetchone():
+        raise Problem(*FORBIDDEN)
     frame = call.data['reference']
-    match = references.FRAME.fullmatch(frame.encode())
-    if not match or references.from_frame(match).kind not in 'ZUDVQ':
+    match = references.PLACEMENT.fullmatch(frame.encode())
+    if not match:
+        raise Problem(*references.INVALID)
+    ref = references.from_frame(match)
+    origin = call.guild['node_id'], call.guild['guild_id']
+    if not rights.visible(db, call.actor, ref, origin):
+        raise Problem(*references.INVALID)
+    if ref.kind in 'MV' and ref.locator is not None:
         raise Problem(*references.INVALID)
     if call.action == 'place-reference':
-        references.check(call, frame)
-        if not db.execute('''INSERT INTO displays VALUES (?,?,?) ON CONFLICT(space_id,reference) DO NOTHING''',
+        if ref.kind in 'ZUDQ':
+            references.check(call, frame)
+        if not db.execute('''INSERT INTO placements VALUES (?,?,?) ON CONFLICT(space_id,reference) DO NOTHING''',
                           (event, space, frame)).rowcount:
             raise Problem('already_displayed', 'this reference is already here', 409)
-    elif not db.execute('DELETE FROM displays WHERE space_id=? AND reference=?', (space, frame)).rowcount:
+    elif not db.execute('DELETE FROM placements WHERE space_id=? AND reference=?', (space, frame)).rowcount:
         raise Problem('not_found', 'check current displays', 404)
     return space, call.data
 
@@ -135,7 +148,7 @@ def mutate(call, event):
     if call.action == 'create-space':
         # A place without a movable exterior needs no new object or payment.
         create(call, event, actor)
-        db.execute('INSERT INTO space_members VALUES (?,?,?,?,1)', (event, actor, event, call.now))
+        db.execute('INSERT INTO stays VALUES (?,?,?,?,1,0,NULL)', (event, actor, event, call.now))
         return event, dict(space_id=event, version=1, authority_id=actor)
     ref = data['space_id']
     if call.action in ('place-reference', 'take-reference'):
@@ -150,7 +163,16 @@ def mutate(call, event):
             if not moved.rowcount:
                 raise Problem(*FORBIDDEN)
         else:
-            grant(db, ref, bearer, data.get('acquire', False))
+            permission = data.get('right', 'enter')
+            if data.get('acquire') and (permission != 'enter' or data.get('revoke')):
+                raise Problem('invalid_fields', 'only new entry grants can be redeemed')
+            if data.get('revoke'):
+                if not db.execute('''UPDATE grants SET revoked_event=? WHERE subject=? AND resource=?
+                                     AND permission=? AND revoked_event IS NULL''',
+                                  (event, bearer, ref, permission)).rowcount:
+                    raise Problem(*FORBIDDEN)
+            else:
+                rights.issue(db, actor, ref, bearer, permission, event, data.get('acquire', False))
         return ref, data
 
     bearer = data.get('object_id', actor)
@@ -159,8 +181,9 @@ def mutate(call, event):
     passage = db.execute('SELECT acquire,bearer FROM passages WHERE space_id=? AND bearer=?', (ref, bearer)).fetchone()
     if not passage and bearer == actor:
         # This stay authorizes a visit, not a new personal passage. Record the route for replay.
-        passage = db.execute('''SELECT p.acquire,p.bearer FROM space_members m JOIN passages p ON p.bearer=m.space_id
-                                WHERE m.member_id=? AND p.space_id=? ORDER BY p.bearer LIMIT 1''', (actor, ref)).fetchone()
+        passage = db.execute('''SELECT p.acquire,p.bearer FROM stays m JOIN passages p ON p.bearer=m.space_id
+                                WHERE m.member_id=? AND m.left_event IS NULL AND p.space_id=?
+                                ORDER BY p.bearer LIMIT 1''', (actor, ref)).fetchone()
     acquiring = data.get('acquire_only', False)
     if not passage or (acquiring and not passage[0]):
         raise Problem(*FORBIDDEN)
@@ -168,9 +191,9 @@ def mutate(call, event):
     if passage['bearer'] != bearer:
         receipt['via_space_id'] = passage['bearer']
     if not acquiring:
-        receipt['version'] = arrive(call, ref, event)
+        receipt['version'] = arrive(call, ref, event, data.get('reside', False))
     if passage[0]:
-        acquire(db, actor, ref, bearer)
+        acquire(db, actor, ref, bearer, event)
     return ref, receipt
 
 
@@ -179,8 +202,18 @@ def query(call):
     if call.action == 'displays':
         space = call.data['space_id']
         inside(call.db, call.actor, space)
-        return call.page(call.db, '''SELECT d.seq,d.reference,e.actor member_id FROM displays d JOIN events e ON e.id=d.seq
-            WHERE d.space_id=? AND (?=0 OR d.seq<?) ORDER BY d.seq DESC LIMIT ?''', (space, before, before))
+        from . import originals
+        from .parameters import page_size
+        rows = call.db.execute('''SELECT d.seq,d.reference,e.actor member_id FROM placements d JOIN events e ON e.id=d.seq
+            WHERE d.space_id=? AND (?=0 OR d.seq<?) ORDER BY d.seq DESC''', (space, before, before))
+        origin = call.guild['node_id'], call.guild['guild_id']
+
+        def visible(row):
+            ref = references.from_frame(references.PLACEMENT.fullmatch(row['reference'].encode()))
+            if rights.visible(call.db, call.actor, ref, origin):
+                return dict(row)
+
+        return originals.matching_page(rows, visible, limit=page_size(call.data))
     obj = call.data.get('object_id')
     if obj is not None:
         require_held(call.db, call.actor, obj)
@@ -198,7 +231,7 @@ def query(call):
             CASE WHEN origin.space_id IS NULL THEN nullif(p.bearer,?1) END object_id,origin.space_id via_space_id
         FROM passages p JOIN spaces s USING(space_id) LEFT JOIN spaces origin ON origin.space_id=p.bearer
         WHERE (p.bearer=?1 OR p.bearer IN (SELECT id FROM objects WHERE holder=?1)
-               OR p.bearer IN (SELECT space_id FROM space_members WHERE member_id=?1))
+               OR p.bearer IN (SELECT space_id FROM stays WHERE member_id=?1 AND left_event IS NULL))
         AND (?2=0 OR p.seq<?2) AND (?3 IS NULL OR p.bearer=?3) ORDER BY p.seq DESC LIMIT ?''', args)
     for row in result['items']:
         row['acquire'] = bool(row['acquire'])
@@ -207,51 +240,41 @@ def query(call):
     return result
 
 
-def check_parent(db, obj, space):
-    # Walk upwards, including attached keys. No depth limit and no scan of descendants.
-    if db.execute('''WITH RECURSIVE parents(id) AS (
-                         SELECT object_id FROM spaces WHERE space_id=?
-                         UNION SELECT coalesce(o.attached_to,i.object_id) FROM parents p
-                         JOIN objects o ON o.id=p.id LEFT JOIN spaces i ON i.space_id=o.space_id
-                     ) SELECT 1 FROM parents WHERE id=?''', (space, obj)).fetchone():
-        raise Problem('containment_cycle', 'choose a place outside this object', 409)
-
-
-def place(db, actor, obj, space):
-    if not db.execute('UPDATE objects SET holder=NULL,space_id=? WHERE id=? AND holder=?',
-                      (space, obj, actor)).rowcount:
+def place(db, actor, obj, space, event):
+    if not db.execute('UPDATE custody SET holder=NULL,space_id=?,changed_event=? WHERE id=? AND holder=?',
+                      (space, event, obj, actor)).rowcount:
         raise Problem(*FORBIDDEN)
     check_parent(db, obj, space)
 
 
-def take(db, actor, obj, space):
-    if not db.execute('''UPDATE objects SET holder=?,space_id=NULL WHERE id=? AND space_id=?
-                         AND NOT EXISTS (SELECT 1 FROM fixed WHERE object_id=objects.id)''',
-                      (actor, obj, space)).rowcount:
+def take(db, actor, obj, space, event):
+    if not db.execute('''UPDATE custody SET holder=?,space_id=NULL,changed_event=? WHERE id=? AND space_id=?
+                         AND NOT EXISTS (SELECT 1 FROM fixed WHERE object_id=custody.id)''',
+                      (actor, event, obj, space)).rowcount:
         raise Problem(*FORBIDDEN)
+    check_parent(db, obj, actor)
 
 
-def move(call):
+def move(call, event):
     db, actor, data = call.db, call.actor, call.data
     obj, letter = data['object_id'], data.get('message_id')
-    space = data.get('space_id', HALL)
+    space = data.get('space_id', call.guild['entry_s'])
     if call.action == 'give-object':
         peer = data['member_id']
         if peer == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
             raise Problem('invalid_recipient', 'choose another resident')
-        moved = db.execute('UPDATE objects SET holder=? WHERE id=? AND holder=?', (peer, obj, actor))
+        moved = db.execute('UPDATE custody SET holder=?,changed_event=? WHERE id=? AND holder=?', (peer, event, obj, actor))
     elif letter is not None:
-        moved = db.execute('''UPDATE objects SET holder=?1,message_id=NULL WHERE id=?2 AND message_id=?3
+        peer = actor
+        moved = db.execute('''UPDATE custody SET holder=?1,message_id=NULL,changed_event=?4 WHERE id=?2 AND message_id=?3
             AND EXISTS (SELECT 1 FROM main.letters m JOIN rooms r ON r.id=m.room_id
                         WHERE m.message_id=?3 AND r.kind=1 AND m.sender<>?1 AND ?1 IN (r.dm_low_id,r.dm_high_id))''',
-                           (actor, obj, letter))
+                           (actor, obj, letter, event))
     else:
         inside(db, actor, space)
-        if call.action == 'place-object':
-            place(db, actor, obj, space)
-        else:
-            take(db, actor, obj, space)
+        (place if call.action == 'place-object' else take)(db, actor, obj, space, event)
         return obj, data
     if not moved.rowcount:
         raise Problem(*FORBIDDEN)
+    check_parent(db, obj, peer)
     return obj, data

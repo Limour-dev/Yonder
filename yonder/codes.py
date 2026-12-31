@@ -18,7 +18,7 @@ ACTIONS = {
     120: 'register-question',
     121: 'introduce', 122: 'meet', 123: 'decline-invite', 124: 'create-object',
     126: 'give-object', 127: 'place-object', 128: 'take-object',
-    129: 'found-hall', 130: 'open-interior', 131: 'grant-entry', 132: 'enter-space',
+    129: 'open-entry', 130: 'open-interior', 131: 'grant-entry', 132: 'enter-space',
     133: 'fix-object', 134: 'unfix-object', 135: 'transfer-grant',
     136: 'place-reference', 137: 'take-reference', 138: 'offer-key', 139: 'withdraw-key',
     140: 'together', 141: 'accuse', 142: 'support', 143: 'clear-accusations', 144: 'make-eternal',

@@ -18,7 +18,7 @@ class Together(GuildTest):
     def test_products_are_local_to_the_commit(self):
         self.now = '2030-01-03T03:04:05.000+00:00'
         self.call(self.a, 'claim-ubi', dict(amount_g=10))
-        space = f'{store.HALL:016x}'
+        space = self.read(self.a, 'spaces')['items'][0]['space_id']
         steps = [dict(action='create-object'), dict(action='deposit-g', amount_g=6, object_step=1),
                  dict(action='place-object', space_id=space, object_step=2)]
         self.reject('invalid_fields', self.a, 'together', dict(steps=steps[:2] + [dict(steps[2], object_step=3)]))
@@ -32,7 +32,7 @@ class Together(GuildTest):
             facts = list(db.execute('SELECT id,step,action FROM events WHERE receipt_id=? ORDER BY sequence', (ref,)))
             self.assertEqual([tuple(r)[1:] for r in facts], [(0, 124), (1, 151), (2, 127)])
             self.assertEqual([f'{r[0]:016x}' for r in facts], result['event_ids'])
-            self.assertEqual(db.execute('SELECT space_id FROM objects WHERE id=?', (facts[0][0],)).fetchone()[0], store.HALL)
+            self.assertEqual(db.execute('SELECT space_id FROM objects WHERE id=?', (facts[0][0],)).fetchone()[0], int(space, 16))
         self.assert_ledger(1010)
 
     def test_object_can_back_the_same_words_without_disclosing_the_envelope(self):

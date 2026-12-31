@@ -70,7 +70,7 @@ ARTICLE = """SELECT 'D' code, article_id ref, 'article' kind, author author_id, 
                     title, NULL inline FROM articles WHERE article_id={event}"""
 LETTER = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at written_at,
                    NULL title, NULL inline FROM letters WHERE message_id={event} AND room_id={room}"""
-HALL = """SELECT CASE WHEN m.id IS NULL THEN 'z' ELSE 'U' END, d.subject_id,
+DESCRIPTIONS = """SELECT CASE WHEN m.id IS NULL THEN 'z' ELSE 'U' END, d.subject_id,
                  CASE WHEN m.id IS NULL THEN 'description' ELSE 'profile' END, e.actor, e.created_at, NULL, NULL
           FROM descriptions d JOIN events e ON e.id=bio_id LEFT JOIN members m ON m.id=d.subject_id WHERE bio_id={event}"""
 SIGNATURES = """SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, NULL
@@ -89,7 +89,7 @@ RESPONSE = f"""SELECT 'E',b.event_id,'response',b.member_id,(SELECT created_at F
                {READABLE_RESPONSE} AND b.event_id={{event}} AND p.room_id IS {{room}} AND p.space_id IS {{space}}"""
 
 DRAFT_VISIBILITY = manuscripts.VISIBLE
-GUILD = DRAFT_VISIBILITY + ' UNION ALL '.join((ARTICLE, LETTER, HALL, SIGNATURES, LISTED_DRAFT))
+GUILD = DRAFT_VISIBILITY + ' UNION ALL '.join((ARTICLE, LETTER, DESCRIPTIONS, SIGNATURES, LISTED_DRAFT))
 CONVERSATION = ' UNION ALL '.join((LETTER, RESPONSE))
 DISCUSSION = DRAFT_VISIBILITY + ' UNION ALL '.join((SPACE, SIGNATURES, LISTED_DRAFT, RESPONSE))
 

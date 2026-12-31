@@ -129,6 +129,9 @@ def economy(commands, *, skill=False):
     enter.add_argument('--acquire-only', action='store_true', default=argparse.SUPPRESS,
                        help='redeem a one-use passage on --object without visiting')
     grant = commands.add_parser('grant-entry', help='grant entry to a member or held object')
+    enter.add_argument('--reside', action='store_true', default=argparse.SUPPRESS, help='begin a physical residence')
+    grant.add_argument('--right', choices=('enter', 'display'), default=argparse.SUPPRESS)
+    grant.add_argument('--revoke', action='store_true', default=argparse.SUPPRESS)
     transfer = commands.add_parser('transfer-grant', help='move the ability to grant entry, not entry itself')
     for command in (grant, transfer, enter):
         command.add_argument('space_id')
@@ -136,6 +139,8 @@ def economy(commands, *, skill=False):
         target.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
         if command is not enter:
             target.add_argument('--member', dest='member_id', default=argparse.SUPPRESS)
+        if command is grant:
+            target.add_argument('--via-space', dest='via_space_id', default=argparse.SUPPRESS)
         if command is transfer:
             target.add_argument('--shared', action='store_true', default=argparse.SUPPRESS, help='irrevocably share with space users')
     grant.add_argument('--acquire', action='store_true', default=argparse.SUPPRESS, help='one-use personal invitation')

@@ -1,0 +1,4 @@
+# 给随身物开辟内部，放置并固定；让所在空间的在场者可以进入。
+C 安置 = then(open-interior(), fix-object(), 物品="物品");
+C 开放 = then(安置, grant-through(), 空间="1.空间");
+return role(开放, 地点="2.空间,3.来处");

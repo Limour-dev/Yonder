@@ -1,5 +1,5 @@
 """A draft has its own audience. Links name exact versions; they never confer access."""
-from . import originals, spaces
+from . import originals, rights, spaces
 from .store import Problem
 
 MISSING = ('not_found', 'choose a readable draft', 404)
@@ -60,18 +60,14 @@ def require(db, actor, draft, *, writing=False):
         raise Problem('forbidden', 'this version is read-only; ask the author to allow continuations and citations', 403)
 
 
-def share(db, draft, event):
-    db.execute('''INSERT INTO guild_drafts VALUES (?,?)
-                  ON CONFLICT(draft_id) DO UPDATE SET grant_id=excluded.grant_id''', (draft, event))
+def share(db, actor, draft, event):
+    home, = db.execute('SELECT home_s FROM world').fetchone()
+    rights.change(db, actor, draft, home, 'continue', event)
 
 
-def share_in_space(db, draft, permission, event):
-    if permission == 'none':
-        db.execute('DELETE FROM space_drafts WHERE draft_id=?', (draft,))
-    else:
-        db.execute('''INSERT INTO space_drafts VALUES (?,?,?) ON CONFLICT(draft_id)
-                      DO UPDATE SET permission=excluded.permission,grant_id=excluded.grant_id''',
-                   (draft, permission, event))
+def share_in_space(db, actor, draft, permission, event):
+    space, = db.execute('SELECT space_id FROM drafts WHERE draft_id=?', (draft,)).fetchone()
+    rights.change(db, actor, draft, space, permission, event)
 
 
 def authored(db, actor, ref):
@@ -93,28 +89,23 @@ def change_access(db, actor, data, event):
     ref = data['draft_id']
     row = authored(db, actor, ref)
     if 'space_only' in data:
-        db.execute('DELETE FROM guild_drafts WHERE draft_id=?', (ref,))
-        db.execute('DELETE FROM draft_grants WHERE draft_id=?', (ref,))
+        db.execute('''UPDATE grants SET revoked_event=? WHERE resource=? AND revoked_event IS NULL
+                      AND subject<>(SELECT space_id FROM drafts WHERE draft_id=?)''', (event, ref, ref))
         return ref, dict(draft_id=ref, guild_readable=False)
     permission = data.get('space_access')
     if not row['in_space'] and 'revoke_member_id' not in data and permission != 'none':
         raise Problem('forbidden', 'only share while in the space', 403)
     if permission:
-        share_in_space(db, ref, permission, event)
+        share_in_space(db, actor, ref, permission, event)
         return ref, dict(draft_id=ref, space_access=permission, guild_readable=row['guild_readable'])
     if 'share_with_guild' in data:
-        share(db, ref, event)
+        share(db, actor, ref, event)
         return ref, dict(draft_id=ref, guild_readable=True)
     field, = data.keys() & PERSONAL.keys()
     member, permission = data[field], PERSONAL[field]
     if member == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (member,)).fetchone():
         raise Problem('invalid_members', 'choose another guild member')
-    if permission == 'revoke':
-        db.execute('DELETE FROM draft_grants WHERE draft_id=? AND member_id=?', (ref, member))
-    else:
-        db.execute('''INSERT INTO draft_grants VALUES (?,?,?,?) ON CONFLICT(draft_id,member_id)
-                      DO UPDATE SET permission=excluded.permission,grant_id=excluded.grant_id''',
-                   (ref, member, permission, event))
+    rights.change(db, actor, ref, member, permission, event)
     return ref, dict(draft_id=ref, member_id=member, permission=permission, guild_readable=row['guild_readable'])
 
 
@@ -169,9 +160,9 @@ def mutate(call, event):
     size = originals.save(db, event, data['body'])
     db.execute('INSERT INTO drafts VALUES (?,?,?,?)', (event, space, parent, size))
     permission = data.get('space_access', 'continue')
-    share_in_space(db, event, permission, event)
+    share_in_space(db, actor, event, permission, event)
     if guild:
-        share(db, event, event)
+        share(db, actor, event, event)
     db.executemany('INSERT INTO draft_citations VALUES (?,?,?,?)', links)
     return space, dict(space_id=space, draft_id=event, parent_draft_id=parent, guild_readable=guild,
                        space_access=permission)

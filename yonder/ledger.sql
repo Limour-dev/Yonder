@@ -2,7 +2,7 @@
 CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    actor_u INTEGER REFERENCES participation(subject),
+    actor_u INTEGER REFERENCES identities(id),
     kind INTEGER NOT NULL CHECK(kind IN (7,17,18,19,20,21,22,23,24,25,26)),
     reference INTEGER NOT NULL,
     source_kind TEXT NOT NULL,
@@ -33,7 +33,7 @@ CREATE INDEX income_claims ON transfers(destination,seq) WHERE kind=7;
 
 -- Last unclaimed fraction, in G·ms. Reconciled independently at startup.
 CREATE TABLE accrual (
-    subject INTEGER PRIMARY KEY REFERENCES participation(subject),
+    subject INTEGER PRIMARY KEY REFERENCES identities(id),
     at INTEGER NOT NULL,
     units TEXT NOT NULL CHECK(units NOT LIKE '-%')
 ) STRICT;
@@ -67,7 +67,7 @@ CREATE TRIGGER authorize_postings AFTER INSERT ON events BEGIN
          WHEN 21 THEN NEW.action=19 WHEN 22 THEN NEW.action=141 WHEN 23 THEN NEW.action=142
          WHEN 24 THEN NEW.action=143 WHEN 25 THEN NEW.action=144 WHEN 26 THEN NEW.action=151 END);
 END;
-CREATE TRIGGER paid_birth BEFORE INSERT ON objects BEGIN
+CREATE TRIGGER paid_birth BEFORE INSERT ON custody BEGIN
     SELECT RAISE(ABORT,'unpaid birth') WHERE NOT EXISTS
         (SELECT 1 FROM transfers WHERE kind=20 AND reference=NEW.id);
 END;

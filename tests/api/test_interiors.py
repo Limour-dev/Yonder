@@ -26,6 +26,71 @@ class Interiors(GuildTest):
         self.call(self.a, 'invite', dict(invite_hash=digest(code), **destination))
         return self.call(self.c, 'join', dict(invite=code))
 
+    def test_a_home_moves_without_transferring_its_people_or_their_rights(self):
+        shell = self.mint('shell')
+        room = self.open(shell)
+        ref = dict(space_id=room['space_id'])
+        second = self.call(self.a, 'open-interior', dict(object_id=shell), 'second')
+        self.assertNotEqual(room['space_id'], second['space_id'])
+        self.reject('containment_cycle', self.a, 'enter-space', dict(ref, reside=True))
+        self.call(self.a, 'enter-space', ref)
+        cargo = self.mint('cargo')
+        self.call(self.a, 'place-object', dict(ref, object_id=cargo))
+        occupant = self.join(**ref)['member_id']
+        self.reject('containment_cycle', self.a, 'give-object', dict(object_id=shell, member_id=occupant))
+        self.call(self.a, 'deposit-g', dict(object_id=shell, amount_g=20))
+        work = self.call(self.b, 'make-promise', dict(statement='draw'))['promise_id']
+        terms = dict(work_id=work, statement='pay', recipient_id=self.bob, reviewer_ids=[self.bob],
+                     duration_seconds=60, amount_g=10, source_id=shell)
+        locked = self.call(self.a, 'back-promise', terms)['promise_id']
+        self.call(self.a, 'give-object', dict(object_id=shell, member_id=self.bob))
+        self.reject('forbidden', self.a, 'back-promise', terms, 'late')
+        self.assertNotIn('held', self.read(self.a, 'object', object_id=shell))
+        self.assertTrue(self.read(self.a, 'space', **ref)['can_grant'])
+        self.reject('not_found', self.b, 'space', ref, '')
+        self.reject('forbidden', self.b, 'enter-space', ref)
+        self.assertFalse(self.read(self.c, 'space', **ref)['can_grant'])
+        self.assertEqual(self.read(self.c, 'objects', **ref)['items'][0]['object_id'], cargo)
+        self.assertEqual(self.read(self.b, 'object', object_id=shell)['held']['escrow_g'], 10)
+        delivery = self.call(self.b, 'fulfil-promise', dict(promise_id=work, body='map'))
+        self.call(self.b, 'confirm-delivery', dict(delivery_id=delivery['event_id'], promise_ids=[locked]))
+        self.assertEqual(self.read(self.b, 'object', object_id=shell)['held']['available_g'], 10)
+        self.assert_ledger(1000)
+
+    def test_display_right_and_visibility_are_independent(self):
+        hall = self.read(self.a, 'spaces')['items'][0]['space_id']
+        space = self.call(self.a, 'create-space', {})['space_id']
+        mark = self.read(self.a, 'space', space_id=space)['mark']
+        frame = '\0{S:' + mark.split(':', 1)[1].rsplit(':', 1)[0] + ':' + space + '}'
+        self.call(self.a, 'place-reference', dict(space_id=hall, reference=frame))
+        self.assertFalse(self.read(self.b, 'displays', space_id=hall)['items'])
+        target = dict(space_id=space, member_id=self.bob)
+        self.call(self.a, 'grant-entry', target)
+        self.assertTrue(self.read(self.b, 'displays', space_id=hall)['items'])
+        self.call(self.a, 'grant-entry', dict(target, revoke=True), 'end')
+        self.assertFalse(self.read(self.b, 'displays', space_id=hall)['items'])
+        self.reject('forbidden', self.b, 'enter-space', dict(space_id=space))
+        self.assert_ledger(1000)
+
+    def test_current_grants_not_custody_receipts_control_display(self):
+        ref = dict(space_id=self.call(self.a, 'create-space', {})['space_id'])
+        self.call(self.a, 'grant-entry', dict(ref, member_id=self.bob))
+        self.call(self.b, 'enter-space', dict(ref, reside=True))
+        self.call(self.a, 'grant-entry', dict(ref, via_space_id=ref['space_id'], right='display', revoke=True), 'private')
+        obj = self.mint('pin')
+        frame = '\0{' + self.read(self.a, 'object', object_id=obj)['mark'].replace('z:', 'O:') + '}'
+        display = dict(ref, reference=frame)
+        self.reject('forbidden', self.b, 'place-reference', display)
+        grant = dict(ref, object_id=obj, right='display')
+        self.call(self.a, 'grant-entry', grant, 'lend')
+        self.call(self.a, 'give-object', dict(object_id=obj, member_id=self.bob))
+        self.call(self.b, 'place-reference', display)
+        self.call(self.a, 'grant-entry', dict(grant, revoke=True), 'stop')
+        self.reject('forbidden', self.b, 'take-reference', display)
+        self.call(self.a, 'take-reference', display)
+        self.assertIn('held', self.read(self.b, 'object', object_id=obj))
+        self.assert_ledger(1000)
+
     def test_founding_charges_the_ordinary_host(self):
         self.path = self.path.with_name('unfunded')
         initialize(self.path, clock=lambda: self.now)
@@ -116,8 +181,9 @@ class Interiors(GuildTest):
         created = self.call(self.a, 'create-space', dict(title='山中图书馆'))
         ref = dict(space_id=created['space_id'])
         self.assertEqual(self.read(self.a, 'objects'), possessions)
-        self.assertNotIn('mark', self.read(self.a, 'space', **ref))
-        self.reject('not_found', self.a, 'object', ref, '')
+        owner = self.read(self.a, 'me')['member_id']
+        self.assertEqual(self.read(self.a, 'space', **ref)['object_id'], owner)
+        self.assertEqual(self.read(self.a, 'object', **ref)['member_id'], owner)
         self.call(self.a, 'grant-entry', dict(ref, member_id=self.bob))
         self.assertEqual(self.read(self.b, 'passages')['items'][0]['space_id'], ref['space_id'])
         self.reject('not_found', self.b, 'space', ref, '')
@@ -136,7 +202,8 @@ class Interiors(GuildTest):
         self.assertEqual(self.read(self.b, 'space', **ref)['member_ids'], [self.bob])
         self.reject('not_found', self.b, 'message', dict(message_id=old['message_id']), '')
         item, = self.read(self.b, 'objects', **ref)['items']
-        self.assertEqual((item['object_id'], item['space_id'], item['fixed']), (book, inside, True))
+        self.assertEqual((item['object_id'], item['fixed']), (book, True))
+        self.assertNotIn('space_id', item)
         self.reject('forbidden', self.b, 'enter-space', dict(space_id=inside), 'book')
         self.call(self.a, 'enter-space', dict(space_id=inside))
         self.assert_ledger(1000)
@@ -195,7 +262,7 @@ class Interiors(GuildTest):
         self.call(self.a, 'place-reference', first)
         self.call(self.a, 'place-reference', dict(reference=frame, **ref), 'second')
         self.reject('already_displayed', self.b, 'place-reference', first)
-        self.reject('invalid_reference', self.b, 'place-reference', dict(first, reference=frame.replace('z:', 'O:')))
+        self.reject('invalid_reference', self.b, 'place-reference', dict(first, reference=frame.replace('z:', 'K:')))
         self.reject('forbidden', self.b, 'displays', ref, '')
         self.reject('forbidden', self.b, 'take-object', dict(object_id=star))
         self.assertEqual(self.read(self.b, 'displays', space_id=hall)['items'][0]['reference'], frame)
@@ -482,7 +549,7 @@ class Interiors(GuildTest):
         self.call(self.b, 'enter-space', ref)
         self.assert_ledger(1000)
         with store.connect(self.path) as db:
-            db.execute('DELETE FROM passages WHERE bearer=?', (int(self.bob, 16),))
+            db.execute('DELETE FROM grants WHERE subject=?', (int(self.bob, 16),))
         with self.assertRaisesRegex(audit.AuditError, 'passages'):
             self.assert_ledger(1000)
 

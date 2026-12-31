@@ -129,11 +129,8 @@ def guest_access(call, event):
     if article_author(db, article) != call.actor:
         raise Problem('forbidden', 'only the author can change guest access', 403)
     share = 'share_with_guests' in call.data
-    if share:
-        db.execute('''INSERT INTO guest_articles(article_id,grant_id) VALUES (?,?)
-                      ON CONFLICT(article_id) DO UPDATE SET grant_id=excluded.grant_id''', (article, event))
-    else:
-        db.execute('DELETE FROM guest_articles WHERE article_id=?', (article,))
+    from .rights import change
+    change(db, call.actor, article, None, 'guest' if share else 'none', event)
     return article, dict(article_id=article, guest_readable=share)
 
 
