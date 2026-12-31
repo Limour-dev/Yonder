@@ -99,12 +99,12 @@ def paused(call):
             return call.db.execute('''SELECT 1 FROM drafts d JOIN events e ON e.id=d.draft_id
                 WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, HALL)).fetchone() is not None
         return 'share_with_guild' in data
-    if action == 'poll-vote':
-        return call.db.execute('SELECT 1 FROM poll_seats WHERE poll_id=? AND reader=? AND space_id=?',
-                               (data['poll_id'], call.actor, HALL)).fetchone() is not None
     if action == 'grant-entry':
         return data.get('via_space_id') == HALL
-    if action in ('open-space-poll', 'place-reference', 'place-object'):
+    if action == 'respond':
+        return call.db.execute('SELECT 1 FROM response_readers WHERE message_id=? AND reader=? AND space_id=?',
+                               (data['message_id'], call.actor, HALL)).fetchone() is not None
+    if action in ('place-reference', 'place-object'):
         return data.get('space_id', HALL) == HALL
     if action == 'fix-object':
         # First fastening mints a unique key, even inside a private space.

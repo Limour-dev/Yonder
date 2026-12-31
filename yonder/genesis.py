@@ -14,7 +14,7 @@ from .store import (CONSUMED, DAILY_G, DB_NAME, ISSUANCE, MAX_G, PUBLIC_FUND, UN
 
 
 def install_guards(db):
-    for table in ('genesis', 'outages', 'invites', 'polls', 'poll_voters', 'poll_votes',
+    for table in ('genesis', 'outages', 'invites', 'response_audience', 'responses',
                   'drafts', 'draft_paragraphs', 'draft_citations',
                   'accounts', 'transfers', 'events'):
         for op in ('UPDATE', 'DELETE'):
@@ -23,7 +23,7 @@ def install_guards(db):
 
     # Bodies and references are assembled before the event seals them.
     publications = ('fulfil-promise', 'send', 'publish-article', 'write-draft', 'make-promise',
-                    'back-promise', 'open-poll', 'open-space-poll', 'poll-vote')
+                    'back-promise', 'respond')
     actions = ','.join(str(store.ACTION[name]) for name in publications)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
         guard = f'id IN ({ids}) AND (action IN ({actions}) OR id IN (SELECT event_id FROM description_changes))'

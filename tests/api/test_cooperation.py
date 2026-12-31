@@ -1,5 +1,5 @@
 """Navigate by signatory and immutable round, never by the current assignee."""
-from .guild import GuildTest, key_hash
+from .guild import GuildTest
 
 
 class Cooperation(GuildTest):

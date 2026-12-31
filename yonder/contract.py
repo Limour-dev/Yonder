@@ -7,7 +7,7 @@ from typing import Annotated, Literal, NotRequired, TypeAliasType, TypedDict
 from pydantic import (AfterValidator, BaseModel, BeforeValidator, Field, PlainSerializer, TypeAdapter, field_validator,
                       model_validator, with_config)
 
-from . import codes, common, rpc, relay_stream
+from . import common, rpc, relay_stream
 from .identity import CANDIDATE_PREFIX, PROOF_SCHEME, SIGNATURE_DOMAIN
 from .parameters import CHAT_PREVIEW, MAX_CHAT_PREVIEW, MAX_LONG_POLL_SECONDS, MAX_TERM_SECONDS
 from .store import MAX_G
@@ -334,7 +334,7 @@ class PromiseId(Empty):
 
 UseId = Annotated[Identifier, Field(description=(
     'Exact readable edition: message_id, article_id, draft_id, description event_id (bio_id), '
-    'promise_id for signed text, completion_id for a delivery, poll_id or vote_id. '
+    'promise_id for signed text, completion_id for a delivery, or event_id for a response. '
     'Not a subject, paragraph or download handle.'))]
 
 
@@ -349,7 +349,7 @@ class MakeEternal(Empty):
 
 OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, give the event_id of your own still-readable persistent message, draft, article, '
-    'description, signature, delivery, question or response. Only the complete text travels; '
+    'description, signature, delivery, or response. Only the complete text travels; '
     'no envelope, attachments, links, consent or permissions. References must fit the new audience. '
     'Private Q/C definitions stay readable in the same conversation, not by later arrivals.'))]
 
@@ -432,8 +432,15 @@ class Send(Work):
         return one_original(self, incompatible=LETTER_ONLY)
 
 
+ResponseWindow = Annotated[Duration, Field(description=(
+    'Invite one independent signed response per member at dispatch (fixed group or current space roster). '
+    'Until respond_until only its author sees each response; then all uninterrupted readers may open it. '
+    'Open the message event with receipt for the original audience and visible responses.'))]
+
+
 class SendToRoom(Send):
     room_id: Identifier
+    invite_responses_seconds: NotRequired[ResponseWindow]
 
 
 class ShareArticle(Empty):
@@ -475,80 +482,19 @@ class RevokeAccess(DraftAccess):
     revoke_member_id: Identifier
 
 
-class PollPlan(Body):
-    title: Text
-    duration_seconds: Duration
-    previous_poll_id: NotRequired[Identifier]
-
-
-class Survey(PollPlan):
-    rule: NotRequired[Annotated[Literal['survey'], Field(description=(
-        'Omit to collect signed originals without choices or a verdict. Survey asks for yes/no/abstain.'))]]
-
-
-class Majority(PollPlan):
-    rule: Literal['majority']
-    quorum: Annotated[Positive, Field(le=MAX_G, description='Minimum turnout including abstentions, up to electorate size')]
-
-
-class GroupSurvey(Survey):
-    room_id: Identifier
-
-
-class GroupMajority(Majority):
-    room_id: Identifier
-
-
-class SpaceSurvey(Survey):
-    space_id: Identifier
-    version: Version
-
-
-class SpaceMajority(Majority):
-    space_id: Identifier
-    version: Version
-
-
-@with_config(strict=True, extra='forbid', json_schema_extra={
-    'not': {'required': ['body', 'original_id']},
-    'anyOf': [{'required': [k]} for k in ('choice', 'body', 'original_id')]})
-class PollVote(Empty):
-    poll_id: Identifier
-    choice: NotRequired[Literal[*codes.CHOICE]]
-    body: NotRequired[Original]
-    original_id: NotRequired[OriginalId]
-
-    @model_validator(mode='after')
-    def response(self):
-        return self if 'choice' in self and 'original_id' not in self else one_original(self)
-
-
-class GroupVote(PollVote):
+class GroupResponse(Body):
+    message_id: Identifier
     share_with_group: Flag
 
 
-class SpaceVote(PollVote):
+class SpaceResponse(Body):
+    message_id: Identifier
     share_with_space: Flag
-
-
-class PollQuery(ReadOptions):
-    poll_id: Identifier
-
-
 
 
 class Page(ReadOptions):
     before: NotRequired[Cursor]
     page_size: NotRequired[PageSize]
-
-
-class PendingPolls(Page):
-    closing_by: NotRequired[Annotated[str, Field(
-        max_length=32, json_schema_extra={'format': 'date-time'}, description='Inclusive deadline with time zone')]]
-
-
-class ClosedPolls(Page):
-    closed: Flag
 
 
 class DraftQuery(ReadOptions):
@@ -857,7 +803,7 @@ class Search(Page, total=False):
     keyword: Prose
     mine: Flag
     draft_id: Identifier
-    method_inputs: Annotated[list[RoleKind | Literal['F', 'L']], Field(min_length=1, max_length=2,
+    method_inputs: Annotated[list[RoleKind | Literal['F']], Field(min_length=1, max_length=2,
         description='Find articles citing distinct open roles of one public question compatible with these types. No values or answers are needed.')]
 
 
@@ -1017,10 +963,6 @@ class People(Page, total=False):
     keyword: Prose
 
 
-class Polls(Page, RoomAnchor):
-    pass
-
-
 class SpaceQuery(SpaceAnchor, ReadOptions):
     pass
 
@@ -1043,6 +985,7 @@ class LeaveSpace(SpaceAnchor):
 
 @with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', {'enclosures'}))
 class SendSpace(LeaveSpace, Work):
+    invite_responses_seconds: NotRequired[ResponseWindow]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
 
     @model_validator(mode='after')

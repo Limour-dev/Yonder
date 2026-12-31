@@ -12,9 +12,8 @@ class View(NamedTuple):
 
 
 PUBLISHED, MENTIONED, REVISED = '发表', '提及', '修订'
-RESPONSES = f''' FROM poll_seats p JOIN poll_responses b USING(poll_id)
-                 WHERE p.reader=:actor AND p.room_id IS :room AND p.space_id IS :space
-                 AND {READABLE_RESPONSE.format(now=':now')}'''
+RESPONSES = (READABLE_RESPONSE.format(actor=':actor', now=':now') +
+             ' AND p.room_id IS :room AND p.space_id IS :space')
 # Both ends are checked by manuscripts.VISIBLE, including personal grants.
 DRAFTS = {
     '执笔': View({'作者': 'U', '手稿': 'F'}, 'SELECT draft_id,author_id,draft_id FROM readable_drafts'),
@@ -29,21 +28,17 @@ VIEWS = {
     REVISED: View({'新文献': 'D', '原文献': 'D'}, 'SELECT article_id,article_id,source_id FROM article_relations'),
     MENTIONED: View({'出处': '*', '目标': '*'}),
     **DRAFTS,
-    '张贴': View({'居民': 'U', '告示': 'I'}, 'SELECT issue_id,author,issue_id FROM issues'),
     '签署': View({'签署人': 'U', '承诺': 'V'}, 'SELECT promise_id,issuer,promise_id FROM promises'),
-    '展示': View({'告示': 'I', '承诺': 'V'}, 'SELECT promise_id,issue_id,promise_id FROM promise_links'),
     '引据': View({'原承诺': 'V', '新承诺': 'V'},
                  'SELECT promise_id,subject_promise_id,promise_id FROM promises WHERE subject_promise_id IS NOT NULL'),
     '指定确认': View({'资金承诺': 'V', '确认人': 'U'}, 'SELECT promise_id,promise_id,member_id FROM reviewers'),
-    '自述能力': View({'居民': 'U', '能力': 'text'}, 'SELECT bio_id,member_id,s.value FROM profiles,json_each(skills) s'),
     '发言': View({'发言人': 'U', '信件': 'M'}, '''SELECT message_id,sender,message_id FROM letters WHERE room_id=:room
                 UNION ALL SELECT message_id,sender,message_id FROM discussion WHERE membership_id=:membership'''),
     '保障': View({'工作承诺': 'V', '资金承诺': 'V', '出资人': 'U', '受益人': 'U'},
                  '''SELECT p.promise_id,w.promise_id,p.promise_id,p.issuer,w.issuer FROM promises p
                     JOIN promises w ON p.subject_promise_id=w.promise_id
                     WHERE EXISTS (SELECT 1 FROM reviewers r WHERE r.promise_id=p.promise_id)'''),
-    '回应': View({'问题': 'E', '回应人': 'U', '回应': 'E'}, 'SELECT b.event_id,p.poll_id,b.member_id,b.event_id' + RESPONSES),
-    '选择': View({'回应': 'E', '选项': 'text'}, 'SELECT b.event_id,b.event_id,b.choice' + RESPONSES + ' AND b.choice IS NOT NULL'),
+    '回应': View({'问题': 'E', '回应人': 'U', '回应': 'E'}, 'SELECT b.event_id,p.message_id,b.member_id,b.event_id' + RESPONSES),
 }
 
 
@@ -149,7 +144,7 @@ class Walk:
         target, source = wanted.get('目标'), wanted.get('出处')
         if source and source.address[1:3] != self.origin:
             return
-        if source and source.address[0] in 'DFM':
+        if source and source.address[0] in 'DFME':
             events = [source.address[3]]
         elif target:
             events = mentions.candidates(self.db, target, (1 << 63) - 1, self.sources.single)
@@ -162,8 +157,6 @@ class Walk:
                 'z': 'SELECT bio_id FROM descriptions JOIN objects ON id=subject_id WHERE subject_id=?',
                 'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL
                         SELECT completion_id FROM promises WHERE promise_id=?1''',
-                'L': '''SELECT poll_id FROM polls WHERE poll_id=?1 UNION ALL
-                        SELECT event_id FROM poll_votes WHERE poll_id=?1''',
             }.get(source.address[0])
             if not sql:
                 return

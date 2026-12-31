@@ -102,15 +102,3 @@ class Discussion(GuildTest):
         now = self.send(self.b, 4, 'now')
         hits = self.read(self.b, 'answers', **ask('SELECT * FROM 发言', scope=self.scope))['items']
         self.assertEqual([hit['source'] for hit in hits], [address('M', now, 'message_id')])
-
-    def test_rejoining_does_not_restore_a_poll_through_its_successor(self):
-        self.invite(self.b)
-        proposal = dict(self.scope, title='Plant trees?', body='Where?', rule='survey', duration_seconds=30)
-        old = self.call(self.a, 'open-space-poll', dict(proposal, version=2))['poll_id']
-        self.call(self.b, 'leave-space', dict(self.scope, version=2))
-        self.call(self.b, 'enter-space', self.scope, 'again')
-        new = self.call(self.a, 'open-space-poll', dict(proposal, version=4, previous_poll_id=old), 'again')
-        self.assertEqual(self.read(self.a, 'poll', poll_id=new['poll_id'])['previous_poll_id'], old)
-        item, = self.read(self.b, 'space-polls', **self.scope)['items']
-        self.assertEqual((item['poll_id'], item['previous_poll_id']), (new['poll_id'], None))
-        self.reject('not_found', self.b, 'poll', dict(poll_id=old), '')

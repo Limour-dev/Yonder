@@ -141,7 +141,31 @@ def send(call, event):
     return ref, dict(space_id=ref, message_id=event, version=space.version)
 
 
+def respond(call, event):
+    from . import references
+    db, actor, data = call.db, call.actor, call.data
+    message = data['message_id']
+    row = db.execute('''SELECT p.room_id,p.space_id,p.respond_until,b.event_id FROM response_readers p
+                        LEFT JOIN responses b ON b.message_id=p.message_id AND b.member_id=p.reader
+                        WHERE p.message_id=? AND p.reader=?''', (message, actor)).fetchone()
+    if not row:
+        raise Problem('not_found', 'check the invitation and your current membership', 404)
+    room, space, until, previous = row
+    if bool(space) != ('share_with_space' in data):
+        raise Problem('invalid_fields', 'confirm named disclosure to the opening audience')
+    if call.now >= until:
+        raise Problem('response_closed', 'the response deadline has passed', 409)
+    if previous is not None:
+        raise Problem('already_responded', 'open your original with receipt', 409)
+    references.check(call, data['body'], room, space=current(db, actor, space) if space else None)
+    size = originals.save(db, event, data['body'])
+    db.execute('INSERT INTO responses VALUES (?,?,?,?)', (message, actor, event, size))
+    return message, dict(message_id=message, respond_until=until)
+
+
 def mutate(call, event):
+    if call.action == 'respond':
+        return respond(call, event)
     db, actor = call.db, call.actor
 
     ref = reviewed_roster(call).space_id

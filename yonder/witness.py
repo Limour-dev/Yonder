@@ -5,10 +5,10 @@ from typing import Annotated, Literal, NotRequired
 
 from pydantic import Field
 
-from . import access, economy, fund, members, polls, profiles, promises, social
+from . import access, economy, fund, members, originals, profiles, promises, social
 from . import commons_api as c, contract as q, responses as r
 from .codes import ACTION, ACTIONS, TRANSFER_CODE
-from .store import HALL, Problem, object_mark
+from .store import HALL, READABLE_RESPONSE, Problem, object_mark
 
 
 class Event(q.Page):
@@ -21,8 +21,18 @@ class Entry(q.ReadOptions):
     entry_id: q.Identifier
 
 
-class Discussion(r.PollResult):
-    view: Literal['poll']
+
+
+class SignedOriginal(r.Projection):
+    event_id: r.ID
+    message_id: r.ID
+    member_id: r.ID
+    at: r.Time
+    body: r.Text
+
+
+class Response(r.Read, SignedOriginal):
+    view: Literal['response']
 
 
 class Completion(c.PromiseResult):
@@ -49,6 +59,9 @@ class Issued(r.PageInfo):
 
 class Letter(r.MessageResult):
     view: Literal['message']
+    audience_ids: NotRequired[list[r.ID]]
+    items: NotRequired[list[SignedOriginal]]
+    next_before: NotRequired[q.Continuation | None]
 
 
 class KeyOffers(r.PageInfo):
@@ -162,7 +175,7 @@ class FundTransfers(r.PageInfo):
 
 type ReceiptView = Annotated[
     Completion | Description | Transfers | Allocation | Issued
-    | Discussion | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
+    | Response | Letter | KeyOffers | Joint | Passage | Movement | Parcel | Approval | FundTransfers | Consumption,
     Field(discriminator='view'),
 ]
 
@@ -171,11 +184,11 @@ MISSING = ('not_found', 'check the receipt and its audience', 404)
 
 class Use(r.Projection):
     """Use event_id for reuse or receipt. record_id is the containing promise for a delivery,
-    the poll for a vote, otherwise the edition's own ID.
+    the invitation message for a response, otherwise the edition's own ID.
     """
     event_id: r.ID
     at: r.Time
-    kind: Literal['message', 'article', 'description', 'draft', 'signature', 'delivery', 'poll', 'vote']
+    kind: Literal['message', 'article', 'description', 'draft', 'signature', 'delivery', 'response']
     record_id: r.ID
 
 
@@ -242,13 +255,34 @@ def movement(call, act, data):
     return item
 
 
+VISIBLE_RESPONSES = '''SELECT b.event_id,b.member_id,b.message_id,b.body_bytes,
+                    (SELECT created_at FROM events WHERE id=b.event_id) at''' + READABLE_RESPONSE.format(actor='?', now='?')
+
+
+def response(call, event):
+    row = call.db.execute(VISIBLE_RESPONSES + ' AND b.event_id=?', (call.actor, call.now, event)).fetchone()
+    if not row:
+        raise Problem(*MISSING)
+    return originals.detail(call.db, dict(row), ref='event_id')
+
+
+def responses(call, message):
+    db = call.db
+    sql = VISIBLE_RESPONSES + ' AND p.message_id=? AND b.event_id<? ORDER BY b.event_id DESC LIMIT ?'
+    page = call.page(db, sql, (call.actor, call.now, message, call.data['before'] or (1 << 63) - 1), cursor='event_id')
+    originals.fill(db, page['items'], ref='event_id')
+    page['audience_ids'] = [member for member, in db.execute(
+        'SELECT member_id FROM response_audience WHERE message_id=? ORDER BY member_id', (message,))]
+    return page
+
+
 def event(call, ref, action, parent, actor):
-    if action in ('open-poll', 'open-space-poll', 'poll-vote'):
-        # A reader can know the question without being allowed to discover this response.
-        result = read(call, polls.query, 'poll', poll_id=parent)
-        if action == 'poll-vote' and not any(v['vote_id'] == ref for v in result['votes']):
-            raise Problem(*MISSING)
-        return result
+    if action == 'respond':
+        return dict(view='response', **response(call, ref))
+    if action == 'send' and call.db.execute(
+            'SELECT 1 FROM response_readers WHERE message_id=? AND reader=?', (ref, call.actor)).fetchone():
+        letter = read(call, social.query, 'message', message_id=ref)
+        return letter | responses(call, ref)
     if action == 'offer-key':
         return read(call, fund.query, 'key-offers', release_id=ref)
     if action == 'make-promise':

@@ -71,8 +71,9 @@ VISIBLE_DESCRIPTION = f'''FROM description_changes c JOIN events e ON e.id=c.eve
     LEFT JOIN descriptions d ON d.bio_id=c.event_id
     WHERE (e.actor={{actor}} OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
 
-# poll_seats establishes current access. Until close, only the author can read a response.
-READABLE_RESPONSE = '(b.member_id=p.reader OR p.closes_at<={now})'
+# The same gate for exact reads, original lifetimes, mentions and relational evidence.
+READABLE_RESPONSE = ''' FROM response_readers p JOIN responses b USING(message_id)
+    WHERE p.reader={actor} AND (b.member_id=p.reader OR p.respond_until<={now})'''
 
 
 

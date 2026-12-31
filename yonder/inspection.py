@@ -1,6 +1,5 @@
 """Read-only guild reports; never bind a listener or scan for expiry."""
 
-import json
 
 from . import audit, store
 from .common import epoch_ms, valid_id, hex_id, iso_time

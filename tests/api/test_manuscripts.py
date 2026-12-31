@@ -121,7 +121,7 @@ class Manuscripts(GuildTest):
         target = dict(draft_id=first)
         links = [dict(draft_id=other), dict(target, paragraph=2)]
         book = dict(title='Watch', body='Who was there?', share_with_guild=True)
-        old = self.call(self.a, 'publish-article', book)['article_id']
+        self.call(self.a, 'publish-article', book)
         essay = dict(book, title='The blank', draft_sources=links)
         publish = self.b, 'publish-article', essay, 'blank'
         self.reject('not_found', *publish)

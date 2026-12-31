@@ -59,21 +59,20 @@ class Originals(GuildTest):
             with self.assertRaisesRegex(audit.AuditError, 'signed original'):
                 audit.verify(db)
 
-    def test_public_room_and_ballot_reasons_use_identity_not_equality(self):
+    def test_public_room_and_responses_use_identity_not_equality(self):
         letter = self.call(self.a, 'send', dict(public=True, body='同意'))['message_id']
         space = self.call(self.a, 'create-space')['space_id']
-        proposal = dict(space_id=space, version=1, rule='survey', duration_seconds=60,
-                        title='提案', original_id=letter)
-        poll = self.call(self.a, 'open-space-poll', proposal)['poll_id']
-        vote = dict(poll_id=poll, choice='yes', share_with_space=True, original_id=poll)
-        self.reject('invalid_fields', self.a, 'poll-vote', vote | dict(body='also'))
-        reason = self.call(self.a, 'poll-vote', vote)['event_id']
-        self.assertEqual(self.read(self.a, 'poll', poll_id=poll)['votes'][0]['body'], '同意')
+        invitation = dict(space_id=space, version=1, invite_responses_seconds=60, original_id=letter)
+        message = self.call(self.a, 'send', invitation, 'invite')['message_id']
+        answer = dict(message_id=message, share_with_space=True, original_id=message)
+        self.reject('invalid_fields', self.a, 'respond', answer | dict(body='also'))
+        reason = self.call(self.a, 'respond', answer)['event_id']
+        self.assertEqual(self.read(self.a, 'receipt', event_id=reason)['body'], '同意')
         first = self.call(self.a, 'make-promise', dict(original_id=reason), 'first')['promise_id']
         second = self.call(self.a, 'make-promise', dict(statement='同意'), 'new')['promise_id']
         self.call(self.b, 'make-promise', dict(statement='同意'))
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=reason)['items']],
-                         [first, reason, poll, letter])
+                         [first, reason, message, letter])
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=second)['items']], [second])
         self.call(self.a, 'leave-space', dict(space_id=space, version=1))
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=first)['items']], [first, letter])

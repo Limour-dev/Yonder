@@ -1,8 +1,8 @@
 """Walk from an address to visible originals, never from an event to an access grant."""
 
-from . import library, manuscripts, originals, polls, references, rooms, spaces
+from . import library, manuscripts, originals, references, rooms, spaces
 from .parameters import QUERY_PAGE_SIZE, page_size
-from .store import PUBLIC_ROOM, Problem
+from .store import PUBLIC_ROOM, READABLE_RESPONSE, Problem
 
 
 def parse(text, *, source=False):
@@ -21,13 +21,6 @@ SCOPE_REQUIRED = ('scope_required', 'choose one guild, room, space or article to
 
 def native(call, address):
     kind, _, guild, ref = address
-    if kind == 'L':
-        sql = polls.VISIBLE.format(actor=':actor', now=':now', event=':poll')
-        row = call.db.execute(f'SELECT room_id,space_id FROM ({sql}) WHERE poll_id=:poll',
-                              dict(actor=call.actor, now=call.now, poll=ref)).fetchone()
-        if not row:
-            raise Problem(*polls.MISSING)
-        return ('R', row['room_id']) if row['room_id'] else ('S', row['space_id'])
     if kind == 'F':
         # Personal access to a draft need not reveal its home space.
         return 'F', ref
@@ -49,7 +42,7 @@ def audience(call, origin, targets):
     scope = call.data.get('scope')
     # Marks never select an audience, even when their first two words match this guild.
     addresses = {ref.address for ref in targets if ref.kind != 'Z'}
-    if any(addr[0] in 'MFL' and addr[1:3] != origin for addr in addresses):
+    if any(addr[0] in 'MF' and addr[1:3] != origin for addr in addresses):
         raise Problem(*references.INVALID)
     if not scope:
         if not addresses:
@@ -92,13 +85,13 @@ DRAFT = """SELECT 'F' code, draft_id ref, 'draft' kind, author_id, written_at, N
            FROM readable_drafts WHERE draft_id={event}"""
 LISTED_DRAFT = """SELECT 'F',draft_id,'draft',author_id,written_at,NULL,NULL
                   FROM listed_drafts WHERE draft_id={event} AND scope IS {space}"""
-POLL = f"""SELECT 'L',poll_id,kind,author_id,written_at,title,NULL FROM ({polls.VISIBLE})
-           WHERE room_id IS {{room}} AND space_id IS {{space}}"""
+RESPONSE = f"""SELECT 'E',b.event_id,'response',b.member_id,(SELECT created_at FROM events WHERE id=b.event_id),NULL,NULL
+               {READABLE_RESPONSE} AND b.event_id={{event}} AND p.room_id IS {{room}} AND p.space_id IS {{space}}"""
 
 DRAFT_VISIBILITY = manuscripts.VISIBLE
-GUILD = manuscripts.VISIBLE + ' UNION ALL '.join((ARTICLE, LETTER, HALL, SIGNATURES, LISTED_DRAFT))
-CONVERSATION = ' UNION ALL '.join((LETTER, POLL))
-DISCUSSION = manuscripts.VISIBLE + ' UNION ALL '.join((SPACE, SIGNATURES, LISTED_DRAFT, POLL))
+GUILD = DRAFT_VISIBILITY + ' UNION ALL '.join((ARTICLE, LETTER, HALL, SIGNATURES, LISTED_DRAFT))
+CONVERSATION = ' UNION ALL '.join((LETTER, RESPONSE))
+DISCUSSION = DRAFT_VISIBILITY + ' UNION ALL '.join((SPACE, SIGNATURES, LISTED_DRAFT, RESPONSE))
 
 
 def sources(call, kind, ref):

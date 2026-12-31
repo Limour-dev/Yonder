@@ -84,8 +84,8 @@ class LocalActivity(GuildTest):
         ref = self.call(self.b, 'write-draft', dict(draft, space_access='none'))['draft_id']
         self.assertEqual(self.read(self.b, 'draft', draft_id=ref)['body'], '底稿')
         self.reject('restricted', self.b, 'draft-access', dict(draft_id=ref, space_access='read'))
-        poll = self.call(self.a, 'open-space-poll', dict(hall, body='公开', title='投票', duration_seconds=60))
-        self.reject('restricted', self.b, 'poll-vote', dict(poll_id=poll['poll_id'], body='答', share_with_space=True))
+        msg = self.call(self.a, 'send', dict(hall, body='公开', invite_responses_seconds=60), 'invite')
+        self.reject('restricted', self.b, 'respond', dict(message_id=msg['message_id'], body='答', share_with_space=True))
         self.call(self.b, 'leave-space', here)
         self.call(self.b, 'enter-space', dict(space_id=home))
 

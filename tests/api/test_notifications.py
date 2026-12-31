@@ -12,7 +12,6 @@ from yonder.secret_files import invite_code
 from yonder.domains import OPERATIONS
 from yonder.store import PUBLIC_ROOM, Problem
 from yonder.transaction import Source
-from yonder.transitions import expire_due
 from yonder.waiting import Listening, Route, Waits
 from yonder.writer import Writer
 

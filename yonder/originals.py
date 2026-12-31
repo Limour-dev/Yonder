@@ -628,8 +628,13 @@ def message_detail(db, item, data, *, space=False):
 
 def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
     owner = ('space-message' if space else 'message') if ref == 'message_id' else None
-    if owner and (roles := statements.work_roles(db, item[ref])):
-        item['roles'] = roles
+    if owner:
+        row = db.execute(f"SELECT result->'roles',result->>'respond_until' FROM {statements.receipts(db)} WHERE id=?",
+                         (item[ref],)).fetchone()
+        if row and row[0]:
+            item['roles'] = json.loads(row[0])
+        if row and row[1] is not None:
+            item['respond_until'] = row[1]
     item[field] = Span(item[ref], start, item.pop('body_bytes'), owner=owner, position=position)
     return item
 

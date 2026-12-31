@@ -156,7 +156,7 @@ def visible_sources(db, actor, article):
 
 
 def mutate(call, event):
-    db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
+    db, actor, action, data = call.db, call.actor, call.action, call.data
     if action == 'draft-access':
         return change_access(db, actor, data, event)
     space = data['space_id']
@@ -235,7 +235,7 @@ def common_source(db, actor, draft, other):
 
 
 def query(call):
-    db, actor, action, data, now, page = call.db, call.actor, call.action, call.data, call.now, call.page
+    db, actor, action, data, page = call.db, call.actor, call.action, call.data, call.page
     if action == 'draft-grants':
         return grants(db, actor, data, page)
     if action == 'drafts':

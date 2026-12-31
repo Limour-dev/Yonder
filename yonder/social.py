@@ -1,6 +1,7 @@
 """Message history and atomic delivery to an authorized conversation."""
 
 from . import correspondence, mailbox, originals, post, profiles, references, spaces, statements
+from .common import deadline_after
 from .parameters import page_size
 from .rooms import (MESSAGES, create_room, dm_peer, find_dm, find_message, membership,
                     message, message_room, reachable, roster)
@@ -201,6 +202,8 @@ def check_pending(call):
 
 
 def check_letter(call, room_id, peer):
+    if 'invite_responses_seconds' in call.data and peer is not None:
+        raise Problem('invalid_fields', 'invite independent responses in a fixed group or space')
     if peer is not None:
         correspondence.require_open(call.db, call.actor, peer)
     temporary = references.check(call, call.data['body'], room_id)
@@ -302,7 +305,20 @@ def send(call, event, *, scheduled=False):
     if data.get('member_id') == call.actor:
         return post.deliver(call, event, notify=scheduled)
     obj, receipt = spaces.send(call, event) if 'space_id' in data else send_to_room(call, event)
+    if 'invite_responses_seconds' in data:
+        receipt['respond_until'] = invite_responses(call, event)
     return obj, receipt | statements.receipt(data)
+
+
+def invite_responses(call, event):
+    # Delivery already verified the fixed group or the exact roster version.
+    if 'space_id' in call.data:
+        call.db.execute('INSERT INTO response_audience SELECT ?,member_id FROM space_members WHERE space_id=?',
+                        (event, call.data['space_id']))
+    else:
+        call.db.execute('INSERT INTO response_audience SELECT ?,member_id FROM participants WHERE room_id=?',
+                        (event, call.data['room_id']))
+    return deadline_after(call.now, call.data['invite_responses_seconds'])
 
 
 def mutate(call, event):

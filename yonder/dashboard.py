@@ -1,6 +1,6 @@
 """Member summaries composed from the caller's read snapshot, never separate RPCs."""
 
-from . import inbox, polls, promises
+from . import inbox, promises
 from .parameters import CHAT_PREVIEW
 from .store import wallet
 
@@ -16,7 +16,6 @@ def account(db, actor, now):
     """Identity and personal queues, never credentials."""
     return identity(db, actor) | {
         'outstanding_promises': promises.outstanding(db, actor),
-        'pending_poll_count': polls.pending_count(db, actor, now),
     }
 
 
@@ -40,8 +39,6 @@ def query(call):
         return info
     info = account(db, actor, now)
     funds = wallet(db, actor)
-    if info['pending_poll_count']:
-        info['collaboration'] = dict(poll=polls.first_pending(db, actor, now))
     if 'context_room_id' in data:
         info['context'] = inbox.dm_context(db, actor, data['context_room_id'], now,
                                                 prefetch=data.get('context_prefetch', False))
