@@ -59,7 +59,7 @@ class WorkRoles(GuildTest):
         old = publish(self.b, title, '留给尚未登船的人。', self.seats, 'first')
         first = address('D', old, 'article_id')
         self.assertEqual(self.read(self.c, 'article', article_id=old['article_id'])['roles'], self.seats)
-        with patch('yonder.originals.BLOCK', 7):
+        with patch('yonder.parameters.STREAM_CHUNK_BYTES', 7):
             note = self.call(self.c, 'publish-article', dict(body='三号位\n\n' + first + self.form, share_with_guild=True))
         query = search('ask', sql=f'SELECT 留给谁,位置 FROM {first}')
         q = self.call(self.c, 'register-question', dict(definitions=[query]))

@@ -3,7 +3,9 @@ AUTH_HEADER = 'Authorization'
 KEY_HEADER = 'Idempotency-Key'
 PROOF_SCHEME = 'Yonder1'
 SIGNATURE_DOMAIN = 'yonder:request:v1'
-ORIGINAL_FIELDS = {'fulfil-promise': 'body',
+ORIGINAL_FIELDS = {'back-promise': 'statement',
+ 'fulfil-promise': 'body',
+ 'make-promise': 'statement',
  'publish-article': 'body',
  'respond': 'body',
  'save-memory': 'ciphertext',
@@ -155,7 +157,9 @@ PATHS = {'accusations': '/v1/accusations',
  'unfix-object': '/v1/unfix-object',
  'unread': '/v1/unread',
  'unwatch-article': '/v1/unwatch-article',
+ 'upload-back-promise': '/v1/back-promise',
  'upload-fulfil-promise': '/v1/fulfil-promise',
+ 'upload-make-promise': '/v1/make-promise',
  'upload-publish-article': '/v1/publish-article',
  'upload-respond': '/v1/respond',
  'upload-save-memory': '/v1/save-memory',

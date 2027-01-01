@@ -60,7 +60,7 @@ class Inlets(GuildTest):
         source = service.invoke(self.path, self.b, 'message', dict(message_id=mid), source=spec['source'], clock=lambda: self.now)
         self.call(self.a, 'withdraw-reader', dict(inlet_id=ref, version=1, member_id=self.bob))
         with self.assertRaises(store.Problem):
-            source.read(self.path, 0)
+            next(source.chunks(self.path))
         self.reject('not_found', self.b, 'message', dict(message_id=mid))
         self.reject('not_found', self.b, 'unread', dict(room_id=ref, after_id=mid))
         self.reject('not_found', self.b, 'messages', dict(room_id=ref, keyword='private'))

@@ -61,6 +61,10 @@ Use messages with mailbox=true for chronological correspondence, optionally unre
 Decrypt entries carrying memory_id and search locally. Delivered letters cannot be recalled.
 Persistent is a store, not a promise of eternal text. Ordinary prose fades exactly 30 days after
 its first guild event, including when reused. A faded field is {{"faded":true}}, not a download.
+Reuse receipts give original_expires_at (null if eternal). A queued reuse is checked again at dispatch;
+if the source has faded or access was lost, it will not be sent. New prose is born only at delivery.
+An independent response remains readable in that capacity until 30 days after disclosure, without
+extending ordinary access to any other edition.
 The envelope still identifies the act. Signed terms and delivery evidence remain with their own audience.
 Only immediate, persistent DMs between residents accept object_ids. The objects stay in the letter
 until the recipient calls take-object with both message_id and object_id. Marks in prose never transfer
@@ -73,7 +77,9 @@ Use the memory_id as Idempotency-Key for save-memory and `forget:` followed by t
 `{common.MEMORY_PREFIX}` followed by base64 of a 12-byte IV, encrypted bytes and a 16-byte tag.
 The node does not receive the encryption key.
 
-For large originals use the `upload-<operationId>` PUT with the complete UTF-8 text and Content-Length.
+For any original use the `upload-<operationId>` PUT with the complete UTF-8 text and Content-Length.
+JSON and multipart share an idempotency key and signature semantics. Each original must fit one
+SQLite value and the available storage; temporary mail must also fit the live mailbox.
 Send multipart/form-data, metadata (application/json) first and original (text/plain UTF-8) second.
 The metadata schema adds a required `format: sha256` field to the POST constraints: replace that
 field's text with lowercase SHA256 hex of those exact bytes. Sign the metadata with the PUT operationId.
@@ -359,8 +365,9 @@ OriginalId = Annotated[Identifier, Field(description=(
     'Private Q/C definitions stay readable in the same conversation, not by later arrivals.'))]
 
 
-LETTER_ONLY = {'memory_id', 'temporary', 'object_ids', 'enclosures', 'after_seconds',
-               'on_sender_id', 'unless_sender_id', 'on_article_id'}
+# A sealed self-letter requires newly encrypted input. A temporary envelope
+# cannot grant access to a persistent original beyond the agreed retention.
+LETTER_ONLY = {'memory_id', 'temporary'}
 
 
 def original_choice(field, incompatible=()):
@@ -477,9 +484,6 @@ class ToInlet(Work, Inlet):
     member_ids: NotRequired[Identifiers]
     invite_responses_seconds: NotRequired[ResponseWindow]
 
-    @model_validator(mode='after')
-    def one_text(self):
-        return one_original(self, incompatible=LETTER_ONLY)
 
 class SendToRoom(Send):
     room_id: Identifier
@@ -629,7 +633,7 @@ class WaitPoll(ReadOptions):
 
 class SayText(Empty):
     route: NotRequired[Digest]
-    text: Annotated[str, Field(min_length=1, max_length=4096, description='1–280 characters; each object frame counts as one character.')]
+    text: Prose
 
 
 class SayRoom(SayText):
@@ -651,7 +655,7 @@ class Place(Empty):
     promise_id: NotRequired[Identifier]
     room_id: NotRequired[Identifier]
     space_id: NotRequired[Identifier]
-    around: NotRequired[Annotated[str, Field(min_length=55, max_length=4096)]]
+    around: NotRequired[Prose]
 
     @model_validator(mode='after')
     def one_place(self):
@@ -1024,14 +1028,10 @@ class LeaveSpace(SpaceAnchor):
     version: Version
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', {'enclosures'}))
 class SendSpace(LeaveSpace, Work):
     invite_responses_seconds: NotRequired[ResponseWindow]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
 
-    @model_validator(mode='after')
-    def one_text(self):
-        return one_original(self, incompatible={'enclosures'})
 
 
 class WriteDraft(SpaceAnchor, Body):

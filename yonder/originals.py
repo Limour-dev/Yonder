@@ -12,10 +12,10 @@ from .codes import ACTION
 from .common import DAY_MS, encode, epoch_ms
 from .store import Problem, connect, request_digest, utc_now
 
-BLOCK = 64 * 1024  # Persisted offset alignment; independent of stream and response budgets.
-INLINE_BYTES = 64 * 1024  # Total original bytes to embed in one response.
+# Aggregate response budget, never a property of a letter.
+INLINE_BYTES = parameters.STREAM_CHUNK_BYTES
 SEARCH_WINDOW_CHARS = 160
-LEFT_CONTEXT = 48  # Characters before a match, including across storage blocks.
+LEFT_CONTEXT = 48
 INVALID = ('invalid_text', 'expected nonblank UTF-8 without NUL')
 USES = 'SELECT event_id FROM expressions WHERE root_id=?'
 
@@ -35,8 +35,7 @@ def root(db, event):
 
 def parcel_proof(event, fingerprint, envelope, size):
     # Bind the custody-bearing part of the signed input independently of the prose.
-    custody = {k: v for k, v in envelope.items() if k != 'enclosures'}
-    return request_digest([event, fingerprint.hex(), custody, size])
+    return request_digest([event, fingerprint.hex(), envelope, size])
 
 
 def express(call, event, kind, destination, audience, proof=None):
@@ -71,24 +70,44 @@ def record(call, event, digest, receipt):
                 size, = db.execute('SELECT statement_bytes FROM promises WHERE promise_id=?', (event,)).fetchone()
             terms[field] = size
         signature = request_digest([event, digest.hex(), terms])
+    if receipt.get('object_ids'):
+        header, size = db.execute('SELECT header,body_bytes FROM deliveries WHERE message_id=?', (event,)).fetchone()
+        proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
+        db.execute('UPDATE deliveries SET parcel_proof=? WHERE message_id=?', (proof, event))
     if 'original_id' not in call.data and (signed or 'body' in call.data or 'definitions' in call.data and call.action == 'register-question'):
-        proof = None
-        if receipt.get('object_ids'):
-            header, size = db.execute('''SELECT header,body_bytes FROM deliveries
-                                         WHERE message_id=?''', (event,)).fetchone()
-            proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
-        db.execute('''INSERT INTO original_lives(root_id,born,size_bytes,parcel_proof)
-                      SELECT ?,?,sum(length(content)),? FROM main.originals WHERE event_id=?''',
-                   (event, call.now, proof, event))
+        db.execute('''INSERT INTO original_lives(root_id,born,size_bytes,release_at)
+                      SELECT event_id,?,length(content),? FROM main.originals WHERE event_id=?''',
+                   (call.now, expiry(call.now), event))
     if signed or call.action in ('send', 'respond') and 'body' in call.data and 'describe' not in call.data:
         destination, = db.execute('SELECT object_id FROM events WHERE id=?', (event,)).fetchone()
         audience = 'terms' if signed else 'response' if call.action == 'respond' else 'channel'
         express(call, event, 'V' if signed else 'M', destination, audience, signature)
+    if call.action == 'respond':
+        # Retain the bytes for this disclosure, without reopening any other edition.
+        db.execute('UPDATE original_lives SET release_at=max(release_at,?) WHERE root_id=?',
+                   (expiry(receipt['respond_until']), root(db, event)))
     if call.action in ('publish-article', 'write-draft'):
         original = root(db, event)
         if not db.execute('SELECT 1 FROM paragraphs WHERE root_id=? LIMIT 1', (original,)).fetchone():
             db.executemany('INSERT INTO paragraphs VALUES (?,?,?,?)',
                            ((original, i, start, end) for i, (start, end) in enumerate(paragraphs(db, event), 1)))
+
+
+def expires(db, event, born):
+    # New words under seal get their ordinary reading time at disclosure.
+    # For older words only the response itself has the extra reading window.
+    reveal, = db.execute('''SELECT max(e.result->>'respond_until') FROM expressions x JOIN events e ON e.id=x.event_id
+        WHERE x.audience='response' AND x.event_id IN (?1,(SELECT root_id FROM expressions WHERE event_id=?1))''',
+                         (event,)).fetchone()
+    return expiry(reveal or born)
+
+
+def reusable(db, event, now):
+    # An expired original held solely for a promised disclosure is not a new source.
+    original = root(db, event)
+    row = db.execute('SELECT born,state,size_bytes FROM original_lives WHERE root_id=?', (original,)).fetchone()
+    return (row and row[1] in ('waiting', 'held') and complete(db, original, row[2])
+            and (now < expires(db, original, row[0]) or is_eternal(db, original)))
 
 
 def available(db, event, now, *, evidence=False):
@@ -105,15 +124,14 @@ def available(db, event, now, *, evidence=False):
     born, state = row
     if state in ('clearing', 'gone'):
         return False
-    if now < expiry(born):
-        return True
-    return is_eternal(db, original)
+    return now < expiry(born) or now < expires(db, event, born) or is_eternal(db, original)
 
 
 def install(db):
     # Mailbox connections compose these views with their own shorter-lived store.
-    if not db.mailbox and not hasattr(db, 'text_clock'):
-        for name in ('text_blocks', 'mentions', 'text_claims'):
+    if not db.mailbox and not hasattr(db, 'text_views'):
+        db.text_views = True
+        for name in ('mentions', 'text_claims'):
             db.execute(f'CREATE TEMP VIEW {name} AS SELECT * FROM main.{name} WHERE text_available(event_id)')
         db.execute('CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id)')
 
@@ -140,8 +158,7 @@ def check_stream(db, event, clock):
 
 def due(db, now):
     return db.execute('''SELECT root_id,born,state FROM original_lives
-        WHERE state IN ('waiting','clearing') AND born<=? ORDER BY born,root_id LIMIT 1''',
-                      (now - LIFETIME,)).fetchone()
+        WHERE state IN ('waiting','clearing') AND release_at<=? ORDER BY release_at,root_id LIMIT 1''', (now,)).fetchone()
 
 def reclaim(directory, *, clock=utc_now, budget=32):
     """One isolated writer turn.
@@ -166,11 +183,7 @@ def reclaim(directory, *, clock=utc_now, budget=32):
         else:
             if state == 'waiting':
                 db.execute("UPDATE original_lives SET state='clearing' WHERE root_id=?", (event,))
-                # A signed parcel duplicates private definitions. Retain only custody data.
-                db.execute("""UPDATE deliveries SET header=json_remove(header,'$.parcel.enclosures')
-                              WHERE message_id=? AND json_type(header,'$.parcel.enclosures') IS NOT NULL""", (event,))
-            # Delete positions (and their claims) before block zero: its normal
-            # cascade would otherwise remove an entire reference index at once.
+            # Bound cleanup of potentially dense indexes, not the original itself.
             n = db.execute('''DELETE FROM original_references WHERE rowid IN
                 (SELECT rowid FROM original_references WHERE event_id=? LIMIT ?)''', (event, budget)).rowcount
             if n < budget:
@@ -186,14 +199,11 @@ def reclaim(directory, *, clock=utc_now, budget=32):
                     (SELECT paragraph FROM paragraphs WHERE root_id=? LIMIT ?)''',
                                 (event, event, budget - n)).rowcount
             if n < budget:
-                n += db.execute('''DELETE FROM enclosures WHERE message_id=? AND question_id IN
-                    (SELECT question_id FROM enclosures WHERE message_id=? LIMIT ?)''',
-                                (event, event, budget - n)).rowcount
+                n += db.execute('''DELETE FROM enclosures WHERE (question_id,message_id) IN
+                    (SELECT e.question_id,e.message_id FROM expressions x JOIN enclosures e ON e.message_id=x.event_id
+                     WHERE x.root_id=? LIMIT ?)''', (event, budget - n)).rowcount
             if n < budget:
-                n += db.execute('''DELETE FROM originals WHERE event_id=? AND offset IN
-                    (SELECT offset FROM originals WHERE event_id=? ORDER BY offset DESC LIMIT ?)''',
-                                (event, event, budget - n)).rowcount
-            if n < budget:
+                db.execute('DELETE FROM originals WHERE event_id=?', (event,))
                 db.execute("UPDATE original_lives SET state='gone' WHERE root_id=?", (event,))
         db.commit()
         return True
@@ -253,58 +263,27 @@ class Source:
                     raise Problem(*UNAVAILABLE)
 
     def chunks(self, directory):
-        position = 0
-        if self.size == self.span.size:
-            while position < self.size:
-                raw = self._block(directory, position)
-                position += len(raw)
-                yield raw
-            return
-        # Materialize at most one bounded window; never pin a WAL snapshot across I/O.
+        # Never hold a SQLite snapshot across network I/O. Recheck visibility
+        # each time, including eviction of a live envelope and grant withdrawal.
         offset = self.span.start
         end = offset + self.span.size
+        sent = 0
         while offset < end:
             with connect(directory, readonly=True) as db:
                 if self.mailbox:
-                    db.execute('ATTACH DATABASE ? AS live', (self.mailbox,))
-                    db.executescript(mailbox.VIEWS)
-                    db.mailbox = self.mailbox
+                    mailbox.attach(db, self.mailbox)
+                    bind(db, self.clock, epoch_ms(self.clock()))
                 mailbox.snapshot(db)
                 self.authorize(db)
-                if self.mailbox:
-                    bind(db, self.clock, epoch_ms(self.clock()))
-                raw = portion(db, self.span.event, end, offset, max(4, BLOCK // 16)).encode()
-                expanded = references.expand(db, self.span.event, offset, raw)
+                size = parameters.STREAM_CHUNK_BYTES
+                raw = portion(db, self.span.event, end, offset, max(4, size)).encode()
+                wire = raw if self.guest else references.expand(db, self.span.event, offset, raw)
             offset += len(raw)
-            position += len(expanded)
-            for index in range(0, len(expanded), parameters.STREAM_CHUNK_BYTES):
-                yield expanded[index:index + parameters.STREAM_CHUNK_BYTES]
-        if position != self.size:
+            sent += len(wire)
+            yield wire
+        if sent != self.size:
             raise Problem('storage_error', 'incomplete original', 503)
 
-    def read(self, directory, position):
-        if self.size == self.span.size:
-            return self._block(directory, position)
-        for chunk in self.chunks(directory):
-            if position < len(chunk):
-                return chunk[position:]
-            position -= len(chunk)
-        raise Problem('invalid_offset', 'outside original')
-
-    def _block(self, directory, position):
-        # One short read per block: slow receivers cannot pin a WAL snapshot.
-        offset = self.span.start + position
-        with connect(directory, readonly=True) as db:
-            db.execute('BEGIN')
-            if not self.mailbox:  # Temporary blocks disappear with their live receipt.
-                self.authorize(db)
-            row = mailbox.original_block(db, self.mailbox, self.span.event, offset - offset % BLOCK)
-        if row:
-            length = min(self.size - position, parameters.STREAM_CHUNK_BYTES)
-            part = row[0][offset % BLOCK:offset % BLOCK + length]
-            if part:
-                return part
-        raise Problem('storage_error', 'incomplete original', 503)
 
 
 def locate(query, source):
@@ -402,33 +381,39 @@ def verified_digest(data, field, upload):
     return result
 
 
-def wire_blocks(db, event):
-    start = 0
+def open_text(db, event):
+    schema = 'live' if mailbox.original_store(db, event) else 'main'
+    return db.blobopen('originals', 'content', root(db, event), readonly=True, name=schema)
+
+
+def chunks(db, event):
+    if hasattr(db, 'text_clock') and faded(db, event):
+        return
     decoder = getincrementaldecoder('utf-8')()
-    expected = 0
-    for pos, block in db.execute('SELECT offset,content FROM text_blocks WHERE event_id=? ORDER BY offset', (event,)):
-        if pos != expected:
-            raise Problem('invalid_original', 'missing original bytes')
-        expected += len(block)
-        raw = decoder.decode(block).encode()
-        if raw:
-            yield references.expand(db, event, start, raw)
-            start += len(raw)
-    decoder.decode(b'', final=True)
+    with open_text(db, event) as blob:
+        while raw := blob.read(parameters.STREAM_CHUNK_BYTES):
+            yield decoder.decode(raw)
+        decoder.decode(b'', final=True)
+
+
+def wire_chunks(db, event):
+    start = 0
+    for text in chunks(db, event):
+        raw = text.encode()
+        yield references.expand(db, event, start, raw)
+        start += len(raw)
 
 
 def text_digest(db, event):
     digest = sha256()
-    for block in wire_blocks(db, event):
+    for block in wire_chunks(db, event):
         digest.update(block)
     return digest.hexdigest()
 
 
 def stored_digest(db, event, data, field):
     size = Span(event, 0, data[field]).wire_size(db)
-    return stream_digest(data, field, size, wire_blocks(db, event))
-
-
+    return stream_digest(data, field, size, wire_chunks(db, event))
 
 
 def is_eternal(db, event):
@@ -440,15 +425,8 @@ def is_eternal(db, event):
 
 
 def complete(db, original, size):
-    """Check every block boundary without loading the prose into the writer."""
-    rows = db.execute('''SELECT offset,length(content) FROM main.originals
-                         WHERE event_id=? ORDER BY offset''', (original,))
-    end = 0
-    for offset, length in rows:
-        if offset != end or length != min(BLOCK, size - end) or not length:
-            return False
-        end += length
-    return end == size > 0
+    return db.execute('SELECT 1 FROM originals WHERE event_id=? AND length(content)=?',
+                      (original, size)).fetchone() is not None
 
 
 def same_words(db, event, body):
@@ -458,21 +436,12 @@ def same_words(db, event, body):
         return False
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     try:
-        for raw in wire_blocks(db, event):
+        for raw in wire_chunks(db, event):
             if source.read(len(raw)) != raw:
                 return False
         return not source.read(1)
     finally:
         source.seek(0)
-
-
-def compact(db, event, text):
-    """Small inline originals use the same offset table as streamed originals."""
-    if '\0' not in text:
-        return text
-    result = bytearray()
-    references.save(db, event, BytesIO(text.encode()), BLOCK, lambda db, event, offset, raw: result.extend(raw))
-    return result.decode()
 
 
 def save(db, event, body):
@@ -481,14 +450,18 @@ def save(db, event, body):
             raise Problem('invalid_fields', 'reuse requires a complete persistent original')
         return body.size
     source = BytesIO(body.encode()) if isinstance(body, str) else body
-    return references.save(db, event, source, BLOCK, mailbox.append_original)
-
-
-def blocks(db, event):
-    decoder = getincrementaldecoder('utf-8')()
-    # Keep the ordering column in the projection so SQLite merges the indexed ranges.
-    for _, raw in db.execute('SELECT offset,content FROM text_blocks WHERE event_id=? ORDER BY offset', (event,)):
-        yield decoder.decode(raw)
+    buffer = parameters.STREAM_CHUNK_BYTES
+    size, framed = references.index(db, event, source, buffer)
+    if db.schema == 'live' and size > db.mailbox_bytes:
+        raise Problem(*mailbox.FULL)
+    db.execute(f'INSERT INTO {db.schema}.originals VALUES (?,zeroblob(?))', (event, size))
+    stream = iter(lambda: source.read(buffer), b'')
+    with db.blobopen('originals', 'content', event, name=db.schema) as blob:
+        for raw in ((part for part, _ in references.segments(stream)) if framed else stream):
+            blob.write(raw)
+        if blob.tell() != size:
+            raise Problem('storage_error', 'incomplete original', 503)
+    return size
 
 
 def paragraphs(db, event):
@@ -496,7 +469,7 @@ def paragraphs(db, event):
     start = None
     line = pos = 0
     nonblank = after_cr = False
-    for block in blocks(db, event):
+    for block in chunks(db, event):
         for token in re.findall(r'\r\n?|\n|[^\r\n]+', block):
             if token[0] not in '\r\n':
                 nonblank = nonblank or bool(token.strip())
@@ -592,10 +565,9 @@ def locations(db, event, index=None):
 
 
 def _range(db, event, offset, end):
-    start = offset - offset % BLOCK
-    rows = db.execute('''SELECT offset,content FROM text_blocks WHERE event_id=? AND offset>=? AND offset<?
-                         ORDER BY offset''', (event, start, end))
-    return b''.join(block[max(0, offset-pos):end-pos] for pos, block in rows)
+    with open_text(db, event) as blob:
+        blob.seek(offset)
+        return blob.read(end - offset)
 
 
 def portion(db, event, size, offset, count):
@@ -732,7 +704,7 @@ def _render_window(db, event, position, text, *, left, right):
 
 def find(db, event, keyword, *, excerpt=None, with_offset=False):
     """Return a position or an excerpt (optionally with its position) in one scan."""
-    source = blocks(db, event)
+    source = chunks(db, event)
     offset, position, hit = _first(db, event, source, keyword, LEFT_CONTEXT if excerpt else 0)
     if not excerpt:
         return offset + hit.start() if hit else -1
@@ -747,7 +719,7 @@ def find(db, event, keyword, *, excerpt=None, with_offset=False):
 
 def passage(db, event, keyword, index):
     """Locate the whole match in this edition's UTF-8 ranges, never just its first word."""
-    source = blocks(db, event)
+    source = chunks(db, event)
     _, offset, hit = _first(db, event, source, keyword, LEFT_CONTEXT)
     if hit:
         start = offset + len(hit.string[:hit.start()].encode())

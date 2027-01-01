@@ -85,6 +85,9 @@ def conversations(commands, *, skill=False):
         role_option(command)
     if skill:
         role_option(space)
+    for command in ([dm, send, space] if skill else [dm, send]):
+        command.add_argument('--enclose', action='append', default=argparse.SUPPRESS, metavar='Q|C',
+                             help='include a question or inert command definition with this letter')
     for command in ([send, space] if skill else [send]):
         command.add_argument('--invite-responses', dest='invite_responses_seconds', type=int,
                              default=argparse.SUPPRESS, metavar='SECONDS', help='invite independent signed replies in a group or space; disclose at deadline')

@@ -86,8 +86,8 @@ class Journey(ResidentCase):
             self.assertEqual(wake(question), 'Which tide?')
             send = client_rpc.send
 
-            def lose_receipt(*args):
-                status, result = send(*args)
+            def lose_receipt(*args, **kwargs):
+                status, result = send(*args, **kwargs)
                 self.assertEqual(status, 200, result)
                 raise TransportError('direct', ConnectionResetError())
 

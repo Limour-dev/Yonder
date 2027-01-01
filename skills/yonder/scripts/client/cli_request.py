@@ -45,7 +45,7 @@ def retry_key(action, data, key):
 
 
 def needs_input(action, data):
-    return action in TEXT and 'original_id' not in data
+    return (action in TEXT or action in ('make-promise', 'back-promise') and 'statement' not in data) and 'original_id' not in data
 
 
 def body(action, raw):

@@ -100,8 +100,6 @@ def signal(call, live):
         result['present'] = list(presence.find(call, live or {}))
     elif call.action == 'say':
         text = data['text']
-        if not text.strip() or len(references.search_pattern(text)[0]) > 280:
-            raise Problem('invalid_fields', 'speak in 1–280 characters; use mail for longer texts')
         result['name'] = names.display(db, actor)
         place = data.get('place')
         if 'room_id' in data:

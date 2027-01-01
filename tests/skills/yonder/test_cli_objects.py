@@ -436,9 +436,9 @@ class Objects(SkillCase):
         original = client_rpc.send
         keys = []
 
-        def lose(*args):
+        def lose(*args, **kwargs):
             keys.append(args[-1])
-            reply = original(*args)
+            reply = original(*args, **kwargs)
             if len(keys) == 2:
                 raise TransportError('direct', ConnectionResetError())
             return reply

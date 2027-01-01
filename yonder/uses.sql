@@ -4,15 +4,15 @@ CREATE TABLE original_lives (
     born INTEGER NOT NULL,
     size_bytes INTEGER NOT NULL CHECK(size_bytes>0),
     state TEXT NOT NULL DEFAULT 'waiting' CHECK(state IN ('waiting','held','clearing','gone')),
-    parcel_proof BLOB
+    release_at INTEGER NOT NULL CHECK(release_at>=born)
 ) STRICT;
-CREATE INDEX due_originals ON original_lives(born,root_id) WHERE state IN ('waiting','clearing');
+CREATE INDEX due_originals ON original_lives(release_at,root_id) WHERE state IN ('waiting','clearing');
 CREATE TRIGGER original_birth BEFORE INSERT ON original_lives
 WHEN NEW.born IS NOT (SELECT created_at FROM events WHERE id=NEW.root_id)
-  OR NOT EXISTS (SELECT 1 FROM originals WHERE event_id=NEW.root_id AND offset=0)
+  OR NEW.size_bytes IS NOT (SELECT length(content) FROM originals WHERE event_id=NEW.root_id)
 BEGIN SELECT RAISE(ABORT,'invalid birth'); END;
 CREATE TRIGGER retain_birth BEFORE DELETE ON original_lives BEGIN SELECT RAISE(ABORT,'immutable birth'); END;
-CREATE TRIGGER fixed_birth BEFORE UPDATE OF root_id,born,size_bytes,parcel_proof ON original_lives
+CREATE TRIGGER fixed_birth BEFORE UPDATE OF root_id,born,size_bytes ON original_lives
 BEGIN SELECT RAISE(ABORT,'immutable birth'); END;
 CREATE TRIGGER fixed_loss BEFORE UPDATE OF state ON original_lives
 WHEN OLD.state!='waiting' AND NOT (OLD.state='clearing' AND NEW.state='gone')
@@ -105,8 +105,6 @@ CREATE VIEW unread_links AS SELECT DISTINCT w.actor member_id,x.event_id revisio
     AND NOT EXISTS(SELECT 1 FROM events n WHERE action=88 AND n.actor=w.actor AND n.object_id=x.event_id);
 
 -- Keep the envelope identity for permission checks, pagination and stream handles.
-CREATE VIEW text_blocks AS SELECT * FROM originals UNION ALL
-    SELECT u.event_id,b.offset,b.content FROM expressions u JOIN originals b ON b.event_id=u.root_id WHERE u.source_id IS NOT NULL;
 CREATE VIEW text_claims AS SELECT * FROM claims UNION ALL
     SELECT u.event_id,c.offset,c.definition_id,c.bindings FROM expressions u JOIN claims c ON c.event_id=u.root_id WHERE u.source_id IS NOT NULL;
 DROP VIEW mentions;

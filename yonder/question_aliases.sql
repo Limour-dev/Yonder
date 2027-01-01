@@ -9,14 +9,12 @@ CREATE TRIGGER retain_alias BEFORE DELETE ON definition_addresses
 BEGIN SELECT RAISE(ABORT,'immutable question address'); END;
 CREATE VIEW question_aliases AS SELECT question_id alias_id,canonical question_id
     FROM definition_addresses WHERE canonical IS NOT NULL;
--- Slice bytes, not characters: a UTF-8 sequence can straddle a block.
+-- Definition coordinates are UTF-8 byte ranges in the authored module.
 CREATE VIEW spellings AS SELECT question_id,root_id,roles,
     CASE WHEN start IS NULL THEN (SELECT definition FROM enclosures e
          WHERE e.message_id=d.root_id AND e.question_id=d.question_id)
-    ELSE (SELECT group_concat(piece,'') FROM (
-          SELECT substr(content,max(1,d.start-offset+1),d.end-max(offset,d.start)) piece
-          FROM originals WHERE event_id=d.root_id AND offset BETWEEN d.start/65536*65536 AND d.end-1
-          ORDER BY offset))
+    ELSE (SELECT CAST(substr(content,d.start+1,d.end-d.start) AS TEXT)
+          FROM originals WHERE event_id=d.root_id)
     END definition FROM definitions d;
 CREATE VIEW questions AS SELECT question_id,definition,roles FROM spellings d
     WHERE NOT EXISTS(SELECT 1 FROM question_aliases WHERE alias_id=d.question_id) GROUP BY question_id;

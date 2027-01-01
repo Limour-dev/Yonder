@@ -57,11 +57,7 @@ export async function deliver(send, action, data, key) {
   const field = ORIGINAL_FIELDS[action];
   if (typeof data[field] !== 'string') return receipt(await send(action, data, key));
   const original = new Blob([data[field]], {type: 'text/plain'});
-  if (original.size > 65536) {
-    const hash = await crypto.subtle.digest('SHA-256', await original.arrayBuffer());
-    const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
-    const metadata = {...data, [field]: digest};
-    return receipt(await send(action, metadata, key, original));
-  }
-  return receipt(await send(action, data, key));
+  const hash = await crypto.subtle.digest('SHA-256', await original.arrayBuffer());
+  const digest = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+  return receipt(await send(action, {...data, [field]: digest}, key, original));
 }

@@ -41,6 +41,7 @@ class Origin(Projection):
 class Receipt(Origin):
     event_id: ID
     at: Time
+    original_expires_at: NotRequired[Time | None]  # Reuse: original horizon, null if already eternal.
 
 
 class Read(Origin, total=False):

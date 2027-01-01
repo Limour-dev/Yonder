@@ -7,7 +7,9 @@ export const SESSION_TTL = 900;
 export const PROOF_SCHEME = "Yonder1";
 export const SIGNATURE_DOMAIN = "yonder:request:v1";
 export const ORIGINAL_FIELDS = {
+  "back-promise": "statement",
   "fulfil-promise": "body",
+  "make-promise": "statement",
   "publish-article": "body",
   "respond": "body",
   "send": "body",
@@ -120,7 +122,9 @@ export const PATHS = {
   "unfix-object": "/v1/unfix-object",
   "unread": "/v1/unread",
   "unwatch-article": "/v1/unwatch-article",
+  "upload-back-promise": "/v1/back-promise",
   "upload-fulfil-promise": "/v1/fulfil-promise",
+  "upload-make-promise": "/v1/make-promise",
   "upload-publish-article": "/v1/publish-article",
   "upload-respond": "/v1/respond",
   "upload-send": "/v1/send",

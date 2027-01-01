@@ -20,8 +20,8 @@ def reused(db, event, actor, size, digest):
     require(row, 'signed original')
     state, = db.execute('SELECT state FROM original_lives WHERE root_id=?', (originals.root(db, event),)).fetchone()
     if state not in ('clearing', 'gone'):
-        stored, = db.execute('SELECT sum(length(content)) FROM text_blocks WHERE event_id=?', (event,)).fetchone()
-        require(size == stored and originals.text_digest(db, event) == digest, 'signed original')
+        require(originals.complete(db, originals.root(db, event), size) and originals.text_digest(db, event) == digest,
+                'signed original')
     return row[0]
 
 

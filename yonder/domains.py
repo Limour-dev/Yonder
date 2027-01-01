@@ -118,7 +118,7 @@ AUTHORED = READABLE + ' AND actor=?1 AND writer=?1'
 
 def authored(call, event_id, *, history=False):
     row = call.db.execute(AUTHORED, (call.actor, event_id, call.now)).fetchone()
-    if not row or not history and not originals.available(call.db, event_id, call.now):
+    if not row or not history and not originals.reusable(call.db, event_id, call.now):
         raise Problem('not_found', 'choose your own readable persistent original', 404)
     return references.Stored(event_id, row['size'], originals.root(call.db, event_id))
 
@@ -157,12 +157,12 @@ def lifetime(call):
         raise Problem(*missing)
     born, = birth
     eternal = originals.is_eternal(db, root)
-    expires = None if eternal else originals.expiry(born)
+    expires = None if eternal else originals.expires(db, use, born)
     faded = not originals.available(db, use, call.now)
     if call.now < born or not faded and not originals.complete(db, root, edition['size']):
         raise Problem(*missing)
     return root, dict(use_id=use, compact_bytes=edition['size'], born_at=born, eternal=eternal,
-                      faded=faded, expires_at=expires, cost_g=int(not eternal and not faded))
+                      faded=faded, expires_at=expires, cost_g=int(not eternal and call.now < originals.expires(db, root, born)))
 
 
 def original_life(call):
@@ -206,7 +206,7 @@ def prose(owner, model, result, description, *, field='body'):
             questions.publish_commands(call)
         references.check(call, call.data[field])
 
-    return write(owner, model, result, description, upload='body' if field == 'body' else None, check=check)
+    return write(owner, model, result, description, upload=field, check=check)
 
 
 def authenticated(model, result, description, *, target=None):

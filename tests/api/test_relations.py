@@ -72,7 +72,7 @@ class Relations(GuildTest):
         self.reject('not_found', self.c, 'answers', ask(self.sql, scope=room), '')
         self.assertFalse(self.read(self.c, 'answers', **ask(f'SELECT * FROM bindings WHERE 出处={quoted}'))['items'])
         other = self.form.replace('译本：' + self.doc, '译本：' + self.table)
-        with patch('yonder.originals.BLOCK', 7):
+        with patch('yonder.parameters.STREAM_CHUNK_BYTES', 7):
             text = 'test\n\n' + self.form + '\n\n' + other
             doc = self.call(self.b, 'publish-article', dict(body=text, share_with_guild=True))
             first = self.read(self.b, 'answers', **ask(self.sql), page_size=1)
@@ -91,7 +91,7 @@ class Relations(GuildTest):
             self.reject('invalid_relation', self.b, 'publish-article', dict(body=text, share_with_guild=True))
         self.reject('invalid_question', self.b, 'answers', ask(self.sql, bindings=pairs(原作=self.user)), '')
         aside = self.table + '（译介）和' + self.table + '（这段话只是在解释它的名字）'
-        with patch('yonder.originals.BLOCK', 5):
+        with patch('yonder.parameters.STREAM_CHUNK_BYTES', 5):
             self.call(self.b, 'publish-article', dict(body=aside, share_with_guild=True))
             self.assertEqual(len(self.read(self.a, 'mentions', targets=[self.table])['items'][0]['places']), 2)
             self.assertFalse(self.read(self.a, 'answers', **ask(self.sql))['items'])

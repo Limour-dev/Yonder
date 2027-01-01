@@ -160,7 +160,7 @@ class Mentions(GuildTest):
         book = self.call(self.a, 'publish-article', dict(body='一\n\n二', share_with_guild=True))
         target = address('D', book, 'article_id')
         second = target[:-1] + ':2}'
-        long = '岸' * ((originals.BLOCK - 3) // 3) + '\n\n'
+        long = '岸' * ((100_000 - 3) // 3) + '\n\n'
         text = long + second + '\n\n' + REMOTE + '\n\n' + target
         source = self.call(self.b, 'publish-article', dict(body=text, share_with_guild=True))
         self.call(self.b, 'send', dict(public=True, body=REMOTE))

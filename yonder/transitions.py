@@ -1,7 +1,7 @@
 """Bounded maintenance for temporary mail, original texts and unearned reservations."""
 from dataclasses import dataclass
 
-from . import delivery, kernel, mailbox, originals, parameters, pledges
+from . import delivery, domains, kernel, mailbox, originals, parameters, pledges
 from .common import epoch_ms
 from .outages import record, tick
 from .store import connect, utc_now
@@ -29,7 +29,8 @@ def expire_due(directory, *, clock=utc_now, connection=None, on_commit=None, out
         processed = min(len(work), budget)
         more = len(work) > budget
         db.commit()
-        more = delivery.pump(connection, now, on_commit, budget, kernel.Call) or more
+        originals.bind(connection, clock, now)
+        more = delivery.pump(connection, now, on_commit, budget, kernel.Call, domains.resolve_text) or more
         # One bounded turn for post-policy roots only. Never carry a candidate
         # across snapshots: reclamation samples time and protection under lock.
         if not more and originals.due(connection, now):

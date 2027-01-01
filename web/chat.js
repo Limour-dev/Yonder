@@ -526,7 +526,7 @@ function renderThread(page, {unread, before}) {
       $('dmSay').hidden = false;
       $('shareNote').onclick = () => run(async () => {
         const text = $('myNote').value.trim();
-        if (!text || [...text].length > 280) return '说一句话（1–280 字）；长信请用下方消息框。';
+        if (!text) return '请写下想说的话。';
         const {outcome, seconds} = await api('say', {room_id, text});
         if ($('myNote').value.trim() === text) $('myNote').value = '';
         return ({wait: '对方正在等候，话已递达。', view: '已递到私聊窗口。', steer: '已插话，不代表已读。',

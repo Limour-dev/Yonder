@@ -31,7 +31,7 @@ class Fading(GuildTest):
 
     def test_recheck_read_grant_between_download_blocks(self):
         space = self.call(self.a, 'create-space')['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='甲' * originals.BLOCK,
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='甲' * 100_000,
                                                       space_access='none', share_with_future=True))['draft_id']
         self.call(self.a, 'draft-access', dict(draft_id=draft, read_member_id=self.peer))
         args = dict(draft_id=draft)
@@ -73,8 +73,53 @@ class Fading(GuildTest):
             self.assertFalse(db.execute('SELECT 1 FROM definitions').fetchone())
             self.assertFalse(db.execute('SELECT 1 FROM originals WHERE event_id=?', (int(receipt['event_id'], 16),)).fetchone())
 
+    def test_late_disclosure_holds_only_the_answer_not_its_public_source(self):
+        first = self.call(self.a, 'send', dict(public=True, body='我愿意' + REMOTE))
+        room = self.circle(self.a, '读书', self.peer)['room_id']
+        opening = self.call(self.a, 'send', dict(room_id=room, body='一起吗？', invite_responses_seconds=45 * 86400), 'ask')
+        self.now += 29 * DAY_MS
+        reply = self.call(self.a, 'respond', dict(message_id=opening['message_id'], share_with_group=True,
+                                                  original_id=first['message_id']))
+        self.assertEqual(reply['original_expires_at'], self.read(self.a, 'original-life', use_id=first['event_id'])['expires_at'])
+        self.now += 2 * DAY_MS
+        self.drain()
+        self.assertEqual(self.read(self.b, 'message', message_id=first['event_id'])['body'], {'faded': True})
+        self.reject('not_found', self.b, 'original-life', dict(use_id=reply['event_id']), '')
+        self.now += 14 * DAY_MS
+        self.assertEqual(self.read(self.b, 'receipt', event_id=reply['event_id'])['body'], '我愿意' + REMOTE)
+        self.now += 30 * DAY_MS
+        self.drain()
+        self.assertEqual(self.read(self.b, 'receipt', event_id=reply['event_id'])['body'], {'faded': True})
+
+    def test_first_disclosure_gives_new_words_their_reading_time(self):
+        room = self.circle(self.a, '远方', self.peer)['room_id']
+        invitation = self.call(self.a, 'send', dict(room_id=room, body='何时？', invite_responses_seconds=60 * 86400))
+        response = self.call(self.b, 'respond', dict(message_id=invitation['message_id'], share_with_group=True, body='今夜'))
+        self.now += 60 * DAY_MS
+        self.drain()
+        use = response['event_id']
+        self.assertEqual(self.read(self.a, 'receipt', event_id=use)['body'], '今夜')
+        life = self.read(self.b, 'original-life', use_id=use)
+        self.assertEqual(epoch_ms(life['expires_at']), self.now + 30 * DAY_MS)
+        self.assertEqual(life['cost_g'], 1)
+        again = self.call(self.b, 'make-promise', dict(original_id=use))
+        self.assertEqual(again['original_expires_at'], life['expires_at'])
+        self.now += 30 * DAY_MS
+        self.drain()
+
+    def test_a_parcel_uses_its_own_envelope(self):
+        first = self.call(self.a, 'send', dict(public=True, body='取件'))
+        data = dict(member_id=self.peer, original_id=first['event_id'], object_ids=[self.seed])
+        parcel = self.call(self.a, 'send', data, 'parcel')
+        self.assertEqual(self.call(self.a, 'send', data, 'parcel'), parcel)
+        self.assert_ledger(1000)
+        self.now += 31 * DAY_MS
+        self.drain()
+        self.call(self.b, 'take-object', dict(object_id=self.seed, message_id=parcel['message_id']))
+        self.assert_ledger(1000)
+
     def test_one_birth_many_audiences_and_a_new_inscription(self):
-        text = '夏日' + REMOTE + '\n\n' + '岸' * originals.BLOCK
+        text = '夏日' + REMOTE + '\n\n' + '岸' * 100_000
         mid = self.call(self.a, 'send', dict(member_id=self.peer, body=text))['message_id']
         self.now += 29 * DAY_MS
         self.assertEqual(self.read(self.b, 'message', message_id=mid, paragraph=1)['body'], '夏日' + REMOTE)
@@ -109,7 +154,7 @@ class Fading(GuildTest):
         self.assertEqual(self.read(self.a, 'messages', member_id=self.peer, preview=True)['items'][1]['body'], {'faded': True})
         self.assertTrue(self.step())
         with store.connect(self.path) as db:
-            self.assertGreater(db.execute('SELECT count(*) FROM originals WHERE event_id=?', (int(mid, 16),)).fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM originals WHERE event_id=?', (int(mid, 16),)).fetchone()[0], 1)
         self.drain()
         for action, query in [('article', args), ('draft', dict(draft_id=draft))]:
             page = self.read(self.a, action, **query, paragraph=2)
@@ -166,7 +211,7 @@ class Fading(GuildTest):
                                               enclosures=[method]))
         self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
         with store.connect(self.path, readonly=True) as db:
-            self.assertIn('private phrase', db.execute('SELECT header FROM deliveries WHERE header IS NOT NULL').fetchone()[0])
+            self.assertNotIn('private phrase', db.execute('SELECT header FROM deliveries WHERE header IS NOT NULL').fetchone()[0])
         self.assert_ledger(1000)
         envelope = dict(message_id=sent['message_id'])
         self.now += 31 * DAY_MS
@@ -239,11 +284,11 @@ class Fading(GuildTest):
         old = guest_library.article(self.path, ids[0], **policy)
         self.now += 30 * DAY_MS
         with self.assertRaises(store.Problem):
-            old.read(self.path, 0)
+            next(old.chunks(self.path))
         self.assertIsNone(guest_library.article(self.path, ids[0], **policy))
         self.drain()
         self.assertEqual([row['article_id'] for row in guest_library.catalogue(self.path, '风', **policy)['items']], ids[1:])
-        self.assertEqual(guest_library.article(self.path, ids[1], **policy).read(self.path, 0), '风声'.encode())
+        self.assertEqual(b''.join(guest_library.article(self.path, ids[1], **policy).chunks(self.path)), '风声'.encode())
         page = self.read(self.b, 'article', article_id=ids[1])
         self.assertEqual(page['body'], '风声')
 

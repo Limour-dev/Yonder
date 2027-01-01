@@ -37,6 +37,9 @@ class Outgoing(unittest.TestCase):
     def send(self, member, action, data, key, **options):
         if action == 'mail-window':
             return 200, dict(guild_id='1' * 16, member_id='2' * 16, mail_epoch='a' * 64)
+        if source := options.get('source'):
+            source.seek(0)
+            data = dict(data, body=source.read().decode())
         self.sent.append((action, data, key))
         return 200, dict(event_id='3' * 16)
 
@@ -53,7 +56,8 @@ class Outgoing(unittest.TestCase):
                     letters.compose('dm', source, member_id=recipient, on_article_id=codes[paper], resident=True)
             self.assertEqual(source.tell(), 0)
             with letter.original() as original:
-                self.assertEqual(original.body, f'Read this: \0{{{paper.stable}}}')
+                original.source.seek(0)
+                self.assertEqual(original.source.read().decode(), f'Read this: \0{{{paper.stable}}}')
 
     def test_reply_keeps_only_the_marks_and_conditions_chosen_at_composition(self):
         reviewed = ['4' * 16]
@@ -86,6 +90,21 @@ class Outgoing(unittest.TestCase):
         session.reader = lambda: reader
         session.foreign_reader = lambda address: None
         return reader
+
+    def test_reuse_can_carry_a_new_command_without_reading_stdin(self):
+        reader = self.correspondence()
+        form = cli_forms.CommandForm(reader.origin, 'dm', {'正文': 'new enclosure'})
+        reader.send = lambda *args: (200, dict(definition=form.text()))
+        stream = BytesIO(b'not the original')
+        with address_scope(self.session.paths.home):
+            code = AddressBook().intern([form.address])[form.address]
+            letter = letters.compose('dm', stream, member_id='4' * 16, original_id='3' * 16, enclose=[code])
+            letter.post(self.session, 'extra', [])
+        self.assertEqual(stream.tell(), 0)
+        _, data, _ = self.sent[0]
+        self.assertEqual(data['enclosures'], [form.text()])
+        self.assertEqual(data['original_id'], '3' * 16)
+        self.assertNotIn('body', data)
 
     def test_an_unreadable_enclosure_neither_becomes_a_copy_nor_settles_the_letter(self):
         reader = self.correspondence()
@@ -222,12 +241,12 @@ class Writes(SkillCase):
         original = client_rpc.send
         sent = []
 
-        def disconnect(*request):
+        def disconnect(*request, **options):
             if request[-3] in ('mail-window', 'me'):
-                return original(*request)
+                return original(*request, **options)
             sent.append(request[-1])
             if not before:
-                status, reply = original(*request)
+                status, reply = original(*request, **options)
                 self.assertEqual(status, 200, reply)
             raise TransportError('direct', ConnectionResetError())
 

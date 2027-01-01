@@ -14,27 +14,23 @@ from .brief import private_database
 from . import cli_request, enclosures, text_refs
 from .question import frames
 from .cli_request import InvalidRequest
-from .common import BLOCK, ORIGINAL_WRITES, SEALED_PREFIX, SEND_FORMS, encode, original_field, valid_id
+from .common import BLOCK, SEALED_PREFIX, SEND_FORMS, encode, original_field, valid_id
 from .receipts import CACHE_ERROR, Pending, finish, reservation
-from .secret_files import read_input
 
 
 @dataclass(frozen=True)
 class Original:
-    """Expanded once: inline text or the digest and open file of an upload."""
-    body: str
-    source: BinaryIO | None = None
-    size: int | None = None
-    references: frozenset = frozenset()
+    """A repeatable upload. Its digest is also the local retry identity."""
+    digest: str
+    source: BinaryIO
+    size: int
+    references: frozenset
 
 
 @contextmanager
 def prepare(action, stream, *, literal, ciphertext=None, parcels=()):
-    first = stream.read(BLOCK + 1) if action in ORIGINAL_WRITES else read_input(stream)
-    if ciphertext is None and (action not in ORIGINAL_WRITES or len(first) <= BLOCK):
-        yield Original(text_refs.expand(cli_request.body(action, first), verbatim=literal, parcels=parcels))
-        return
     with TemporaryFile() as source:
+        first = stream.read(BLOCK)
         references = set()
         if ciphertext is None:
             digest = spool(source, first, stream, references, literal=literal, parcels=parcels)
@@ -112,6 +108,13 @@ def delivery_window(path, key, window):
         return db.execute('SELECT epoch FROM windows WHERE intent=?', (intent,)).fetchone()[0]
 
 
+def enclosure(code):
+    frame = text_refs.expand(code)
+    if not text_refs.FRAME.fullmatch(frame) or not any(frames(frame, 'QC')):
+        raise InvalidRequest('invalid_reference', '请选择一个问法或命令短码。')
+    return frame
+
+
 def dispatch(session, action, data, key, original=None, *, pending=None):
     if action == 'group':
         status, me = session.membership
@@ -122,6 +125,7 @@ def dispatch(session, action, data, key, original=None, *, pending=None):
                     sender_policy='reader', notification_policy='readers')
     action, data = delivery_fields(action, data)
     refs = set(frames(data, 'QC'))
+    data.pop('enclose', None)  # The signed packet contains definitions, not the local selection.
     if original:
         refs.update(original.references)
     if refs:
@@ -180,8 +184,6 @@ def deliver(send, member, action, data, key, source=None):
         if field not in data:
             return send(member, action, data, key)
         raw = data[field].encode()
-        if len(raw) <= BLOCK:
-            return send(member, action, data, key)
         source = BytesIO(raw)
         data = data | {field: hashlib.sha256(raw).hexdigest()}
     return send(member, action, data, key, source=source)
@@ -190,7 +192,7 @@ def deliver(send, member, action, data, key, source=None):
 def submit(session, action, data, key, receipts, original=None):
     size = None
     if original is not None:
-        data = data | dict(body=original.body)
+        data = data | {original_field(action): original.digest}
         size = original.size
     condition = session.marks.condition(action, data)
     if key is not None:

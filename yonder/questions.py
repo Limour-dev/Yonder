@@ -279,9 +279,7 @@ def check_command(call, key, text):
 def require_mentions(call, commands):
     missing = set(commands)
     origin = call.guild['node_id'], call.guild['guild_id']
-    body = call.data['body']
-    refs = (references.stored_addresses(call.db, body.event) if isinstance(body, references.Stored)
-            else references.addresses(body, 65536))
+    refs = references.stored_addresses(call.db, call.data['body'].event)
     for ref in refs:
         if ref.address[:3] == ('C', *origin):
             missing.discard(ref.address[3])
@@ -317,8 +315,6 @@ def prepare_letter(call):
             commands[key] = text
         else:
             texts.append(text)
-    if commands:
-        require_mentions(call, commands)
     roles = {key: names for key, _, names in definitions(call, texts, private=True)}
     if roles.keys() & commands.keys():
         raise Problem(*INVALID)
@@ -621,8 +617,6 @@ class Snapshot:
 
 def observe(call, _):
     data = call.data
-    if len(encode(data)) > 65536:
-        raise Problem(*cq.LIMIT)
     data.update(before=0, page_size=128)
     result = query(call)
     if result['next_before'] is not None:

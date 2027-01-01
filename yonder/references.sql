@@ -27,7 +27,7 @@ CREATE TABLE main.claims (
 CREATE INDEX main.by_definition ON claims(definition_id,event_id,offset);
 CREATE VIEW main.mentions AS SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,selection
     FROM original_references JOIN object_addresses ON id=address_id;
-CREATE TRIGGER main.remove_mentions AFTER DELETE ON originals WHEN OLD.offset=0 BEGIN
+CREATE TRIGGER main.remove_mentions AFTER DELETE ON originals BEGIN
     DELETE FROM original_references WHERE event_id=OLD.event_id;
 END;
 CREATE TRIGGER main.release_address AFTER DELETE ON original_references BEGIN

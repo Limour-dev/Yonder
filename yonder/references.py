@@ -210,7 +210,6 @@ def check(call, body, room=None, *, space=None):
     db = call.db
     origin = call.guild['node_id'], call.guild['guild_id']
     visitor = call.action in ('send', 'say') and not db.execute('SELECT 1 FROM members WHERE id=?', (call.actor,)).fetchone()
-    temporary = False
     stream = stored_addresses(db, body.event) if isinstance(body, Stored) else addresses(body, STREAM_CHUNK_BYTES)
     private = isinstance(body, Stored) and body.same_readers(db, room, space)
     while batch := set(islice(stream, 1024)):
@@ -259,9 +258,6 @@ def check(call, body, room=None, *, space=None):
             if kind == 'M' and room is not None:
                 count, = db.execute('''SELECT count(*) FROM letters WHERE room_id=? AND
                     message_id IN (SELECT value FROM json_each(?))''', (room, ids)).fetchone()
-                if db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE message_id IN
-                        (SELECT value FROM json_each(?))''', (ids,)).fetchone():
-                    temporary = True
             elif kind == 'M' and space is not None:
                 count, = db.execute('''SELECT count(*) FROM json_each(?) AS target WHERE EXISTS (
                     SELECT 1 FROM discussion WHERE message_id=target.value AND membership_id=?)''',
@@ -283,16 +279,15 @@ def check(call, body, room=None, *, space=None):
         for ref in batch:
             if ref.address[1:3] == origin and ref.kind != 'E' and ref.position:
                 check_position(db, ref)
-    return temporary
 
 
-def save(db, event, source, block, append_original):
-    pending = bytearray()
+def index(db, event, source, buffer):
+    """Record positions and measure the compact UTF-8 value before allocating its BLOB."""
     offset = 0
     cache = {}
     table = db.schema + '.object_addresses'
     declarations = Declarations(db, event)
-    for raw, ref in segments(iter(lambda: source.read(block), b'')):
+    for raw, ref in segments(iter(lambda: source.read(buffer), b'')):
         if ref:
             address, locator = ref
             if address not in cache:
@@ -303,19 +298,14 @@ def save(db, event, source, block, append_original):
                     WHERE kind=? AND node_id=? AND guild_id=? AND object_id=?''', address).fetchone()
             db.execute(f'''INSERT INTO {db.schema}.original_references
                            (event_id,offset,address_id,paragraph,selection) VALUES(?,?,?,?,?)''',
-                       (event, offset + len(pending), cache[address],
+                       (event, offset, cache[address],
                         locator if isinstance(locator, int) else None,
                         locator if isinstance(locator, str) else None))
-        declarations.feed(raw, ref, offset + len(pending))
-        pending.extend(raw)
-        if len(pending) >= block:
-            append_original(db, event, offset, bytes(pending[:block]))
-            offset += block
-            del pending[:block]
+        declarations.feed(raw, ref, offset)
+        offset += len(raw)
     declarations.finish()
-    if pending:
-        append_original(db, event, offset, bytes(pending))
-    return offset + len(pending)
+    source.seek(0)
+    return offset, bool(cache)
 
 
 def expansion(db, event, start, size):

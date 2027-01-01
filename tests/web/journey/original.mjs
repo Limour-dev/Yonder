@@ -7,7 +7,10 @@ async function pens(ui) {
     window.writes = []; window.track = fetch;
     window.fetch = async (url, init) => {
       if (/\\/(send|publish-article|make-promise)$/.test(url)) {
-        writes.push({data: JSON.parse(init.body), key: init.headers['Idempotency-Key']});
+        const form = init.body instanceof FormData;
+        const data = JSON.parse(form ? await init.body.get('metadata').text() : init.body);
+        if (form) data.body = await init.body.get('original').text();
+        writes.push({data, key: init.headers['Idempotency-Key']});
         const response = await track(url, init);
         if (window.drop) { window.drop = false; return new Response('{}', {status: 200}); }
         return response;
@@ -135,7 +138,7 @@ test('A promise can describe a held object; an edit starts a new expression', as
   await choose('我的自述');
   await check(`page().textContent.includes('新作') && page().textContent.includes('又下雨了。')`);
   await choose('署名公开自述');
-  await check(`writes[1].data.body === '又下雨了。' && !('original_id' in writes[1].data)`);
+  await check(`writes[1]?.data.body === '又下雨了。' && !('original_id' in writes[1].data)`);
 });
 
 test('A private use chooses its own recipient; denied or stale reads cannot start a new act', async t => {

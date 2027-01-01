@@ -17,8 +17,8 @@ def discovery(commands, *, skill=False):
     sign = command('make-promise', help='sign this exact declaration; no transfer')
     back = command('back-promise', 'work_id', 'recipient_id', help='reserve G until unanimous review or expiry')
     for parser in (sign, back):
-        text = parser.add_mutually_exclusive_group(required=True)
-        text.add_argument('statement', nargs='?')
+        text = parser.add_mutually_exclusive_group()
+        text.add_argument('statement', nargs='?', help='complete statement; omit to read stdin')
         text.add_argument('--original', dest='original_id', help='sign your whole existing text, not a citation')
     promise_refs(sign, skill=skill)
     back.add_argument('--source', dest='source_id', help='lock G from this held object')

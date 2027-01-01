@@ -10,6 +10,21 @@ FOREIGN = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
 
 
 class References(GuildTest):
+    def test_one_blob_for_dense_unicode_references_and_one_signature(self):
+        body = '灯笼🪷' + (FOREIGN + '潮') * 16000 + '\n\n世界'
+        receipt = self.call(self.a, 'send', dict(public=True, body=body))
+        query = dict(message_id=receipt['event_id'])
+        with store.connect(self.path) as db:
+            row, = db.execute('SELECT content FROM originals WHERE event_id=?', (int(receipt['event_id'], 16),))
+            self.assertEqual(row[0].decode(), body.replace(FOREIGN, '\ufffc'))
+        handle = self.read(self.b, 'message', **query)['body']['source']
+        source = service.invoke(self.path, self.b, 'message', query, source=handle, clock=lambda: self.now)
+        self.assertEqual(b''.join(source.chunks(self.path)), body.encode())
+        self.assertEqual(self.read(self.b, 'message', paragraph=2, **query)['body'], '世界')
+        signature = self.call(self.a, 'make-promise', dict(original_id=receipt['event_id']))
+        self.call(self.a, 'fulfil-promise', dict(promise_id=signature['promise_id'], original_id=signature['event_id']))
+        self.assert_ledger(1000)
+
     def test_space_mentions_keep_the_original_audience(self):
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
         audience = dict(space_id=space, version=1)
@@ -91,8 +106,8 @@ class References(GuildTest):
             self.assertFalse(self.read(self.b, 'search', keyword=keyword)['items'])
 
     def test_download_selects_the_visible_paragraph_not_its_event(self):
-        # Split the compact object marker across blocks, not the expanded wire frame.
-        prefix = 'x' * (originals.BLOCK - 8) + '\r\n\r\n'
+        # Split the compact object marker across I/O buffers, not the expanded wire frame.
+        prefix = 'x' * (65536 - 8) + '\r\n\r\n'
         paragraph = '海' + FOREIGN + '\ufffc🧭'
         body = prefix + paragraph + '\n\n' + FOREIGN
         article = self.call(self.a, 'publish-article', dict(body=body, share_with_guild=True))

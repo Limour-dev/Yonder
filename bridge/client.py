@@ -125,7 +125,7 @@ class Client:
 
     async def __aenter__(self):
         self._http = httpx.AsyncClient(base_url=self.origin, follow_redirects=False, trust_env=False,
-                                       headers={'Content-Type': 'application/json', 'Origin': self.origin})
+                                       headers={'Origin': self.origin})
         await self._http.__aenter__()
         return self
 
@@ -153,9 +153,12 @@ class Client:
             key = 'profile:' + token_hex(16)
         return await self.call('send', {'describe': 'self', **data}, key)
 
-    async def dm(self, member_id, body, *, key=None, **fields):
-        """One letter per call. External event consumers can supply their own stable identity."""
-        data = dict(member_id=member_id, body=body, **fields)
+    async def dm(self, member_id, body=None, *, original_id=None, key=None, **fields):
+        """The same destination and envelope options apply to new and reused prose."""
+        if (body is None) == (original_id is None):
+            raise ValueError('choose text or one original_id')
+        content = dict(original_id=original_id) if body is None else dict(body=body)
+        data = dict(member_id=member_id, **content, **fields)
         if key is not None:
             return await self.call('send', data, key)
         key = 'dm:' + token_hex(16)
@@ -194,6 +197,11 @@ class Client:
                     raise TransportError('missing mail window')
                 epoch = await asyncio.to_thread(delivery_window, path, intent, window['mail_epoch'])
             data = dict(data, mail_epoch=epoch)
+        original = None
+        if operation == 'send' and 'body' in data:
+            original = data['body'].encode()
+            data = dict(data, body=sha256(original).hexdigest())
+            operation = 'upload-send'
         headers = {}
         if operation != 'challenge':
             nonce = (await self.call('challenge', {}))['challenge']
@@ -204,7 +212,12 @@ class Client:
             headers['Idempotency-Key'] = key
         timeout = 30 + data['timeout_seconds'] if operation == 'wait' else 30
         try:
-            response = await self._http.post(PATHS[operation], content=encode(data), headers=headers, timeout=timeout)
+            if original is None:
+                headers['Content-Type'] = 'application/json'
+                response = await self._http.post(PATHS[operation], content=encode(data), headers=headers, timeout=timeout)
+            else:
+                parts = [('metadata', (None, encode(data), 'application/json')), ('original', (None, original, 'text/plain'))]
+                response = await self._http.put(PATHS[operation], files=parts, headers=headers, timeout=timeout)
         except (httpx.RequestError, OSError) as error:
             raise TransportError(f'{operation}: {type(error).__name__}') from error
         if response.status_code != 200:
@@ -221,7 +234,7 @@ class Client:
             raise TransportError(f'{operation}: malformed response') from None
         if not isinstance(result, dict):
             raise TransportError(f'{operation}: expected an object')
-        if operation in WRITES:
+        if operation.removeprefix('upload-') in WRITES:
             event = result.get('event_id')
             if 'error' in result or not isinstance(event, str) or not re.fullmatch(ID_PATTERN, event) or not int(event, 16):
                 raise TransportError(f'{operation}: invalid receipt; outcome unknown, retry identical input and key')

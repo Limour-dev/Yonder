@@ -23,6 +23,7 @@ class Transaction:
         self._schema = None
         self.execute = db.execute
         self.executemany = db.executemany
+        self.blobopen = db.blobopen
         self.execute('BEGIN IMMEDIATE')
 
     @cached_property

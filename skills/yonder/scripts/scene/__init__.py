@@ -95,6 +95,13 @@ def lines(action, r):
         yield from questions.page(view, r)
         if view != 'page':
             return
+    if 'original_expires_at' in r:
+        if until := r['original_expires_at']:
+            yield f'复用不续期，普通原文将于 {when(until)} 消逝。'
+            if r.get('queued'):
+                yield '投递时原文须仍可复用，否则不会寄出。'
+        else:
+            yield '这份原文已永恒。'
     if r.get('queued'):
         yield '已交邮局等候条件，尚未送达。节点重启会丢失待投信。'
         return
@@ -368,7 +375,7 @@ def lines(action, r):
         if r.get('retention') == 'temporary':
             yield '临时结束标记，随末信消失。'
     elif action == 'set-dm-retention':
-        yield '新私信　' + ('临时保存，重启或空间不足可提前消失' if r['dm_retention'] == 'temporary' else '长期保存，除非对方选择临时或引用临时信')
+        yield '新私信　' + ('临时保存，重启或空间不足可提前消失' if r['dm_retention'] == 'temporary' else '长期保存，除非对方选择临时')
     elif action == 'pending-mail':
         if not r['items']:
             yield '没有未读的私信或群聊。'

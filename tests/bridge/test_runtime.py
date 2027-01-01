@@ -75,13 +75,13 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 receipt = httpx.Response(200, json={'event_id': '1' * 16})
                 responses = [challenge, window, challenge, httpx.ReadError('lost'), challenge, receipt,
                              challenge, window, challenge, receipt]
-                with patch.object(client._http, 'post', side_effect=responses) as post:
+                with patch.object(client._http, 'post', side_effect=responses) as post, patch.object(client._http, 'put', post):
                     for _ in range(2):
                         result = await client.dm('2' * 16, 'hello')
                         self.assertEqual(result['event_id'], '1' * 16)
                 first, retry, new = [call.kwargs for call in post.await_args_list
                                      if 'Idempotency-Key' in call.kwargs['headers']]
-                self.assertEqual(first['content'], retry['content'])
+                self.assertEqual(first['files'], retry['files'])
                 self.assertEqual(first['headers']['Idempotency-Key'], retry['headers']['Idempotency-Key'])
                 self.assertNotEqual(first['headers']['Idempotency-Key'], new['headers']['Idempotency-Key'])
 

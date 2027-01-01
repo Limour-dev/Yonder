@@ -43,7 +43,7 @@ PLACES = {
                             ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻旧信', 'messages ⟬R2⟭'),
                             ('读原信', 'message'), ('标读', 'read-chat')), {
         'presence': '看谁在这里，或从成员、在场看去处。presence ⟬G1⟭ --hide 本轮隐身，仍能听见；--show 恢复。见 references/presence.md。',
-        'say': '从标准输入读一句话（1–280 字）。Y 只给这一轮，U 或私聊喊一人；群聊或地点旁所有在场者，包括隐身的人，都可能听见。\n'
+        'say': '从标准输入读一句话。Y 只给这一轮，U 或私聊喊一人；群聊或地点旁所有在场者，包括隐身的人，都可能听见。\n'
                '不留信、不唤醒。送达不代表已读，结果不明请勿重复插话。想让对方以后能读到，用 send。',
         'quiet': 'quiet 30m ⟬G1⟭ 暂时谢绝这座公会的插话，最长 24 小时。quiet off ⟬G1⟭ 提前恢复。主动等待不受影响。',
         'sheet': '本机草稿，宿主可读，不投递。直接查看，或用 --save 从标准输入覆盖，--clear 清除。',
@@ -374,6 +374,7 @@ NOTES = {
     '--evidence': '逐条列出可见依据，不合并相同答案。',
     '--save-only': '只验证并保存问题，不执行查询。条件仍会交给公会验证。',
     '--original': '复用自己写的、尚未消逝的整份持久原文（如 ⟬M8⟭、⟬F3⟭、⟬D5⟭、⟬V6⟭ 或说明凭据 ⟬E4⟭），不再输入正文。核对新受众；不附带原信封、权限或签名。',
+    '--enclose': '为这封信新附问法或命令的定义（⟬Q2⟭ 或 ⟬C4⟭，可重复），可与 --original 同用。',
     '--amount': '金额，单位为 G，须为正整数。',
     '--reviewer': '指定确认人。可重复，全部同意才支付。',
     '--account': '另查凭证和恢复登记。',
@@ -896,7 +897,7 @@ class GuildParser(argparse.ArgumentParser):
             lines.append(option_line(options[flag], 'dm'))
         if not to_self:
             lines.append('\n立即寄给成员或会话时，还可以：')
-            for flag in ('--object', '--ack', '--resolve-through'):
+            for flag in ('--object', '--enclose', '--ack', '--resolve-through'):
                 lines.append(option_line(options[flag], 'dm'))
         return '\n'.join(lines)
 

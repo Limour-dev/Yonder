@@ -258,10 +258,11 @@ function confirmUse({dialog, here, body, label, event_id}, {action, data, target
         if (done) await done(receipt);
         const result = receipt.unchanged ? '内容未变，请查看原有记录' : receipt.queued ? '已排队' :
           receipt.published === false ? '本次未公开' : `已${commit}`;
-        const note = `${result} · 收据 ${receipt.event_id}`;
+        const lifetime = receipt.original_expires_at ? ` · 复用不续期，原文将于 ${date(receipt.original_expires_at)} 消逝` : '';
+        const note = `${result} · 收据 ${receipt.event_id}${lifetime}`;
         if (!done && here()) {
           const after = sheet(result);
-          after.append(text('small', `收据 ${receipt.event_id}`));
+          after.append(text('small', note));
           if (event_id) {
             const list = text('div', '', 'stack useHistory');
             after.append(text('h3', '同一份原文 · 我仍能读到的记录'), list);

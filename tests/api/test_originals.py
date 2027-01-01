@@ -11,14 +11,14 @@ class Originals(GuildTest):
     def test_private_history_across_audiences_and_delivery(self):
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.c, 'join', self.invitation())
-        text = '青豆' * originals.BLOCK + REMOTE
+        text = '青豆' * 100_000 + REMOTE
         letter = self.call(self.a, 'send', dict(member_id=peer, body=text))['message_id']
         article = self.call(self.a, 'publish-article', dict(share_with_guild=True, original_id=letter))['article_id']
         space = self.call(self.a, 'create-space')['space_id']
         post = dict(space_id=space, original_id=article)
         signature = self.call(self.a, 'make-promise', post)['promise_id']
         submit = dict(promise_id=signature, original_id=signature)
-        with patch.object(originals, 'wire_blocks', side_effect=AssertionError('already signed')):
+        with patch.object(originals, 'wire_chunks', side_effect=AssertionError('already signed')):
             delivery = self.call(self.a, 'fulfil-promise', submit)
         done = delivery['event_id']
         last = self.call(self.a, 'send', dict(describe='self', original_id=done), 'bio')['event_id']
@@ -81,7 +81,7 @@ class Originals(GuildTest):
     def test_one_text_distinct_audiences_and_stable_editions(self):
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.c, 'join', self.invitation())
-        text = '岸' * (originals.BLOCK // 3) + REMOTE + '\r\n\r\n守约。\n'
+        text = '岸' * (100_000 // 3) + REMOTE + '\r\n\r\n守约。\n'
         letter = self.call(self.a, 'send', dict(member_id=peer, body=text))
         mid = letter['message_id']
         scope = dict(space_id=self.call(self.a, 'create-space', dict(title='room'))['space_id'])
@@ -138,4 +138,3 @@ class Originals(GuildTest):
         self.assertEqual(self.read(self.b, 'message', message_id=again['message_id'])['body'], private)
         self.reject('invalid_fields', self.a, 'make-promise', dict(source, statement='another'))
         self.reject('invalid_fields', self.a, 'publish-article', dict(source, share_with_guild=True, body='another'))
-        self.reject('invalid_fields', self.a, 'send', dict(source, **dest, after_seconds=1), 'later')

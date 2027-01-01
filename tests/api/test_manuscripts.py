@@ -48,7 +48,7 @@ class Manuscripts(GuildTest):
         hidden = self.write(self.a, self.first, '灯油 private')
         # The first byte of the compass ends one block, the rest starts the next.
         prefix = '潮汐' * 12000
-        prefix += 'x' * (2 * originals.BLOCK - len(prefix.encode()) - 5) + '\r\n\r\n'
+        prefix += 'x' * (2 * 100_000 - len(prefix.encode()) - 5) + '\r\n\r\n'
         line = '🧭灯油 %_AbC'
         ref = self.write(self.a, self.first, prefix + line + '\n\n' + line, parent_draft_id=hidden)
         query = dict(keyword='🧭灯油 %_aBc')
@@ -146,7 +146,7 @@ class Manuscripts(GuildTest):
         self.reject('not_found', self.c, 'search', dict(target))
         self.call(self.b, 'article-access', dict(ref, share_with_guests=True))
         guest = guest_library.article(self.path, ref['article_id'])
-        self.assertEqual(guest.read(self.path, 0), essay['body'].encode())
+        self.assertEqual(b''.join(guest.chunks(self.path)), essay['body'].encode())
         self.assertEqual(self.read(self.c, 'search', keyword='signature')['items'], [])
 
         self.call(self.a, 'draft-access', dict(target, revoke_member_id=author), 'stop')

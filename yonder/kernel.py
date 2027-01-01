@@ -37,11 +37,19 @@ class Call:
         return dict(node_id=self.guild['node_id'], guild_id=self.guild['guild_id'], currency='G',
                     policy=f'income-test-v{INCOME_POLICY}')
 
+    def reuse_notice(self):
+        if source := self.data.get('original_id'):
+            original = originals.root(self.db, source)
+            born, = self.db.execute('SELECT born FROM original_lives WHERE root_id=?', (original,)).fetchone()
+            return dict(original_expires_at=None if originals.is_eternal(self.db, original) else originals.expires(self.db, original, born))
+        return {}
+
     def complete(self, event, digest, write):
         """Run the write and bind its receipt to the request before projecting live fields."""
         obj, receipt = write(self, event)
         if self.db.schema == 'main':
             receipt.pop('roles', None)  # An expiring expression signature, not a permanent replay field.
+        receipt.update(self.reuse_notice())
         result = self.origin | receipt | {'event_id': event, 'at': self.now}
         mailbox.record(self, event, digest, obj, encode(result).decode(), encode(receipt).decode())
         originals.record(self, event, digest, receipt)

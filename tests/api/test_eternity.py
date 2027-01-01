@@ -117,7 +117,7 @@ class Eternity(GuildTest):
         self.assert_ledger(12001)
 
     def test_simultaneous_readers_of_different_uses_pay_once(self):
-        message = self.call(self.a, 'send', dict(public=True, body='雨' * originals.BLOCK))['message_id']
+        message = self.call(self.a, 'send', dict(public=True, body='雨' * 100_000))['message_id']
         signed = self.call(self.a, 'make-promise', dict(original_id=message))['promise_id']
         delivered = self.call(self.a, 'fulfil-promise', dict(promise_id=signed, original_id=signed))['event_id']
         acts = [(self.a, 'make-eternal', decision(signed)), (self.b, 'make-eternal', decision(delivered))]
@@ -190,12 +190,12 @@ class Eternity(GuildTest):
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
         self.assert_ledger(12000)
 
-    def test_first_block_is_not_proof_the_whole_letter_survives(self):
-        mid = self.call(self.a, 'send', dict(public=True, body='雷' * originals.BLOCK))['message_id']
+    def test_damaged_original_cannot_be_preserved(self):
+        mid = self.call(self.a, 'send', dict(public=True, body='雷' * 100_000))['message_id']
         self.assertFalse(self.life(self.b, mid)['eternal'])
         with store.connect(self.path) as db:
             db.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
-            db.execute('DELETE FROM originals WHERE event_id=? AND offset=?', (int(mid, 16), originals.BLOCK))
+            db.execute('UPDATE originals SET content=substr(content,1,3) WHERE event_id=?', (int(mid, 16),))
         self.unavailable(self.b, mid)
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 1000)
 

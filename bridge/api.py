@@ -18,4 +18,5 @@ PATHS = {
     'question': '/v1/question',
     'message': '/v1/message',
     'download-message': '/v1/message/original',
+    'upload-send': '/v1/send',
 }

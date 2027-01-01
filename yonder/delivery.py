@@ -1,8 +1,10 @@
 """A pending send reserves its key, not a place in the recipient's history."""
 from functools import partial
+from io import BytesIO
 import json
 
 from . import access, mailbox, questions, social
+from .parameters import STREAM_CHUNK_BYTES
 from .store import Problem, uid
 from .transaction import Transaction
 
@@ -51,17 +53,6 @@ def conditions(call):
     return due, sender or unless, bool(unless), article
 
 
-def queued_payload(db, data):
-    # Conditions belong to the outbox, not to the letter delivered later.
-    payload = {k: v for k, v in data.items() if k not in mailbox.CONDITIONS}
-    if not isinstance(payload['body'], str):
-        raw = payload['body'].read(db.mailbox_bytes + 1)
-        if len(raw) > db.mailbox_bytes:
-            raise Problem(*mailbox.FULL)
-        payload['body'] = raw.decode()
-    return json.dumps(payload, ensure_ascii=False)
-
-
 def defer(call, event, digest):
     if 'mail_epoch' not in call.data or not scheduled(call):
         return None
@@ -69,16 +60,32 @@ def defer(call, event, digest):
     if not db.mailbox:
         raise Problem('unavailable', 'a running node is required', 503)
     triggers = conditions(call)
-    payload = queued_payload(db, call.data)
+    # Keep the wire bytes unexpressed until dispatch, separate from envelope JSON.
+    # Reuse queues only the address, never a copy or an irrevocable read grant.
+    payload = {k: v for k, v in call.data.items() if k not in mailbox.CONDITIONS and k != 'body'}
+    size = 0
+    if 'original_id' not in payload:
+        body = call.data['body']
+        source = BytesIO(body.encode()) if isinstance(body, str) else body
+        size = source.seek(0, 2)
+        source.seek(0)
+        if size > db.mailbox_bytes:
+            raise Problem(*mailbox.FULL)
     actor, action, key = call.receipt_scope
-    result = call.origin | dict(event_id=event, at=call.now, queued=True)
-    db.execute('INSERT INTO live.outbox VALUES (?,?,?,?,?,?,?,?,?,?,?,?)',
-               (event, actor, call.credential, action, key, digest, json.dumps(result), payload, *triggers))
+    result = call.origin | call.reuse_notice() | dict(event_id=event, at=call.now, queued=True)
+    db.execute('INSERT INTO live.outbox VALUES (?,?,?,?,?,?,?,?,?,?,?,?,zeroblob(?))',
+               (event, actor, call.credential, action, key, digest, json.dumps(result), json.dumps(payload), *triggers, size))
+    if size:
+        with db.blobopen('outbox', 'body', event, name='live') as blob:
+            while raw := source.read(STREAM_CHUNK_BYTES):
+                blob.write(raw)
+            if blob.tell() != size:
+                raise Problem('invalid_original', 'retry with the complete original')
     mailbox.enforce_budget(db)
     return result
 
 
-def deliver(db, row, now, call_type):
+def deliver(db, row, now, call_type, resolve_text):
     """Replace the queued receipt under its original key and digest, with a fresh event."""
     if row['cancel'] and row['due'] == 0:
         raise Problem('cancelled', 'mail arrived')
@@ -89,19 +96,32 @@ def deliver(db, row, now, call_type):
     data = json.loads(row['payload'])
     call = call_type(db, row['actor'], credential, False, guild, now, 'send', data, row['request_key'])
     access.check_activity(call)
-    call.complete(uid(db), row['request_hash'], send_scheduled)
+    resolve_text(call, 'body')
+
+    def dispatch(current, event):
+        if 'original_id' in data:
+            result = send_scheduled(current, event)
+        else:
+            with db.blobopen('outbox', 'body', row['id'], name='live', readonly=True) as source:
+                data['body'] = source
+                result = send_scheduled(current, event)
+        db.execute('DELETE FROM live.outbox WHERE id=?', (row['id'],))
+        return result
+
+    call.complete(uid(db), row['request_hash'], dispatch)
 
 
-def pump(connection, now, on_commit, limit, call_type):
+def pump(connection, now, on_commit, limit, call_type, resolve_text):
     if not connection.mailbox:
         return False
     ids = connection.execute('SELECT id FROM live.outbox WHERE due<=? ORDER BY due,id LIMIT ?',
                              (now, limit + 1)).fetchall()
     for ident, in ids[:limit]:
         db = Transaction(connection, on_commit)
-        row = db.execute('DELETE FROM live.outbox WHERE id=? RETURNING *', (ident,)).fetchone()
+        row = db.execute('''SELECT id,actor,credential,request_key,request_hash,payload,due,cancel
+                            FROM live.outbox WHERE id=?''', (ident,)).fetchone()
         try:
-            deliver(db, row, now, call_type)
+            deliver(db, row, now, call_type, resolve_text)
         except Problem:
             # Discard all delivery effects, then retire only this intent and fence its sender.
             connection.rollback()

@@ -80,7 +80,7 @@ PORTS = {
     'members': {'objects': 'deposit collect', 'interiors': 'admit'},
     'objects': {'profiles': 'story'},
     'pledges': {'objects': 'payer'},
-    'transitions': {'delivery': 'pump', 'kernel': 'Call'},
+    'transitions': {'delivery': 'pump', 'domains': 'resolve_text', 'kernel': 'Call'},
     'delivery': {'social': 'check_pending send'},
     'post': {'memory': 'envelope_bytes framing'},
     'audit': {'income': 'status'},

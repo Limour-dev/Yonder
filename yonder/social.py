@@ -1,5 +1,7 @@
 """Message history and atomic delivery to an authorized conversation."""
 
+import json
+
 from . import correspondence, inlets, mailbox, originals, post, profiles, references, spaces, statements
 from .common import deadline_after
 from .parameters import page_size
@@ -209,12 +211,12 @@ def check_letter(call, room_id, peer):
         raise Problem('invalid_fields', 'invite independent responses in a fixed group or space')
     if peer is not None:
         correspondence.require_open(call.db, call.actor, peer)
-    temporary = references.check(call, call.data['body'], room_id)
+    references.check(call, call.data['body'], room_id)
     if call.data.get('temporary'):
         if peer is None or not call.db.mailbox:
             raise Problem('invalid_fields', 'temporary delivery requires a live private mailbox')
         return True
-    return temporary
+    return False
 
 
 def dispatch(call, event):
@@ -240,7 +242,7 @@ def dispatch(call, event):
     else:
         temporary = check_letter(call, room_id, peer)
     if peer is not None:
-        mailbox.address(db, room_id, data, temporary=temporary)
+        mailbox.address(db, room_id, temporary=temporary)
     if 'object_ids' in data:
         if peer is None or db.schema != 'main':
             raise Problem('invalid_fields', 'objects require a persistent direct message')
@@ -317,7 +319,10 @@ def read_chat(call):
     room, peer = audience(db, actor, data, call.now)
     room_id = room['room_id']
     if peer is not None:
-        mailbox.address(db, room_id, data)
+        # A standalone acknowledgement of temporary mail has a temporary receipt.
+        live = db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE room_id=? AND message_id IN
+            (SELECT value FROM json_each(?))''', (room_id, json.dumps(data['message_ids']))).fetchone()
+        mailbox.address(db, room_id, temporary=live)
     return room_id, dict(room_id=room_id, read_seq=acknowledge(call, room))
 
 

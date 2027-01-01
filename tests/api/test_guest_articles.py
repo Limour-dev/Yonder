@@ -24,7 +24,7 @@ class GuestAccess(GuildTest):
         stream = guest.article(self.path, self.article)
         self.call(self.b, 'article-access', self.ref | CLOSE, 'remove')
         with self.assertRaises(store.Problem):
-            stream.read(self.path, 0)
+            next(stream.chunks(self.path))
 
     def test_only_author_explicit_scope_and_social_restrictions(self):
         self.reject('invalid_fields', self.a, 'publish-article', ARTICLE | OPEN)
@@ -53,7 +53,7 @@ class GuestAccess(GuildTest):
         self.assertFalse(self.read(self.a, 'article', article_id=revision['article_id'])['guest_readable'])
         self.assertEqual([row['guest_readable'] for row in self.read(self.a, 'search')['items']], [False, True, False])
         item = self.ref | dict(title=ARTICLE['title'], published_at=self.now)
-        self.assertEqual(guest.article(self.path, self.article).read(self.path, 0), ARTICLE['body'].encode())
+        self.assertEqual(b''.join(guest.article(self.path, self.article).chunks(self.path)), ARTICLE['body'].encode())
         for query in ('', 'utc', '%_CLOCK'):
             self.assertEqual(guest.catalogue(self.path, query), dict(items=[item], next_before=None))
         for query in ('internal', 'discussion', '%clock'):
@@ -101,7 +101,7 @@ class ArticleRelations(GuildTest):
         self.assertEqual(chat['revision_unread'], self.read(self.b, 'inbox')['revision_unread'])
         self.assertEqual(chat['unread'], dict(dm=0, group=0))
         self.call(self.a, 'article-access', dict(article_id=essay, **OPEN))
-        self.assertEqual(guest.article(self.path, essay).read(self.path, 0), b'one\n\ntwo')
+        self.assertEqual(b''.join(guest.article(self.path, essay).chunks(self.path)), b'one\n\ntwo')
         self.assertIsNone(guest.article(self.path, left))
         self.call(self.b, 'unwatch-article', dict(article_id=left))
         first, third = self.read(self.b, 'article', article_id=essay)['relations']

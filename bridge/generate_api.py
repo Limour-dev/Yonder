@@ -83,7 +83,7 @@ def check_responses(spec, responses):
     require('pending-mail', responses['pending-mail'], 'next_before')
     require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'last_unread_id')
     require('unread', responses['unread'], 'room', 'next_after_id')
-    require('send', responses['send'], 'retention', 'expires_at', 'unchanged', 'published')
+    require('send', responses['send'], 'retention', 'expires_at', 'unchanged', 'published', 'original_expires_at')
     message = items('unread')
     require('unread', message, 'sender', 'message_id', 'retention', 'expires_at')
     original('unread', message, 'body')
@@ -120,6 +120,7 @@ def generate(spec):
         if name == 'send':
             request_fields(spec, name, post, {'mail_epoch', 'member_id', 'body'})
             request_fields(spec, name, post, {'body', 'describe'})
+            request_fields(spec, name, post, {'mail_epoch', 'member_id', 'original_id'})
         responses[name] = response_fields(spec, name, post)
     error = resolve(spec, routes['send'][1]['responses']['400']['content']['application/json']['schema'])
     if not {'outcome', 'recovery'} <= set(error['required']):
@@ -147,6 +148,13 @@ def generate(spec):
              f'WAIT_SECONDS = {limit}', 'PATHS = {']
     for name in INPUTS:
         lines.append(f'    {name!r}: {routes[name][0]!r},')
+    (path, put), = [(path, method) for path, ops in spec['paths'].items()
+                    if (method := ops.get('put')) and method['operationId'] == 'upload-send']
+    form = put['requestBody']['content']['multipart/form-data']
+    if ({name: part['contentType'] for name, part in form['encoding'].items()} !=
+            {'metadata': 'application/json', 'original': 'text/plain'} or put['security'] != routes['send'][1]['security']):
+        raise ValueError('unsupported upload-send')
+    lines.append(f"    'upload-send': {path!r},")
     return '\n'.join([*lines, '}', ''])
 
 

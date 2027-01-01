@@ -289,6 +289,7 @@ CREATE TABLE deliveries (
     body_bytes INTEGER NOT NULL CHECK(body_bytes>0),
     sent_at INTEGER NOT NULL,
     header TEXT CHECK(header IS NULL OR json_type(header,'$.parcel') IS 'object'),
+    parcel_proof BLOB,
     UNIQUE(stream,seq)
 ) STRICT;
 CREATE TABLE spaces (
@@ -349,13 +350,11 @@ CREATE VIEW invite_status AS
     FROM invitations i JOIN events e ON e.id=i.issued_event LEFT JOIN events c ON c.id=i.contact_event;
 
 
--- Only newly written text owns blocks. Later uses name that immutable root.
+-- One immutable UTF-8 value. The event is also the rowid for incremental I/O.
 CREATE TABLE originals (
-    event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    offset INTEGER NOT NULL,
-    content BLOB NOT NULL,
-    PRIMARY KEY (event_id,offset)
-) STRICT, WITHOUT ROWID;
+    event_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    content BLOB NOT NULL CHECK(length(content)>0)
+) STRICT;
 
 CREATE TABLE reading (
     reader_u INTEGER NOT NULL REFERENCES identities,

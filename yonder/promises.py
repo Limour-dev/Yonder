@@ -128,7 +128,7 @@ def evidence(db, source):
                         UNION ALL SELECT e.result->>'text_digest' FROM expressions u
                         JOIN events e ON e.id=u.event_id WHERE u.root_id=?1 AND e.action=?2 LIMIT 1''',
                      (originals.root(db, source), ACTION['fulfil-promise'])).fetchone()
-    return row[0] if row else originals.text_digest(db, source)
+    return row[0] if row and row[0] else originals.text_digest(db, source)
 
 
 def sign(call, event, *, subject, space):

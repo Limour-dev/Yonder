@@ -293,7 +293,7 @@ class Replay:
             use = data['use_id']
             born = self.db.execute('SELECT born FROM original_lives WHERE root_id=?', (obj,)).fetchone()
             require(actor in self.members and obj <= use < event and obj not in self.eternal
-                    and originals.root(self.db, use) == obj and born and born[0] <= at < originals.expiry(born[0])
+                    and originals.root(self.db, use) == obj and born and born[0] <= at < originals.expires(self.db, obj, born[0])
                     and originals.complete(self.db, obj, data['compact_bytes']), 'eternal original')
             self.eternal.add(obj)
             source = self.payer(actor, data)
@@ -335,9 +335,9 @@ class Replay:
                 self.move('invite', event, source, store.USED, fee)
             require(fingerprint == store.request_digest(request), 'invitation request')
         elif action == 'send':
-            row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header,l.state,l.parcel_proof
+            row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header,d.parcel_proof,x.source_id
                 FROM main.letters m JOIN streams r ON r.id=m.room_id JOIN deliveries d USING(message_id)
-                JOIN original_lives l ON l.root_id=m.message_id
+                JOIN expressions x ON x.event_id=m.message_id JOIN original_lives l USING(root_id)
                 WHERE m.message_id=? AND m.sender=? AND m.room_id=? AND r.kind=1''', (event, actor, obj)).fetchone()
             require(row and actor in row[:2] and set(row[:2]) <= self.members and data['retention'] == 'persistent'
                     and obj == data['room_id'] and event == data['message_id'] and data['object_ids'], 'mail audience')
@@ -347,9 +347,7 @@ class Replay:
                     'mail request')
             require(request.get('member_id', recipient) == recipient and request.get('room_id', obj) == obj
                     and request['object_ids'] == data['object_ids'], 'mail request')
-            if row['state'] not in ('clearing', 'gone'):
-                require(fingerprint == originals.stored_digest(
-                    self.db, event, request | dict(body=row['body_bytes']), 'body'), 'mail request')
+            require(request.get('original_id') == row['source_id'], 'mail original')
             for item in data['object_ids']:
                 require(self.objects[item] == (actor, None), 'mail custody')
                 self.relocate(item, None, ('mail', event))
@@ -551,12 +549,12 @@ def check_births(db):
     require(not db.execute('''SELECT 1 FROM original_lives l JOIN events e ON e.id=l.root_id
         LEFT JOIN expressions x ON x.event_id=e.id WHERE x.root_id IS NOT l.root_id OR l.born<>e.created_at
         OR (l.state IN ('waiting','held') AND l.size_bytes IS NOT
-            (SELECT sum(length(content)) FROM originals WHERE event_id=l.root_id)) LIMIT 1''').fetchone(), 'original birth')
+            (SELECT length(content) FROM originals WHERE event_id=l.root_id)) LIMIT 1''').fetchone(), 'original birth')
     require(not db.execute('''SELECT 1 FROM deliveries d JOIN events e ON e.id=d.message_id
         LEFT JOIN expressions x ON x.event_id=d.message_id LEFT JOIN original_lives l USING(root_id)
         LEFT JOIN inlets i ON i.audience_id=d.stream LEFT JOIN audiences c ON c.id=d.stream
         WHERE x.audience IS NOT 'channel' OR x.destination IS NOT d.stream OR x.author<>d.sender
-           OR d.sent_at<>e.created_at OR d.body_bytes<>l.size_bytes OR (d.header IS NULL)<>(l.parcel_proof IS NULL)
+           OR d.sent_at<>e.created_at OR d.body_bytes<>l.size_bytes OR (d.header IS NULL)<>(d.parcel_proof IS NULL)
            OR CASE WHEN d.membership_version IS NOT NULL THEN NOT EXISTS (
                SELECT 1 FROM stays WHERE space_id=d.stream AND member_id=d.sender AND joined_version<=d.membership_version
                AND (left_event IS NULL OR left_event>d.message_id))

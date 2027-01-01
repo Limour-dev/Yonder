@@ -40,7 +40,7 @@ class Methods(GuildTest):
     def test_same_conversation_not_same_reader_or_same_bytes(self):
         first = self.call(self.a, 'send', self.to | self.content)
         source = dict(original_id=first['message_id'])
-        self.reject('invalid_fields', self.a, 'send', self.to | source | dict(enclosures=[self.form]), 'again')
+        self.reject('invalid_reference', self.a, 'send', self.to | source | dict(enclosures=[self.form]), 'again')
         self.reject('invalid_reference', self.a, 'send', self.other | source, 'again')
         self.reject('invalid_reference', self.a, 'send', self.other | dict(body=self.content['body']), 'again')
         self.reject('not_found', self.b, 'send', self.other | source)
@@ -127,11 +127,20 @@ class Methods(GuildTest):
         first = self.call(self.a, 'send', dict(scope, version=1, **self.content))
         source = dict(scope, original_id=first['message_id'])
         self.call(self.a, 'send', dict(source, version=1), 'same')
-        self.reject('invalid_fields', self.a, 'send', dict(source, version=1, enclosures=[self.extra]), 'extra')
+        self.call(self.a, 'send', dict(source, version=1, enclosures=[self.extra]), 'extra')
         self.call(self.a, 'grant-entry', scope | self.to)
         self.call(self.b, 'enter-space', scope)
         self.reject('invalid_reference', self.a, 'send', dict(source, version=2), 'late')
         self.reject('not_found', self.b, 'question', dict(question_id=key(self.form)), '')
+
+    def test_fresh_enclosures_belong_to_the_new_audience(self):
+        first = self.call(self.a, 'send', dict(public=True, body='附上这次的做法'))
+        source = dict(original_id=first['message_id'])
+        form = search('command', type='send', values={'正文': '新的附件'})
+        self.call(self.a, 'send', self.to | source | dict(enclosures=[form]), 'extra')
+        self.assertEqual(self.read(self.b, 'question', question_id=key(form))['definition'], form)
+        self.call(self.a, 'send', self.other | source, 'another')
+        self.reject('not_found', self.c, 'question', dict(question_id=key(form)), '')
 
     def test_private_input_cannot_be_hidden_behind_a_command(self):
         first = self.call(self.a, 'send', self.to | self.content)

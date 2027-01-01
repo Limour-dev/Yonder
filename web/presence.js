@@ -82,7 +82,7 @@ function visit(spot, automatic = false) {
   target.setAttribute('aria-label', '说给谁听');
   target.add(new Option('这里的所有人（包括隐身者）', ''));
   const input = text('textarea', '');
-  input.placeholder = '说一句，限 280 字';
+  input.placeholder = '说一句';
   input.required = true;
   input.setAttribute('aria-label', '即时说话');
   const send = text('button', '说一句');
@@ -238,8 +238,8 @@ function visit(spot, automatic = false) {
     if (send.disabled) return;
     let words;
     try { words = proseInput(input.value.trim()); } catch (error) { receipt.textContent = error.message; return; }
-    if (!words || !words.isWellFormed() || [...words].length > 280) {
-      receipt.textContent = '请说 1–280 字，长信请用消息。';
+    if (!words || !words.isWellFormed()) {
+      receipt.textContent = '请写下想说的话。';
       return;
     }
     const listener = target.value ? target.selectedOptions[0].label : '对这里的所有人';

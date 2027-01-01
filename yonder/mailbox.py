@@ -28,7 +28,7 @@ CREATE INDEX live.receipt_expiry ON receipts(expires_at);
 CREATE TABLE live.outbox (
     id INTEGER PRIMARY KEY, actor INTEGER, credential INTEGER, action INTEGER, request_key TEXT,
     request_hash BLOB, result TEXT, payload TEXT, due INTEGER, sender INTEGER, cancel INTEGER,
-    article INTEGER, UNIQUE(actor,action,request_key)
+    article INTEGER, body BLOB, UNIQUE(actor,action,request_key)
 );
 CREATE INDEX live.due ON outbox(due);
 CREATE INDEX live.awaiting ON outbox(actor,sender);
@@ -45,13 +45,13 @@ CREATE TABLE live.deliveries (
     PRIMARY KEY(room_id,seq)
 );
 CREATE TABLE live.originals (
-    event_id INTEGER REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    offset INTEGER, content BLOB, PRIMARY KEY(event_id,offset)
-) WITHOUT ROWID;
+    event_id INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    content BLOB NOT NULL
+);
 CREATE TABLE live.enclosures (
     question_id INTEGER, message_id INTEGER, definition TEXT, roles TEXT,
-    first_block INTEGER DEFAULT 0 CHECK(first_block=0), PRIMARY KEY(question_id,message_id),
-    FOREIGN KEY(message_id,first_block) REFERENCES originals(event_id,offset) ON DELETE CASCADE
+    PRIMARY KEY(question_id,message_id),
+    FOREIGN KEY(message_id) REFERENCES originals(event_id) ON DELETE CASCADE
 ) WITHOUT ROWID;
 CREATE TABLE live.reading (
     reader_u INTEGER,stream INTEGER,position INTEGER,expression INTEGER REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
@@ -63,7 +63,6 @@ CREATE TABLE live.reading (
 VIEWS = '''
 CREATE TEMP VIEW closures AS SELECT * FROM main.closures UNION ALL
     SELECT expression,stream,position,boundary FROM live.reading WHERE state='closed';
-CREATE TEMP VIEW text_blocks AS SELECT * FROM main.text_blocks WHERE text_available(event_id) UNION ALL SELECT * FROM live.originals;
 CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id) UNION ALL SELECT * FROM live.enclosures;
 CREATE TEMP VIEW role_signatures AS SELECT * FROM main.role_signatures UNION ALL
     SELECT id,id,result->'roles' FROM live.receipts WHERE result->'roles' IS NOT NULL;
@@ -136,15 +135,12 @@ def retention(expires_at=None):
     return {'retention': 'temporary', 'expires_at': expires_at}
 
 
-def address(db, room, data, *, temporary=False):
+def address(db, room, *, temporary=False):
     opted = db.execute('''SELECT 1 FROM streams r JOIN identities m ON m.id IN (r.dm_low_id,r.dm_high_id)
                           WHERE r.id=? AND m.dm_retention='temporary' ''', (room,)).fetchone()
     if opted and not db.mailbox:
         raise Problem('unavailable', 'temporary mail requires a running node', 503)
-    ids = [*data.get('message_ids', ()), data.get('resolve_through_id')]
-    live = temporary or opted or (db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE room_id=? AND message_id IN
-                                      (SELECT value FROM json_each(?))''', (room, json.dumps(ids))).fetchone())
-    db.bind_mail('live' if live else 'main')
+    db.bind_mail('live' if temporary or opted else 'main')
 
 
 def store(db, room, seq, event, actor, size, now, recipient, version=None):
@@ -152,15 +148,15 @@ def store(db, room, seq, event, actor, size, now, recipient, version=None):
         retire(db, room, 'closures')
         db.execute('INSERT INTO live.deliveries VALUES (?,?,?,?,?,?)', (room, seq, event, actor, size, now))
     else:
-        db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?,NULL)',
+        db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
                    (event, room, seq, recipient, version, actor, size, now))
     db.changed(Source.ROOM, room)
 
 
 def enclose(db, event, actor, data):
     # Preserve the signed envelope for custody replay, not the body or derived command state.
-    envelope = {k: v for k, v in data.items() if k != 'body' and not k.startswith('_')}
-    header = json.dumps({'parcel': envelope}, ensure_ascii=False)
+    envelope = {k: data[k] for k in ('member_id', 'room_id', 'object_ids', 'original_id') if k in data}
+    header = json.dumps({'parcel': envelope})
     moved = db.execute('''UPDATE custody SET holder=NULL,message_id=?1,changed_event=?1
                           WHERE holder=? AND id IN (SELECT value FROM json_each(?, '$.parcel.object_ids'))''',
                        (event, actor, header))
@@ -199,7 +195,7 @@ def retire(db, room, table):
 
 
 def close(db, event, room, last):
-    # A combined send + close already inherited the original's lifetime.
+    # Standalone closure belongs to the reviewed letter; a reply closes at its own position.
     if last['message_id'] != event:
         inherit(db, last['message_id'])
     db.execute(f'''INSERT INTO {db.schema}.reading SELECT dm_low_id,id,?,?,'closed',
@@ -264,19 +260,6 @@ def original_store(db, event):
     if db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE message_id=?1 UNION ALL
                                     SELECT 1 FROM live.sealed_mail WHERE event_id=?1''', (event,)).fetchone():
         return db.mailbox
-
-
-def original_block(db, uri, event, offset):
-    if uri:
-        db.execute('ATTACH DATABASE ? AS live', (uri,))
-    table = 'live.originals' if uri else 'main.text_blocks'
-    return db.execute(f'SELECT content FROM {table} WHERE event_id=? AND offset=?', (event, offset)).fetchone()
-
-
-def append_original(db, event, offset, raw):
-    if db.schema == 'live' and offset + len(raw) > db.mailbox_bytes:
-        raise Problem(*FULL)
-    db.execute(f'INSERT INTO {db.schema}.originals VALUES (?,?,?)', (event, offset, raw))
 
 
 def start(db):

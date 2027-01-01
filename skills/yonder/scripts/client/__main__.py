@@ -608,8 +608,8 @@ def perform(encounter, key, literal, select):
         route = session.marks.turn
         text = read_input(sys.stdin.buffer).decode().strip()
         expanded = text_refs.expand(text)
-        if not text or len(text_refs.FRAME.sub(' ', expanded)) > 280 or len(expanded) > 4096:
-            return 400, dict(error='invalid_say', hint='说一句话（1–280 字）；长信或大量提及请用 send')
+        if not text:
+            return 400, dict(error='invalid_say', hint='请写下想说的话')
         if route:
             data['route'] = route
         enclosures.check_speech(session, expanded)

@@ -69,7 +69,7 @@ class Budgets(GuildTest):
             self.assertEqual(ref['size'], len(raw))
             source = service.invoke(self.path, self.b, 'message', data, source=ref['source'], clock=lambda: self.now)
             self.assertEqual(ref['source'], originals.Span(int(receipt['message_id'], 16), 0, len(raw)).name)
-            self.assertEqual(b''.join(source.read(self.path, i) for i in range(0, len(raw), 5)), raw)
+            self.assertEqual(b''.join(source.chunks(self.path)), raw)
         self.assert_ledger(12000)
 
     def test_backlog_yields_the_writer_between_bounded_transactions(self):
