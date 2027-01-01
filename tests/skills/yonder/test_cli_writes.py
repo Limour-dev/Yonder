@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from skills.yonder.scripts.client import client_rpc, letters, memory_client, receipts
-from skills.yonder.scripts.client.brief import private_database
+from skills.yonder.scripts.client.cache import private_database
 from skills.yonder.scripts.client.marks import Marks
 from skills.yonder.scripts.client.addresses import Address, AddressBook, address_scope
 from skills.yonder.scripts.client.__main__ import run
@@ -43,7 +43,7 @@ class Outgoing(unittest.TestCase):
             return receipts_
 
         first = post()
-        path = home / 'writes.sqlite3'
+        path = home / 'cache/writes.sqlite3'
         with private_database(path) as db:
             db.execute("""CREATE TRIGGER interrupt BEFORE DELETE ON sealed
                           BEGIN SELECT RAISE(ABORT, 'interrupted'); END""")
@@ -71,7 +71,7 @@ class Writes(SkillCase):
         self.cli('A', 'claim-ubi', '--amount', '1000')
         self.cli('A', 'invite', self.root / 'inv')
         self.b = self.cli('B', 'join', 'B', self.root / 'inv')['member_id']
-        self.state = self.root / 'A' / 'writes.sqlite3'
+        self.state = self.root / 'A' / 'cache/writes.sqlite3'
 
     def skill(self, who, *args, body=b''):
         reply = self.skill_command('--home', self.root / who, '--port', self.port, *args, body=body)
@@ -104,6 +104,13 @@ class Writes(SkillCase):
         self.assertNotIn('retry', error)
         self.assertEqual(len(sent), 1)
         return sent[0]
+
+    def test_lost_receipt_and_deleted_cache_do_not_schedule_a_second_write(self):
+        self.lose('chat', body=b'unconfirmed')
+        self.state.unlink()
+        self.cli('A', 'me')
+        page = self.cli('A', 'messages')
+        self.assertEqual([m['body'] for m in page['items']].count('unconfirmed'), 1)
 
     def test_one_dm_survives_a_lost_reply_without_another_command(self):
         request = client_rpc.request

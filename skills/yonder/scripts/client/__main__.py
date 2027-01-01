@@ -133,6 +133,8 @@ def prepare(data, *, view='json', text_output=None, resources=None):
     output = Output(view, text_output, resources, structured=data.get('output_format') == 'json')
     status, result = request(data, output)
     action = data.get('expression', {}).get('action', data['action'])
+    if data.get('entrance') and 'items' in result:
+        action = 'read'
     return Delivery(action, status, result, output)
 
 
@@ -155,6 +157,12 @@ def request(data, output):
             check_layout(root, resident=True)
         with ExitStack() as temporary, address_scope(root):
             roll = guilds.Roll(root)
+            if data.pop('entrance', False):
+                status, listing = execute(data.copy(), output, roll, None)
+                if status != 200 or len(listing['guilds']) != 1:
+                    return status, listing
+                action = 'read'
+                data.update(action=action, refs=listing['guilds'])
             # Only a direct reply can establish contact. Decide before interpreting a C.
             first_reply = None
             if root and '_future_owner' not in data:
@@ -169,8 +177,6 @@ def request(data, output):
             return execute(data, output, roll, first_reply)
     except cli_request.InvalidRequest as err:
         return 400, err.result
-    except brief.BookUnavailable:
-        return 400, {'error': 'reference_cache_unavailable', 'hint': '请检查并恢复本机地址簿；不要删除或重建。'}
     except marks.NoNextPage:
         return 400, {'error': 'no_next_page', 'hint': '没有可接着看的内容。去掉 --next 可重新查找。'}
     except brief.WrongType:
@@ -364,7 +370,7 @@ def execute(data, output, roll, first_reply):
         return local(paths, action, data, sys.stdin.buffer)
     if action == 'guilds' and roll.root:
         from .doorstep import inbox
-        status, result = roll.listing()
+        status, result = roll.listing(Visit)
         if invitations := inbox(roll.root):
             result['invitations'] = list(invitations)
         return status, result
@@ -414,7 +420,7 @@ def execute(data, output, roll, first_reply):
         if not member or 'node_public_key' not in member.connection:
             raise ValueError('expected RPC identity')
         public = verified_public(data)
-        member.connection['node_public_key'] = b64(public.public_bytes_raw())
+        member.extensions.setdefault('connection', {})['node_public_key'] = b64(public.public_bytes_raw())
         cli_credentials.update_file(member, current)
         return 200, {'fingerprint': data['fingerprint']}
     status, resolved = session.resolution
@@ -466,11 +472,10 @@ def execute(data, output, roll, first_reply):
         status, saved = client_rpc.connection(paths, member.connection)
         if status != 200 or saved[-1] != endpoint:
             raise StateConflict('wrong address for existing member')
-        roll.reserve(alias, endpoint)
         # A lost join reply must not require a new invitation.
         status, result = session.membership
         if status == 200:
-            roll.record(alias, (status, result))
+            roll.record(alias, member, (status, result))
             if action == 'join':
                 return Encounter(session, action, data, output).finish((status, result))
         elif status != 401 or action == 'lobby':
@@ -506,13 +511,14 @@ def execute(data, output, roll, first_reply):
         if public:
             settings['node_public_key'] = b64(public.public_bytes_raw())
         if alias and not member:
-            roll.reserve(alias, endpoint)
-        member = cli_credentials.register(paths, member, settings, lock)
+            member = roll.register(alias, settings, lock)
+        else:
+            member = cli_credentials.register(paths, member, settings, lock)
         status, result = send(member, action, data, 'join')
         if status != 200:
             return status, result
         if alias:
-            roll.record(alias, (status, result))
+            roll.record(alias, member, (status, result))
         session = Visit(paths, member, required_origin, port=session.port, url=session.url)
         if after_join is None:
             return Encounter(session, action, data, output).finish((status, result))

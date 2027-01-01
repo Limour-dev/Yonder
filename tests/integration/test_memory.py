@@ -39,7 +39,7 @@ class PrivateIndex(GuildTest):
         second = find(address, before=page['next_before'])
         self.assertIsNone(second['next_before'])
         self.assertEqual([i['message_id'] for i in page['items'] + second['items']], ids[::-1])
-        raw = (home / 'memory-cache.sqlite3').read_bytes()
+        raw = (home / 'cache/memory.sqlite3').read_bytes()
         for text in (marker, address, ids[0]):
             self.assertNotIn(text.encode(), raw)
         mid = self.read(self.b, 'message', message_id=ids[-1])['memory_id']

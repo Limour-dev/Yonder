@@ -112,8 +112,8 @@ def inbox(root):
     paths = sorted(folder.glob('*.invite'))
     if not paths:
         return {}
-    from .brief import private_database
-    with private_database(root / 'invitations.sqlite3') as db:
+    from .cache import private_database
+    with private_database(root / 'cache/invitations.sqlite3') as db:
         db.execute('''CREATE TABLE IF NOT EXISTS letters (
             file TEXT PRIMARY KEY, stamp TEXT, address TEXT, issuer TEXT, description TEXT)''')
         entries = {}
@@ -165,7 +165,7 @@ def history(db):
 def remember(roll, doc, action, state):
     x = address(doc, 'X').stable
     description = commitment(doc)['description_hash']
-    with roll.database() as db:
+    with roll.invitations() as db:
         history(db)
         db.execute('''INSERT INTO verifications VALUES (?,?,?,? OR EXISTS(
                 SELECT 1 FROM decisions WHERE address=? AND choice='meet'))
@@ -186,8 +186,7 @@ def visit(roll, doc, action):
     letter = doc['letter']
     pair = origin_of(letter)
     name = doorstep_name(*pair)
-    with roll.database() as db:
-        known = db.execute('SELECT name,member FROM stays WHERE node=? AND guild=?', pair).fetchone()
+    known = roll.memberships.get(pair)
     if known:
         name = known[0]
     paths = roll.paths(name)
@@ -208,8 +207,8 @@ def visit(roll, doc, action):
         remember(roll, doc, action, result['state'])
         return page(f'公会已核验邀请 {x} 和署名身份 {code(address(doc, "U"))} · {STATES[result["state"]]}')
     if not known:
-        roll.reserve(name, route[-1])
-        member = cli_credentials.register(paths, member, config, False)
+        if not member:
+            member = roll.register(name, config, False)
     else:
         checked, me = client_rpc.send(*route[:3], member, 'me', {}, '')
         if checked != 200 or origin_of(me) != pair or me['member_id'] != known[1]:
@@ -233,10 +232,9 @@ def visit(roll, doc, action):
         me = client_rpc.send(*route[:3], member, 'me', {}, '')
         if me[0] != 200 or origin_of(me[1]) != pair:
             raise WrongOrigin
-        roll.record(name, me, visiting=bool(me[1].get('visitor')))
-    if action == 'join':
-        with roll.database() as db:
-            db.execute('DELETE FROM visiting WHERE name=?', (name,))
+        roll.record(name, member, me)
+    elif action == 'join':
+        roll.record(name, member, reply)
     remember(roll, doc, action, state)
     return page(f'{x} · {message} 邀请人 {code(address(doc, "U"))}')
 
@@ -247,7 +245,7 @@ def guest(roll, matches, addr, suffix, known):
         config = roll.load(addr[:2])[1].connection
     else:
         # Use an explicitly checked source in preference to an unverified one.
-        with roll.database() as db:
+        with roll.invitations() as db:
             history(db)
             verified = set(db.execute('SELECT address,description FROM verifications'))
         checked = [entry for entry in matches.values() if (entry[0].stable, entry[3]) in verified]
@@ -332,9 +330,8 @@ def invitation(roll, addr, *, base=None, suffix='', mode='', sending=False):
             return invitation_action(roll, inbox(roll.root), addr, mode)
         return
     pair = addr[:2]
-    with roll.database() as db:
-        known = db.execute('SELECT name,name IN (SELECT name FROM visiting) FROM stays WHERE node=? AND guild=?', pair).fetchone()
-    joined = known and not known[1]
+    known = roll.memberships.get(pair)
+    joined = known and not known[2]
     if addr.kind != 'X' and joined:
         return
     matches = {x: entry for x, entry in inbox(roll.root).items() if entry[0][:2] == pair and
@@ -343,7 +340,7 @@ def invitation(roll, addr, *, base=None, suffix='', mode='', sending=False):
         return
     if addr.kind == 'D':
         return None if mode else guest(roll, matches, addr, suffix, known)
-    with roll.database() as db:
+    with roll.invitations() as db:
         history(db)
         facts = {x: db.execute('''SELECT choice,state,met FROM (SELECT ? address)
                     LEFT JOIN decisions USING(address) LEFT JOIN verifications v USING(address)
@@ -499,10 +496,11 @@ def arrangements(roll, addr):
             title = {'once': '等这封信的回音，已有回音就告诉我', 'on': '一直为这封信的新回音醒来',
                      'off': '撤销这封信的回音提醒'}[action]
         local_id = int(digest(action + addr.stable)[:15], 16) + 1
-        ref = code(Address(1, 1, 'C', local_id))
-        with roll.database() as db:
+        address = Address(1, 1, 'C', local_id)
+        ref = code(address)
+        with AddressBook().database() as db:
             db.execute('CREATE TABLE IF NOT EXISTS arrangements(ref TEXT PRIMARY KEY, action TEXT, target TEXT)')
-            db.execute('INSERT OR IGNORE INTO arrangements VALUES (?,?,?)', (ref, action, addr.stable))
+            db.execute('INSERT OR IGNORE INTO arrangements VALUES (?,?,?)', (address.stable, action, addr.stable))
         paths.append(dict(title=title, ref=ref))
     return paths
 
@@ -513,10 +511,11 @@ def local_action(roll, data):
     ref = expr.get('ref', '')
     if not ref.startswith('⟬C') or expr.get('pairs') or expr.keys() & {'then', 'step', 'blanks'} or not (cmd := habitat(roll)):
         return
-    with roll.database() as db:
+    address = AddressBook().lookup([ref])[ref]
+    with AddressBook().database() as db:
         if not db.execute("SELECT 1 FROM sqlite_schema WHERE name='arrangements'").fetchone():
             return
-        row = db.execute('SELECT action,target FROM arrangements WHERE ref=?', (ref,)).fetchone()
+        row = db.execute('SELECT action,target FROM arrangements WHERE ref=?', (address.stable,)).fetchone()
     if not row:
         return
     action, target = row

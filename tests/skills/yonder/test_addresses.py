@@ -209,7 +209,7 @@ class Addresses(unittest.TestCase):
 
     def test_unavailable_book_never_makes_a_locator_or_literal_look_local(self):
         raw = dict(message_id='0000000000000004', paragraph=2, body='⟬D5⟭ ' + USER.frame())
-        with patch.object(a.AddressBook, 'intern', side_effect=a.BookUnavailable):
+        with patch.object(a.AddressBook, 'intern', side_effect=OSError):
             message = brief.References((1, 2)).render('message', raw)
         self.assertEqual(message['warning'], brief.WARNING)
         original = scene.render('message', message | dict(guild_id='guild', sender='author', public=True))
@@ -272,8 +272,6 @@ class Addresses(unittest.TestCase):
         code = self.book.intern([mark])[mark]
         self.assertIsNone(mark.origin)
         self.assertEqual(self.book.lookup([old, code]), {old: USER, code: mark})
-        with self.book.database() as db, self.assertRaises(sqlite3.IntegrityError):
-            db.execute("DELETE FROM refs WHERE kind='Z'")
 
 
     def test_receipts_are_read_by_address_not_by_local_history(self):
@@ -330,28 +328,46 @@ class Addresses(unittest.TestCase):
         guild = a.Address(1, 2, 'G', 2)
         self.assertEqual(self.book.intern([guild])[guild], '⟬G2⟭')
         self.assertEqual(self.book.lookup(['⟬U1⟭', '⟬G2⟭']), {'⟬U1⟭': USER, '⟬G2⟭': guild})
-        with closing(sqlite3.connect(self.path)) as db:
-            for sql in ('DELETE FROM refs', 'UPDATE refs SET number=99'):
-                with self.assertRaisesRegex(sqlite3.IntegrityError, 'immutable'):
-                    db.execute(sql)
 
-    def test_unpaired_missing_corrupt_or_rolled_back_storage(self):
-        self.book.intern([USER])
-        old = self.path.read_bytes()
-        self.book.intern([USER._replace(guild=4)])
-        owner = self.path.with_name(a.OWNER)
-        for path, damaged in ((self.path, old), (self.path, b'bad'), (owner, None), (self.path, None)):
-            original = path.read_bytes()
-            if damaged is None:
-                path.unlink()
+    def test_empty_missing_or_corrupt_cache_does_not_guess_or_keep_numbers(self):
+        other = USER._replace(guild=6)
+        for damage in (None, b'', b'bad'):
+            old = self.book.intern([USER])[USER]
+            if damage is None:
+                self.path.unlink()
             else:
-                path.write_bytes(damaged)
-            with self.assertRaises(a.BookUnavailable):
-                self.book.intern([USER._replace(guild=6)])
-            with self.assertRaises(a.BookUnavailable):
-                self.book.lookup(['⟬U1⟭'])
-            if damaged is None:
-                self.assertFalse(path.exists())
-            path.write_bytes(original)
-            path.chmod(0o600)
-        self.assertEqual(self.book.lookup(['⟬U1⟭']), {'⟬U1⟭': USER})
+                self.path.write_bytes(damage)
+            with self.assertRaises(a.UnknownReference):
+                self.book.lookup([old])
+            self.assertEqual(self.book.intern([other])[other], '⟬U1⟭')
+            self.assertEqual(self.book.lookup(['⟬U1⟭']), {'⟬U1⟭': other})
+
+    def test_change_during_request_stops_second_lookup(self):
+        with a.address_scope(None):
+            code = self.book.intern([USER])[USER]
+            self.path.unlink()
+            with a.address_scope(None):
+                self.book.intern([USER._replace(node=99)])
+            with self.assertRaises(a.UnknownReference):
+                self.book.lookup([code])
+
+    def test_repair_only_disposable_private_files(self):
+        self.book.intern([USER])
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('PRAGMA user_version=99')
+        with self.assertRaises(a.UnknownReference):
+            self.book.lookup(['⟬U1⟭'])
+        self.path.unlink()
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute('CREATE TABLE original(value TEXT)')
+        self.path.chmod(0o600)
+        original = self.path.read_bytes()
+        with self.assertRaises(OSError):
+            self.book.intern([USER])
+        self.assertEqual(self.path.read_bytes(), original)
+        target = self.path.with_name('private')
+        self.path.rename(target)
+        self.path.symlink_to(target)
+        with self.assertRaises(OSError):
+            self.book.intern([USER])
+        self.assertEqual(target.read_bytes(), original)

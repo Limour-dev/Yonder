@@ -1,6 +1,5 @@
 """A reader can consult private notes or the guild. A reading obtains fresh answers."""
 from functools import cached_property
-import json
 import sqlite3
 
 from . import answers, brief, cli_cq, memory_client, question_exchange
@@ -170,7 +169,7 @@ class QuestionReader:
     def record(self, page, key, role, options, bookmark):
         action, result = page.action, page.result
         if result.get('columns') and action in RELATIONAL:
-            self.notes.store('columns:' + key, encode(result['columns']).decode(), {})
+            self.notes.cache(encode(['columns', key]), result['columns'])
         page.label(key, role)
         cursor = result.get('next_before')
         bookmark.leave(dict(before=cursor, options=options) if cursor else None)
@@ -198,8 +197,9 @@ class Reading:
         """Inspect the whole signature without evaluating the question or moving its cursor."""
         if self.action not in RELATIONAL:
             return answers.domain_columns(self.action, self.filters)
-        if cached := self.reader.notes.stored('columns:' + self.key):
-            columns = json.loads(cached[0])
+        columns = self.reader.notes.cache(encode(['columns', self.key]))
+        if columns:
+            return {c['name']: c['kind'] for c in columns}
         elif self.remote:
             # A received SELECT need not have been opened. Do not register a proof on '?'.
             status, info = self.reader.send(self.reader.member, 'answers', dict(question_id=self.key, describe_only=True), '')

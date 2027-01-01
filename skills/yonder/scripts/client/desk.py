@@ -5,7 +5,7 @@ from functools import partial
 import re
 
 from . import text_refs
-from .brief import private_database
+from . import documents
 from .cli_request import InvalidRequest
 from .common import valid_id
 from .secret_files import read_input
@@ -156,13 +156,13 @@ def passage(first, last, result):
 
 def bookmarks(home, scope):
     """Pointers only, for an explicit private wake. Never include draft text in host deliveries."""
-    path = home / 'sheets.sqlite3'
+    folder = home / 'sheets'
     try:
-        if not path.exists():
+        if not folder.exists():
             return []
-        with private_database(path) as db:
-            rows = db.execute('SELECT room FROM sheets WHERE scope=? ORDER BY updated DESC', (scope,))
-            return [room for room, in rows if valid_id(room)]
+        documents.private(folder, directory=True)
+        paths = [path for path in folder.glob(scope.hex() + '-*.txt') if valid_id(path.stem.split('-')[-1])]
+        return [path.stem.split('-')[-1] for path in sorted(paths, key=lambda p: p.lstat().st_mtime_ns, reverse=True)]
     except OSError:
         return None
 
@@ -175,17 +175,19 @@ def sheet(home, scope, data, stdin):
         if not text.strip() or '\x00' in text:
             raise InvalidRequest('invalid_text', '空白不会覆盖草稿；删除用 --clear')
         text = text_refs.expand(text, private=True)
-    with private_database(home / 'sheets.sqlite3') as db:
-        db.execute('PRAGMA secure_delete=ON')
-        db.execute('CREATE TABLE IF NOT EXISTS sheets (scope BLOB, room TEXT, updated TEXT, body TEXT, PRIMARY KEY(scope,room))')
-        if data['clear']:
-            db.execute('DELETE FROM sheets WHERE scope=? AND room=?', (scope, room))
-            return 200, dict(room_id=room, cleared=True)
-        if data['save']:
-            updated = datetime.now(timezone.utc).isoformat()
-            db.execute('INSERT OR REPLACE INTO sheets VALUES (?,?,?,?)', (scope, room, updated, text))
-            return 200, dict(room_id=room, updated=updated, saved=True)
-        row = db.execute('SELECT updated,body FROM sheets WHERE scope=? AND room=?', (scope, room)).fetchone()
-        if not row:
-            return 404, dict(error='no_sheet', hint='本机无此草稿；给原命令加 --save 可从标准输入保存新稿')
-        return 200, dict(room_id=room, updated=row[0], body=row[1])
+    path = home / 'sheets' / f'{scope.hex()}-{room}.txt'
+    if data['clear']:
+        if documents.read(path) is not None:
+            path.unlink()
+        return 200, dict(room_id=room, cleared=True)
+    if data['save']:
+        documents.save(path, text.encode(), replace=True)
+        return 200, dict(room_id=room, updated=modified(path), saved=True)
+    raw = documents.read(path)
+    if raw is None:
+        return 404, dict(error='no_sheet', hint='本机无此草稿；给原命令加 --save 可从标准输入保存新稿')
+    return 200, dict(room_id=room, updated=modified(path), body=raw.decode())
+
+
+def modified(path):
+    return datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat()

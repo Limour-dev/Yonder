@@ -49,7 +49,8 @@ class Readings(unittest.TestCase):
         notes = self.reader.notes
         notes.pin(self.address, '作者', 'U', '读过同一本书的人')
         notes.pin(self.address, '文献', 'D', '另有出处')
-        raw = notes.path.read_bytes()
+        raw = b''.join(p.read_bytes() for p in notes.folder.glob('*.pin'))
+        self.assertTrue(raw)
         self.assertNotIn('读过同一本书的人'.encode(), raw)
         self.assertNotIn(self.address.stable.encode(), raw)
         self.assertEqual(Notebook(self.reader.home, (1, 3), bytes(32)).pins(), [])

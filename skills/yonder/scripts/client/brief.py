@@ -1,16 +1,11 @@
 """Translate structured identities and prose only at the presentation boundary."""
-from contextlib import closing, contextmanager
-import os
-import sqlite3
-import stat
 
 from . import text_refs
-from .addresses import (Address, AddressBook, BookUnavailable, ORIGINAL_KINDS, STABLE, TYPE, UnknownReference,
+from .addresses import (Address, AddressBook, ORIGINAL_KINDS, STABLE, TYPE, UnknownReference,
                         WrongOrigin, WrongType, address_in, origin_of)
 from .cli_output import summary
 from .cli_request import InvalidRequest
 from .common import ID_ROLES, hex_id, valid_id
-from .secret_files import private_file
 
 
 WARNING = 'address book unavailable; using full IDs'
@@ -87,21 +82,6 @@ class Target:
             raise WrongOrigin
 
 
-@contextmanager
-def private_database(path):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    try:
-        with private_file(path):
-            pass
-    except FileExistsError:
-        mode = path.lstat().st_mode
-        if not stat.S_ISREG(mode) or (os.name == 'posix' and mode & 0o077):
-            raise OSError('expected private cache')
-    try:
-        with closing(sqlite3.connect(path)) as db, db:
-            yield db
-    except sqlite3.Error as exc:
-        raise OSError('private cache unavailable') from exc
 
 
 class References:

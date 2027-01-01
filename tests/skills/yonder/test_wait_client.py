@@ -10,6 +10,15 @@ from skills.yonder.scripts.client.wait_client import WaitSession
 
 
 class Heard(TestCase):
+    def test_wait_window_does_not_restart_at_a_fresh_client(self):
+        with patch.dict(os.environ, YONDER_WAIT_BUDGET='5', YONDER_WAIT_START_MS='2000'):
+            with patch.object(wait_client, 'monotonic', return_value=4):
+                self.assertEqual(wait_client.available()['remaining_seconds'], 3)
+            with patch.object(wait_client, 'monotonic', return_value=9):
+                self.assertEqual(wait_client.available()['remaining_seconds'], 0)
+            del os.environ['YONDER_WAIT_START_MS']
+            self.assertTrue(wait_client.available()['budget_error'])
+
     def test_turns_stay_distinct_even_as_the_budget_runs_out(self):
         speaker = dict(sender='⟬U1⟭', room_id='⟬R1⟭', name='林舟')
         voices = [dict(speaker, presence_id=turn, text=text) for turn, text in (

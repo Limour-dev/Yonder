@@ -95,8 +95,7 @@ class Ear:
 def listen(request, incoming, output):
     root = binding(Path(request['resident_home']) / 'bin/yonder', resident=True)['resident']
     roll = Roll(root)
-    with roll.database() as db:
-        pairs = db.execute('SELECT node,guild FROM stays WHERE member IS NOT NULL').fetchall()
+    pairs = roll.memberships
     ears = {}
     for pair in pairs:
         with suppress(*ERRORS):

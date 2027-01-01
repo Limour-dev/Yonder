@@ -12,7 +12,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from . import text_refs
 from .api_generated import MEMORY_PREFIX
-from .brief import private_database
+from .cache import private_database
 from .cli_writes import deliver, dispatch, send_pending
 from .receipts import CACHE_ERROR, Pending, reservation
 from .client_paths import journal_key
@@ -299,7 +299,7 @@ def mail(home, scope, member, send, options):
 class SelectionCache:
     """Encrypted page of private backlinks, keyed by the exact visible envelopes."""
     def __init__(self, home, index_key, scope, query):
-        self.path = home / 'memory-cache.sqlite3'
+        self.path = home / 'cache/memory.sqlite3'
         self.slot = hmac.digest(index_key, b'backlinks:v1:' + (scope or b'') + encode(query), 'sha256')
         self.cipher = AESGCM(hmac.digest(index_key, b'selection-cache:v1', 'sha256'))
 

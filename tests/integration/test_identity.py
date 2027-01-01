@@ -36,7 +36,7 @@ class Identity(SerialClientCase):
                      error='member_state_conflict')
         self.assertFalse((self.root / 'missing.key').exists())
         self.assertEqual((state / 'member.owner').read_bytes(), original)
-        self.assertFalse((state / 'references.sqlite3').exists())
+        self.assertFalse((state / 'cache/pages.sqlite3').exists())
         self.cli('A', '--key', other, 'me', error='member_state_conflict')
         self.cli('A', '--key', self.root / 'missing.key', 'me', error='member_state_conflict')
         self.cli('A', '--key', '', 'me', error='member_state_conflict')

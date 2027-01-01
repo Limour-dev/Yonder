@@ -5,17 +5,17 @@ import json
 from pathlib import Path
 import secrets
 
-from .brief import private_database
+from .cache import private_database
 from .common import encode, index, valid_id, valid_receipt
 
 
-CACHE_ERROR = dict(error='write_state_unavailable', hint='check private writes.sqlite3; verify any receipt before retrying')
+CACHE_ERROR = dict(error='write_state_unavailable', hint='请先核对公会原件或流水，不要重复提交。')
 
 
 @contextmanager
 def reservation(session):
     """Reserve all parts of one decision together. Never hold the lock while sending."""
-    with private_database(session.paths.home / 'writes.sqlite3') as db:
+    with private_database(session.paths.home / 'cache/writes.sqlite3') as db:
         db.execute('BEGIN IMMEDIATE')
         yield db
 
@@ -81,7 +81,7 @@ class Pending:
             if condition:
                 grant_id = condition.read(db)
             db.execute('INSERT INTO pending(intent,token,grant_id) VALUES (?,?,?)', (intent, token, grant_id))
-        return cls(session.paths.home / 'writes.sqlite3', intent, token, grant_id, bool(row), envelope)
+        return cls(session.paths.home / 'cache/writes.sqlite3', intent, token, grant_id, bool(row), envelope)
 
     def active(self, db):
         return db.execute('SELECT 1 FROM pending WHERE intent=? AND token=?', (self.intent, self.token)).fetchone()
@@ -132,7 +132,7 @@ class Batch:
         confirmed = {i: value for i, value in slots.items() if isinstance(value, dict)}
         if not all(valid_receipt(value) for value in confirmed.values()):
             raise OSError('invalid saved receipt')
-        return cls(session.paths.home / 'writes.sqlite3', intent, token, confirmed)
+        return cls(session.paths.home / 'cache/writes.sqlite3', intent, token, confirmed)
 
     @contextmanager
     def journal(self):

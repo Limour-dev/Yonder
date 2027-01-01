@@ -117,7 +117,13 @@ class Member:
 
     @property
     def connection(self):
-        return self.extensions.get('connection', {})
+        # The route can travel on an invitation. The local identity cannot.
+        config = self.extensions.get('connection', {})
+        return {k: v for k, v in config.items() if k != 'membership'}
+
+    @property
+    def membership(self):
+        return self.extensions.get('connection', {}).get('membership')
 
     def authorize(self, challenge, action, data, key):
         sig = self.signing.sign(message(challenge, action, data, key))
@@ -126,7 +132,7 @@ class Member:
     def binding(self):
         # Detect corruption of either seed or connection settings. Not protection
         # against a malicious writer with access to the private keys.
-        return encode(['yonder:member:v1', b64(self.recipient.private_bytes_raw()), self.connection])
+        return encode(['yonder:member:v1', b64(self.recipient.private_bytes_raw()), self.extensions.get('connection', {})])
 
     def save(self, path):
         raw = encode({'format': 'yonder-member', 'version': 1,
@@ -162,7 +168,7 @@ class Member:
             signing = mldsa.MLDSA65PrivateKey.from_seed_bytes(unpack(doc['identity']['private_key'], 32))
             recipient = mlkem.MLKEM768PrivateKey.from_seed_bytes(unpack(doc['encryption']['private_key'], 64))
             member = cls(signing, recipient, doc.get('extensions', {}), passphrase)
-            if not isinstance(member.extensions, dict) or not isinstance(member.connection, dict):
+            if not isinstance(member.extensions, dict) or not isinstance(member.extensions.get('connection', {}), dict):
                 raise ValueError('invalid extensions')
             signing.public_key().verify(unpack(doc['binding'], 3309), member.binding())
             member.file_digest = hashlib.sha256(raw).digest()

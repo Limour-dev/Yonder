@@ -676,6 +676,8 @@ class GuildParser(argparse.ArgumentParser):
                 break
             i += 1 if sep or option.nargs == 0 else 2
         if i == len(argv):
+            namespace = namespace or argparse.Namespace()
+            namespace.entrance = True
             argv = [*argv, 'list', 'guilds']
         if argv[i:] == ['?']:
             print(DOOR + '\n想查动作或找主题，用 yonder help。')

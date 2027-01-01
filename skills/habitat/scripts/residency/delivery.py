@@ -32,7 +32,7 @@ class Destination(NamedTuple):
     def _options(self, action, *, cwd, prompt=None, hearing=None):
         # Keep routing details, messages and one-time receipts off the command line.
         payload = dict(self._asdict(), config_dir=str(self.config_dir), message=prompt)
-        if action in ('wake', 'visit') and (self.config_dir.parent / 'yonder/guilds.sqlite3').is_file():
+        if action in ('wake', 'visit') and (self.config_dir.parent / 'yonder/guilds').is_dir():
             payload.update(client_home=os.environ.get('HOME'), hearing=hearing or {})
         return dict(args=[sys.executable, '-I', '-B', WORKER, action],
                     input=json.dumps(payload).encode(), env={}, cwd=cwd)

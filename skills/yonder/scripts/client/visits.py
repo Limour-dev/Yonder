@@ -81,7 +81,7 @@ class Visit:
             elif rooms:
                 result['sheet_room_ids'] = rooms
         if action in ('wake', 'dm'):
-            result.update(wait_client.available(self.paths.home, self.scope))
+            result.update(wait_client.available())
         if action == 'inbox':
             wait_client.describe(self.paths.home, self.scope, result['items'])
 

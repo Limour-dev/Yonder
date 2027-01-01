@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Callable
 
-from .brief import private_database
+from .cache import private_database
 from .cli_request import InvalidRequest
 from .common import encode, index
 
@@ -89,7 +89,7 @@ class Marks:
         """Only the fingerprint of the expanded filters belongs in the bookmark."""
         scope = self.scope + (encode(self.turn) if self.turn else b'')
         query = index(scope, action, filters)
-        path = self.home / 'references.sqlite3'
+        path = self.home / 'cache/pages.sqlite3'
         previous = None
         if resume:
             with pages(path) as db:
@@ -111,6 +111,6 @@ class Marks:
             seen.append(partial(self.save, rows))
 
     def save(self, rows):
-        with private_database(self.home / 'writes.sqlite3') as db:
+        with private_database(self.home / 'cache/writes.sqlite3') as db:
             observations(db)
             db.executemany('INSERT OR REPLACE INTO observed(target,grant_id) VALUES (?,?)', rows)

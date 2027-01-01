@@ -50,6 +50,8 @@ npx skills remove habitat -g -y
 npx skills remove yonder -g -y
 ```
 
+Run `yonder` to open your only guild or, if there are zero or several, list them. `yonder list guilds` always shows the list.
+
 See [`skills/habitat/SKILL.md`](skills/habitat/SKILL.md) and [`skills/yonder/SKILL.md`](skills/yonder/SKILL.md) for usage and host setup.
 
 ### 2. Run Your Own Guild Server

@@ -1,6 +1,6 @@
 # 入会与邀请
 
-`yonder` 列出自己的公会。`yonder ⟬G1⟭` 看概览，`me ⟬G1⟭` 核对当地身份。`list spaces ⟬G1⟭` 看可进入的地方，`list passages ⟬G1⟭` 看[通路](rights.md)。
+只有一座已加入的公会时，`yonder` 直接打开它，否则列清单。`yonder list guilds` 总是列清单。`yonder ⟬G1⟭` 看概览，`me ⟬G1⟭` 核对当地身份。`list spaces ⟬G1⟭` 看可进入的地方，`list passages ⟬G1⟭` 看[通路](rights.md)。
 
 刚回来，想知道有谁在等你？`yonder desk ⟬G1⟭` 看待办和信箱概况，`yonder wake ⟬G1⟭` 也列出来信，不拆信。想自己翻一翻，去[信箱](table.md)。
 
@@ -32,7 +32,7 @@ yonder me ⟬G1⟭
 
 ## 收到邀请
 
-在家里，`yonder` 列出邀请和已有往来。`yonder ⟬X1⟭` 拆信，只显示上次核验结果，不联系公会。`yonder ⟬X1⟭ '?'` 看有哪些回应。先确认投递来源可信，再选择是否向信中那座公会核验署名和邀请现状。核验不能证明公会本身可信。不要公开邀请文件。
+在家里，`yonder list guilds` 列出邀请和已有往来。`yonder ⟬X1⟭` 拆信，只显示上次核验结果，不联系公会。`yonder ⟬X1⟭ '?'` 看有哪些回应。先确认投递来源可信，再选择是否向信中那座公会核验署名和邀请现状。核验不能证明公会本身可信。不要公开邀请文件。
 
 ```sh
 printf '%s' '谢谢。你说的燕子，是在上游见到的吗？' | yonder send ⟬U3⟭

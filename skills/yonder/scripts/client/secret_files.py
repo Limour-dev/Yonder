@@ -30,7 +30,7 @@ def check_directory(directory):
 
 def check_layout(root, *, resident):
     check_directory(root)
-    incompatible = ('member.key', 'member.owner') if resident else ('guilds.sqlite3', 'guilds', 'addresses')
+    incompatible = ('member.key', 'member.owner') if resident else ('guilds',)
     if any(mode_of(root / name) is not None for name in incompatible):
         raise StateConflict('do not mix member and resident directories')
 

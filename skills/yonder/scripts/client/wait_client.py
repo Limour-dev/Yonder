@@ -9,7 +9,7 @@ from time import monotonic, sleep
 
 from . import letters
 from .api_generated import SESSION_TTL, TOKEN_PATTERN, WAIT_SECONDS
-from .brief import private_database
+from .cache import directory_lock, private_database
 from .cli_refs import TypedRefs
 from .common import digest, encode, hex_id, unique_fields, valid_id
 from .transport import TransportError, encrypted_request, request
@@ -74,7 +74,6 @@ class WaitSession:
         self._expires = 0
         self.owner = None
         self.route = None
-        self.renew = None
 
     def close(self):
         token, self._token = self._token, None
@@ -146,9 +145,6 @@ class WaitSession:
                 self.owner = identity(result)
             if status != 200 or result['status'] != 'timeout':
                 return status, result
-            remaining = deadline - monotonic()
-            if self.renew and remaining <= (60 if query.get('hearing') == 'listen' else 0):
-                deadline += self.renew()
             if monotonic() >= deadline:
                 return status, result
 
@@ -157,7 +153,7 @@ class Positions:
     """Short local transactions only. Never overwrite a concurrent advance or reset."""
 
     def __init__(self, home, scope, sources):
-        self.path, self.scope = home / 'wait.sqlite3', scope
+        self.path, self.scope = home / 'cache/wait.sqlite3', scope
         self.previous = {}
         with private_database(self.path) as db:
             db.execute('''CREATE TABLE IF NOT EXISTS cursors (
@@ -302,7 +298,10 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
     query = dict(sources=watches)
     if hearing:
         query['hearing'] = hearing
-    session.owner = next(iter(saved.values()))['owner']
+    expected = next(iter(saved.values()))['owner']
+    if session.owner and session.owner != expected:
+        return LOST
+    session.owner = expected
     status, result = session.poll(query, deadline)
     if status != 200:
         return status, result
@@ -363,7 +362,7 @@ def reads_rooms(data):
 
 def describe(home, scope, rooms):
     """Compare inbox read marks to this device's independent notification anchors, without advancing either."""
-    if not rooms or not (home / 'wait.sqlite3').exists():
+    if not rooms or not (home / 'cache/wait.sqlite3').exists():
         return
     sources = {'room_id:' + r['room_id']: r for r in rooms}
     try:
@@ -392,6 +391,8 @@ def receive(encounter):
         for room in data['room_ids']:
             output.resources.enter_context(foreground(home, room))
     waiter = WaitSession(session.member, *session.connection[:3])
+    session.current_origin()
+    waiter.owner = identity(session.membership[1])
     waiter.route = session.marks.turn
     status, result = wait(waiter, home, session.scope, data, encounter.seen)
     if status != 200:
@@ -427,105 +428,36 @@ def wait(session, home, scope, data, after_output):
         return 400, {'error': 'invalid_fields', 'hint': 'choose sources and a nonnegative --timeout'}
     if data.get('letters_only') and not reads_rooms(data):
         return 400, dict(error='invalid_fields', hint='--letters-only requires a room and cannot be combined with --events-only or --reset')
+    if 'YONDER_WAIT_BUDGET' in os.environ:
+        # One waiting process per identity in a host-bounded window. The lock
+        # has no contents, survives cache deletion and closes on process exit.
+        try:
+            with directory_lock(home, exclusive=True):
+                return timed_wait(session, home, scope, data, sources, after_output)
+        except BlockingIOError:
+            return 409, dict(error='wait_in_progress')
     return timed_wait(session, home, scope, data, sources, after_output)
 
 
-class Budget:
-    """Reserve first so parallel waits and a killed host cannot overspend the same seconds."""
-    def __init__(self, home, scope):
-        self.path = home / 'wait-budget.sqlite3'
-        self.scope = scope
-        self.remaining = None
-        self.held = 0
-
-    def reserve(self, seconds):
-        limit = os.getenv('YONDER_WAIT_BUDGET')
-        if limit is None:
-            return seconds
-        session = os.getenv('YONDER_WAIT_SCOPE')
-        if not session or not re.fullmatch('[0-9]{1,9}', limit):
-            raise ValueError('invalid wait budget')
-        self.token = digest(session)
-        with private_database(self.path) as db:
-            db.execute('CREATE TABLE IF NOT EXISTS spent (scope BLOB, token TEXT, ms INTEGER, PRIMARY KEY(scope,token))')
-            db.execute('BEGIN IMMEDIATE')
-            db.execute('INSERT OR IGNORE INTO spent VALUES (?,?,0)', (self.scope, self.token))
-            spent, = db.execute('SELECT ms FROM spent WHERE scope=? AND token=?', (self.scope, self.token)).fetchone()
-            self.limit = int(limit) * 1000
-            available = max(0, (self.limit - spent) // 1000)
-            # Open-ended waits share the host allowance one short reservation at a time.
-            grant = min(60 if seconds is None else seconds, available)
-            self.adjust(db, grant * 1000)
-            self.held += grant * 1000
-            return grant
-
-    def adjust(self, db, delta):
-        db.execute('UPDATE spent SET ms=ms+? WHERE scope=? AND token=?', (delta, self.scope, self.token))
-        spent, = db.execute('SELECT ms FROM spent WHERE scope=? AND token=?', (self.scope, self.token)).fetchone()
-        self.spent = spent
-        self.remaining = max(0, self.limit - spent) // 1000
-
-    def settle(self, elapsed):
-        if self.remaining is not None:
-            with private_database(self.path) as db:
-                self.adjust(db, elapsed - self.held)
-
-
-def available(home, scope):
-    if 'YONDER_WAIT_BUDGET' not in os.environ:
+def allowance():
+    """A host's fixed wall-time window cannot restart when local files vanish."""
+    limit = os.getenv('YONDER_WAIT_BUDGET')
+    if limit is None:
         return {}
-    budget = Budget(home, scope)
+    start = os.getenv('YONDER_WAIT_START_MS', '')
+    now = int(monotonic() * 1000)
+    if not re.fullmatch('[0-9]{1,9}', limit) or not re.fullmatch('[0-9]{1,16}', start) or int(start) > now:
+        raise ValueError('invalid wait window')
+    used = now - int(start)
+    remaining = max(0, int(limit) * 1000 - used)
+    return dict(cumulative_ms=used, remaining_ms=remaining, remaining_seconds=remaining // 1000)
+
+
+def available():
     try:
-        budget.reserve(0)
-        return dict(remaining_seconds=budget.remaining, cumulative_ms=budget.spent)
-    except (ValueError, OSError):
+        return allowance()
+    except ValueError:
         return dict(budget_error=True)
-
-class Turn:
-    """Only remember identity. Speech and ordinary mail have no local cursor."""
-    def __init__(self, home, scope, rooms, *, hearing):
-        self.query = dict(sources=[subscription({'room_id': r}, {'after': 'start'}) for r in rooms])
-        self.query['hearing'] = hearing
-        self.owner = None
-        self.room = rooms[0] if len(rooms) == 1 else None
-        if len(rooms) != 1:
-            return
-        self.path = home / 'turns.sqlite3'
-        self.key = scope, rooms[0]
-        with private_database(self.path) as db:
-            db.execute('''CREATE TABLE IF NOT EXISTS turns (
-                scope BLOB, room TEXT, owner BLOB,
-                PRIMARY KEY(scope,room))''')
-            self.previous = self.read(db)
-        if self.previous:
-            try:
-                self.owner = json.loads(self.previous)
-                if not isinstance(self.owner, list) or len(self.owner) != 3 or not all(map(valid_id, self.owner)):
-                    raise ValueError
-            except (ValueError, TypeError, RecursionError):
-                raise OSError('invalid local turn') from None
-        self.query['sources'].append(dict(kind='resolution', room_id=self.room, after='start'))
-
-    def read(self, db):
-        row = db.execute('SELECT owner FROM turns WHERE scope=? AND room=?', self.key).fetchone()
-        return row[0] if row else None
-
-    def receive(self, session, deadline, after_output):
-        session.owner = self.owner
-        status, result = session.poll(self.query, deadline)
-        if status != 200 or not self.room:
-            return status, result
-        owner = encode(identity(result))
-        if self.previous == owner:
-            return status, result
-
-        def remember():
-            with private_database(self.path) as db:
-                db.execute('BEGIN IMMEDIATE')
-                if self.read(db) == self.previous:
-                    db.execute('INSERT OR REPLACE INTO turns (scope,room,owner) VALUES (?,?,?)', (*self.key, owner))
-        after_output.append(remember)
-        return status, result
 
 
 def observations(poll, *, room, exhausted):
@@ -556,25 +488,25 @@ def timed_wait(session, home, scope, data, sources, after_output):
     reading = reads_rooms(data)
     direct = reading and len(sources) == len(data['room_ids'])
     requested = data['timeout']
-    budget = Budget(home, scope)
+    hearing = ('letters' if data.get('letters_only') else 'listen') if reading else None
+    room = data['room_ids'][0] if direct and len(sources) == 1 else None
     try:
-        hearing = ('letters' if data.get('letters_only') else 'listen') if reading else None
-        turn = Turn(home, scope, data['room_ids'], hearing=hearing) if direct else None
-        seconds = budget.reserve(requested)
-        if requested is None and budget.remaining:
-            session.renew = lambda: budget.reserve(None)
-            if hearing == 'listen':
-                seconds += session.renew()
+        window = allowance()
     except ValueError:
-        return 400, dict(error='invalid_wait_budget', hint='host: set YONDER_WAIT_BUDGET in seconds and a unique YONDER_WAIT_SCOPE per session')
-    except OSError:
-        return 1, CACHE_ERROR
+        return 400, dict(error='invalid_wait_budget', hint='host: supply a fixed monotonic YONDER_WAIT_START_MS and YONDER_WAIT_BUDGET in seconds')
+    seconds = requested
+    if window:
+        left = window['remaining_seconds']
+        seconds = min(requested, left) if requested is not None else left
     start = monotonic()
     deadline = start + seconds if seconds is not None else float('inf')
     with closing(session):
         try:
-            if turn:
-                status, result = turn.receive(session, deadline, after_output)
+            if direct:
+                query = dict(sources=[subscription({'room_id': r}, {'after': 'start'}) for r in data['room_ids']], hearing=hearing)
+                if room:
+                    query['sources'].append(dict(kind='resolution', room_id=room, after='start'))
+                status, result = session.poll(query, deadline)
             else:
                 tracked = [k for k, source in sources.items() if not reading or 'room_id' not in source]
                 cache = Positions(home, scope, tracked)
@@ -592,15 +524,10 @@ def timed_wait(session, home, scope, data, sources, after_output):
             status, result = INVALID
         finally:
             elapsed = ceil((monotonic() - start) * 1000)
-            budget.settle(elapsed)
-    receipt = dict(elapsed_ms=elapsed, wait_seconds=budget.held // 1000 if budget.remaining is not None else requested)
-    if budget.remaining is not None:
-        receipt['remaining_seconds'] = budget.remaining
-        receipt.update(cumulative_ms=budget.spent, remaining_ms=max(0, budget.limit-budget.spent))
-    else:
-        receipt.update(cumulative_ms=elapsed, remaining_ms=None)
+    receipt = dict(elapsed_ms=elapsed, wait_seconds=seconds, cumulative_ms=elapsed, remaining_ms=None)
+    receipt.update(allowance())
     if status == 200:
-        result = observations(result, room=turn.room if turn else None, exhausted=budget.remaining == 0 and requested != 0)
+        result = observations(result, room=room, exhausted=receipt.get('remaining_seconds') == 0 and requested != 0)
         receipt['mode'] = 'unread' if reading else 'notifications'
         return status, result | receipt
     receipt['kind'] = 'error'

@@ -1,23 +1,15 @@
-"""One append-only address book per private context. No members or endpoints."""
-from contextlib import closing, contextmanager
+"""Temporary, bidirectional names for complete addresses in one private context."""
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
-import errno
 import os
 from pathlib import Path
 import re
 import secrets
-import sqlite3
-import stat
-from tempfile import TemporaryDirectory
 from types import MappingProxyType
 from typing import NamedTuple
 
+from .cache import private_database
 from .common import ID, hex_id, valid_id
-from .secret_files import private_file
-
-
-class BookUnavailable(OSError):
-    pass
 
 
 class UnknownReference(ValueError):
@@ -186,19 +178,15 @@ def located(ref, location):
     return f'{ref}:{location}'
 
 
-BOOK, OWNER = 'references.sqlite3', 'references.owner'
-REFS = f'''CREATE TABLE refs (
-    number INTEGER PRIMARY KEY AUTOINCREMENT,
+BOOK = 'references.sqlite3'
+REFS = f'''CREATE TABLE IF NOT EXISTS refs (
+    number INTEGER PRIMARY KEY,
     node_id INTEGER NOT NULL CHECK(node_id > 0),
     guild_id INTEGER NOT NULL CHECK(guild_id > 0),
     kind TEXT NOT NULL CHECK(length(kind)=1 AND instr('{TAGS}',kind)>0),
     object_id INTEGER NOT NULL CHECK(object_id > 0),
     UNIQUE(node_id, guild_id, kind, object_id)
 ) STRICT;'''
-GUARDS = ("CREATE TRIGGER fixed BEFORE UPDATE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;",
-          "CREATE TRIGGER permanent BEFORE DELETE ON refs BEGIN SELECT RAISE(ABORT, 'immutable address'); END;")
-SCHEMA = REFS + ''.join(GUARDS) + '''CREATE TABLE identity (tag BLOB NOT NULL) STRICT;
-CREATE TABLE guard.owner (tag BLOB NOT NULL, high INTEGER NOT NULL) STRICT;'''
 
 
 # Rendering, prose expansion and object lookup share one book for the entire request.
@@ -208,94 +196,48 @@ _vocabulary = ContextVar('vocabulary', default=None)
 
 @contextmanager
 def address_scope(root):
-    token = _resident.set(root)
-    names = _vocabulary.set({})
-    try:
-        yield
-    finally:
-        _vocabulary.reset(names)
-        _resident.reset(token)
+    with ExitStack() as stack:
+        token = _resident.set((root, stack))
+        names = _vocabulary.set({})
+        try:
+            yield
+        finally:
+            _vocabulary.reset(names)
+            _resident.reset(token)
 
 
 def address_directory():
-    if root := _resident.get():
-        return root / 'addresses'
+    if (scope := _resident.get()) and scope[0]:
+        return scope[0] / 'cache'
     root = Path.home()
     if not root.is_absolute():
         raise OSError('expected an absolute user home')
-    return root / '.local' / 'share' / 'yonder' / 'addresses'
-
-
-@contextmanager
-def connect(root):
-    for path in (root, root / BOOK, root / OWNER):
-        info = path.lstat()
-        expected = stat.S_ISDIR if path == root else stat.S_ISREG
-        if not expected(info.st_mode) or (os.name == 'posix' and (info.st_uid != os.geteuid() or info.st_mode & 0o077)):
-            raise OSError('expected private address book')
-    # Neither open may create a missing file. Rollback journals make changes to
-    # both files atomic (including recovery after an interrupted allocation).
-    with closing(sqlite3.connect((root / BOOK).as_uri() + '?mode=rw', uri=True)) as db, db:
-        db.execute('ATTACH ? AS guard', ((root / OWNER).as_uri() + '?mode=rw',))
-        yield db
-
-
-def initialize(root):
-    root.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # Publish both files at once, never a half-initialized database.
-    with TemporaryDirectory(dir=root.parent) as tmp:
-        stage = Path(tmp)
-        for name in (BOOK, OWNER):
-            private_file(stage / name).close()
-        with connect(stage) as db:
-            db.executescript(SCHEMA)
-            tag = secrets.token_bytes(16)
-            db.execute('INSERT INTO identity VALUES (?)', (tag,))
-            db.execute('INSERT INTO guard.owner VALUES (?,0)', (tag,))
-        try:
-            stage.rename(root)
-        except OSError as exc:
-            if exc.errno not in (errno.ENOTEMPTY, errno.EEXIST):
-                raise
-
-
-def begin(db, *, writing=False):
-    db.execute('BEGIN IMMEDIATE' if writing else 'BEGIN')
-    rows = db.execute('''SELECT i.tag, g.tag, g.high, coalesce((SELECT max(number) FROM refs),0),
-                         coalesce((SELECT seq FROM sqlite_sequence WHERE name='refs'),0)
-                         FROM identity i, guard.owner g''').fetchall()
-    if len(rows) != 1:
-        raise OSError('invalid address book')
-    tag, expected, high, last, sequence = rows[0]
-    if tag != expected or high != last or last != sequence:
-        raise OSError('mismatched or rolled-back address book')
-
-
+    return root / '.local' / 'share' / 'yonder' / 'cache'
 
 
 class AddressBook:
     @contextmanager
-    def database(self, *, create=False):
-        try:
-            root = address_directory()
-            try:
-                root.lstat()
-            except FileNotFoundError:
-                if not create:
+    def database(self):
+        path = address_directory() / BOOK
+        with private_database(path) as db:
+            # A request can look up arguments and prose at different times.
+            # Pin the open file, not any numbering across requests.
+            if scope := _resident.get():
+                stack = scope[1]
+                if not hasattr(stack, 'book'):
+                    stack.book = stack.enter_context(path.open('rb'))
+                if not os.path.samestat(os.fstat(stack.book.fileno()), path.lstat()):
                     raise UnknownReference
-                initialize(root)
-            with connect(root) as db:
-                begin(db)
-                yield db
-        except (OSError, sqlite3.Error, RuntimeError) as exc:
-            raise BookUnavailable('address book unavailable') from exc
+            db.execute(REFS)
+            db.execute('BEGIN')
+            yield db
 
     def names(self, address, *, adopt=None):
         """Local display labels. Original slot names remain valid and cannot be shadowed."""
         cache = _vocabulary.get()
         if cache is not None and adopt is None and address in cache:
             return cache[address]
-        with self.database(create=adopt is not None) as db:
+        with self.database() as db:
             if adopt is not None:
                 db.execute('''CREATE TABLE IF NOT EXISTS vocabulary(
                     address TEXT, role TEXT, label TEXT, PRIMARY KEY(address, role), UNIQUE(address, label))''')
@@ -358,12 +300,12 @@ class AddressBook:
         result = {}
         if not missing:
             return result
-        with self.database(create=True) as db:
+        with self.database() as db:
             for writing in (False, True):
                 if writing:
                     db.commit()
-                    begin(db, writing=True)  # Recheck under the writer lock, not a stale snapshot.
-                    if any(a.kind not in TAGS for a in missing):
+                    db.execute('BEGIN IMMEDIATE')  # Recheck under the writer lock.
+                    if any(a.tag not in TAGS or len(a.tag) != 1 for a in missing):
                         raise WrongType
                 for address in list(missing):
                     if address.kind == 'G' and address.guild != address.object_id:
@@ -379,7 +321,5 @@ class AddressBook:
                     result[address] = f'⟬{address.kind}{number}⟭'
                     del missing[address]
                 if not missing:
-                    if writing:
-                        db.execute('UPDATE guard.owner SET high=(SELECT max(number) FROM refs)')
                     break
         return result

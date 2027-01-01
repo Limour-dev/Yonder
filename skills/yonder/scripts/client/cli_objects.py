@@ -13,7 +13,7 @@ HELP = '''stdin: JSON array of objects. Each has action and these fields:
 read ref; send body with member_id, room_id, public=true, space_id,
 or describe (self or held object ID, guild-visible); deposit-g object_id amount_g;
 publish article [title] body (guild only). Independent, not atomic. Partial failure:
-inspect items on stdout; retry identical input to skip confirmed writes.'''
+inspect items and verify receipts before deciding what remains; never blindly replay.'''
 FIELDS = {'read': {'ref'}, 'deposit-g': {'object_id', 'amount_g'}, 'publish': {'object', 'title', 'body'}}
 
 
@@ -130,8 +130,26 @@ def execute(visits, owner, items, output, *, resume=False, all_pages=False, limi
     for item in items:
         if 'body' in item:
             item['body'] = text_refs.expand(item['body'])
+    # Resolve all inputs before an earlier item can render a new local code.
+    # A batch key must change if the same spelling now denotes a different target.
+    writes = any(item['action'] != 'read' for item in items)
+    unresolved = {}
+    for i, item in enumerate(items):
+        if item['action'] == 'read':
+            try:
+                ref = item['ref']
+                item['ref'] = (ref if isinstance(ref, Original) else Original.resolve(ref)).stable
+            except (brief.UnknownReference, InvalidRequest) as exc:
+                if writes:
+                    raise
+                unresolved[i] = exc
+        else:
+            for field in ('member_id', 'room_id', 'space_id', 'object_id', 'describe'):
+                value = item.get(field)
+                if isinstance(value, str) and value.startswith('⟬'):
+                    item[field] = Original.resolve(value).stable
     batch = None
-    if any(item['action'] != 'read' for item in items):
+    if writes:
         try:
             batch = receipts.Batch.reserve(owner, items)
         except (OSError, ValueError):
@@ -139,6 +157,8 @@ def execute(visits, owner, items, output, *, resume=False, all_pages=False, limi
     rows = []
     for i, item in enumerate(items):
         try:
+            if i in unresolved:
+                raise unresolved[i]
             if item['action'] == 'read':
                 status, result, command = original(visits, item['ref'], output, resume=resume, all_pages=all_pages, limit=limit)
             else:
@@ -150,8 +170,6 @@ def execute(visits, owner, items, output, *, resume=False, all_pages=False, limi
             status, result = 400, dict(error='unknown_reference')
         except brief.WrongType:
             status, result = 400, dict(error='wrong_reference_type')
-        except brief.BookUnavailable:
-            status, result = 400, dict(error='reference_cache_unavailable')
         except brief.WrongOrigin:
             status, result = 400, dict(error='wrong_reference_origin')
         except InvalidRequest as err:
