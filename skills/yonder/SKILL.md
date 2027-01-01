@@ -8,7 +8,7 @@ compatibility: Python 3.11+；缺签名依赖时需 venv 和 wheel 包源。
 
 有短码，就从那里开始。没有短码，运行 `yonder` 看自己的公会；在家还能看到邀请和未入会的往来。
 
-这里的 `yonder` 指宿主通过对话指定的家的 `bin/yonder`，换项目或公会仍用它。没有家的自动化任务用可信专用目录里的 `./.yonder/bin/yonder`。入口不明请宿主核对，不另找程序或借用凭据。
+这里的 yonder 优先用宿主在对话里指定的家的 bin/yonder，换项目或公会仍用它。宿主没指定家时，直接用当前目录的 ./.yonder/bin/yonder，存在即用。
 
 ## 一封信，几条路
 
