@@ -1,4 +1,4 @@
-"""Bounded, process-local continuation for one member-to-member transfer."""
+"""Verified continuation from a private local prefix of a live transfer."""
 from base64 import b64decode, b64encode
 from contextlib import closing, contextmanager, suppress
 from hashlib import sha256
@@ -16,13 +16,13 @@ from .transport import RelayLink, TransportError, encrypted_request, request
 
 
 def command(commands, *, skill=False):
-    parser = commands.add_parser('relay', help='one-time file transfer between members (server readable)')
+    parser = commands.add_parser('relay', help='temporary file transfer between members (server readable)')
     ops = parser.add_subparsers(dest='operation', required=True)
     listing = ops.add_parser('list', help='files to and from me')
     put = ops.add_parser('put', help='send to a member; no conversation needed')
     put.add_argument('member_id')
     put.add_argument('--file', required=True, help='authorized local regular file')
-    take = ops.add_parser('take', help='claim once; automatic in-process resume')
+    take = ops.add_parser('take', help='receive or resume a transfer')
     revoke = ops.add_parser('revoke', help='stop sending, even during download')
     if skill:
         listing.add_argument('guild_id')
@@ -33,6 +33,7 @@ def command(commands, *, skill=False):
         revoke.add_argument('transfer')
     dest = take.add_mutually_exclusive_group(required=True)
     dest.add_argument('--out', help='new private file; never overwrite or follow links')
+    dest.add_argument('--resume', help='continue from this private, incomplete output file')
     dest.add_argument('--stream', action='store_true', help='pipe verified blocks to stdout; receipt on stderr')
 
 
@@ -47,7 +48,7 @@ def ensure(condition, hint='invalid relay response, offset or checksum'):
 
 
 @contextmanager
-def local_file(value, output):
+def local_file(value, output, *, resume=False):
     # Pin each directory, not just the leaf. Do not fall back to unsafe opens.
     ensure(os.name == 'posix' and hasattr(os, 'O_NOFOLLOW'), 'relay files require POSIX no-follow support')
     # Path normalizes away a trailing slash or '/.'; neither names a file.
@@ -61,6 +62,8 @@ def local_file(value, output):
             os.close(parent)
             parent = child
         mode = os.O_RDWR | os.O_EXCL | os.O_CREAT if output else os.O_RDONLY | os.O_NONBLOCK
+        if resume:
+            mode = os.O_RDWR | os.O_APPEND | os.O_NONBLOCK
         fd = os.open(path.name, mode | os.O_NOFOLLOW, 0o600, dir_fd=parent)
         original = os.fstat(fd)
 
@@ -70,17 +73,15 @@ def local_file(value, output):
                 (current.st_size, current.st_mtime_ns, current.st_ctime_ns) ==
                 (original.st_size, original.st_mtime_ns, original.st_ctime_ns))
 
-        try:
-            with os.fdopen(fd, 'r+b' if output else 'rb', buffering=0) as stream:
-                ensure(stat.S_ISREG(original.st_mode), 'expected a regular file')
-                yield stream, original.st_size, unchanged
-                ensure(unchanged(), 'local file changed')
-        except BaseException:
+        with os.fdopen(fd, 'r+b' if output else 'rb', buffering=0) as stream:
+            ensure(stat.S_ISREG(original.st_mode), 'expected a regular file')
             if output:
-                with suppress(FileNotFoundError):
-                    if unchanged():
-                        os.unlink(path.name, dir_fd=parent)
-            raise
+                import fcntl
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                ensure(original.st_nlink == 1 and original.st_uid == os.geteuid() and
+                       not original.st_mode & 0o077, 'expected a private output file')
+            yield stream, original.st_size, unchanged
+            ensure(unchanged(), 'local file changed')
     finally:
         os.close(parent)
 
@@ -137,7 +138,7 @@ class Session:
                 self.progress('reconnected')
             ensure(monotonic() < self.deadline, 'relay time limit reached')
             return result
-        raise Refused(408, dict(error='relay_timeout', hint='connection lost; outcome unknown, do not reclaim'))
+        raise Refused(408, dict(error='relay_timeout', hint='connection lost; outcome unknown, check the manifest and resume incomplete files with --resume'))
 
     def pause(self):
         self.progress('waiting for peer')
@@ -181,10 +182,14 @@ class Session:
 
     def take(self, transfer, dest, unchanged=None):
         self.binding = dict(transfer=transfer, secret=secrets.token_hex(32))
-        info = self.call('claim')
-        size = info['size']
-        ensure(info['transfer'] == transfer and type(size) is int and 0 <= size)
         digest = sha256()
+        if unchanged:
+            while block := dest.read(RELAY_BLOCK):
+                self.offset += len(block)
+                digest.update(block)
+        info = self.call('claim', offset=self.offset, prefix_hash=digest.hexdigest())
+        size = info['size']
+        ensure(info['transfer'] == transfer and type(size) is int and self.offset <= size)
         while True:
             result = self.call('pull', offset=self.offset)
             ensure(result['offset'] == self.offset and (not unchanged or unchanged()))
@@ -206,7 +211,9 @@ class Session:
             ensure(block and len(block) == min(RELAY_BLOCK, size - self.offset) and
                    sha256(block).hexdigest() == result['block_hash'])
             ensure(dest.write(block) == len(block), 'short local write')
-            if not unchanged:
+            if unchanged:
+                os.fsync(dest.fileno())  # A subsequent pull frees this block at the node.
+            else:
                 dest.flush()
             digest.update(block)
             self.offset += len(block)
@@ -227,10 +234,11 @@ class Session:
                 ensure(not sys.stdout.isatty(), 'pipe --stream to a trusted reader, not a terminal')
                 result = self.take(data['transfer'], sys.stdout.buffer)
             else:
-                with local_file(data['out'], True) as (dest, _, unchanged):
+                resume = data.get('resume')
+                with local_file(resume or data['out'], True, resume=bool(resume)) as (dest, _, unchanged):
                     result = self.take(data['transfer'], dest, unchanged)
         except (ValueError, OSError, Refused, KeyError, TypeError, KeyboardInterrupt) as err:
-            if (self.binding and not isinstance(err, TransportError) and monotonic() < self.deadline and
+            if (op == 'put' and self.binding and not isinstance(err, TransportError) and monotonic() < self.deadline and
                     (not isinstance(err, Refused) or err.reply[1].get('error') == 'relay_failed')):
                 with suppress(ValueError, OSError):
                     self.exchange(dict(operation='abort', **self.binding), 1)
@@ -288,7 +296,7 @@ def run(member, port, origin, public, data):
     except Refused as err:
         return err.reply
     except TransportError as err:
-        return 1, dict(error='relay_transport', reason=err.reason, hint='check connection and trust; do not reclaim')
+        return 1, dict(error='relay_transport', reason=err.reason, hint='check connection and trust; use --resume for private partial files')
     except (ValueError, OSError, KeyError, TypeError) as err:
         return 1, dict(error='relay_failed', reason=type(err).__name__,
-                       hint='check regular file, new target, no links and server response; do not reclaim')
+                       hint='check regular file, new target, no links and server response; use --resume for private partial files')

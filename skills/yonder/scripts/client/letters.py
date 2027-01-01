@@ -207,7 +207,11 @@ def browse(encounter):
     bookmark = encounter.bookmark('unread', dict(room=data['room_id'], peek=peek), resume)
     if resume:
         data.update(bookmark.cursor)
-    status, page = unread(encounter.session, data, encounter.seen, peek=peek)
+    from .cli_pages import gather
+    all_pages = data.pop('all_pages', False)
+    def fetch(query):
+        return unread(encounter.session, query, encounter.seen, peek=peek)
+    status, page = gather(fetch, data, all_pages, unread=True)
     if status == 200:
         position = dict(after_id=page.get('next_after_id'))
         if 'through_id' in data:

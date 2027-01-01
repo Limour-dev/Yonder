@@ -27,6 +27,8 @@ async def handle(letter):
 
 `once` 和 `serve` 用 `asyncio` 并发处理最多 32 个会话，同一会话内依次处理。每次处理一页，还有下一页就排到队尾；等待重试不占用处理名额。一个身份共用一个 `httpx.AsyncClient` 连接池。处理函数里请等待异步 I/O，不要用阻塞式请求或 `time.sleep()`，否则其他会话和长轮询也会停下。
 
+`letters(client, room_id)` 自动续读初始范围内的未读信件，按需迭代，不自动标读。只想读一部分可指定 `limit=100`。
+
 设施可以选择用 `facility/1` 交换结构化私信。协议只由通信双方解释。要让其余来信保留未读，可以这样写：
 
 ```python

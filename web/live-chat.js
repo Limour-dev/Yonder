@@ -3,7 +3,7 @@ import {chatOriginals, chatRead, member} from './runtime.js';
 import {WAIT_SECONDS} from './api-generated.js';
 
 // One visible thread, independent of the short foreground read/write lifecycle.
-let controller, timer, expiry;
+let controller, timer;
 function status(message) {
   if ($('liveChat').textContent === message) return;
   $('liveChat').hidden = !message;
@@ -14,7 +14,6 @@ export function stopChat(message = '') {
   controller?.abort();
   controller = null;
   clearTimeout(timer);
-  clearTimeout(expiry);
   $('peerNote').textContent = '';
   status(message);
 }
@@ -48,7 +47,26 @@ export function watchChat(page, unread, update) {
       if (change.events.length) {
         next = unread ? await chatRead('unread', target, signal)
                       : await chatRead('messages', {...target, preview: true}, signal);
+        if (!unread) {
+          next.fresh = [];
+          let part = next;
+          for (;;) {
+            const edge = part.items.findIndex(m => m.message_id <= after && after !== 'start');
+            next.fresh.push(...(edge < 0 ? part.items : part.items.slice(0, edge)));
+            if (edge >= 0 || !part.next_before) break;
+            part = await chatRead('messages', {...target, preview: true, before: part.next_before}, signal);
+          }
+        }
         if (unread) {
+          // Recheck the entire visible prefix, even when a reader requested
+          // several windows. Never extend the existing acknowledgment range.
+          while (next.items.length < shown && next.next_after_id) {
+            const more = await chatRead('unread', {...target, after_id: next.next_after_id,
+              through_id: next.room_tail_id}, signal);
+            if (more.room.room_id !== room_id || more.next_after_id === next.next_after_id) return stopChat(recheck);
+            next.items.push(...more.items);
+            next.next_after_id = more.next_after_id;
+          }
           // Don't redownload originals already on screen, or acknowledge a shifted prefix.
           if (next.room.read_seq !== page.room.read_seq || !next.room_tail_id ||
               page.items.some((item, i) => item.message_id !== next.items[i]?.message_id)) {
@@ -74,12 +92,15 @@ export function watchChat(page, unread, update) {
     if (change.speech?.length) {
       for (const voice of change.speech) {
         if (kind !== 'dm' || voice.room_id !== room_id) return stopChat(recheck);
-        voices.push(`${voice.name} 说：${voice.text.replaceAll(/\r?\n/g, '\n　')}`);
+        const line = {text: `${voice.name} 说：${voice.text.replaceAll(/\r?\n/g, '\n　')}`};
+        voices.push(line);
+        setTimeout(() => {
+          if (signal.aborted) return;
+          voices = voices.filter(v => v !== line);
+          prose($('peerNote'), voices.map(v => v.text).join('\n'));
+        }, 60000);
       }
-      voices = voices.slice(-16);
-      prose($('peerNote'), voices.join('\n'));
-      clearTimeout(expiry);
-      expiry = setTimeout(() => { voices = []; $('peerNote').textContent = ''; }, 60000);
+      prose($('peerNote'), voices.map(v => v.text).join('\n'));
     }
     if (next) {
       const event = change.events?.[0];
@@ -89,16 +110,15 @@ export function watchChat(page, unread, update) {
       if (unread) {
         added = next.items.slice(shown);
       } else {
-        // The first unseen ID must still fit on this page. Withdrawals leave gaps in seq.
-        const first = next.items.findIndex(item => item.message_id === event.message_id);
-        if (first < 0) return stopChat(recheck);
-        added = next.items.slice(0, first + 1);
+        // A burst may span many windows. The newest page retains its own
+        // cursor for history; fetch through the previous high-water mark.
+        added = next.fresh;
       }
       update(next, added);
       shown += added.length;
       page = next;
-      after = unread ? next.room_tail_id : next.items[0].message_id;
-      if (shown >= 100) return stopChat('已连续显示 100 条以上消息，请刷新历史继续自动更新。');
+      after = unread ? next.room_tail_id : next.items[0]?.message_id ?? event.message_id;
+      delete next.fresh;
     } else if (!change.speech?.length && change.status !== 'timeout') return stopChat(recheck);
     status(unread && page.room.unread > shown ? '仅显示最早一页未读，确认后继续查看。' : live);
     timer = setTimeout(poll, 0);

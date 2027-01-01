@@ -80,6 +80,7 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
     trial.add_argument('--for', dest='focus', nargs='+', action='extend', metavar='原件或答案列')
     trial.add_argument('--in', dest='place', metavar='范围', help='试填文中关系的范围和随信行动的地点，不查答案、不实施')
     methods.add_argument('--next', dest='continue_page', action='store_true')
+    cli_pages.quantity(methods)
     if skill:
         commands.choices['join'].add_argument('--as', dest='alias', default=argparse.SUPPRESS)
         commands.choices['lobby'].add_argument('guild_id')
@@ -339,7 +340,8 @@ def execute(data, output, roll, first_reply):
         return cli_ydr.edit(visits, data, sys.stdin.buffer, output)
     if data['action'] == 'methods':
         from . import methods
-        return methods.browse(visits, output, data['work'], data['focus'], data['continue_page'], data['place'])
+        return methods.browse(visits, output, data['work'], data['focus'], data['continue_page'], data['place'],
+                              limit=data.get('page_size'), all_pages=data.get('all_pages', False))
     if data['action'] in ('pin', 'pins', 'carry-reference', 'carried'):
         from . import pins
         return 200, pins.manage(visits, data)
@@ -524,12 +526,19 @@ def execute(data, output, roll, first_reply):
         from .crossings import combine
         action, filters = combine(session.reader(), action, data.pop('members'))
         data.update(filters)
+    all_pages = data.pop('all_pages', False) if 'before' in data else False
     encounter = Encounter(session, action, data, output)
     settlement_start = len(output.receipts)
     if outgoing:
         reply = outgoing.post(session, key, output.receipts)
     elif action == 'name':
         reply = session.reader().name(subject, data['labels'])
+    elif encounter.page and not data.get('save_only') and (all_pages or 'page_size' in data):
+        def fetch(query):
+            encounter.data = query
+            return perform(encounter, key, literal, select)
+        reply = cli_pages.gather(fetch, data, all_pages)
+        encounter.data = data
     else:
         reply = perform(encounter, key, literal, select)
     result = reply if output.text is not None else encounter.finish(reply)
@@ -568,7 +577,23 @@ def perform(encounter, key, literal, select):
         if output.view in ('scene', 'brief'):
             if output.view == 'brief':
                 data.setdefault('chat_limit', 0)
-        return send(member, action, data, '')
+        from .api_generated import CHAT_LIMIT
+        amount = data.get('chat_limit', 0)
+        if amount <= CHAT_LIMIT:
+            return send(member, action, data, '')
+        status, result = send(member, action, dict(data, chat_limit=CHAT_LIMIT), '')
+        if status != 200:
+            return status, result
+        items = result['chat']['public']
+        while items and len(items) < amount:
+            query = dict(chat_before=items[-1]['seq'], chat_limit=min(amount - len(items), CHAT_LIMIT))
+            status, page = send(member, action, query, '')
+            if status != 200:
+                return status, page
+            if not page['chat']['public']:
+                break
+            items.extend(page['chat']['public'])
+        return status, result
     if action == 'rotate':
         return cli_credentials.rotate(session.paths.key, member, data['credential_id'], send)
     if action == 'invite':

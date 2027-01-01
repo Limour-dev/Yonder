@@ -130,6 +130,7 @@ def generate(api):
     poll = fields('wait')
     constants = dict(AUTH_HEADER=auth['name'], KEY_HEADER=key_header,
                      WAIT_SECONDS=int(resolve(poll['timeout_seconds'])['maximum']),
+                     PAGE_WINDOW=int(resolve(fields('messages')['page_size'])['maximum']),
                      TOKEN_PATTERN=wait['access_token']['pattern'], SESSION_TTL=int(wait['expires_in']['maximum']),
                      PROOF_SCHEME=spec['proof_scheme'],
                      SIGNATURE_DOMAIN=spec['signature_domain'], ORIGINAL_FIELDS=originals,

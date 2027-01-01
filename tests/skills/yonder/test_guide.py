@@ -60,7 +60,7 @@ class Guide(unittest.TestCase):
 
     def test_option_diagnostics(self):
         for argv, hint in [('list messages --lim', '未知选项 --lim'), ('wake --limit 2', 'wake 不支持 --limit'),
-                           ('list messages --limit', '--limit 缺少参数值'), ('list messages --limit 21', '1–20'),
+                           ('list messages --limit', '--limit 缺少参数值'), ('list messages --limit 0', '正整数'),
                            ('list messages --next --before 2', '冲突'), ('list messages --headers-only --quotes', '未知选项'),
                            ('list messages --port 1234', '改用：yonder --port'), ('--limit 2 list messages', '改用：yonder list messages --limit'),
                            ('send --resolve-through', '缺少参数值'), ('send ⟬U2⟭ --items 3', '不支持'),

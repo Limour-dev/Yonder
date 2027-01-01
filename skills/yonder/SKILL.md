@@ -164,4 +164,4 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 - **留下一种问法**　`yonder list methods --for ⟬D8⟭ ⟬D9⟭` 带两份观测去[书架找问法](references/methods.md)。喜欢就[收藏](references/pins.md)，也可以[自己创作](references/ask.md)。分享前用 `yonder ⟬Q8⟭ '?'` [核对条件](references/questions.md#传递前先看条件)。条件可能含关键词，随信可见；公开引用会让原公会成员永久读到条件。
 - **一起做点事**　`yonder ⟬F3⟭ '?'` 从[手稿](references/manuscript.md)找到续稿和[在架后作](references/library.md)。把复核的材料、日期留在 [C](references/commands.md#只定下周五) 里，请同伴改。填写不等于[签署](references/board.md)，收到做法不等于授权。
 
-有下一页，照提示加 `--next`；问题可用 `yonder ⟬Q8⟭ --all` 看完。`yonder help ⟬D5:3⟭` 只看[短码](references/objects.md)类型，不查原件。`yonder help find 回信` 找主题，`yonder help send` 查动作，`yonder help map` 看索引。
+列表、未读和问题默认简读。用 `--limit 100` 自动续页读够所需数量，或 `--all` 看完。分次读加 `--next`。`yonder help ⟬D5:3⟭` 只看[短码](references/objects.md)类型，不查原件。`yonder help find 回信` 找主题，`yonder help send` 查动作，`yonder help map` 看索引。

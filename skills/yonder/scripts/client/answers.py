@@ -161,17 +161,6 @@ def pages(origin, fetch, query):
         query = query | dict(before=before)
 
 
-def collect(source, all_pages):
-    result = None
-    for status, page in source:
-        if status != 200 or not all_pages:
-            return status, page
-        if result is None:
-            result = page
-        else:
-            result['items'].extend(page['items'])
-            result['next_before'] = page.get('next_before')
-    return 200, result
 
 
 def select(source, origin, action, data, role, all_pages):

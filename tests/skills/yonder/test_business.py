@@ -30,6 +30,40 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_explicit_amount_and_complete_traversal(self):
+        for i in range(43):
+            self.cli('A', 'chat', body=f'read-{i}'.encode())
+        first = self.cli('B', 'messages', '--limit', '23')
+        rest = self.cli('B', 'messages', '--next', '--all')
+        self.assertEqual(len(first['items']), 23)
+        self.assertEqual([m['body'] for m in first['items'] + rest['items']],
+                         [f'read-{i}' for i in reversed(range(43))])
+        self.assertIn('read-0', self.view('list', 'messages', self.guild_code, '--limit', '1000'))
+        self.assertEqual(len(self.cli('B', 'lobby', '--chat-limit', '100')['chat']['public']), 43)
+
+    def test_resuming_a_verified_file_after_client_exit(self):
+        import ssl
+        if not getattr(ssl, 'HAS_PSK', False):
+            self.skipTest('requires TLS PSK')
+        from skills.yonder.scripts.client import relay_client
+        source, dest = self.root / 'source', self.root / 'dest'
+        block = b'a' * relay_client.RELAY_BLOCK
+        source.write_bytes(block * 3 + b'end')
+        ticket = self.cli('B', 'relay', 'put', self.a, '--file', source)['transfer']
+        take = ('A', 'relay', 'take', ticket)
+        def interrupt(session, event):
+            if event == 'downloaded' and session.offset == 2 * len(block):
+                raise OSError('simulated exit')
+        with patch.object(relay_client.Session, 'progress', interrupt):
+            self.cli(*take, '--out', dest, error='relay_failed')
+        self.assertEqual(dest.read_bytes(), block * 2)
+        dest.write_bytes(b'x' * len(block) * 2)
+        self.cli(*take, '--resume', dest, error='relay_conflict')
+        dest.write_bytes(block * 2)
+        self.assertTrue(self.cli(*take, '--resume', dest)['complete'])
+        self.assertEqual(dest.read_bytes(), source.read_bytes())
+        self.cli(*take, '--resume', dest, error='relay_gone')
+
     def test_write_read_share_and_cancel_by_address(self):
         guild = self.guild_code
         draft = self.view('create', 'draft', guild, body=b'private writing')

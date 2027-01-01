@@ -53,13 +53,13 @@ class Transfer:
     download: str | None = None
     sent: int = 0
     ack: int = 0
+    prefix: object = field(default_factory=sha256)
     offered: int = 0
     last: tuple | None = None
     digest: object = field(default_factory=sha256)
     file_hash: str | None = None
     blocks: deque = field(default_factory=deque)
     upload_until: int = 0
-    download_until: int = 0
     active_until: int = 0
     closed: str | None = None
 
@@ -119,7 +119,7 @@ class Transfer:
         # The next request commits only the last block actually offered. A lost
         # response can repeat that offer, never seek into acknowledged history.
         if offset == self.offered and offset > self.ack:
-            self.blocks.popleft()
+            self.prefix.update(self.blocks.popleft()[0])
             self.ack = offset
         elif offset != self.ack:
             raise Problem(*CONFLICT)
@@ -137,10 +137,17 @@ class Transfer:
             self.close(op)
             return dict(revoked=True)
         if op == 'claim' and actor == self.recipient and not self.closed and (self.sent or self.file_hash):
-            if self.download and self.download != secret:
-                raise Problem('relay_claimed', 'already claimed; no second download', 409)
+            # Rebind only this recipient. A crash may leave one saved but
+            # unacknowledged block. Never discard it on a claim alone.
+            offset = data.get('offset', 0)
+            if offset not in (self.ack, self.offered):
+                raise Problem(*CONFLICT)
+            prefix = self.prefix.copy()
+            if offset > self.ack:
+                prefix.update(self.blocks[0][0])
+            if (offset or 'prefix_hash' in data) and data.get('prefix_hash') != prefix.hexdigest():
+                raise Problem(*CONFLICT)
             self.download = secret
-            self.download_until = now + GRACE
             return self.info()
         if actor == self.sender and self.upload == secret:
             if op == 'finish' and self.closed in (None, 'complete'):
@@ -168,9 +175,7 @@ class Transfer:
                 return dict(complete=True)
             if not self.closed:
                 if op == 'pull':
-                    result = self.pull(data['offset'])
-                    self.download_until = now + GRACE
-                    return result
+                    return self.pull(data['offset'])
                 if op == 'abort':
                     self.close(op)
                     return dict(aborted=True)
@@ -187,8 +192,7 @@ class Relays:
         for name, item in list(self.entries.items()):
             if now >= max(item.issued + TTL, item.active_until):
                 del self.entries[name]
-            elif not item.closed and ((not item.file_hash and now >= item.upload_until) or
-                                      (item.download and now >= item.download_until)):
+            elif not item.closed and not item.file_hash and now >= item.upload_until:
                 item.close('expired')
 
     def handle(self, call):

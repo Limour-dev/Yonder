@@ -90,7 +90,7 @@ def application(address):
 
 def describe(action, data, result=None):
     result = result or {}
-    args = {k: v for k, v in data.items() if k not in OPTIONS | {'before', 'questions', 'continue_page'}}
+    args = {k: v for k, v in data.items() if k not in OPTIONS | {'before', 'questions', 'continue_page', 'save_only'}}
     if action == 'messages' and args.get('member_id') and not args.get('mailbox') and result.get('room'):
         del args['member_id']
         args['room_id'] = result['room']['room_id']

@@ -35,6 +35,17 @@ class Waiting(SerialClientCase):
             setattr(self, who, self.cli(who, 'join', who, self.root / who.lower())['member_id'])
         self.room = self.cli('B', 'dm', self.C, '--retry', 'hello', body=b'hello')['room_id']
 
+    def test_unread_walk_only_marks_output(self):
+        for i in range(27):
+            self.cli('B', 'dm', self.C, body=f'n{i}'.encode())
+        self.assertEqual(len(self.cli('C', 'unread', self.room, '--all', '--peek')['items']), 28)
+        page = self.cli('C', 'unread', self.room, '--limit', '21')
+        self.assertEqual(len(page['items']), 21)
+        self.assertEqual(page['remaining'], 7)
+        tail = self.cli('C', 'unread', self.room, '--next', '--all')
+        self.assertEqual([r['body'] for r in tail['items']], [f'n{i}' for i in range(20, 27)])
+        self.assertFalse(self.cli('C', 'unread', self.room)['items'])
+
     def test_prefetch_keeps_large_originals_addressable_without_downloading(self):
         mid = 'a' * 16
         ref = dict(owner='message', source='b' * 64, size=70000)

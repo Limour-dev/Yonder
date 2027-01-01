@@ -52,7 +52,7 @@ printf '这是我昨天在湖边捡到的星星 ⟬O3⟭，送给你。' | yonde
 
 - 只看未读原文：`read ⟬R2⟭ --unread`，私聊、群聊都可以。也可以用 `list messages ⟬R2⟭ --unread`。
 - 看完几封，标读几封：`ack ⟬M3⟭ ⟬M4⟭`，其余的留着。必须来自同一会话，想限定会话可写 `ack ⟬R2⟭ ⟬M3⟭ ⟬M4⟭`。
-- 整页收下：`read ⟬R2⟭ --unread --ack` 从最早未读起，成功输出后标读本页，最多 20 封。
+- 整页收下：`read ⟬R2⟭ --unread --ack` 从最早未读起，成功输出后标读本页，可加 `--limit 100` 或 `--all` 自动续读。
 
 `yonder ⟬R2⟭ --unread --next` 接着看。只处理眼下这批信，在第一次查看时加 `--through ⟬M9⟭`，换成 `list chats ⟬G1⟭ --unread` 中的末信。续读会保留终点，带 `--ack` 和不标读的进度分开。
 

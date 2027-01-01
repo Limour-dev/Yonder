@@ -30,7 +30,7 @@ def shelf(call):
         return fields
 
     def witness(event):
-        first = {}
+        groups = {}
         rows = db.execute('''SELECT object_id,selection,offset FROM mentions WHERE event_id=?
                              AND kind='Q' AND selection IS NOT NULL
                              AND node_id=? AND guild_id=? ORDER BY offset''', (event, *origin))
@@ -40,17 +40,31 @@ def shelf(call):
                 continue
             # Keep the spelling in the book. Two spellings are not one form to fill together.
             ref = references.Reference(('Q', *origin, key), role).wire().decode()
-            # Prefer the first mention for the first input when both orientations fit.
-            for side in reversed(range(len(inputs))):
-                wanted = inputs[side]
-                if not cq.compatible(kind, wanted):
+            roles, matched = groups.setdefault(key, ({}, {}))
+            if ref in roles:
+                continue
+            roles[ref] = kind, offset
+            # Extend the matching by one alternating path. A wildcard already
+            # used by an earlier input can move to make room for a narrow role.
+            pending, parent = [ref], {ref: None}
+            for candidate in pending:
+                for index, wanted in enumerate(inputs):
+                    if not cq.compatible(roles[candidate][0], wanted):
+                        continue
+                    occupied = matched.get(index)
+                    if occupied is None:
+                        while candidate is not None:
+                            matched[index] = candidate
+                            candidate, index = parent[candidate] or (None, None)
+                        break
+                    if occupied not in parent:
+                        parent[occupied] = candidate, index
+                        pending.append(occupied)
+                else:
                     continue
-                if len(inputs) == 1:
-                    return offset, [ref]
-                other = first.get((key, 1 - side))
-                if other and other[1] != ref:
-                    return other[0], [other[1], ref] if side else [ref, other[1]]
-                first.setdefault((key, side), (offset, ref))
+                break
+            if len(matched) == len(inputs):
+                return min(roles[r][1] for r in matched.values()), [matched[i] for i in range(len(inputs))]
 
     return library.search(call, witness)
 
@@ -150,40 +164,46 @@ def method_refs(value):
 def dependencies_of(db, text, message):
     """Exact local preimages, once each, in a single authorized snapshot."""
     origin = tuple(db.execute('SELECT node_id,guild_id FROM world').fetchone())
-    budget = DEPENDENCY_BYTES
+    budget = DEPENDENCY_BYTES - len(text.encode())
     done, active = {}, set()
 
-    def visit(definition, packet):
-        nonlocal budget
-        budget -= len(definition.encode())
-        if budget < 0:
-            raise Problem('resource_unavailable', 'read definitions separately; dependency packet too large', 503)
+    def children(definition):
         tag, data = json.loads(definition)
-        for ref in method_refs(data['values'] if tag == 'command' else data):
-            if ref.address[1:3] != origin:
-                continue
-            key = ref.address[3]
-            if key in active:
-                raise Problem(*INVALID)
-            if key not in done:
-                # Use the spelling cited, even if an equivalent Q now answers it.
-                # A public dependency never borrows a surrounding private packet.
-                row = db.execute('''SELECT definition,NULL FROM definitions WHERE question_id=?1
-                    UNION ALL SELECT definition,message_id FROM enclosures WHERE question_id=?1 AND message_id=?2''',
-                                 (key, packet)).fetchone()
-                if not row or identity(row[0]) != key:
-                    raise Problem(*INVALID)
-                active.add(key)
-                visit(*row)
-                active.remove(key)
-                done[key] = row[0]
-            if (ref.kind == 'C') != done[key].startswith('["command",'):
-                raise Problem(*INVALID)
+        return method_refs(data['values'] if tag == 'command' else data)
 
-    try:
-        visit(text, message)
-    except RecursionError:
-        raise Problem(*cq.LIMIT) from None
+    # Retain just the traversal stack and one copy per preimage. A public
+    # definition never borrows the surrounding private letter's dependencies.
+    stack = [(None, text, message, children(text))]
+    while stack:
+        parent, definition, packet, refs = stack[-1]
+        ref = next(refs, None)
+        if ref is None:
+            stack.pop()
+            if parent is not None:
+                active.remove(parent)
+                done[parent] = definition
+            continue
+        if ref.address[1:3] != origin:
+            continue
+        key = ref.address[3]
+        if key in active:
+            raise Problem(*INVALID)
+        if key not in done:
+            row = db.execute('''SELECT definition,NULL FROM definitions WHERE question_id=?1
+                UNION ALL SELECT definition,message_id FROM enclosures WHERE question_id=?1 AND message_id=?2''',
+                             (key, packet)).fetchone()
+            if not row or identity(row[0]) != key:
+                raise Problem(*INVALID)
+            budget -= len(row[0].encode())
+            if budget < 0:
+                raise Problem('resource_unavailable', 'read definitions separately; dependency packet too large', 503)
+            active.add(key)
+            stack.append((key, *row, children(row[0])))
+            child = row[0]
+        else:
+            child = done[key]
+        if (ref.kind == 'C') != child.startswith('["command",'):
+            raise Problem(*INVALID)
     return list(done.values())
 
 
@@ -402,7 +422,7 @@ class Snapshot:
 
     def resolve(self, key):
         if key not in self.cache:
-            reader = self.call.actor if self.call.action == 'answers' else None
+            reader = self.call.actor if self.call.action in ('answers', 'wait-query') else None
             text = self.definitions.get(key) or load(self.call.db, key, reader)['definition']
             if identity(text) != key:
                 raise Problem(*INVALID)
@@ -417,8 +437,6 @@ class Snapshot:
         return self.compile(action, data, key)
 
     def compile(self, action, data, key):
-        if len(self.program) >= 1024 or len(self.active) > 96:
-            raise Problem(*cq.LIMIT)
         try:
             graph = self.expand(cq.Query(self.origin, key), action, data)
         except RecursionError:
@@ -575,8 +593,6 @@ class Snapshot:
         key = canonical(self.call.db, key)
         registered = self.call.db.execute('SELECT 1 FROM questions WHERE question_id=?', (key,)).fetchone()
         action, args = self.resolve(key)
-        if self.call.action == 'wait-query' and action != 'ask':
-            raise Problem('invalid_fields', 'wait on a bounded SELECT')
         graph = self.build(action, args, key)
         roles = graph.schema()
         if selected and selected not in roles:
@@ -593,6 +609,7 @@ class Snapshot:
             return result | relational.evaluate(self.call, program, {selected: head[selected]} if selected else head)
         seen = set()
         offset = 0
+        observation = relational.Fingerprint(self.call) if self.call.action == 'wait-query' else None
         for row, path in self.iterate(action, args):
             if selected or action == 'mentions':
                 value = row[selected or '原件']
@@ -602,6 +619,9 @@ class Snapshot:
                 if selected:
                     row = {selected: value}
             offset += 1
+            if observation:
+                observation.add([dict(name=k, value=v.wire().decode()) for k, v in row.items()])
+                continue
             if offset <= data['before']:
                 continue
             if len(result['items']) == page_size(data):
@@ -612,19 +632,15 @@ class Snapshot:
             if len(path) > 1:
                 answer['witnesses'] = list(path[1:])
             result['items'].append(answer)
-        return result
+        return observation.result() if observation else result
 
 
 def observe(call, _):
     data = call.data
-    data.update(before=0, page_size=128)
+    data['before'] = 0
     result = query(call)
-    if result['next_before'] is not None:
-        raise Problem('resource_unavailable', 'narrow the question or wait on a count', 503)
-    answers = [item['bindings'] for item in result['items']]
-    state = sha256(encode([call.actor, data['question_id'], data.get('scope'), answers])).hexdigest()
-    return dict(member_id=call.actor, state=state, count=len(answers),
-                status='timeout' if state == data.get('state') else 'changed')
+    return dict(member_id=call.actor, state=result['state'], count=result['count'],
+                status='timeout' if result['state'] == data.get('state') else 'changed')
 
 def query(call):
     if call.action == 'question':
@@ -633,8 +649,6 @@ def query(call):
                       dependencies=export or call.data.get('with_dependencies'))
         if export:
             source = module_source([*result['dependencies'], result['definition']])
-            if len(source.encode()) > 512 * 1024:
-                raise Problem(*cq.LIMIT)
             result['source'] = source
             if not call.data.get('with_dependencies'):
                 del result['dependencies']

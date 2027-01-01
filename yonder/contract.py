@@ -554,6 +554,7 @@ class Me(ReadOptions, total=False):
 class Lobby(ReadOptions, total=False):
     # Never insert an unsigned default into the verified input.
     chat_limit: Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})]
+    chat_before: Version
 
 
 class DeskWithContext(ReadOptions, Context):
@@ -676,7 +677,7 @@ class Hear(Empty):
     """Private random route per live turn. Renew without repeating initial rooms."""
     route: Digest
     mode: NotRequired[Literal['poll', 'close']]
-    rooms: NotRequired[Annotated[list[Identifier], Field(min_length=1, max_length=64)]]
+    rooms: NotRequired[Annotated[list[Identifier], Field(min_length=1)]]
 
 
 class Heard(Empty):
@@ -729,6 +730,8 @@ class RelayBinding(Empty):
 
 class ClaimTransfer(RelayBinding):
     operation: Literal['claim']
+    offset: NotRequired[RelayOffset]
+    prefix_hash: NotRequired[Digest]
 
 
 class RelayClaim(ClaimTransfer, WithStream):
@@ -826,7 +829,7 @@ class Search(Page, total=False):
     keyword: Prose
     mine: Flag
     draft_id: Identifier
-    method_inputs: Annotated[list[RoleKind | Literal['O']], Field(min_length=1, max_length=2,
+    method_inputs: Annotated[list[RoleKind | Literal['O']], Field(min_length=1,
         description='Find articles citing distinct open roles of one public question compatible with these types. No values or answers are needed.')]
 
 

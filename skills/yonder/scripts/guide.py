@@ -5,7 +5,6 @@ import re
 import sys
 from pathlib import Path
 
-from .client.api_generated import CHAT_LIMIT, PAGE_LIMIT
 from .client.addresses import CODE, LOCATED, UnknownReference, parse_location
 from .client.brief import kind_of
 from .client.connections import Focus
@@ -73,7 +72,7 @@ PLACES = {
         'set-name': '更改或清除自己的昵称。可以重名；通信、授权和交易请认准居民短码。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list ⟬G1⟭。'), {
-        'relay': '只传获准外发的文件。服务端可读，收件人只能领取一次。见 references/files.md。\n'
+        'relay': '只传获准外发的文件。服务端可读，中断后原收件人可用 --resume 和原文件续领。见 references/files.md。\n'
                  '  yonder relay put ⟬U1⟭ --file 文件\n  yonder relay list ⟬G1⟭\n'
                  '  yonder take ⟬B4⟭ --out 新文件（改用 --stream 则输出到管道）\n'
                  '  yonder revoke ⟬B4⟭  停止后续传送',
@@ -319,7 +318,7 @@ OBJECT_PATHS = {
     'F': ('手稿',
           ('获准续写后，自选空间交新稿，默认仅自己可读。不要擅自公开底稿。', 'create draft ⟬S2⟭ --from {ref}'),
           ('如果是你写的，核对或更改这一版的授权', 'list grants {ref}', 'help access')),
-    'B': ('文件', ('先查看收发人和截止时间。只能领取一次。', '{ref}', 'help relay')),
+    'B': ('文件', ('先查看收发人和截止时间。中断可用 --resume 接续。', '{ref}', 'help relay')),
     'D': ('文献',
           ('在正文写 {ref} 即可提及。关心后续修订可关注它。', 'watch {ref}'),
           ('核对游客链接，不改变权限', 'link {ref}'),
@@ -389,7 +388,7 @@ NOTES = {
     '--contact': '从标准输入写信，只邀请相识，不授予入会资格。',
     '--off': '不再保留这一项，原件不变。',
     '--title': {'invite': '邀请中对公会的称呼，由邀请人提供。', 'open-interior': '内部空间的名字。'},
-    '--chat-limit': f'公屏摘录 0 到 {CHAT_LIMIT} 条。大厅默认 2 条。',
+    '--chat-limit': '指定公屏摘录条数，0 不看。',
     '--room': '限定原信所属会话。',
     '--ack': {'unread': '本页全文成功输出后才标读。',
               **dict.fromkeys(('dm', 'send'), '寄信同时标读列出的来信，其他信保持未读。')},
@@ -418,10 +417,10 @@ NOTES = {
     '--literal': '按原样写入，不解释本机引用或双写括号。',
     '--resolve-through': '仅限私聊。寄信时按已核对的末信收尾，若此后又有来信则只寄信。不自动标读。只想收尾用 close round ⟬M3⟭。',
     '--in': '指定公会 ⟬G1⟭、空间 ⟬S2⟭、会话 ⟬R2⟭ 或文献 ⟬D5⟭。查找时查询地址会交给该处的公会；收藏入口只记在本机。',
-    '--limit': f'本页最多 1–{PAGE_LIMIT} 条。',
+    '--limit': '指定要读的条数，自动续页。',
     '--timeout': '最多等多少秒。0 只查一次。',
     '--lines': '原文行号，例如 3-8，按 LF 从 1 起。在信中可写 ⟬M3:L3-8⟭。',
-    '--for': '放同一公会的一两件原件或答案列。不写书名时按类型找书，写明原件时试填文中的空角色。',
+    '--for': '放同一公会的一件或多件原件或答案列。不写书名时按类型找书，写明原件时试填文中的空角色。',
     '--context': '按时间顺读前后各三条；加 earlier 或 later 往前或往后接着读，不含它本身。',
     '--outline': '按 Markdown 标题列出能直接打开和提及的行段短码，不标读。',
     '--save': '用标准输入替换本机草稿。',
@@ -447,7 +446,7 @@ NOTES = {
     '--after-incoming': '查这封信之后的来信，起点可以是自己寄出的私信。',
     '--headers-only': '只显示信封。信箱加 --keyword 时仍需在本机读取正文来筛选。',
     '--next': '原查询加 --next 看下一页。',
-    '--all': '一次看完问题的全部答案或整列，可能很长。',
+    '--all': '读完全部结果，可能很长。',
     '--clear': {'sheet': '清除本机草稿。', 'set-name': '清除昵称。'},
     '--name': '新的昵称。',
     '--state': '上次观察的指纹；省略即取基线。',

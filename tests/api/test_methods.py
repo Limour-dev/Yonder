@@ -31,9 +31,11 @@ class Methods(GuildTest):
         return address(kind, self.peer | dict(question_id=key(text)), 'question_id')
 
     def test_module_spelling_is_a_byte_range_even_across_utf8_blocks(self):
-        first = search('command', type='dm', values={'正文': '潮' * 45000})
+        first = search('command', type='dm', values={'正文': '潮' * 200000})
         second = search('search', keyword='窗外')
         self.call(self.a, 'register-question', dict(definitions=[first, second]))
+        packet = self.read(self.b, 'question', question_id=key(first), with_source=True)
+        self.assertIn(first, packet['source'])
         for text in first, second:
             self.assertEqual(self.read(self.b, 'question', question_id=key(text))['definition'], text)
 

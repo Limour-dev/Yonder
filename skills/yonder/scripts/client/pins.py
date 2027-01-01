@@ -1,5 +1,4 @@
 """Personal paths are named openings in existing questions, not copies of them."""
-from itertools import combinations, product
 
 from . import question, relation, text_refs
 from .addresses import Address, AddressBook, WrongType
@@ -110,19 +109,50 @@ def apply(notes, form, values):
     return notes.keep(relation.constrained('ask', dict(sql=question.application(form)), bindings, values))
 
 
-def pairings(notes, form, fields, left, right):
-    """Each role is offered explicitly. Two inputs constrain one row of the very same Q."""
-    def matching(point):
-        return (role for role, kind in fields.items() if relation.compatible(kind, point.kind))
+def pairings(notes, form, fields, *points):
+    """Offer complete fits, not a factorial expansion of interchangeable choices.
 
-    if left.ref == right.ref:
-        pairs = combinations(matching(left), 2)
-    else:
-        pairs = product(matching(left), matching(right))
-    for a, b in pairs:
-        if a != b:
-            result = apply(notes, form, {a: left.ref, b: right.ref})
-            yield a, b, dict(via=[form.frame(':' + a), form.frame(':' + b)], ref=result.frame())
+    For each feasible input/role edge give one witness, filling the remaining
+    roles by augmenting paths. Never bind the same opening twice.
+    """
+    if len(points) > len(fields):
+        return
+    choices = [[r for r, k in fields.items() if relation.compatible(k, p.kind)] for p in points]
+    shown = set()
+    for fixed, options in enumerate(choices):
+        for role in options:
+            if (fixed, role) in shown:
+                continue
+            owners = {role: fixed}
+            for start in range(len(points)):
+                if start == fixed:
+                    continue
+                queue, parent = [start], {start: None, fixed: None}
+                for i in queue:
+                    for r in choices[i]:
+                        if r not in owners:
+                            while i is not None:
+                                owners[r] = i
+                                i, r = parent[i] or (None, None)
+                            break
+                        j = owners[r]
+                        if j not in parent:
+                            parent[j] = i, r
+                            queue.append(j)
+                    else:
+                        continue
+                    break
+                else:
+                    break
+            else:
+                roles = sorted(owners, key=owners.get)
+                shown.update(enumerate(roles))
+                values = {r: points[i].ref for i, r in enumerate(roles)}
+                key = frozenset(values.items())
+                if key not in shown:
+                    shown.add(key)
+                    result = apply(notes, form, values)
+                    yield roles, dict(via=[form.frame(':' + r) for r in roles], ref=result.frame())
 
 
 def paired_paths(notes, left, right):
@@ -134,7 +164,7 @@ def paired_paths(notes, left, right):
             by_form.setdefault(key, {})[role] = (kind, title)
     for key, entries in by_form.items():
         fields = {name: kind for name, (kind, _) in entries.items()}
-        for a, b, pair in pairings(notes, Address.parse(key), fields, left, right):
+        for (a, b), pair in pairings(notes, Address.parse(key), fields, left, right):
             yield dict(title=entries[a][1] + ' · ' + entries[b][1],
                        via=[text_refs.local(v) for v in pair['via']],
                        using=[text_refs.local(left.ref), text_refs.local(right.ref)],

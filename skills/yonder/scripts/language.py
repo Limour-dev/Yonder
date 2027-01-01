@@ -7,7 +7,6 @@ import re
 
 from .client.addresses import CODE, LOCATED, STABLE, UnknownReference, parse_location
 from .client.reading import READERS
-from .client.api_generated import PAGE_LIMIT
 
 HOME_CODE = re.compile(r'⟬([NTW]|[CQ]0)[1-9][0-9]{0,18}⟭')
 
@@ -132,8 +131,8 @@ def parse_expression(parser, ref, tail):
             expr['place'] = place
         elif arg == '--limit' and kind == 'Q' and not mode and 'page_size' not in expr:
             size = next(args, '')
-            if not size.isascii() or not size.isdecimal() or len(size) > 3 or not 1 <= int(size) <= PAGE_LIMIT:
-                parser.error(f'每页请指定 1 到 {PAGE_LIMIT} 条。')
+            if not size.isascii() or not size.isdecimal() or int(size) < 1:
+                parser.error('请指定正整数条数。')
             expr['page_size'] = int(size)
         elif arg in ('--next', '--all') and not mode and kind == 'Q':
             result['continue_page' if arg == '--next' else 'all_pages'] = True
@@ -248,7 +247,7 @@ def route(parser, argv):
     if head == 'read':
         # Rendering and continuation do not specialize the reader. Let argparse
         # consume their values before validating each independent address.
-        if flags <= {'--next', '--all', '--format'}:
+        if not (kind == 'R' and '--all' in flags) and flags <= {'--next', '--all', '--format'}:
             return ['read', *args]
         try:
             if args:

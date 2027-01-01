@@ -45,7 +45,8 @@ def expand(node, earlier):
                 else:
                     width_used += len(terms)
                     atoms.append((pred, tuple(map(rename, terms))))
-        if len(atoms) > 1024 or max(width_used, len(parts)) > 65536:
+        # Planner scratch memory, not an arity or join limit on the question.
+        if 512 * len(atoms) + 160 * width_used + 96 * len(parts) > 12 << 20:
             raise OverflowError
 
     parent = {}

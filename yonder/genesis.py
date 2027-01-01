@@ -9,7 +9,7 @@ from tempfile import TemporaryDirectory
 
 from cryptography.hazmat.primitives.asymmetric import mldsa, mlkem
 from skills.yonder.scripts.client.performance import Player
-from skills.yonder.scripts.client.ydr import LIMIT, library
+from skills.yonder.scripts.client.ydr import library
 
 from . import audit, identity, income, ownership, store
 from .common import DAY_MS, encode, epoch_ms
@@ -96,7 +96,7 @@ def initialize(directory: Path, *, clock=utc_now, history_days=None, daily_g=DAI
         filename = str('genesis' if genesis is None else genesis)
         if filename.endswith('.ydr'):
             with Path(filename).open('rb') as stream:
-                source = stream.read(LIMIT + 1).decode()
+                source = stream.read().decode()
         else:
             source = library(filename)
     now = epoch_ms(clock())

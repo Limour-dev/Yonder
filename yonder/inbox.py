@@ -65,10 +65,10 @@ def snapshot(db, actor, now, data):
     return result
 
 
-def preview(db, actor, limit):
+def preview(db, actor, limit, before=None):
     public = []
     for row in db.execute(MESSAGES + ''' AND m.sender NOT IN (SELECT sender FROM blocked WHERE member_id=?)
-                           ORDER BY m.seq DESC LIMIT ?''', (public_stream(db), actor, limit)):
+                           AND m.seq<? ORDER BY m.seq DESC LIMIT ?''', (public_stream(db), actor, before or (1 << 63) - 1, limit)):
         item = message(db, row)
         originals.preview(db, item, 100)
         public.append(item)

@@ -6,7 +6,7 @@ from .addresses import Address, WrongOrigin
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .ydr import COMMAND, CONSTRUCTORS, Module, kind, library
-from .ydr_syntax import LIMIT, Parser
+from .ydr_syntax import Parser
 
 
 def register(commands):
@@ -89,20 +89,23 @@ def editable(source, origin):
         else:
             return normalized
     result = '\n'.join(lines) + '\n'
-    return result if len(result.encode()) <= LIMIT else normalized
+    return result
 
 
 def export(reader, root):
     """Walk exact preimages. Never resolve a local short code inside an original."""
     done, active = {}, set()
-    remaining = LIMIT
-
-    def visit(address):
-        nonlocal remaining
+    stack = [(root, None)]
+    while stack:
+        address, line = stack.pop()
         if address in done:
-            return
-        if address in active or len(active) >= 48 or len(done) >= 128:
-            raise InvalidRequest('resource_unavailable', '定义引用循环或过多。')
+            continue
+        if line is not None:
+            active.remove(address)
+            done[address] = line
+            continue
+        if address in active:
+            raise InvalidRequest('invalid_ydr', '定义不能循环引用。')
         if address.origin != reader.origin:
             raise WrongOrigin
         active.add(address)
@@ -117,24 +120,16 @@ def export(reader, root):
             text = result['definition']
         else:
             text = saved[0]
-        remaining -= len(text.encode())
-        if remaining < 0:
-            raise InvalidRequest('resource_unavailable', '源码超过导出预算。')
         tag, data = json.loads(text)
         if q.identity(text) != key or (tag == 'command') != (address.kind == 'C'):
             raise InvalidRequest(*q.INVALID)
         if tag != 'command' and q.local_only(tag, data):
             raise InvalidRequest(*q.PRIVATE)
-        for dep, _ in q.frames(data, 'QC'):
-            if dep.origin == reader.origin:
-                visit(dep)
-        active.remove(address)
         name = address.kind.lower() + format(address.object_id, 'x')
-        done[address] = f'{address.kind} {name} = {text};'
-        if address == root:
-            return '\n'.join([*done.values(), 'return ' + name + ';', ''])
-
-    return editable(visit(root), reader.origin)
+        stack.append((address, f'{address.kind} {name} = {text};'))
+        stack.extend((dep, None) for dep, _ in q.frames(data, 'QC') if dep.origin == reader.origin)
+    name = root.kind.lower() + format(root.object_id, 'x')
+    return editable('\n'.join([*done.values(), 'return ' + name + ';', '']), reader.origin)
 
 
 def inspect(module, value):
@@ -160,10 +155,8 @@ def edit(visits, data, stdin, output):
                        effect=cmd.effect, consent=cmd.consent, atomic=name in c.JOINT)
             for name, cmd in c.COMMANDS.items()})
     if op != 'export':
-        raw = stdin.read(LIMIT + 1)
-        if len(raw) > LIMIT:
-            raise InvalidRequest('resource_unavailable', '单份源码超过 512 KiB。')
-        source = raw.decode()
+        from .secret_files import read_input
+        source = read_input(stdin).decode()
     if op == 'fmt':
         if target:
             raise InvalidRequest('invalid_ydr', 'fmt 只读标准输入。')
@@ -181,7 +174,7 @@ def edit(visits, data, stdin, output):
             result = inspect(module, value)
             if op == 'wait':
                 if not isinstance(value, q.Question):
-                    raise InvalidRequest('invalid_ydr', '等待需要返回 SELECT 问题。')
+                    raise InvalidRequest('invalid_ydr', '等待需要返回问题。')
                 request = dict(question_id=value.key, questions=[v.text for v in module.questions.values()],
                                timeout_seconds=data['seconds'])
                 if data.get('state'):

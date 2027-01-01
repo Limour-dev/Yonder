@@ -1,5 +1,6 @@
 // All panels share one signed session, cancellable read and pending write.
 import {$, bindObjects, text} from './ui.js';
+import {PAGE_WINDOW} from './api-generated.js';
 import {loadMember} from './identity.js';
 import {memberSession} from './transport.js';
 import {expand, deliver} from './originals.js';
@@ -164,8 +165,34 @@ export async function chatOriginals(query, items, lifetime) {
   return expand(read, 'unread', query, items);
 }
 
-function api(action, data = {}) {
-  return request(action, data);
+async function api(action, data = {}) {
+  const amount = $('readAmount')?.value.trim();
+  const unread = action === 'unread';
+  if (!amount || action === 'receipt' || (!unread && !('before' in data)) || data.page_size || data.before) return request(action, data);
+  let left = /^(全部|all)$/i.test(amount) ? Infinity : Number(amount);
+  if (left !== Infinity && (!Number.isSafeInteger(left) || left < 1)) throw Error('请填写正整数或「全部」');
+  const query = {...data}, seen = new Set();
+  const position = unread ? 'next_after_id' : 'next_before';
+  let result;
+  for (;;) {
+    const page = await request(action, {...query, page_size: Math.min(left, PAGE_WINDOW)});
+    left -= page.items.length;
+    const cursor = page[position];
+    if (!result) {
+      result = page;
+      if (unread && page.room_tail_id) query.through_id ??= page.room_tail_id;
+    } else {
+      if (page.question_id !== result.question_id || page.room?.room_id !== result.room?.room_id)
+        throw Error('来源发生变化，请重新查阅');
+      result.items.push(...page.items);
+      result[position] = cursor;
+      if (unread) Object.assign(result, {remaining: page.remaining, more: page.more});
+    }
+    if (!cursor || left <= 0) return result;
+    if (seen.has(cursor)) throw Error('续页位置没有前进');
+    seen.add(cursor);
+    query[unread ? 'after_id' : 'before'] = cursor;
+  }
 }
 
 export async function full(action, data) {
@@ -174,7 +201,7 @@ export async function full(action, data) {
     op.controller.signal.throwIfAborted();
     return request(name, query);
   };
-  return expand(read, action, data, await read(action, data));
+  return expand(read, action, data, await api(action, data));
 }
 
 async function request(action, data, key, upload) {

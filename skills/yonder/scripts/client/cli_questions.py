@@ -150,7 +150,8 @@ class QuestionReader:
             query = data | dict(page_size=PAGE_LIMIT)
             query.pop('before', None)
             return answers.select(self.pages(action, query), self.origin, action, data, role, all_pages)
-        return answers.collect(self.pages(action, data), all_pages)
+        from .cli_pages import gather
+        return gather(lambda query: next(self.pages(action, query)), data, all_pages)
 
     def annotate(self, action, data, result, open_page):
         """A fresh search gives the reader a Q to return to."""
@@ -267,7 +268,8 @@ class Reading:
                 query['role'] = role
             if before is not None:
                 query['before'] = before
-            status, result = answers.collect(answers.pages(self.reader.origin, self.relational, query), all_pages)
+            from .cli_pages import gather
+            status, result = gather(self.relational, query, all_pages)
         else:
             query = self.filters | options
             if before is not None:

@@ -504,7 +504,7 @@ OPERATIONS = {
                      'Check subscriptions now. Include the inbox and optional context from the same snapshot on change.',
                      download=True),
     'wait-query': Operation(Access.WAIT, questions.observe, methods.WaitQuery, methods.Observation,
-                            'Observe up to 128 distinct SQL answers. Omit state for an immediate baseline. '
+                            'Observe the complete ordered answer fingerprint. Omit state for an immediate baseline. '
                             'Repeat with that state to detect sustained changes. Not an event log.'),
     'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitPoll, r.Wait,
                       'Wait without acknowledging mail. Each changed source emits one event in subscription order. '
@@ -514,7 +514,7 @@ OPERATIONS = {
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '
-                       'Create binds peer_id and exact size. List shows available transfers; claim once as recipient after data arrives. '
+                       'Create binds peer_id and exact size. List shows available transfers; recipient can reclaim with saved offset and SHA256 prefix_hash until completion. '
                        'Sign a fresh stream_key on create, claim or reopening via push/probe/pull. Within the scoped TLS stream omit stream_key. '
                        'Start at byte offset zero. Push standard padded base64 with block_hash (SHA256 hex of raw bytes); advance to received. '
                        'If full or wait, back off and probe. Finish with file_hash (SHA256 hex of the complete file). '

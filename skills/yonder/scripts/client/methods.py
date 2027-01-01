@@ -76,23 +76,23 @@ def try_roles(reader, points, entries, page):
                 offered[role] = fields[role]
                 item['reason'] = 'unpaired'
         if offered:
-            for a, b, pair in pins.pairings(reader.notes, form, offered, *points):
-                items[a].pop('reason', None)
-                items[b].pop('reason', None)
+            for roles, pair in pins.pairings(reader.notes, form, offered, *points):
+                for role in roles:
+                    items[role].pop('reason', None)
                 page['pairs'].append(pair)
 
 
-def discover(visits, output, reader, points, resume):
+def discover(visits, output, reader, points, resume, **quantity):
     # The reusable shelf question knows types, not the reader's observations or column definitions.
     kinds = [p.kind for p in points]
     shelf = reader.notes.keep(question.describe('search', dict(method_inputs=sorted(kinds))))
-    status, result = Original(shelf).read(visits, output, resume=resume)
+    status, result = Original(shelf).read(visits, output, resume=resume, **quantity)
     if status != 200:
         return status, result
-    # A book fits either order. Show the example in the order the reader brought the two inputs.
-    if kinds != sorted(kinds):
-        for item in result['items']:
-            item['method_roles'].reverse()
+    order = sorted(range(len(kinds)), key=kinds.__getitem__)
+    for item in result['items']:
+        for index, role in zip(order, item['method_roles'].copy(), strict=True):
+            item['method_roles'][index] = role
     result['using'] = [p.ref for p in points]
     return status, brief.References(reader.origin).render('search', result, business=True)
 
@@ -115,13 +115,11 @@ def try_scope(reader, here, entries):
                 item['reason'] = 'wrong_scope'
 
 
-def browse(visits, output, ref, using, resume=False, place=None):
+def browse(visits, output, ref, using, resume=False, place=None, **quantity):
     if not ref and not using:
-        raise InvalidRequest('invalid_fields', '选一篇来翻，或用 --for 带一两件原件或答案列去书架找问法。')
+        raise InvalidRequest('invalid_fields', '选一篇来翻，或用 --for 带原件或答案列去书架找问法。')
     if ref and resume:
         raise InvalidRequest('no_next_page', '一篇里的问法已列全。去书架找问法时才用 --next。')
-    if using and len(using) > 2:
-        raise InvalidRequest('invalid_fields', '--for 后放一件或两件原件或答案列。')
     inputs = [Original.resolve(code) for code in using or ()]
     work = Original.resolve(ref) if ref else None
     if work and work.address.kind not in 'DFM':
@@ -142,7 +140,7 @@ def browse(visits, output, ref, using, resume=False, place=None):
         if not all(p.remote and p.kind in pins.INPUTS for p in points):
             raise InvalidRequest('invalid_fields', '请选能在公会接着问的答案列。')
         if not ref:
-            return discover(visits, output, reader, points, resume)
+            return discover(visits, output, reader, points, resume, **quantity)
     # Consulting a guide elsewhere is not a visit to the original or to the chosen place.
     status, result = work.read(visits, output, visit=place is None)
     if status != 200:

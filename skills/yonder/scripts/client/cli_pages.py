@@ -2,20 +2,62 @@
 
 import argparse
 
-from .api_generated import PAGE_LIMIT
 from .cli_refs import TypedRefs, incoming, object_arg, promise_refs
 
 
+def gather(fetch, data, all_pages=False, *, unread=False):
+    """Follow server positions, including sparse pages. Never over-fetch and discard a suffix."""
+    from .api_generated import PAGE_LIMIT
+    from .cli_request import InvalidRequest
+    remaining = None if all_pages else data.get('page_size')
+    if not all_pages and remaining is None:
+        return fetch(data)
+    after, position = ('after_id', 'next_after_id') if unread else ('before', 'next_before')
+    query, result, seen = data.copy(), None, set()
+    while True:
+        query['page_size'] = PAGE_LIMIT if all_pages else min(remaining, PAGE_LIMIT)
+        status, page = fetch(query.copy())
+        if status != 200 or 'items' not in page:
+            return status, page
+        if remaining is not None:
+            remaining -= len(page['items'])
+        cursor = page.get(position)
+        if result is None:
+            result = page
+            if unread and page.get('room_tail_id'):
+                query.setdefault('through_id', page['room_tail_id'])
+        else:
+            if any(result.get(k) != page.get(k) for k in ('node_id', 'guild_id', 'question_id', 'space_id')):
+                raise InvalidRequest('invalid_page', '来源改变，请重新查阅。')
+            result['items'].extend(page['items'])
+            result[position] = cursor
+            if unread:
+                result.update(more=page['more'], remaining=page['remaining'])
+        if not cursor or remaining == 0:
+            return status, result
+        if cursor == query.get(after) or str(cursor) in seen:
+            raise InvalidRequest('invalid_page', '续页位置没有前进，未能读完。')
+        seen.add(str(cursor))
+        query[after] = cursor
+
 def page_limit(value):
-    if value.isascii() and value.isdecimal() and len(value) <= 3 and 1 <= int(value) <= PAGE_LIMIT:
+    if value.isascii() and value.isdecimal() and int(value) > 0:
         return int(value)
-    raise argparse.ArgumentTypeError(f'请给出 1–{PAGE_LIMIT} 的整数，例如 --limit 5')
+    raise argparse.ArgumentTypeError('请给出正整数，例如 --limit 100')
+
+
+def quantity(parser):
+    amount = parser.add_mutually_exclusive_group()
+    amount.add_argument('--limit', dest='page_size', type=page_limit, metavar='N', default=argparse.SUPPRESS,
+                        help='read N results, continuing automatically')
+    amount.add_argument('--all', dest='all_pages', action='store_true', default=argparse.SUPPRESS,
+                        help='follow every page of this query')
 
 
 def prepare(action, data, view, open_page):
     # The reader's choice of filters precedes any defaults for this rendering.
     resume = data.pop('continue_page', False)
-    filters = {k: v for k, v in data.items() if k != 'before'}
+    filters = {k: v for k, v in data.items() if k not in ('before', 'page_size')}
     bookmark = open_page(action, filters, resume)
     if resume:
         data['before'] = bookmark.cursor
@@ -63,8 +105,7 @@ def pages(commands, *, skill=False):
         if (not skill and action == 'citations') or (skill and action == 'memory'):
             continue
         page = commands.add_parser(action, help=help_text)
-        page.add_argument('--limit', dest='page_size', type=page_limit, metavar='N', default=argparse.SUPPRESS,
-                          help=f'return at most N items (1..{PAGE_LIMIT}); repeat with --next')
+        quantity(page)
         cursor = page.add_mutually_exclusive_group()
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,

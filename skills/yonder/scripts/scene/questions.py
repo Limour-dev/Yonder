@@ -112,17 +112,17 @@ def methods(page):
         for pair in page['pairs']:
             yield f"  {fitting(pair['via'], using)} → {pair['ref']}"
         if not page['pairs']:
-            yield '这里没有能同时填入两者的问法。也可以只带一件来试。'
+            yield '这里没有能同时填入这些材料的问法。也可以只带一件来试。'
             return
         example = page['pairs'][0]
-        a, b = example['via']
-        yield f"核对原题　yonder {a} '?'　　核对试填　yonder {example['ref']} '?'"
-        yield f'分别收藏　yonder pin {a} 称呼　　yonder pin {b} 称呼'
+        roles = example['via']
+        yield f"核对原题　yonder {roles[0]} '?'　　核对试填　yonder {example['ref']} '?'"
+        yield '分别收藏　' + '　　'.join(f'yonder pin {role} 称呼' for role in roles)
         return
     example = next((i for i in page['items'] if 'ref' in i), page['items'][0])
     yield f"核对原件　yonder {example['via']} '?'"
     if not using:
-        yield f'试填　yonder list methods {work} --for 原件或答案列 [另一件或另一列]'
+        yield f'试填　yonder list methods {work} --for 原件或答案列 [原件或答案列 …]'
     elif 'ref' in example:
         yield f"核对试填　yonder {example['ref']} '?'　　收藏问法　yonder pin {example['via']} 称呼"
 

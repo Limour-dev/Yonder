@@ -2,6 +2,7 @@
 export const AUTH_HEADER = "Authorization";
 export const KEY_HEADER = "Idempotency-Key";
 export const WAIT_SECONDS = 2147483647;
+export const PAGE_WINDOW = 20;
 export const TOKEN_PATTERN = "^[A-Za-z0-9_-]{43}$";
 export const SESSION_TTL = 900;
 export const PROOF_SCHEME = "Yonder1";

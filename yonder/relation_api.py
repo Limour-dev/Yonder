@@ -113,7 +113,8 @@ class Question(r.Read):
 
 class WaitQuery(Scoped):
     question_id: q.Identifier
-    questions: NotRequired[Annotated[list[q.Text], Field(max_length=32)]]
+    questions: NotRequired[list[q.Text]]
+    role: NotRequired[q.Text]
     state: NotRequired[q.Digest]
     timeout_seconds: Annotated[int, Field(ge=0, le=60)]
 

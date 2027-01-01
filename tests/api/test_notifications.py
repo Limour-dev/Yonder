@@ -205,6 +205,20 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertEqual([event['message_id'] for event in events], [own['message_id'], last['message_id']])
         self.assertEqual(self.read(self.a, 'snapshot', sources=sources)['events'], events)
 
+    def test_live_backpressure_charges_bytes_not_turns(self):
+        remaining = 1 << 22
+        def claim(amount):
+            nonlocal remaining
+            if amount > remaining:
+                raise Problem('busy', 'no memory', 503)
+            remaining -= amount
+        window = Listening(1, 'listen', 90, asyncio.Event(), claim=claim)
+        lines = [dict(text='潮' * n) for n in [279, 280, 281, 4095, 4096, 4097, 70000] + [1] * 100]
+        for line in lines:
+            self.assertEqual(window.accept(line, 1), 'wait')
+        self.assertEqual(window.accept(dict(text='雨' * 70000), 2), 'busy')
+        self.assertEqual(window.speech, lines)
+
     def test_wait_collects_until_silence_but_not_past_its_budget(self):
         for budget in (40, 300):
             window = Listening(1, 'listen', budget, asyncio.Event())

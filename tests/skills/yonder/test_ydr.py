@@ -78,12 +78,16 @@ class Source(TestCase):
                     'return ["messages",{}];', 'return address("⟬D1⟭");'):
             with self.subTest(bad=bad), self.assertRaisesRegex(InvalidRequest, r'试读.ydr:2:\d+ \['):
                 self.load('\n' + bad)
-        with self.assertRaises(InvalidRequest) as error:
-            self.load('return ' + 'text(' * 80 + '"x"' + ')' * 80 + ';')
-        self.assertEqual(error.exception.result['error'], 'resource_unavailable')
+        self.assertEqual(self.load('return ' + 'text(' * 80 + '"x"' + ')' * 80 + ';'), 'x')
+        for n in (512 * 1024 - 1, 512 * 1024, 1024 * 1024):
+            body = '雨' * n
+            self.assertEqual(self.load('#' + 'a' * n + '\nreturn "' + body + '";'), body)
         source = ['C a0 = dm();'] + [f'C a{i+1} = then(a{i}, a{i});' for i in range(8)]
+        self.assertEqual(len(self.load('\n'.join(source + ['return a8;'])).forms), 256)
         with self.assertRaises(InvalidRequest) as error:
-            self.load('\n'.join(source + ['return a8;']))
+            module = ydr.Module('\n'.join(source + ['return a8;']), 'budget.ydr', (1, 2))
+            module.budget[0] = 1024
+            module.evaluate()
         self.assertEqual(error.exception.result['error'], 'resource_unavailable')
 
     def test_self_is_not_captured_in_a_continuation(self):

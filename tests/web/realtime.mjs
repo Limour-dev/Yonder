@@ -98,6 +98,31 @@ test('Scrolling up prepends older messages without moving the current reading po
     [...q('messages').querySelectorAll('.chatLine > p')].every((p,i) => p.textContent === '消息 ' + (i+1))`);
 });
 
+test('Following a live thread crosses a burst and keeps receiving after a hundred messages', async t => {
+  const {cli, guild, login, click, evaluate, check} = await trial(t);
+  const {member_id} = cli(['join', 'Reader', `${guild}/root.invite`]);
+  await login('B');
+  await evaluate(`const original = window.fetch;
+    const mid = n => n.toString(16).padStart(16, '0');
+    let tail = 20;
+    window.fetch = async (url, init) => {
+      if (String(url).endsWith('/wait')) {
+        const first = tail + 1;
+        if (tail >= 141) return new Promise(() => {});
+        tail = tail === 20 ? 140 : 141;
+        return Response.json({member_id: '${member_id}', events: [{kind:'public', message_id:mid(first)}]});
+      }
+      if (!String(url).endsWith('/messages')) return original(url, init);
+      const end = Number(JSON.parse(init.body).before ?? tail + 1) - 1;
+      const items = Array.from({length: Math.min(20, end)}, (_, i) => ({seq:end-i,
+        message_id:mid(end-i), sender:'${member_id}', name:'Reader', sent_at:new Date().toISOString(), body:'msg '+(end-i)}));
+      return Response.json({room:{kind:'public'}, items, next_before:end > 20 ? String(end - 19) : null});
+    };`);
+  await click('#talk');
+  await until(async () => (await evaluate(`q('messages').lastElementChild.querySelector('p')?.textContent === 'msg 141'`)).value);
+  await check(`!q('older').hidden && !q('liveChat').textContent.includes('暂停')`);
+});
+
 test('Names may coincide; independent responses remain signed by member ID', async t => {
   const {cli, root, guild, login, click, evaluate, check} = await trial(t);
   const a = cli(['join', 'River', `${guild}/root.invite`], '', 'A');

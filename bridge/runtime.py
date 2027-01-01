@@ -108,11 +108,24 @@ async def _page(client, room_id, after, through=None):
     return page
 
 
-async def letters(client, room_id, *, after=None):
-    """Read one page. Only the recipient decides which letters to acknowledge."""
-    page = await _page(client, room_id, after)
-    for message in page['items']:
-        yield Letter(client, room_id, message, await original(client, message))
+async def letters(client, room_id, *, after=None, limit=None):
+    """Walk the initial unread range. Only the recipient decides what to acknowledge."""
+    through = None
+    while limit is None or limit > 0:
+        page = await _page(client, room_id, after, through)
+        through = through or page.get('room_tail_id')
+        for message in page['items']:
+            yield Letter(client, room_id, message, await original(client, message))
+            if limit is not None:
+                limit -= 1
+                if not limit:
+                    return
+        cursor = page.get('next_after_id')
+        if not cursor:
+            return
+        if cursor == after:
+            raise ValueError('unread position did not advance')
+        after = cursor
 
 
 async def _deliver(letter, handle):

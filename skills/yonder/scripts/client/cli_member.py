@@ -4,7 +4,7 @@ import argparse
 from pathlib import Path
 
 from . import brief, memory_client
-from .api_generated import CHAT_DEFAULT, CHAT_LIMIT
+from .api_generated import CHAT_DEFAULT
 from .cli_refs import object_arg
 
 
@@ -56,7 +56,7 @@ def membership(commands, *, skill):
     commands.add_parser('desk', help='work, queues and inbox without private memory or public content')
     lobby = commands.add_parser('lobby', help='membership, wallet and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS,
-                       help=f'0..{CHAT_LIMIT} previews (default 0 in brief, otherwise {CHAT_DEFAULT})')
+                       help=f'number of public previews (default 0 in brief, otherwise {CHAT_DEFAULT})')
     if not skill:
         lobby.add_argument('--join', nargs='?', const='', metavar='NAME',
                            help='if no member file exists, join first using a single-use code on stdin (optional nickname)')

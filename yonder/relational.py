@@ -353,7 +353,8 @@ class Plan:
         else:
             sql = f'SELECT * FROM ({sql}) WHERE witness=1'
             sql += ' ORDER BY e DESC,pos,' + ','.join(str(i + 1) for i in range(len(head)))
-        sql += f' LIMIT {self.param(limit + 1)} OFFSET {self.param(skip)}'
+        if limit is not None:
+            sql += f' LIMIT {self.param(limit + 1)} OFFSET {self.param(skip)}'
         for row in self.db.execute(sql, self.args):
             path, claims = {}, {}
             for atom, event, pos in zip(self.query.atoms, row[len(head)::2], row[len(head)+1::2]):
@@ -369,12 +370,35 @@ class Plan:
             yield answer
 
 
+class Fingerprint:
+    def __init__(self, call):
+        from hashlib import sha256
+        self.digest = sha256()
+        self.count = 0
+        self.feed([call.actor, call.data['question_id'], call.data.get('scope'), call.data.get('role')])
+
+    def feed(self, value):
+        self.digest.update(json.dumps(value, sort_keys=True, ensure_ascii=False).encode())
+        self.digest.update(b'\n')
+
+    def add(self, bindings):
+        self.feed(bindings)
+        self.count += 1
+
+    def result(self):
+        return dict(state=self.digest.hexdigest(), count=self.count)
+
 def evaluate(call, program, head):
-    deadline = monotonic() + (0.15 if call.action == 'wait-query' else 5)
+    deadline = monotonic() + 5
     plan = Plan(call.db, program, program[-1], deadline)
     call.db.set_progress_handler(lambda: monotonic() > deadline, 10000)
     limit, skip = page_size(call.data), call.data['before']
     try:
+        if call.action == 'wait-query':
+            observation = Fingerprint(call)
+            for row in plan.rows(head, None, 0):
+                observation.add(row['bindings'])
+            return observation.result()
         page = list(plan.rows(head, limit, skip, evidence=call.data.get('evidence', False)))
         return dict(items=page[:limit], next_before=skip + limit if len(page) > limit else None)
     except (sqlite3.OperationalError, sqlite3.DataError) as err:

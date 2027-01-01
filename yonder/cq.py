@@ -78,10 +78,16 @@ class Query:
         self.group_by = []
         self.counts = {}  # Fresh output column -> distinct input column, or None for every match.
 
-    def atom(self, predicate, roles, source, *, located=True):
-        # Count expanded occurrences, including joins written directly in one SELECT.
-        if len(self.atoms) >= 1024 or len(self.kinds) + len(roles) > 65536:
+    def reserve(self, *, atoms=0, fields=0, tests=0):
+        # Estimated working set of expanded occurrences, including column
+        # maps, integers, equality tuples and temporary lookup tables.
+        size = (512 * (len(self.atoms) + atoms) + 160 * (len(self.kinds) + fields)
+                + 96 * (len(self.tests) + tests))
+        if size > 12 << 20:
             raise Problem(*LIMIT)
+
+    def atom(self, predicate, roles, source, *, located=True):
+        self.reserve(atoms=1, fields=len(roles))
         columns = {}
         for name, kind in roles.items():
             index = len(self.kinds)
@@ -114,6 +120,7 @@ class Query:
         # Unlocated bindings include parts. SQL equality is always exact.
         parts = fill and left in self.located and b in LOCATED and (
             isinstance(right, int) or not reference(right).locator)
+        self.reserve(tests=1)
         self.tests.append((left, right, parts))
 
     def select(self, tree, resolve, *, nested=False):
@@ -178,8 +185,7 @@ class Query:
             if item.data == 'count':
                 *argument, alias = item.children
                 index = len(self.kinds)
-                if index >= 65536:
-                    raise Problem(*LIMIT)
+                self.reserve(fields=1)
                 self.counts[index] = term(argument[0]) if argument else None
                 self.kinds.append('number')
                 pairs = [(str(alias), index)]
@@ -239,8 +245,7 @@ class Query:
         return result
 
     def import_tests(self, query, columns):
-        if len(self.tests) + len(query.tests) > 65536:
-            raise Problem(*LIMIT)
+        self.reserve(tests=len(query.tests))
         self.tests.extend((columns.get(a, a), columns.get(b, b), part) for a, b, part in query.tests)
 
     def equality(self):

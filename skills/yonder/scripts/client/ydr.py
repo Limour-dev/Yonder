@@ -11,7 +11,7 @@ from . import cli_forms as c, crossings, question as q, relation, text_refs
 from .addresses import Address, origin_of
 from .cli_request import InvalidRequest
 from .common import hex_id
-from .ydr_syntax import LIMIT, Parser
+from .ydr_syntax import Parser
 
 
 SHELF = Path(__file__).parent.parent / 'stdlib'
@@ -25,7 +25,7 @@ def library(name):
     if path.is_symlink() or not path.is_file():
         raise InvalidRequest('invalid_ydr', '没有这份作品：' + name)
     with path.open('rb') as stream:
-        return stream.read(LIMIT + 1).decode()
+        return stream.read().decode()
 
 
 SELF = object()
@@ -79,27 +79,21 @@ class Module:
         self.parameters = parameters or {}
         self.used = set()
         self.modules = {} if not parent else parent.modules
-        self.budget = [4096, 8 * LIMIT] if not parent else parent.budget
-        self.charge(len(source.encode()), self.defs['return'].body.site)
+        # Charge expansion relative to actual input, not comments or file length.
+        self.budget = [4 * 1024 * 1024 + 8 * len(source)] if not parent else parent.budget
         self.dependencies = {}
         self.check()
 
     def check(self):
-        active = set()
+        from graphlib import TopologicalSorter, CycleError
+        graph = {}
         known = set(CONSTRUCTORS) | set(c.COMMANDS) | {'self', 'guild'}
 
-        def visit(name):
+        for name in self.defs:
             item = self.defs[name]
             site = item.body.site
-            if name in active:
-                raise site.error('定义不能循环引用。')
-            if name in self.dependencies:
-                return
-            if len(active) >= 48:
-                raise site.exhausted()
             if name in known or not set(item.parameters.values()) <= TYPES:
                 raise site.error('请核对原语名和参数类型。')
-            active.add(name)
             deps = set()
             for expr in item.body.walk():
                 word = expr.word
@@ -113,14 +107,11 @@ class Module:
                     names = {k for k, _ in expr.arguments or () if k}
                     if word != 'ask' and not names <= c.COMMANDS[word].roles.keys():
                         raise expr.site.error('请核对 ' + word + ' 的角色。')
-            deps = sorted(deps)
-            for dep in deps:
-                visit(dep)
-            self.dependencies[name] = deps
-            active.remove(name)
-
-        for name in self.defs:
-            visit(name)
+            graph[name] = sorted(deps)
+        try:
+            self.dependencies = {n: graph[n] for n in TopologicalSorter(graph).static_order()}
+        except CycleError as err:
+            raise self.defs[err.args[1][0]].body.site.error('定义不能循环引用。') from None
 
     def evaluate(self):
         for name in self.dependencies:
@@ -157,10 +148,9 @@ class Module:
         if not isinstance(value, q.Question):
             raise site.error('这里需要 Q。')
         if value.key not in self.columns:
-            if not self.reader or len(self.columns) >= 48:
+            if not self.reader:
                 raise site.exhausted()
             packet = [v.text for v in self.questions.values()]
-            self.charge(sum(len(t) for t in packet), site)
             query = dict(question_id=value.key, questions=packet, describe_only=True)
             # No execution, publication, cursor movement or proof submission on inspection.
             status, info = self.reader.send(self.reader.member, 'answers', query, '')
@@ -172,9 +162,8 @@ class Module:
         return self.columns[value.key]
 
     def charge(self, size, site):
-        self.budget[1] -= size
-        self.budget[0] -= 1
-        if min(self.budget) < 0:
+        self.budget[0] -= size + 64
+        if self.budget[0] < 0:
             raise site.exhausted()
 
     def call(self, name, args, fields):
@@ -238,12 +227,8 @@ class Module:
                 if self.reader:
                     self.describe(value, site)
             elif isinstance(value, COMMAND):
-                if len(c.parts(value).forms) > 64:
-                    raise site.exhausted()
                 self.charge(len(value.text()), site)
                 prior, _ = self.commands.setdefault(value.address, (value, site))
-                if len(self.commands) > 128:
-                    raise site.exhausted()
                 if prior != value:
                     raise site.error('命令地址冲突。')
                 for part in c.parts(value).forms:
@@ -308,7 +293,7 @@ class Module:
             self.used.add(first)
             return value
         if op == 'use':
-            if first in self.modules or len(self.modules) >= 12:
+            if first in self.modules:
                 raise site.error('作品依赖成环或嵌套过深。')
             self.modules[first] = True
             try:

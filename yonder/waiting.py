@@ -26,7 +26,7 @@ class Wake(asyncio.Event):
 def reserve_voice(claim, speech):
     # Charge the receiving request through serialization, even after the speaker
     # has gone. Allow for Unicode, JSON escapes and the encrypted response.
-    claim(32 * len(speech['text']))
+    claim(1024 + 32 * len(speech['text']))
 
 
 class Listening:
@@ -44,8 +44,6 @@ class Listening:
     def accept(self, speech, now):
         if self.mode == 'letters':
             return 'letters'
-        if len(self.speech) >= 16:
-            return 'busy'
         if self.claim:
             try:
                 reserve_voice(self.claim, speech)
@@ -381,7 +379,7 @@ class Waits:
                     if signal.recheck:
                         raise Problem('busy', 'access changed during final snapshot; retry from the same positions', 503)
                 deadline = listener.deadline
-                if result['status'] != 'timeout' or monotonic() >= deadline or len(listener.speech) >= 16:
+                if result['status'] != 'timeout' or monotonic() >= deadline:
                     if heard := [s for s in listener.speech if s['room_id'] in rooms]:
                         result.update(speech=heard, status='changed')
                     return result

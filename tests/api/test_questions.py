@@ -46,6 +46,25 @@ class Questions(GuildTest):
         text = search('search', method_inputs=['D', 'D'])
         answers = self.read(self.b, 'answers', questions=[text], question_id=hex_id(questions.identity(text)), role='文献')
         self.assertEqual([r['source'] for r in answers['items']], [address('D', second, 'article_id'), source])
+        names = [f'书{i}' for i in range(10)]
+        columns = ', '.join(f'文献 AS {name}' for name in names)
+        many = form(search('ask', sql=f'SELECT {columns} FROM citations'), 'many')
+        refs = [many + ':' + n + '}' for n in names]
+        publish('many', ' '.join(refs))
+        item, = self.read(self.b, 'search', method_inputs=['D'] * len(names))['items']
+        self.assertEqual(item['method_roles'], refs)
+
+    def test_wait_streams_rows_beyond_the_first_window(self):
+        leaf = search('search', keyword='共同')
+        ref = address('Q', self.read(self.b, 'me') | dict(question_id=hex_id(questions.identity(leaf))), 'question_id')
+        text = search('ask', sql='SELECT 文献 FROM ' + ref + ' ' * 70000)
+        request = dict(question_id=hex_id(questions.identity(text)), questions=[leaf, text], timeout_seconds=0)
+        for i in range(160):
+            self.call(self.a, 'publish-article', dict(title=f'共同{i}', body='文', share_with_guild=True), f'q{i}')
+        baseline = self.read(self.b, 'wait-query', **request)
+        self.assertEqual(baseline['count'], 160)
+        same = self.read(self.b, 'wait-query', **request, state=baseline['state'])
+        self.assertEqual(same['status'], 'timeout')
 
     def test_enclosed_question_is_not_a_public_definition(self):
         self.call(self.c, 'join', self.invitation())

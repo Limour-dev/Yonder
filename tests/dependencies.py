@@ -50,7 +50,7 @@ PORTS = {
     'witness': {name: 'query' for name in 'economy objects members promises social'.split()}
                | {'profiles': 'edition'},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
-                  'relational': 'Union source CATALOG evaluate facts',
+                  'relational': 'Union Fingerprint source CATALOG evaluate facts',
                   'library': 'query search', 'promises': 'query'},
     'access': {'economy': 'restricted_by_accusations', 'inlets': 'preview public_audience'},
     'service': {'dashboard': 'account'},

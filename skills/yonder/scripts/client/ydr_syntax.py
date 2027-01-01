@@ -7,7 +7,6 @@ from .cli_request import InvalidRequest
 from .common import encode
 
 
-LIMIT = 512 * 1024
 TOKEN = re.compile(r'\s+|#[^\n]*|[\w]+(?:-[\w]+)*|[(),.;:=]|"(?:[^"\\]|\\.)*"|\[')
 
 
@@ -64,9 +63,6 @@ class Parser:
         self.line = self.column = 1
         self.name = 'module'
         self.comments = []
-        self.left = 16384
-        if len(text.encode()) > LIMIT:
-            raise self.site.exhausted()
         self.advance()
 
     @property
@@ -93,9 +89,6 @@ class Parser:
             lines = raw.count('\n')
             self.line += lines
             self.column = len(raw.rsplit('\n', 1)[1]) + 1 if lines else self.column + len(raw)
-            self.left -= 1
-            if self.left < 0:
-                raise self.start.exhausted()
             if token.startswith('#'):
                 self.comments.append(token)
             elif not token.isspace():
@@ -115,9 +108,7 @@ class Parser:
         self.advance()
         return name
 
-    def expr(self, depth=0, head=None):
-        if depth > 48:
-            raise self.start.exhausted()
+    def expr(self, head=None):
         if head:
             site, word = head
         else:
@@ -144,7 +135,7 @@ class Parser:
                     first = None
                 elif named:
                     raise first[0].error('位置参数须在命名参数之前。')
-                args.append((name, self.expr(depth + 1, first)))
+                args.append((name, self.expr(first)))
                 if self.token != ',':
                     break
                 self.advance()

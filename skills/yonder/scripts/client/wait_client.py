@@ -236,7 +236,7 @@ def valid_poll(result, query):
         return False
     speech = result.get('speech', [])
     allowed = {s['room_id'] for s in query['sources'] if s['kind'] in ('unread', 'room')}
-    if not isinstance(speech, list) or len(speech) > 16 or (speech and query.get('hearing') != 'listen'):
+    if not isinstance(speech, list) or (speech and query.get('hearing') != 'listen'):
         return False
     if any(s['room_id'] not in allowed or not valid_id(s['sender']) or not isinstance(s['text'], str)
            or not isinstance(s['name'], str) or ('presence_id' in s and not valid_id(s['presence_id'])) for s in speech):

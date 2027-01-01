@@ -169,10 +169,13 @@ def conversations(commands, *, skill=False):
     if not skill:
         context.add_argument('--direction', choices=('around', 'earlier', 'later'), default='around')
     unread = commands.add_parser('unread', help='read and acknowledge the oldest page after output')
+    from .cli_pages import quantity
+    quantity(unread)
     if skill:
         unread.add_argument('--ack', dest='peek', action='store_false')
         unread.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS)
     else:
+        unread.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS)
         unread.add_argument('--peek', action='store_true', help='read the same full page without marking read')
     unread.add_argument('room_id')
     unread.add_argument('--after', dest='after_id', default=argparse.SUPPRESS, help='only mail after this message ID')

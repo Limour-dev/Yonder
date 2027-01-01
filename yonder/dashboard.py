@@ -43,5 +43,5 @@ def query(call):
                                                 prefetch=data.get('context_prefetch', False))
     return info | {
         'wallet': funds,
-        'chat': inbox.preview(db, actor, data.get('chat_limit', CHAT_PREVIEW) if action == 'lobby' else 0),
+        'chat': inbox.preview(db, actor, data.get('chat_limit', CHAT_PREVIEW) if action == 'lobby' else 0, data.get('chat_before')),
     }

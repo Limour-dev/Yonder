@@ -544,7 +544,7 @@ function historyRows(items, room) {
 }
 
 async function thread(room_id, {unread = false, before} = {}) {
-  stopChat(before ? '查看更早的消息时暂停自动更新，刷新历史可继续。' : '');
+  if (!before) stopChat();
   if (!before) hold('compose', 'groupForm');
   const target = room_id ? {room_id} : {};
   const page = unread ? await full('unread', target) : await api('messages', {...target, before, preview: true});
@@ -614,6 +614,15 @@ function renderThread(page, {unread, before}) {
       else if (!messages.querySelector(':scope > small')) messages.append(text('small', '以下新来信不在本次确认范围内'));
       messages.append(...added.map(item => chatLine(item, next.room)));
     } else {
+      // When following the tail, release old nodes at a server cursor, not
+      // at an arbitrary message. Scrolling up keeps the reading anchor intact.
+      if (atBottom && !active && messages.childElementCount + added.length > 3 * next.items.length && next.next_before) {
+        messages.replaceChildren(older, ...historyRows(next.items, next.room));
+        older.hidden = false;
+        older.onclick = () => run(() => thread(room_id, {before: next.next_before}));
+        scrollToLatest();
+        return;
+      }
       messages.append(...historyRows(added, next.room));
     }
     if (atBottom) scrollToLatest();
