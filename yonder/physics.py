@@ -36,6 +36,22 @@ def contains(db, child, parent):
     return bool(db.execute('SELECT ' + CYCLE.format(child='?1', parent='?2'), (child, parent)).fetchone()[0])
 
 
+def acyclic(db):
+    """Check a completed world in one pass over the same physical relations."""
+    from graphlib import CycleError, TopologicalSorter
+    graph = TopologicalSorter()
+    for table, child, parent, live in EDGES:
+        sql = f'SELECT {child},{parent.format(r="p")} FROM {table} p WHERE {live.format(r="p")}'
+        for node, above in db.execute(sql):
+            if above is not None:
+                graph.add(node, above)
+    try:
+        graph.prepare()
+    except CycleError:
+        return False
+    return True
+
+
 def install(db):
     # Starting from an acyclic world, any new cycle must contain the new edge.
     # AFTER sees the replacement, never an obsolete position of the same object.

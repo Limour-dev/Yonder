@@ -1,14 +1,17 @@
 """Read-only reconciliation of the current trial ledger, not a repair tool."""
 
 from collections import Counter
+from contextlib import closing
 from dataclasses import dataclass
 import json
+import sqlite3
 
 from . import audit_interiors, income, originals, store
 from .audit_promises import PromiseReplay
 from .audit_checks import AuditError, require
 from . import codes
 from .common import DAY_MS, encode
+from .custody import At, Move
 from .outages import validate
 
 
@@ -18,7 +21,7 @@ PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise'
 ACCUSATIONS = ('accuse', 'support', 'clear-accusations')
 ACTIONS = audit_interiors.ACTIONS + PROMISES + ACCUSATIONS + (
     'create-subject', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
-    'decline-invite', 'create-object', 'deposit-g', 'give-object', 'take-object', 'refuse-object', 'place-object', 'together',
+    'decline-invite', 'create-object', 'deposit-g', 'together',
     'make-eternal',
 )
 
@@ -87,9 +90,7 @@ class Replay:
         self.rows = db.execute('SELECT * FROM transfers ORDER BY seq')
         self.seq = 0
         self.host, = db.execute('SELECT host_u FROM world').fetchone()
-        self.objects, self.issuers, self.deposits = {}, {}, {}
-        self.changes = {}
-        self.interiors = audit_interiors.Interiors(self)
+        self.issuers, self.deposits = {}, {}
         self.contacts = {}
         self.members = set()
         self.balances = Counter()
@@ -105,18 +106,15 @@ class Replay:
         self.last_contribution = 0
         self.eternal = set()
 
-    def relocate(self, obj, holder, location):
-        # An offer is a decision of the current bearer, never a property of the key.
-        self.interiors.offers.pop(obj, None)
-        self.objects[obj] = holder, location
-        self.changes[obj] = self.event
+    def held(self, actor, obj):
+        return self.interiors.db.execute('SELECT 1 FROM custody WHERE id=? AND holder=?', (obj, actor)).fetchone()
 
     def payer(self, actor, data):
         require(actor in self.members, 'spending membership')
         if 'source_id' not in data:
             return actor
         source = data['source_id']
-        require(self.objects[source] == (actor, None), 'source custody')
+        require(self.held(actor, source), 'source custody')
         return source
 
     def endpoint(self, ref):
@@ -124,7 +122,7 @@ class Replay:
             return ref, None
         if ref in self.members:
             return 'U', ref
-        if ref in self.objects:
+        if self.interiors.db.execute('SELECT 1 FROM custody WHERE id=?', (ref,)).fetchone():
             return 'O', ref
         require(ref in self.promises.sources, 'unknown endpoint')
         return 'V', ref
@@ -148,6 +146,14 @@ class Replay:
             self.issued += amount
 
     def run(self):
+        with closing(sqlite3.connect(':memory:', isolation_level=None)) as scratch:
+            self.interiors = audit_interiors.Interiors(self, scratch)
+            try:
+                self.reconstruct()
+            except sqlite3.IntegrityError:
+                raise AuditError(f'impossible spatial history after transfer {self.seq}') from None
+
+    def reconstruct(self):
         # In this schema successful writes append events under one writer lock.
         # Custody changes need append order even for clock ties and zero postings.
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,r.request_hash,r.action
@@ -226,6 +232,7 @@ class Replay:
         require(self.db.execute('SELECT 1 FROM identities WHERE id=? AND admitted=?',
                                 (actor, self.event)).fetchone(), 'participation')
         self.members.add(actor)
+        self.interiors.enroll(actor)
         self.entitlements[actor] = Entitlement(at, *self.income_policy)
 
     def other(self, action, actor, obj, data, at, fingerprint):
@@ -240,9 +247,9 @@ class Replay:
             row = self.db.execute('SELECT id,object_o FROM invitations WHERE accepted_event=?', (event,)).fetchone()
             letter = data['object_id']
             require(actor == obj == data['member_id'] and row and row[1] == letter and
-                    self.deposits.pop(row[0]) == letter and self.objects[letter] == (None, row[0]) and
+                    self.deposits.pop(row[0]) == letter and
                     self.contacts.get(row[0], (None, False))[0] in (None, actor), 'admission')
-            self.relocate(letter, actor, None)
+            Move(letter, At(deposit=row[0]), At(holder=actor)).apply(self.interiors.db, event)
             if actor not in self.members:
                 self.enroll(actor, at)
             self.interiors.join(actor, row[0], data, at)
@@ -290,8 +297,7 @@ class Replay:
                     self.mint(actor)
                 else:
                     request['object_id'] = letter
-                require(self.objects[letter] == (actor, None), 'invitation custody')
-                self.relocate(letter, None, obj)
+                Move(letter, At(holder=actor), At(deposit=obj)).apply(self.interiors.db, event)
                 self.deposits[obj] = letter
                 days = data.get('invite_days')
                 require(type(days) is int and days == store.INVITE_DAYS, 'invite rate')
@@ -314,9 +320,7 @@ class Replay:
             require(request.get('member_id', recipient) == recipient and request.get('room_id', obj) == obj
                     and request['object_ids'] == data['object_ids'], 'mail request')
             require(request.get('original_id') == row['source_id'], 'mail original')
-            for item in data['object_ids']:
-                require(self.objects[item] == (actor, None), 'mail custody')
-                self.relocate(item, None, ('mail', event))
+            self.interiors.send(obj, actor, recipient, data['object_ids'])
         elif action == 'meet':
             require(self.contacts[obj] == (None, False) and actor != self.issuers[obj] and
                     data['member_id'] == actor, 'introduction')
@@ -332,8 +336,8 @@ class Replay:
                 self.contacts[obj] = recipient, True
             if obj in self.deposits:
                 letter = self.deposits.pop(obj)
-                require(letter == data['object_id'] and self.objects[letter] == (None, obj), 'deposit')
-                self.relocate(letter, issuer, None)
+                require(letter == data['object_id'], 'deposit')
+                Move(letter, At(deposit=obj), At(holder=issuer)).apply(self.interiors.db, event)
             else:
                 require(obj in self.contacts and 'object_id' not in data, 'missing deposit')
         else:
@@ -344,69 +348,25 @@ class Replay:
                 self.mint(actor)
             elif action == 'deposit-g':
                 source = self.payer(actor, data)
-                require(source != obj and self.objects[obj] == (actor, None), 'deposit custody')
+                require(source != obj and self.held(actor, obj), 'deposit custody')
                 request = dict(object_id=obj, amount_g=data['amount_g'])
                 if source != actor:
                     request['source_id'] = source
                 self.move('deposit', event, source, obj, data['amount_g'])
             else:
-                request = dict(object_id=obj)
-                expected = None if action in ('take-object', 'refuse-object') else actor
-                deposit = None
-                if action in ('place-object', 'take-object') and 'message_id' not in data:
-                    ref = data.get('space_id') or self.interiors.entry
-                    if 'space_id' in data:
-                        request['space_id'] = ref
-                    self.interiors.inside(actor, ref)
-                    if action == 'take-object':
-                        deposit = ('space', ref)
-                        key = self.interiors.keys.get(obj)
-                        require(not key or self.objects[key] == (None, ('attached', obj)), 'fixed object')
-                recipient = actor if action == 'take-object' else None
-                if 'message_id' in data:
-                    mid = request['message_id'] = data['message_id']
-                    sender, = self.db.execute('''SELECT m.sender FROM letters m JOIN streams r ON r.id=m.room_id
-                        WHERE m.message_id=? AND r.kind=1 AND ? IN (r.dm_low_id,r.dm_high_id)''', (mid, actor)).fetchone()
-                    deposit = ('mail' if actor != sender else 'return', mid)
-                    if action == 'refuse-object':
-                        require(actor != sender == data['recipient_id'], 'mail recipient')
-                        recipient = sender
-                        require(self.interiors.contains(obj, sender) == data.get('pending_return', False),
-                                'return containment')
-                        if data.get('pending_return'):
-                            require(self.objects[obj] == (None, deposit), 'return custody')
-                            self.relocate(obj, None, ('return', mid))
-                            require(fingerprint == store.request_digest(request), 'refusal request')
-                            return
-                require(self.objects[obj] == (expected, deposit), 'object custody')
-                if action == 'give-object':
-                    recipient = request['member_id'] = data['member_id']
-                    require(actor != recipient in self.members, 'recipient')
-                self.relocate(obj, recipient, None if recipient else ('space', ref))
+                raise AuditError('unrecognized object action')
             require(fingerprint == store.request_digest(request), 'object request')
 
     def mint(self, actor, obj=None):
         obj = obj or self.event
-        require(obj not in self.objects, 'duplicate object')
-        self.objects[obj] = actor, None
-        self.changes[obj] = self.event
+        self.interiors.db.execute('INSERT INTO custody(id,holder,changed_event) VALUES (?,?,?)', (obj, actor, self.event))
         self.move('create', obj, actor, store.USED, store.CREATE_G)
+        return obj
 
     def check_escrows(self):
         self.owned, self.associated, self.reserved = Counter(), Counter(), Counter()
         require(self.members == {m for m, in self.db.execute('SELECT id FROM members')}, 'member wallets')
         self.interiors.check()
-        actual = {}
-        for row in self.db.execute('SELECT id,holder,deposit,message_id,space_id,attached_to FROM custody'):
-            location = row['deposit']
-            for column, kind in (('message_id', 'mail'), ('space_id', 'space'), ('attached_to', 'attached')):
-                if row[column] is not None:
-                    if kind == 'mail' and self.db.execute('SELECT action FROM events WHERE id=?', (self.changes[row['id']],)).fetchone()[0] == codes.ACTION['refuse-object']:
-                        kind = 'return'
-                    location = kind, row[column]
-            actual[row['id']] = row['holder'], location
-        require(self.objects == actual, 'custody')
-        require(self.changes == dict(self.db.execute('SELECT id,changed_event FROM custody')), 'custody history')
         require(self.issuers == dict(self.db.execute('SELECT id,issuer FROM invitations')), 'invitations')
         contacts = self.db.execute('''SELECT i.id,c.actor,r.action=123 FROM invitations i
             LEFT JOIN events c ON c.id=i.contact_event LEFT JOIN events r ON r.id=i.revoked_event

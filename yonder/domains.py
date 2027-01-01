@@ -240,6 +240,25 @@ def authenticated(model, result, description, *, target=None):
                      receipt_view=objects.receipt_view if result in (r.Join, r.Invite) else None)
 
 
+def recover_input(action, roles, fingerprint):
+    """Invert a flat spatial receipt. Only a closed, signed input can be a cause.
+    Alternative forms may share names with products, e.g. a release or route.
+    """
+    from typing import get_args
+    from .common import hex_id
+    from .store import request_digest
+
+    model = OPERATIONS[action].domain_input
+    for form in get_args(model) or (model,):
+        if form.__required_keys__ <= roles.keys():
+            fields = {k: roles[k] for k in form.__annotations__ if k in roles}
+            if request_digest(fields) == fingerprint:
+                wire = {k: hex_id(v) if k.endswith('_id') or k == 'shared_since' else v for k, v in fields.items()}
+                adapter = q.adapter(form)
+                return adapter.dump_python(adapter.validate_python(wire))
+    raise ValueError('no signed input')
+
+
 def together(call, event):
     """One decision, ordinary effects. Only the outer call can replay or commit."""
     from pydantic import ValidationError

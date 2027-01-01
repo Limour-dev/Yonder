@@ -84,6 +84,8 @@ PORTS = {
     'delivery': {'social': 'check_pending send'},
     'post': {'memory': 'envelope_bytes framing'},
     'audit': {'income': 'status'},
+    'audit_interiors': {'domains': 'recover_input OPERATIONS', 'objects': 'open_interior fastening',
+                        'interiors': 'inside check_arrival enter_invitation display', 'spaces': 'current', 'kernel': 'Call'},
 }
 
 

@@ -29,13 +29,17 @@ def create(call, event, obj=None):
     call.db.execute('INSERT INTO custody(id,holder,changed_event) VALUES (?,?,?)', (obj, call.actor, event))
 
 
-def open_interior(call, event):
-    db, actor, data = call.db, call.actor, call.data
-    obj = data['object_id']
-    interiors.require_held(db, actor, obj)
-    authority = uid(db)
-    birth(db, authority, 'O', event)
-    create(call, event, obj=authority)
+def mint_authority(call, event):
+    authority = uid(call.db)
+    birth(call.db, authority, 'O', event)
+    create(call, event, authority)
+    return authority
+
+
+def open_interior(call, event, mint=mint_authority):
+    obj, data = call.data['object_id'], call.data
+    interiors.require_held(call.db, call.actor, obj)
+    authority = mint(call, event)
     interiors.create(call, event, authority, obj)
     return obj, data | dict(space_id=event, authority_id=authority, cost_g=CREATE_G)
 
@@ -84,7 +88,7 @@ def release(call, obj, key, space, event):
     return dict(issuer=holder) if holder != actor else {}
 
 
-def fastening(call, event):
+def fastening(call, event, mint=create):
     db, actor, data = call.db, call.actor, call.data
     obj, space = data['object_id'], data.get('space_id', call.guild['entry_s'])
     if call.action == 'unfix-object':
@@ -105,7 +109,7 @@ def fastening(call, event):
     if call.action == 'unfix-object':
         data = data | release(call, obj, key, space, event)
     elif key is None:
-        create(call, event)
+        mint(call, event)
         key, cost = event, CREATE_G
         db.execute('INSERT INTO fastenings VALUES (?,?)', (obj, key))
     else:

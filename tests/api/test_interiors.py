@@ -736,6 +736,24 @@ class Interiors(GuildTest):
         self.assertIn('held', self.read(self.b, 'object', object_id=ship))
         self.assert_ledger(1000)
 
+    def test_replay_requires_an_acyclic_result_not_an_acyclic_prefix(self):
+        ship = self.mint('ship')
+        cabin = self.open(ship)['space_id']
+        self.call(self.a, 'enter-space', dict(space_id=cabin))
+        # Temporarily omit the live write guard on this isolated test guild
+        # to construct a historical prefix. Restore it before both audits.
+        with self.checkout() as db:
+            guard, = db.execute("SELECT sql FROM sqlite_schema WHERE name='acyclic_custody_UPDATE'").fetchone()
+            db.execute('DROP TRIGGER acyclic_custody_UPDATE')
+            try:
+                self.call(self.a, 'place-object', dict(space_id=cabin, object_id=ship))
+            finally:
+                db.execute(guard)
+        with self.assertRaisesRegex(audit.AuditError, 'containment cycle'):
+            self.assert_ledger(1000)
+        self.call(self.a, 'take-object', dict(space_id=cabin, object_id=ship))
+        self.assert_ledger(1000)
+
     def test_nesting_cannot_close_a_cycle(self):
         a, b = self.mint('a'), self.mint('b')
         left, right = [dict(space_id=self.open(obj)['space_id']) for obj in (a, b)]

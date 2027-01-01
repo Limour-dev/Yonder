@@ -76,6 +76,10 @@ def admit(call, invitation, event, obj):
     if not row:
         return {}
     space, issuer, ticket = row
+    return enter_invitation(call, event, obj, space, issuer, ticket)
+
+
+def enter_invitation(call, event, obj, space, issuer, ticket):
     check_arrival(call.db, space, issuer, obj, ticket)
     if not ticket:
         acquire(call.db, call.actor, space, obj, event, issuer)
@@ -106,10 +110,8 @@ def target(db, actor, data):
     return bearer
 
 
-def display(call, event, space):
-    db = call.db
-    inside(db, call.actor, space)
-    authorize(db, call.actor, space, 'display')
+def check_display(call):
+    db, space = call.db, call.data['space_id']
     frame = call.data['reference']
     match = references.PLACEMENT.fullmatch(frame.encode())
     if not match:
@@ -118,9 +120,16 @@ def display(call, event, space):
     origin = call.guild['node_id'], call.guild['guild_id']
     if not rights.visible(db, call.actor, ref, origin):
         raise Problem(*references.INVALID)
+    if call.action == 'place-reference' and ref.kind in 'ZUDQFMV':
+        references.check(call, frame)
+
+
+def display(call, event, space, check=check_display):
+    db, frame = call.db, call.data['reference']
+    inside(db, call.actor, space)
+    authorize(db, call.actor, space, 'display')
+    check(call)
     if call.action == 'place-reference':
-        if ref.kind in 'ZUDQFMV':
-            references.check(call, frame)
         if not db.execute('''INSERT INTO placements VALUES (?,?,?) ON CONFLICT(space_id,reference) DO NOTHING''',
                           (event, space, frame)).rowcount:
             raise Problem('already_displayed', 'this reference is already here', 409)
