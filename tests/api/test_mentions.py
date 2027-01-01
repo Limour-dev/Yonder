@@ -116,7 +116,7 @@ class Mentions(GuildTest):
         use = dict(original_id=letter['message_id'])
         space = self.call(self.a, 'create-space')['space_id']
         self.reject('idempotency_conflict', self.a, 'send', dict(describe='self', **use))
-        self.call(self.a, 'send', dict(space_id=space, version=1, **use), 'space')
+        self.call(self.a, 'send', dict(space_id=space, **use), 'space')
         self.call(self.a, 'send', dict(describe='self', **use), 'bio')
         self.assertTrue(self.call(self.a, 'send', dict(describe='self', **use), 'again')['unchanged'])
         self.reject('not_found', self.b, 'send', dict(describe='self', **use))
@@ -245,7 +245,7 @@ class Mentions(GuildTest):
         scope = dict(space_id=space)
         promise = self.call(self.a, 'make-promise', dict(scope, statement=REMOTE))
         target = address('V', promise, 'promise_id')
-        self.call(self.a, 'send', dict(scope, version=1, body=target + REMOTE))
+        self.call(self.a, 'send', dict(scope, body=target + REMOTE))
         self.call(self.a, 'write-draft', dict(scope, body=REMOTE, share_with_future=True, space_access='none'))
         q = dict(targets=[REMOTE], scope=scope)
         self.assertFalse(self.read(self.a, 'mentions', targets=[REMOTE], scope='guild')['items'])
@@ -254,10 +254,10 @@ class Mentions(GuildTest):
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.a, 'grant-entry', dict(scope, member_id=peer))
         self.call(self.b, 'enter-space', scope)
-        self.assertEqual([i['kind'] for i in self.read(self.b, 'mentions', **q)['items']], ['promise'])
-        letter = self.call(self.a, 'send', dict(scope, version=2, body=target), 'later')
-        hit, = self.read(self.b, 'mentions', targets=[target])['items']
+        self.assertEqual([i['kind'] for i in self.read(self.b, 'mentions', **q)['items']], ['message', 'promise'])
+        letter = self.call(self.a, 'send', dict(scope, body=target), 'later')
+        hit, earlier = self.read(self.b, 'mentions', targets=[target])['items']
         self.assertEqual(hit['source'], address('M', letter, 'message_id'))
         self.assertEqual(self.read(self.b, 'mentions', targets=[hit['source']])['scope'], address('S', promise | scope, 'space_id'))
-        self.call(self.b, 'leave-space', dict(scope, version=2))
+        self.call(self.b, 'leave-space', self.departure(self.b, **scope))
         self.reject('not_found', self.b, 'mentions', q, '')

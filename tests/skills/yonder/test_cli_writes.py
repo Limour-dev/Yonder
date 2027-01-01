@@ -551,7 +551,8 @@ class Writes(SkillCase):
         write = ('write-draft', space, '--from', shared)
         with ThreadPoolExecutor(2) as pool:
             left, right = pool.map(lambda who: self.cli(who, *write, body=who.encode()), ('A', 'B'))
-        self.cli('B', 'leave-space', space, '--version', '2')
+        self.cli('B', 'space', space)
+        self.cli('B', 'leave-space', space)
         self.cli('B', 'draft', right['draft_id'], error='not_found')
         elsewhere = self.cli('B', 'create-space', 'At sea')['space_id']
         self.cli('B', 'write-draft', elsewhere, '--from', shared, body=b'copy', error='not_found')
@@ -735,8 +736,10 @@ class Writes(SkillCase):
         home = self.cli('B', 'create-space', 'Home')['space_id']
         right = self.cli('B', 'write-draft', home, '--from', base, body=b'right')['draft_id']
         self.cli('B', 'draft-access', right, '--guild')
-        self.cli('B', 'leave-space', home, '--version', '1')
-        self.cli('A', 'leave-space', space, '--version', '1')
+        self.cli('B', 'space', home)
+        self.cli('B', 'leave-space', home)
+        self.cli('A', 'space', space)
+        self.cli('A', 'leave-space', space)
         self.cli('A', 'invite', self.root / 'reader.invite')
         self.cli('C', 'join', 'C', self.root / 'reader.invite')
         room = self.cli('C', 'create-space', 'A question')['space_id']
@@ -770,7 +773,8 @@ class Writes(SkillCase):
         base = self.cli('A', 'write-draft', space, body=b'first')['draft_id']
         shared = self.cli('A', 'write-draft', space, '--from', base, body=b'second')['draft_id']
         self.cli('A', 'draft-access', shared, '--continue', self.b)
-        self.cli('B', 'leave-space', space, '--version', '2')
+        self.cli('B', 'space', space)
+        self.cli('B', 'leave-space', space)
         self.cli('B', 'draft', base, error='not_found')
         self.assertIsNone(self.cli('B', 'draft', shared)['parent_draft_id'])
         home = self.cli('B', 'create-space', 'Elsewhere')['space_id']
@@ -780,16 +784,10 @@ class Writes(SkillCase):
         self.assertEqual(self.cli('B', 'draft', child)['body'], 'a different book')
         self.assertIsNone(self.cli('B', 'draft', child)['parent_draft_id'])
 
-    def test_space_guards_and_changed_audience(self):
+    def test_space_retry_does_not_depend_on_neighbours(self):
         space = self.cli('A', 'create-space', 'draft')['space_id']
-        self.cli('A', 'space', space)
-        # A lost connection leaves the original audience in doubt, even after a new reading.
-        self.lose('send', '--space', space, body=b'private', before=True)
+        self.lose('send', '--space', space, body=b'notes', before=True)
         self.cli('A', 'grant-entry', space, '--member', self.b)
         self.cli('B', 'enter-space', space)
-        self.cli('A', 'space', space)
-        self.cli('A', 'send', '--space', space, body=b'private', error='space_changed')
-        self.assertFalse(self.cli('B', 'space-messages', space)['items'])
-        # Only the confirmed stale guard frees these same words for a new decision.
-        self.cli('A', 'send', '--space', space, body=b'private')
-        self.assertEqual(self.cli('B', 'space-messages', space)['items'][0]['body'], 'private')
+        self.cli('A', 'send', '--space', space, body=b'notes')
+        self.assertEqual(self.cli('B', 'space-messages', space)['items'][0]['body'], 'notes')

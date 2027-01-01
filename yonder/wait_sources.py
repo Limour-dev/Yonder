@@ -19,7 +19,7 @@ def interests(data, member, stream=None):
     keys = {personal(Source.CREDENTIAL)}
     for source in data.get('sources', ()):
         kind = source['kind']
-        if kind in ('self', 'dms', 'dm_state', 'unread'):
+        if kind in ('self', 'dms', 'dm_state', 'unread', 'room'):
             keys.add(personal(Source.UNREAD))
         if kind == 'public':
             keys.add((Source.ROOM, stream) if stream else Source.ROOM)
@@ -57,13 +57,19 @@ def next_message(db, actor, room, after, latest, kind='public'):
 
 
 def next_space_message(db, actor, source):
-    history = spaces.current(db, actor, source['space_id'])
-    # Even an empty history ('start') must not follow a member across an exit.
-    if history.joined_version != source['joined_version']:
-        raise Problem('source_changed', 'space membership changed; review the current history before subscribing again', 409)
-    after = source['after']
-    position = None if after == 'start' else spaces.locate(db, history, after, missing=LOST)
-    return history.following(db, position, incoming_for=actor if source.get('latest_incoming') else None)
+    ref, after = source['space_id'], source['after']
+    spaces.current(db, actor, ref)
+    if after != 'start':
+        spaces.locate(db, ref, after, missing=LOST)
+    sql = 'SELECT message_id FROM space_letters WHERE space_id=? AND message_id>?'
+    params = (ref, 0 if after == 'start' else after)
+    if source.get('latest_incoming'):
+        sql += ' AND sender<>? ORDER BY message_id DESC'
+        params += (actor,)
+    else:
+        sql += ' ORDER BY message_id'
+    row = db.execute(sql + ' LIMIT 1', params).fetchone()
+    return row[0] if row else None
 
 
 def baseline(db, actor, source):
@@ -78,8 +84,9 @@ def baseline(db, actor, source):
                          (room,)).fetchone()
         return dict(after=row[0] if row else 'start')
     if 'space_id' in source:
-        history = spaces.current(db, actor, source['space_id'])
-        return dict(joined_version=history.joined_version, after=history.latest(db))
+        spaces.current(db, actor, source['space_id'])
+        last, = db.execute('SELECT max(message_id) FROM space_letters WHERE space_id=?', (source['space_id'],)).fetchone()
+        return dict(after=last or 'start')
 
 
 def signal(call, live):
@@ -163,7 +170,7 @@ def notice(call, source):
     elif kind == 'space':
         if message := next_space_message(db, actor, source):
             return dict(kind=kind, space_id=source['space_id'], message_id=message,
-                        position=dict(after=message, joined_version=source['joined_version']))
+                        position=dict(after=message))
     elif kind == 'public':
         if message := next_message(db, actor, public_stream(db), after, source.get('latest_incoming')):
             return dict(kind=kind, message_id=message, position=dict(after=message))

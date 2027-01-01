@@ -340,7 +340,7 @@ function roomHeading(kind, title, room) {
   }
   audience.append(text('small', `会话 ${id}`));
   if (room.inlet_id) {
-    const scope = {public: '全体居民（含未来）', continuous: '寄出后持续在场者', dynamic: '空间成员，含未来加入者',
+    const scope = {public: '全体居民（含未来）', dynamic: '空间成员，含未来加入者',
       granted: '具名授权，可撤回', fixed: '固定名单'};
     audience.prepend(text('p', `入口 ${room.inlet_id} 第 ${room.version} 版 · 收件人 ${room.owner_id} · ${scope[room.history_policy]}`));
     if (room.history_policy !== 'fixed' || room.sender_policy !== 'reader' || room.notification_policy !== 'readers') {
@@ -593,7 +593,7 @@ $('visitInlet').onclick = () => run(async () => {
   const rule = await api('inlet', {inlet_id});
   const {title, owner_id, version, room_id, history_policy, member_ids, space_id} = rule;
   const readers = {public: '全体居民（含未来居民）', dynamic: `动态：空间 ${space_id} 当前及未来成员`,
-    continuous: `空间 ${space_id} 从寄出起持续在场者`, fixed: `固定：${member_ids}`, granted: `可撤回：${member_ids}`};
+    fixed: `固定：${member_ids}`, granted: `可撤回：${member_ids}`};
   const notify = {none: '无人', readers: '读者', owner: '收件人'};
   const boundary = `「${title}」第 ${version} 版\n收件人 ${owner_id}\n可读：${readers[history_policy]}\n通知：${notify[rule.notification_policy]}（限可读者）`;
   if (rule.can_read && confirm(`${boundary}\n先看这一版的来信？`)) return thread(room_id);

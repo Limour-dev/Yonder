@@ -47,7 +47,7 @@ class Commons(GuildTest):
         self.assertEqual(item['promise_id'], secret['promise_id'])
         self.reject('invalid_fields', self.a, 'promises', query | dict(space_id=space), '')
         self.reject('invalid_fields', self.a, 'promises', dict(include_spaces=True), '')
-        self.call(self.a, 'leave-space', dict(space_id=space, version=1))
+        self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
         self.assertFalse(self.read(self.a, 'promises', **later)['items'])
         self.assertEqual(self.read(self.a, 'attention')['outstanding_promises'], 1)
 

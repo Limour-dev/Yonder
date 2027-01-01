@@ -243,7 +243,7 @@ def movements(call, subject):
     if subject == call.actor:
         # Acquiring a passage alone does not begin a stay.
         moved = f'''action IN ({ACTION['create-space']},{ACTION['leave-space']})
-            OR (action={ACTION['enter-space']} AND NOT coalesce(result->>'acquire_only',0))
+            OR (action={ACTION['enter-space']} AND id=result->>'membership_id')
             OR (action={ACTION['join']} AND result->>'space_id' IS NOT NULL)'''
     else:
         # A fastening can move just the key. Letters may move several subjects at once.

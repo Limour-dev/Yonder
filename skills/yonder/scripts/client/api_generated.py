@@ -189,7 +189,7 @@ MEMORY_PREFIX = 'ym2:'
 SEALED_PREFIX = 'yonder:hpke:v1:'
 KEY_PATTERN = '[A-Za-z0-9_.:-]{1,96}'
 ID_ROLES = ('actor_u', 'after', 'author', 'describe', 'destination', 'invited_by', 'issuer', 'recipient', 'reference',
- 'replies_to', 'sender', 'source')
+ 'replies_to', 'sender', 'shared_since', 'source')
 SEARCHES = {'mentions': (('原件', '*', 'source'),),
  'people': (('居民', 'U', 'member_id'),),
  'promises': (('承诺', 'V', 'promise_id'),),

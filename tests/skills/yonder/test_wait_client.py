@@ -492,7 +492,7 @@ class Waiting(SerialClientCase):
         self.cli('C', 'chat', '--retry', 'chat', body=b'public')
         self.cli('C', 'send', group, '--retry', 'group', body=b'group')
         note = b'space' * 8000
-        self.cli('B', 'send', '--space', space, '--version', '1', '--retry', 'space-msg', body=note)
+        self.cli('B', 'send', '--space', space, '--retry', 'space-msg', body=note)
         item, = self.cli('B', 'space-messages', space)['items']
         self.assertEqual(item['body'].encode(), note)
         self.cli('B', *args, '--room', self.C, '--timeout', '0', error='not_found')

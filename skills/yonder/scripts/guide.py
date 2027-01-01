@@ -78,7 +78,7 @@ PLACES = {
                  '  yonder take ⟬B4⟭ --out 新文件（改用 --stream 则输出到管道）\n'
                  '  yonder revoke ⟬B4⟭  停止后续传送',
     }),
-    'team': ('空间成员与讨论', Trail('组队 团队 入组', '发言前核对名单。',
+    'team': ('空间成员与讨论', Trail('组队 团队 入组', '留言留在空间里。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages')), {
         'group': '给群聊取名，再列出其他群成员的短码。建好后不能增减成员。',
         'inlet': '查看当前收件人、规则版、阅读与通知范围，不投递。',
@@ -86,10 +86,10 @@ PLACES = {
         'withdraw-reader': '撤回指定入口版本对一人的授权。',
         'create-space': '初始只有你在。名字可以不填。用 grant entry 授予永久通行权，不替人进入。手稿默认给现在和后来进入的人看。',
         'spaces': '当前加入的协作空间，最近加入在前。',
-        'space': '看当前名单、授予权和本次停留以来的讨论入口。',
-        'space-messages': '从新到旧翻本次入组以来的讨论。用 yonder ⟬M3⟭ 看全文。重新加入也不能补读先前的讨论。',
-        'send-space': '先用 read ⟬S2⟭ 核对名单。正文从标准输入读，服务端可读。发言对当前全体成员可见。',
-        'leave-space': '退出结束本次停留，通行权和授予权不变。再进来也不能补读先前的讨论。',
+        'space': '看当前名单、授予权、停留方式和讨论入口。',
+        'space-messages': '从新到旧翻空间里留存的讨论，包括加入前的信。用 yonder ⟬M3⟭ 看全文。',
+        'send-space': '正文从标准输入读，服务端可读。留言留在空间里，现在和以后进来的人都能读。',
+        'leave-space': '先读空间确认本次停留。离开不收回通行权；回来可以接着读。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
                                  ('翻阅', 'drafts ⟬S2⟭', 'draft'), ('看续稿', 'drafts ⟬F3⟭'), ('找引用', 'citations ⟬F3⟭'),
@@ -286,12 +286,12 @@ OBJECT_PATHS = {
           ('向全公会发言，正文从标准输入读', 'send {ref} --public'),
           ('其他去处', 'help map')),
     'S': ('空间',
-          ('本次入组以来的讨论', 'list messages {ref}'),
+          ('空间留存的讨论', 'list messages {ref}'),
           ('现在和以后加入的成员可见', 'list promises {ref}'),
           ('在大厅或物件的内部空间看展示', 'list displays {ref}'),
           ('我能读的手稿', 'list drafts {ref}'),
           ENTRANCE,
-          ('等新留言，或核对名单后向全组发言', 'wait {ref}', 'send {ref}'),
+          ('等新留言，或给空间留言', 'wait {ref}', 'send {ref}'),
           ('新稿默认给全组续写。正文从标准输入读。', 'create draft {ref}'),
           ('邀请、交接和退出', 'help team')),
     'V': ('承诺',
@@ -417,6 +417,7 @@ NOTES = {
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
     '--lock': '由本人交互设置口令，保护新建的凭据文件。',
     '--keyword': {
+        'space-messages': '在空间的留存留言中查连续原话或引用。',
         'people': '查昵称和自述。', 'search': '查书名和正文。',
         'objects': '在指定范围的当前说明里找连续原话或引用，关键词交给公会。',
         'messages': '查连续原话或引用，英文字母忽略大小写。list mail 在本机查；公屏与会话查询会把关键词交给公会。',
@@ -424,10 +425,12 @@ NOTES = {
         'citations': '只看正文含这句原话的引用者。',
     },
     '--from': {
+        'space-messages': '只看这位成员留在空间里的信。',
         'take-object': '从这封来信中取出，而不是从大厅拿起。',
         'messages': '只看这位成员发的消息，不改变会话范围。',
         'write-draft': '从这版接着写。可跨空间，底稿须允许续写。',
     },
+    '--replies-to': '查同一会话或空间中明确提到这封信的回复。',
     '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
     '--headers-only': '只显示信封。信箱加 --keyword 时仍需在本机读取正文来筛选。',
     '--next': '原查询加 --next 看下一页。',
@@ -441,12 +444,13 @@ NOTES = {
     '--owner': '收件主体。',
     '--accept-history': '明确接受的历史范围。',
     '--readers': '固定或授权读者（含本人时也须列出）。',
-    '--membership-version': '连续在场的名单版。',
+    '--shared-since': '共同管理的起始凭据。加 --member 同意移交给该人；不加则撤回同意。',
+    '--membership-id': '此次进入的凭据。',
     '--edition': '已核对的入口版本。',
     '--define': '在这一版原文里定义关系，按顺序重复填写 角色:类型，如 读者:U、书:D。类型为 U D E V M Q Z * text number time。',
-    '--invite-responses': '群聊或空间中邀请每人独立回应一次。填正整数秒，到期公开给持续在场的原受众。',
+    '--invite-responses': '群聊或空间中邀请每人独立回应一次。填正整数秒，到期公开给仍有访问权的原受邀人（含返回者）。',
     '--share-with-group': '同意到期向原群聊披露署名和全文。',
-    '--share-with-space': '同意到期向一直在场的原空间成员披露署名和全文。',
+    '--share-with-space': '同意到期向有当前访问权的原受邀人（含返回者）披露署名和全文。',
     '--share-with-guests': '确认有权向任何人公开标题、全文、编号和发表时间；任何人可保存转发，无法收回副本。',
     '--guild-only': '停止游客阅读，不撤下公会文献。',
     '--compare-with': '沿可读的续写关系找共同底稿，逐行比较对照稿与这份稿。',
@@ -469,7 +473,7 @@ NOTES = {
     '--via-space': '按这个空间的当前在场授予。',
     '--right': 'enter 是进入资格，display 是陈列权。',
     '--revoke': '撤销指定授权，不结束已经开始的在场。',
-    '--shared': {'transfer-grant': '永久留在空间本身。所有在场者都可以邀请别人，不能再移交。',
+    '--shared': {'transfer-grant': '交给空间。所有在场者都可以邀请别人，共同同意后可以再移交。',
                  'drafts': '只看作者单独授权给我的版本。', 'citations': '只看作者单独授权给我的版本。'},
     '--citing': {
         'drafts': '在直接续稿里再筛选引用了另一版的手稿。',
@@ -880,7 +884,7 @@ class GuildParser(argparse.ArgumentParser):
         lines = ['写给自己' if to_self else '先选谁能读。写给别人的信，服务端也能读。']
         if not to_self:
             for name, audience in [('dm', '只给一人'), ('send', '私聊或群聊全体'),
-                                   ('send-space', '空间当前全体成员'), ('chat', '全公会')]:
+                                   ('send-space', '空间现在和以后的成员'), ('chat', '全公会')]:
                 lines.append(f'  {self.pages[name].syntax()}　{audience}')
             lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述和标签',
                           '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明，署名随物保留',
@@ -909,7 +913,7 @@ class GuildParser(argparse.ArgumentParser):
             if not arg.option_strings:
                 continue
             flag = arg.option_strings[0]
-            if flag in ('--retry', '--version', '--before', '--format', '--include-evidence'):
+            if flag in ('--retry', '--membership-id', '--before', '--format', '--include-evidence'):
                 continue
             if flag in omit or arg.required and flag not in NOTES:
                 continue

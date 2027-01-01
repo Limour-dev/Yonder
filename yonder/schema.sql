@@ -138,6 +138,8 @@ CREATE TRIGGER primary_birth AFTER INSERT ON events WHEN NEW.action<>148 BEGIN
         ELSE 'E' END,NEW.id;
 END;
 CREATE INDEX actor_history ON events(actor,sequence);
+CREATE INDEX authority_changes ON events(object_id,id) WHERE action=135;
+CREATE INDEX authority_signatures ON events(object_id,actor,id) WHERE action=135;
 CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
 -- One seek to the current round; one more to the speaker's latest net within it.
 CREATE INDEX accusation_round ON events(object_id,sequence) WHERE action IN (141,142,143);
@@ -259,15 +261,13 @@ BEGIN SELECT RAISE(ABORT,'immutable definition'); END;
 -- A stream is an immutable audience edition, never a mutable access list.
 CREATE TABLE audiences (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
-    history_policy TEXT NOT NULL CHECK(history_policy IN ('fixed','public','dynamic','continuous','granted')),
+    history_policy TEXT NOT NULL CHECK(history_policy IN ('fixed','public','dynamic','granted')),
     scope INTEGER REFERENCES spaces(space_id),
-    membership_version INTEGER,
     first_u INTEGER REFERENCES identities,
     second_u INTEGER REFERENCES identities,
     CHECK((first_u IS NULL AND second_u IS NULL) OR
           (first_u IS NOT NULL AND second_u IS NOT NULL AND first_u<second_u AND history_policy='fixed')),
-    CHECK((scope IS NOT NULL)=(history_policy IN ('dynamic','continuous'))),
-    CHECK((membership_version IS NOT NULL)=(history_policy='continuous'))
+    CHECK((scope IS NOT NULL)=(history_policy='dynamic'))
 ) STRICT;
 CREATE UNIQUE INDEX bilateral ON audiences(first_u,second_u) WHERE first_u IS NOT NULL;
 CREATE INDEX other_side ON audiences(second_u) WHERE second_u IS NOT NULL;
@@ -299,7 +299,6 @@ CREATE TABLE deliveries (
     stream INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     seq INTEGER NOT NULL,
     recipient INTEGER NOT NULL REFERENCES identities,
-    membership_version INTEGER,
     sender INTEGER NOT NULL REFERENCES identities,
     body_bytes INTEGER NOT NULL CHECK(body_bytes>0),
     sent_at INTEGER NOT NULL,
@@ -310,7 +309,6 @@ CREATE TABLE deliveries (
 CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     title TEXT NOT NULL,
-    version INTEGER NOT NULL CHECK(version>0),
     interior_of INTEGER NOT NULL REFERENCES entities(id),
     authority_id INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
@@ -326,7 +324,6 @@ CREATE TABLE stays (
     member_id INTEGER NOT NULL REFERENCES identities(id),
     membership_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     joined_at INTEGER NOT NULL,
-    joined_version INTEGER NOT NULL CHECK(joined_version>0),
     residential INTEGER NOT NULL DEFAULT 0 CHECK(residential IN (0,1)),
     left_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(left_event>membership_id),
     PRIMARY KEY(space_id,membership_id)
@@ -334,9 +331,9 @@ CREATE TABLE stays (
 CREATE UNIQUE INDEX uninterrupted ON stays(space_id,member_id) WHERE left_event IS NULL;
 CREATE INDEX spaces_by_member ON stays(member_id,joined_at,membership_id) WHERE left_event IS NULL;
 CREATE VIEW space_members AS SELECT * FROM stays WHERE left_event IS NULL;
-CREATE TRIGGER retain_stay BEFORE UPDATE ON stays WHEN OLD.left_event IS NOT NULL OR NEW.left_event IS NULL
+CREATE TRIGGER retain_stay BEFORE UPDATE ON stays WHEN OLD.left_event IS NOT NULL
     OR OLD.space_id<>NEW.space_id OR OLD.member_id<>NEW.member_id OR OLD.membership_id<>NEW.membership_id
-    OR OLD.joined_version<>NEW.joined_version OR OLD.joined_at<>NEW.joined_at OR OLD.residential<>NEW.residential
+    OR OLD.joined_at<>NEW.joined_at
     BEGIN SELECT RAISE(ABORT,'immutable stay'); END;
 
 

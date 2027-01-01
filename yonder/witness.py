@@ -70,10 +70,10 @@ class KeyOffers(r.PageInfo):
 # can be a description, a letter or a parcel. Never expose general send metadata.
 PASSAGES = {
     'grant-entry': ('member_id', 'object_id', 'via_space_id', 'acquire', 'right', 'revoke'),
-    'transfer-grant': ('member_id', 'object_id', 'shared'),
-    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'version', 'reside'),
+    'transfer-grant': ('member_id', 'object_id', 'shared', 'shared_since', 'transferred'),
+    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'membership_id', 'reside'),
     'leave-space': (),
-    'create-space': ('version', 'authority_id'),
+    'create-space': ('membership_id', 'authority_id'),
 }
 MOVES = {
     'give-object': ('member_id',),
@@ -124,7 +124,9 @@ class Passage(Effect):
     acquire: NotRequired[bool]
     acquired: NotRequired[bool]
     acquire_only: NotRequired[bool]
-    version: NotRequired[int]
+    membership_id: NotRequired[r.ID]
+    shared_since: NotRequired[r.ID]
+    transferred: NotRequired[bool]
 
 
 class Movement(Effect, r.Marked):
@@ -286,7 +288,7 @@ def event(call, ref, action, parent, actor):
             raise Problem(*MISSING)
         return item
     elif action == 'send' and call.db.execute(
-            'SELECT 1 FROM deliveries WHERE membership_version IS NOT NULL AND message_id=?', (ref,)).fetchone():
+            'SELECT 1 FROM space_letters WHERE message_id=?', (ref,)).fetchone():
         return read(call, social.query, 'message', message_id=ref)
     elif call.db.execute('SELECT 1 FROM selections WHERE event_id=?', (ref,)).fetchone():
         return read(call, profiles.edition, 'story', event_id=ref)

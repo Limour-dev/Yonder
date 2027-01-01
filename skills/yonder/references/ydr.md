@@ -118,7 +118,7 @@ return set-inlet(名称="留言板", 寄件="resident", 历史="public", 通知=
 yonder send ⟬R2⟭ --owner ⟬U4⟭ --audience ⟬R2⟭ --edition 1 --accept-history public
 ```
 
-正文从标准输入读取。换版后入口短码不变，受众短码改变，旧信不挪动。不要自动换版重投。`fixed`、`granted` 还要按预览顺序用 `--readers` 列出所有读者。`dynamic` 跟随空间，后来成员也可看旧信；`continuous` 只允许持续在场者，名单变化后先建立新版本。通知只给有阅读资格且未屏蔽寄件人的指定对象；没有未读提醒不等于不可读。
+正文从标准输入读取。换版后入口短码不变，受众短码改变，旧信不挪动。不要自动换版重投。`fixed`、`granted` 还要按预览顺序用 `--readers` 列出所有读者。`dynamic` 跟随空间，后来成员也可看旧信，不必因名单变化换版。通知只给有阅读资格且未屏蔽寄件人的指定对象；没有未读提醒不等于不可读。
 
 - `public-inlet.ydr` 改成 `寄件="owner"` 即只允许自己发言。`submissions.ydr` 只让自己看投稿。`circle.ydr` 把读者也作为寄件人；要自己参与，明确将本人列入。`classroom.ydr` 让未来到访者一同阅读。
 - `letter.ydr` 向 U 私寄，`reply.ydr` 在同一私信范围引用原信。`discuss.ydr` 用来信声明讨论关系。`incoming.ydr`、`public-letters.ydr`、`unread.ydr` 返回读者有权看的 Q。

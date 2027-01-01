@@ -109,12 +109,12 @@ def canonical(db, key, text=None):
     return row[0] if row else key
 
 
-# An enclosure follows a surviving letter or a discussion since the reader joined.
+# An enclosure follows the readable original.
 # A delivery record alone cannot keep its private definition readable.
 ENCLOSED = '''SELECT definition,roles,message_id FROM enclosures e WHERE question_id=:key AND (
     EXISTS (SELECT 1 FROM letters m JOIN readers p USING(room_id)
             WHERE m.message_id=e.message_id AND p.member_id=:reader)
-    OR EXISTS (SELECT 1 FROM discussion WHERE message_id=e.message_id AND reader=:reader))
+    OR EXISTS (SELECT 1 FROM readable_space_letters WHERE message_id=e.message_id AND reader=:reader))
     LIMIT 1'''
 
 

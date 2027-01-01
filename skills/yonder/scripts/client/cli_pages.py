@@ -43,7 +43,7 @@ def pages(commands, *, skill=False):
                               ('inbox', 'my DMs and groups with unread counts, plus separate revision counts'),
                               ('pending-mail', 'only conversations with unread mail, without rosters'),
                               ('spaces', 'my current spaces, most recent join first'),
-                              ('space-messages', 'discussion since your latest join, newest first'),
+                              ('space-messages', 'retained space history, newest first'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('citations', 'readable drafts citing a particular version'),
                               ('draft-grants', 'check space, guild and personal access on one version I wrote'),
@@ -133,7 +133,9 @@ def pages(commands, *, skill=False):
                                   help='only drafts citing a paragraph of this version')
         if action in ('displays', 'space-messages'):
             page.add_argument('space_id')
-        if action in ('messages', 'drafts', 'citations'):
+        if action == 'space-messages':
+            page.add_argument('--from', dest='sender_id', default=argparse.SUPPRESS, help='only this sender')
+        if action in ('messages', 'space-messages', 'drafts', 'citations'):
             page.add_argument('--keyword', default=argparse.SUPPRESS,
                               help='literal body substring, ASCII case-insensitive')
         if action == 'messages':
@@ -153,9 +155,10 @@ def pages(commands, *, skill=False):
                 target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
                 target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
                                     help='my existing DM with this member ID; does not mark read')
+            target.add_argument('--replies-to', default=argparse.SUPPRESS, help='mentions of a message in its room or space')
             incoming(target)
             if skill:
-                page.scope_fields = ('guild_id', 'room_id', 'member_id', 'after_message_id')
+                page.scope_fields = ('guild_id', 'room_id', 'member_id', 'after_message_id', 'replies_to')
                 page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。'
         if action == 'search':
             if skill:

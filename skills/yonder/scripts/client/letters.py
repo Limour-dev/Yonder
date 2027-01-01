@@ -68,14 +68,12 @@ class ToSpace:
     space_id: str
     roles: list[dict] | None = None
     enclose: list[str] | None = None
-    version: int | None = None
     invite_responses_seconds: int | None = None
     action = 'send-space'
     recipient = 'space_id'
 
     def fields(self):
-        # None means the roster the writer saw, not the latest one.
-        data = dict(space_id=self.space_id, version=self.version)
+        data = dict(space_id=self.space_id)
         if self.enclose:
             data['enclose'] = self.enclose
         if self.roles:

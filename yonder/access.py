@@ -2,6 +2,7 @@
 
 import re
 
+from .inlets import preview, public_audience
 from .store import FORBIDDEN, public_stream, Problem, register
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
@@ -67,7 +68,7 @@ PUBLIC = {'publish-article', 'register-question'}
 def public_place(call, place):
     # A focus within a public place does not make it a private room. For a
     # meeting at an original, follow its actual audience, never just its ID.
-    if 'guild_id' in place or 'article_id' in place or place.get('room_id') == public_stream(call.db):
+    if 'guild_id' in place or 'article_id' in place or public_audience(call, place.get('room_id')):
         return True
     if 'promise_id' in place:
         return call.db.execute('''SELECT 1 FROM promises WHERE promise_id=? AND (space_id IS NULL OR
@@ -86,8 +87,11 @@ def paused(call):
     if action in NEW or action in PUBLIC:
         return True
     if action == 'send':
-        return ('describe' in data or 'public' in data or data.get('room_id') == public_stream(call.db)
-                or 'inlet_id' in data or data.get('space_id', 0) == call.guild['entry_s'])
+        stream = data.get('room_id')
+        if 'inlet_id' in data:
+            stream = preview(call.db, call.actor, data['inlet_id'])['room_id']
+        return ('describe' in data or data.get('public', False) or public_audience(call, stream)
+                or data.get('space_id', 0) == call.guild['entry_s'])
     if action == 'say':
         return public_place(call, data.get('place', data))
     if action == 'article-access':

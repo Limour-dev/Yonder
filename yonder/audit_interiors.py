@@ -23,7 +23,8 @@ class Interiors:
         self.displays = {}
         self.passages = {}
         self.stays = {}
-        self.versions = {}
+        self.shared = {}
+        self.decisions = {}
 
     @property
     def entry(self):
@@ -63,8 +64,7 @@ class Interiors:
 
     def arrive(self, actor, ref, at):
         require((actor, ref) not in self.stays, 'duplicate stay')
-        self.versions[ref] += 1
-        self.stays[actor, ref] = self.ledger.event, at, self.versions[ref]
+        self.stays[actor, ref] = self.ledger.event, at
 
     def join(self, actor, invitation, data, at):
         ref = self.arrivals.get(invitation)
@@ -131,7 +131,7 @@ class Interiors:
             require(store.request_digest(request) == fingerprint, 'key request')
             return
         if action == 'create-space':
-            require(ref == obj == event and data['version'] == 1, 'place creation')
+            require(ref == obj == event == data['membership_id'], 'place creation')
             # The title was signed but is not repeated in a creation receipt.
             title, = self.ledger.db.execute('SELECT title FROM spaces WHERE space_id=?', (ref,)).fetchone()
             request = dict(title=title) if title else {}
@@ -139,14 +139,12 @@ class Interiors:
             self.grant(actor, ref)
             self.places[ref] = actor, actor, title
             self.display_rights.add((ref, ref))
-            self.versions[ref] = 1
-            self.stays[actor, ref] = event, at, 1
+            self.arrive(actor, ref, at)
         elif action == 'leave-space':
             require(obj == ref, 'departure location')
             self.inside(actor, ref)
-            request['version'] = self.versions[ref]
+            request['membership_id'] = self.stays[actor, ref][0]
             self.departed.add((ref, actor, *self.stays.pop((actor, ref)), event))
-            self.versions[ref] += 1
         elif action in ('place-reference', 'take-reference'):
             self.inside(actor, ref)
             if not any(s == ref and (b == actor or (actor, b) in self.stays or
@@ -167,10 +165,25 @@ class Interiors:
             self.ledger.mint(actor, key)
             self.places[ref] = obj, key, data.get('title', '')
             self.display_rights.add((ref, ref))
-            self.versions[ref] = 1
             self.grant(actor, ref)
         elif action in ('grant-entry', 'transfer-grant'):
             self.authorize(actor, ref)
+            if 'shared_since' in data:
+                exterior, prior, title = self.places[ref]
+                request['shared_since'] = data['shared_since']
+                require(action == 'transfer-grant' and prior == obj == ref and self.shared[ref] == data['shared_since'],
+                        'current shared mandate')
+                nominee = data.get('member_id')
+                require(nominee is None or nominee in self.ledger.members, 'nominee')
+                self.decisions[ref, self.stays[actor, ref][0]] = event, nominee
+                def agrees(stay):
+                    signed, choice = self.decisions.get((ref, stay), (0, None))
+                    return signed > self.shared[ref] and choice == nominee
+                moved = nominee is not None and all(agrees(i) for (_, s), (i, _) in self.stays.items() if s == ref)
+                require(data['transferred'] == moved and store.request_digest(request) == fingerprint, 'shared consent')
+                if moved:
+                    self.places[ref] = exterior, nominee, title
+                return
             require(obj == ref and len(data.keys() & {'shared', 'via_space_id', 'member_id', 'object_id'}) == 1, 'grant target')
             if data.get('shared'):
                 require(action == 'transfer-grant', 'shared authority')
@@ -192,6 +205,8 @@ class Interiors:
                 exterior, prior, title = self.places[ref]
                 require(prior not in (ref, bearer) and 'acquire' not in data, 'exclusive authority')
                 self.places[ref] = exterior, bearer, title
+                if bearer == ref:
+                    self.shared[ref] = event
             else:
                 request.update({k: data[k] for k in ('right', 'revoke') if k in data})
                 if data.get('right') in ('invite', 'display'):
@@ -211,20 +226,32 @@ class Interiors:
             elif 'via_space_id' in data:
                 bearer = data['via_space_id']
                 self.inside(actor, bearer)
+            if not data.get('acquire_only') and (actor, ref) in self.stays:
+                stay = self.stays[actor, ref][0]
+                require(data['membership_id'] == stay and not data['acquired'] and obj == ref, 'same stay')
+                if data.get('reside'):
+                    require((bearer, ref) in self.passages, 'residential passage')
+                    request['reside'] = True
+                    require((ref, stay) not in self.residences, 'new residence')
+                    self.residences.add((ref, stay))
+                else:
+                    self.residences.remove((ref, stay))
+                require(store.request_digest(request) == fingerprint, 'mode change')
+                return
             acquire = self.passages[bearer, ref]
             require(obj == ref and data['acquired'] == acquire, 'entry')
             if acquire:
                 self.grant(actor, ref)
                 del self.passages[bearer, ref]
             if data.get('acquire_only'):
-                require(acquire and 'version' not in data, 'personal acquisition')
+                require(acquire and 'membership_id' not in data, 'personal acquisition')
                 request['acquire_only'] = True
             else:
                 if data.get('reside'):
                     self.residences.add((ref, event))
                     request['reside'] = True
                 self.arrive(actor, ref, at)
-                require(data['version'] == self.versions[ref], 'stay version')
+                require(data['membership_id'] == event, 'arrival')
         else:
             self.inside(actor, ref)
             placing = data.get('place', False)
@@ -257,16 +284,14 @@ class Interiors:
         displays = db.execute('SELECT space_id,reference,seq FROM placements')
         require(self.displays == {(s, r): seq for s, r, seq in displays}, 'displays')
         require(self.arrivals == dict(db.execute('SELECT id,destination_s FROM invitations WHERE destination_s IS NOT NULL')), 'destinations')
-        places = db.execute('SELECT space_id,interior_of,authority_id,title,version FROM spaces')
-        require({s: (o, k, t, v) for s, o, k, t, v in places} ==
-                {s: (*place, self.versions[s]) for s, place in self.places.items()}, 'interiors')
+        places = db.execute('SELECT space_id,interior_of,authority_id,title FROM spaces')
+        require({s: (o, k, t) for s, o, k, t in places} == self.places, 'interiors')
         grants = db.execute('SELECT bearer,space_id,acquire FROM passages')
         require(self.passages == {(b, s): a for b, s, a in grants}, 'passages')
-        stays = db.execute('''SELECT member_id,space_id,membership_id,joined_at,joined_version
-                              FROM space_members''')
-        require(self.stays == {(m, s): (i, t, v) for m, s, i, t, v in stays}, 'stays')
+        stays = db.execute('SELECT member_id,space_id,membership_id,joined_at FROM space_members')
+        require(self.stays == {(m, s): (i, t) for m, s, i, t in stays}, 'stays')
         require(self.departed == set(map(tuple, db.execute('''SELECT space_id,member_id,membership_id,joined_at,
-            joined_version,left_event FROM stays WHERE left_event IS NOT NULL'''))), 'closed stays')
+            left_event FROM stays WHERE left_event IS NOT NULL'''))), 'closed stays')
         require(self.residences == set(map(tuple, db.execute('''SELECT space_id,membership_id FROM stays
             WHERE residential'''))), 'residences')
         require(self.display_rights == set(map(tuple, db.execute("SELECT subject,resource FROM live_grants WHERE permission='display'"))), 'display rights')

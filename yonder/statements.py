@@ -67,9 +67,9 @@ def catalog(db, sources):
     rows = ["""SELECT article_id definition_id,r.roles,'D' kind FROM published
                JOIN role_signatures r ON r.event_id=article_id WHERE text_available(article_id)"""]
     # Start with readable messages, never a scan of private receipts. The same
-    # predicates hide faded prose and the letters from a previous stay.
+    # predicates hide faded prose throughout the authorized scope.
     args = []
-    for audience, table, column in (('room', 'letters', 'room_id'), ('membership', 'discussion', 'membership_id')):
+    for audience, table, column in (('room', 'letters', 'room_id'), ('space', 'space_letters', 'space_id')):
         if sources.params.get(audience) is not None:
             rows.append(f"""SELECT message_id,
                             (SELECT roles FROM role_signatures WHERE event_id=message_id) AS signature,'M'

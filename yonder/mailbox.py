@@ -17,9 +17,9 @@ def revised(db, event):
                   WHERE article IN (SELECT target FROM expression_links WHERE predicate='修订' AND expression=?)''', (event,))
 
 
-def store(db, room, seq, event, actor, size, now, recipient, version=None):
-    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
-               (event, room, seq, recipient, version, actor, size, now))
+def store(db, room, seq, event, actor, size, now, recipient):
+    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,NULL,NULL)',
+               (event, room, seq, recipient, actor, size, now))
     db.changed(Source.ROOM, room)
 
 

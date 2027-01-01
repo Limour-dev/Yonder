@@ -124,28 +124,33 @@ CREATE VIEW readers AS
     WHERE history_policy='fixed' OR (history_policy='granted' AND EXISTS(
         SELECT 1 FROM live_grants WHERE resource=a.id AND subject=m.u AND permission='read'))
     UNION ALL SELECT a.id,m.id FROM audiences a JOIN members m WHERE history_policy='public'
-    UNION ALL SELECT a.id,s.member_id FROM audiences a JOIN space_members s ON a.scope=s.space_id
-        WHERE a.history_policy='dynamic' OR s.joined_version<=a.membership_version;
+    UNION ALL SELECT a.id,s.member_id FROM audiences a JOIN space_members s ON a.scope=s.space_id;
 CREATE VIEW reader_progress AS SELECT p.*,p.room_id seq,coalesce(r.position,0) read_seq
     FROM readers p LEFT JOIN reading r ON r.stream=p.room_id AND r.reader_u=p.member_id AND r.state='cursor';
-CREATE VIEW letters AS SELECT stream room_id,seq,message_id,sender,body_bytes,sent_at FROM deliveries WHERE membership_version IS NULL;
+CREATE VIEW letters AS SELECT stream room_id,seq,message_id,sender,body_bytes,sent_at
+    FROM deliveries JOIN audiences ON id=stream;
 CREATE VIEW unread_mail AS SELECT p.member_id,m.* FROM reader_progress p JOIN letters m USING(room_id)
     LEFT JOIN inlets i ON i.audience_id=m.room_id
-    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
+    JOIN audiences c ON c.id=m.room_id
+    WHERE (c.scope IS NULL OR EXISTS (SELECT 1 FROM stays s WHERE s.space_id=c.scope AND s.member_id=p.member_id
+         AND s.membership_id<m.message_id AND (s.left_event IS NULL OR s.left_event>m.message_id)))
+    AND m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
         SELECT 1 FROM reading a WHERE a.expression=m.message_id AND a.reader_u=p.member_id AND a.state='seen'
     ) AND (i.id IS NULL OR ((i.notification_policy='readers' OR (i.notification_policy='owner' AND i.owner_u=p.member_id))
         AND NOT EXISTS (SELECT 1 FROM blocked b WHERE b.member_id=p.member_id AND b.sender=m.sender)));
-CREATE VIEW discussion AS SELECT s.membership_id,s.member_id reader,m.stream space_id,m.membership_version version,
-    m.seq,m.message_id,m.sender,m.sent_at/1000 sent_at,m.body_bytes FROM deliveries m JOIN space_members s ON s.space_id=m.stream
-    WHERE m.membership_version>=s.joined_version;
+-- The address is the place. Only the reader's current access matters.
+CREATE VIEW space_letters AS SELECT space_id,message_id,sender,sent_at,body_bytes
+    FROM deliveries JOIN spaces ON space_id=stream;
+CREATE VIEW readable_space_letters AS SELECT member_id reader,m.* FROM space_letters m JOIN space_members USING(space_id);
 CREATE UNIQUE INDEX one_answer ON expressions(destination,author) WHERE audience='response';
 CREATE VIEW answers_given AS SELECT destination message_id,author member_id,event_id,size_bytes body_bytes
     FROM expressions JOIN original_lives USING(root_id) WHERE audience='response';
 CREATE VIEW invited AS SELECT d.message_id,m.u member_id FROM deliveries d JOIN audience_members m ON d.stream=m.audience_id
     UNION ALL SELECT d.message_id,s.member_id FROM deliveries d JOIN stays s ON d.stream=s.space_id
-    WHERE s.joined_version<=d.membership_version AND (s.left_event IS NULL OR s.left_event>d.message_id);
+    WHERE s.membership_id<d.message_id AND (s.left_event IS NULL OR s.left_event>d.message_id);
 CREATE VIEW response_readers AS
     SELECT m.message_id,m.member_id reader,m.room_id,NULL space_id,e.result->>'respond_until' respond_until
     FROM (SELECT * FROM readers JOIN letters USING(room_id)) m JOIN events e ON e.id=m.message_id WHERE respond_until IS NOT NULL
     UNION ALL SELECT d.message_id,d.reader,NULL,d.space_id,e.result->>'respond_until' respond_until
-    FROM discussion d JOIN events e ON e.id=d.message_id WHERE respond_until IS NOT NULL;
+    FROM readable_space_letters d JOIN events e ON e.id=d.message_id WHERE respond_until IS NOT NULL
+    AND EXISTS (SELECT 1 FROM invited i WHERE i.message_id=d.message_id AND i.member_id=d.reader);

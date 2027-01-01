@@ -10,7 +10,7 @@ from .secret_files import read_input
 
 
 HELP = '''stdin: JSON array of objects. Each has action and these fields:
-read ref; send body with member_id, room_id, public=true, space_id + version,
+read ref; send body with member_id, room_id, public=true, space_id,
 or describe (self or held object ID, guild-visible); deposit-g object_id amount_g;
 publish article [title] body (guild only). Independent, not atomic. Partial failure:
 inspect items on stdout; retry identical input to skip confirmed writes.'''
@@ -29,11 +29,8 @@ def parse(raw):
                 targets = item.keys() - {'action', 'body'}
                 if not isinstance(item.get('body'), str):
                     raise ValueError
-                if targets == {'space_id', 'version'}:
-                    if type(item['version']) is not int or item['version'] < 1 or not isinstance(item['space_id'], str):
-                        raise ValueError
-                elif targets != {'public'}:
-                    if len(targets) != 1 or not targets <= {'member_id', 'room_id', 'describe'}:
+                if targets != {'public'}:
+                    if len(targets) != 1 or not targets <= {'member_id', 'room_id', 'space_id', 'describe'}:
                         raise ValueError
                     target, = targets
                     if not isinstance(item[target], str):

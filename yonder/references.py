@@ -169,15 +169,10 @@ class Stored(NamedTuple):
     root: int
 
     def same_readers(self, db, room, space):
-        # Every reader can already resolve the complete private packet. A room is
-        # fixed; in a space even one later arrival (including a return) matters.
-        if room is not None:
-            return db.execute('SELECT 1 FROM letters WHERE message_id=? AND room_id=?',
-                              (self.root, room)).fetchone()
-        if space is not None:
-            return db.execute('''SELECT 1 FROM deliveries m WHERE message_id=? AND stream=?
-                AND NOT EXISTS (SELECT 1 FROM space_members p WHERE p.space_id=m.stream
-                                AND p.joined_version>m.membership_version)''', (self.root, space.space_id)).fetchone()
+        # A packet stays within its stream, including future readers of that stream.
+        if room is not None or space is not None:
+            return db.execute('SELECT 1 FROM deliveries WHERE message_id=? AND stream=?',
+                              (self.root, room if room is not None else space.space_id)).fetchone()
 
 
 def stored_addresses(db, event):
@@ -259,8 +254,8 @@ def check(call, body, room=None, *, space=None):
                     message_id IN (SELECT value FROM json_each(?))''', (room, ids)).fetchone()
             elif kind == 'M' and space is not None:
                 count, = db.execute('''SELECT count(*) FROM json_each(?) AS target WHERE EXISTS (
-                    SELECT 1 FROM discussion WHERE message_id=target.value AND membership_id=?)''',
-                                    (ids, space.membership_id)).fetchone()
+                    SELECT 1 FROM space_letters WHERE message_id=target.value AND space_id=?)''',
+                                    (ids, space.space_id)).fetchone()
             elif kind == 'V' and space is not None:
                 count, = db.execute('''SELECT count(*) FROM promises WHERE (space_id IS NULL OR space_id=?)
                     AND promise_id IN (SELECT value FROM json_each(?))''', (space.space_id, ids)).fetchone()

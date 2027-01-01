@@ -73,7 +73,7 @@ def surroundings(item):
     if place == 'sealed':
         return '自己 → 自己 · 本地解密', None
     if place == 'space':
-        return f'空间 {code} · 本次加入以来的讨论', f'同一空间 list messages {code}'
+        return f'空间 {code} · 留存的讨论', f'同一空间 list messages {code}'
     if code == 'public':
         return PUBLIC, f"这里是公屏 · send {item['guild_id']} --public 向全公会发言"
     kind = {'dm': '私信', 'group': '群聊'}.get(item.get('room_kind'), '会话')
@@ -194,6 +194,10 @@ def correspondence(r):
 def conversation(r):
     if r.get('mailbox'):
         yield from correspondence(r)
+        return
+    if 'space_id' in r:
+        yield f"空间 {r['space_id']} · 明确提到这封信的留言"
+        yield from messages(r['items'], '留言', headers_only=r.get('headers_only'))
         return
     place = r.get('room')
     after = r.get('after_message_id')

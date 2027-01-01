@@ -1,4 +1,4 @@
-"""A discussion follows one uninterrupted stay, not a wall clock or a roster snapshot."""
+"""Space history belongs to the place. Only presence and departure name a stay."""
 from .guild import GuildTest
 from .test_mentions import address
 from .queries import ask
@@ -9,27 +9,13 @@ class Discussion(GuildTest):
         super().setUp()
         self.scope = dict(space_id=self.call(self.a, 'create-space', dict(title='Garden'))['space_id'])
 
-    def test_unnamed_spaces_have_distinct_boundaries(self):
-        first = self.call(self.a, 'create-space', {}, 'first')
-        self.assertEqual(self.call(self.a, 'create-space', {}, 'first'), first)
-        self.scope = dict(space_id=first['space_id'])
-        second = self.call(self.a, 'create-space', {}, 'second')['space_id']
-        view = self.read(self.a, 'space', **self.scope)
-        self.assertEqual(view['title'], '')
-        self.assertEqual(view['member_ids'], [self.read(self.a, 'me')['member_id']])
-        self.send(self.a, 1, 'private')
-        self.invite(self.b)
-        self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'], [])
-        self.assertEqual(self.read(self.b, 'spaces')['items'][0]['title'], '')
-        self.reject('not_found', self.b, 'space', dict(space_id=second))
-
     def invite(self, actor):
         peer = self.read(actor, 'me')['member_id']
         self.call(self.a, 'grant-entry', dict(self.scope, member_id=peer), peer)
-        self.call(actor, 'enter-space', self.scope)
+        return self.call(actor, 'enter-space', self.scope)['membership_id']
 
-    def send(self, actor, version, body):
-        return self.call(actor, 'send', dict(self.scope, version=version, body=body), body)
+    def send(self, actor, body):
+        return self.call(actor, 'send', dict(self.scope, body=body), 'cite' if '\0' in body else body)
 
     def position(self):
         return self.read(self.b, 'positions', baseline=[self.scope])['positions'][0]
@@ -38,67 +24,82 @@ class Discussion(GuildTest):
         source = dict(self.scope, kind='space', **position, **options)
         return self.read(self.b, 'wait', timeout_seconds=0, sources=[source])['events']
 
-    def test_another_join_changes_the_roster_but_not_my_history(self):
-        self.send(self.a, 1, 'before')
+    def test_unnamed_spaces_have_distinct_boundaries(self):
+        first = self.call(self.a, 'create-space', {}, 'first')
+        self.assertEqual(self.call(self.a, 'create-space', {}, 'first'), first)
+        self.scope = dict(space_id=first['space_id'])
+        second = self.call(self.a, 'create-space', {}, 'second')['space_id']
+        self.send(self.a, 'private')
         self.invite(self.b)
+        self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'][0]['body'], 'private')
+        self.assertEqual(self.read(self.b, 'spaces')['items'][0]['title'], '')
+        self.reject('not_found', self.b, 'space', dict(space_id=second))
+
+    def test_history_and_cursors_survive_return_but_an_old_departure_cannot_apply(self):
+        first = self.send(self.a, 'before')['message_id']
+        stay = self.invite(self.b)
         start = self.position()
-        self.assertEqual(start, dict(joined_version=2, after='start'))
-        first = self.send(self.a, 2, 'first')['message_id']
+        self.assertEqual(start, dict(after=first))
+        leave = dict(self.scope, membership_id=stay)
+        plan = dict(self.scope, body='mine')
         self.call(self.c, 'join', self.invitation())
         self.invite(self.c)
-        second = self.send(self.c, 3, 'second')['message_id']
-        mine = self.send(self.b, 3, 'mine')['message_id']
-        event, = self.wait(start)
-        self.assertEqual(event['message_id'], first)
-        self.assertEqual(self.wait(event['position'], latest_incoming=True)[0]['message_id'], second)
-        self.assertEqual(self.position(), dict(joined_version=2, after=mine))
-        page = self.read(self.b, 'space-messages', **self.scope, page_size=2)
-        self.assertEqual([m['message_id'] for m in page['items']], [mine, second])
-        tail = self.read(self.b, 'space-messages', **self.scope, before=page['next_before'])
-        self.assertEqual([m['message_id'] for m in tail['items']], [first])
-        window = self.read(self.b, 'message-context', message_id=second)
-        self.assertEqual(window['space_id'], self.scope['space_id'])
-        self.assertNotIn('room_id', window)
-        self.assertFalse(window['has_earlier'])
-        self.assertEqual([m['message_id'] for m in window['items']], [first, second, mine])
-        self.assertFalse(any('seq' in m for m in window['items']))
-
-    def test_a_definition_in_the_discussion_belongs_to_that_stay(self):
-        self.invite(self.b)
-        fields = [dict(name='座位', kind='number')]
-        note = self.call(self.a, 'send', dict(self.scope, version=2, body='为后来者留空', roles=fields))
-        key = ask(f"SELECT * FROM {address('M', note, 'message_id')}", scope=self.scope)
-        self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'][0]['roles'], fields)
-        self.call(self.b, 'send', dict(self.scope, version=2, body=address('M', note, 'message_id') + '（座位：4）'))
-        self.assertEqual(len(self.read(self.b, 'answers', **key)['items']), 1)
-        self.call(self.b, 'leave-space', dict(self.scope, version=2))
-        self.call(self.b, 'enter-space', self.scope, 'again')
-        self.reject('not_found', self.b, 'answers', key, '')
-        self.assertEqual(len(self.read(self.a, 'answers', **key)['items']), 1)
-
-    def test_rejoining_retires_even_an_empty_subscription_and_my_own_old_letters(self):
-        self.invite(self.b)
-        empty = self.position()
-        self.send(self.a, 2, 'earlier')
-        old = self.send(self.b, 2, 'then')
-        previous = self.position()
-        cursor = self.read(self.b, 'space-messages', **self.scope, page_size=1)['next_before']
-        self.call(self.b, 'leave-space', dict(self.scope, version=2))
-        self.send(self.a, 3, 'away')
-        self.call(self.b, 'enter-space', self.scope, 'again')
-        fresh = self.position()
-        self.assertEqual(fresh, dict(joined_version=4, after='start'))
-        for stale in (empty, previous):
-            self.reject('source_changed', self.b, 'wait', dict(timeout_seconds=0, sources=[dict(
-                self.scope, kind='space', **stale)]), '')
+        second = self.send(self.c, 'second')['message_id']
+        old = self.call(self.b, 'send', plan)
         mid = old['message_id']
-        self.reject('cursor_lost', self.b, 'wait', dict(timeout_seconds=0, sources=[dict(
-            self.scope, kind='space', joined_version=4, after=mid)]), '')
-        self.reject('not_found', self.b, 'space-messages', dict(self.scope, before=cursor), '')
-        self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
-        self.reject('not_found', self.b, 'message-context', dict(message_id=mid), '')
-        self.reject('invalid_reference', self.b, 'send', dict(self.scope, version=4,
-                                                                  body=address('M', old, 'message_id')), 'cite')
-        now = self.send(self.b, 4, 'now')
+        self.assertEqual(self.wait(start, latest_incoming=True)[0]['message_id'], second)
+        previous = self.position()
+        page = self.read(self.b, 'space-messages', **self.scope, page_size=1)
+        self.assertEqual(page['items'][0]['message_id'], mid)
+        self.call(self.b, 'leave-space', leave)
+        away = self.send(self.a, 'away')['message_id']
+        for op, data in [('message', dict(message_id=mid)), ('message-context', dict(message_id=first)),
+                         ('space-messages', dict(self.scope, before=page['next_before'])), ('messages', dict(replies_to=mid)),
+                         ('original-life', dict(use_id=mid))]:
+            self.reject('not_found', self.b, op, data, '')
+        self.call(self.b, 'enter-space', self.scope, 'again')
+        self.reject('stay_changed', self.b, 'leave-space', leave, 'stale')
+        self.assertEqual(self.wait(previous)[0]['message_id'], away)
+        self.assertFalse(self.wait(self.position()))
+        tail = self.read(self.b, 'space-messages', **self.scope, before=page['next_before'])
+        self.assertEqual([m['message_id'] for m in tail['items']], [second, first])
+        self.assertEqual(self.read(self.b, 'space-messages', **self.scope, keyword='away')['items'][0]['message_id'], away)
+        window = self.read(self.b, 'message-context', message_id=mid)
+        self.assertEqual([m['message_id'] for m in window['items']], [first, second, mid, away])
+        self.assertFalse(any('seq' in m for m in window['items']))
+        reply = self.send(self.b, address('M', old, 'message_id'))
+        self.assertEqual(self.read(self.b, 'messages', replies_to=mid)['items'][0]['message_id'], reply['message_id'])
         hits = self.read(self.b, 'answers', **ask('SELECT * FROM 发言', scope=self.scope))['items']
-        self.assertEqual([hit['source'] for hit in hits], [address('M', now, 'message_id')])
+        self.assertEqual(len(hits), 5)
+        self.assert_ledger(1000)
+
+    def test_mode_change_and_joint_consent(self):
+        stay = self.invite(self.b)
+        arrive = self.call(self.b, 'enter-space', dict(self.scope, reside=True), 'reside')
+        self.assertEqual(arrive['membership_id'], stay)
+        self.assertTrue(self.read(self.b, 'space', **self.scope)['residential'])
+        self.assertEqual(self.call(self.b, 'enter-space', self.scope, 'visit')['membership_id'], stay)
+        self.assertFalse(self.read(self.b, 'space', **self.scope)['residential'])
+        self.reject('containment_cycle', self.a, 'enter-space', dict(self.scope, reside=True))
+        self.call(self.a, 'transfer-grant', dict(self.scope, shared=True))
+        since = self.read(self.b, 'space', **self.scope)['shared_since']
+        decision = dict(self.scope, shared_since=since)
+        proposal = dict(decision, member_id=self.read(self.b, 'me')['member_id'])
+        self.assertFalse(self.call(self.a, 'transfer-grant', proposal, 'sign')['transferred'])
+        self.call(self.a, 'transfer-grant', decision, 'withdraw')
+        self.assertFalse(self.call(self.b, 'transfer-grant', proposal)['transferred'])
+        self.assertTrue(self.call(self.a, 'transfer-grant', proposal, 'sign-again')['transferred'])
+        self.assertFalse(self.read(self.a, 'space', **self.scope)['can_grant'])
+        self.assert_ledger(1000)
+
+    def test_a_definition_in_the_discussion_belongs_to_the_space(self):
+        fields = [dict(name='座位', kind='number')]
+        note = self.call(self.a, 'send', dict(self.scope, body='为后来者留空', roles=fields))
+        key = ask(f"SELECT * FROM {address('M', note, 'message_id')}", scope=self.scope)
+        stay = self.invite(self.b)
+        self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'][0]['roles'], fields)
+        self.send(self.b, address('M', note, 'message_id') + '（座位：4）')
+        self.call(self.b, 'leave-space', dict(self.scope, membership_id=stay))
+        self.reject('not_found', self.b, 'answers', key, '')
+        self.call(self.b, 'enter-space', self.scope, 'again')
+        self.assertEqual(len(self.read(self.b, 'answers', **key)['items']), 1)

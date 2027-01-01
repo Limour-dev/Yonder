@@ -88,18 +88,23 @@ def message_context(call):
 
 def replies(call, target):
     if call.data.keys() & {'member_id', 'room_id', 'keyword', 'after_message_id', 'mailbox'}:
-        raise Problem('invalid_fields', 'a reply follows the original room')
+        raise Problem('invalid_fields', 'a reply follows the original conversation or space')
+    node, guild = call.guild['node_id'], call.guild['guild_id']
+    data = dict(call.data, keyword=f'\0{{M:{node:016x}:{guild:016x}:{target:016x}}}')
+    if row := spaces.message_row(call.db, call.actor, target):
+        return dict(data, space_id=row['space_id'])
     room_id = message_room(call.db, call.actor, target)
     if room_id == public_stream(call.db):
         raise Problem('invalid_fields', 'choose a private conversation')
-    node, guild = call.guild['node_id'], call.guild['guild_id']
-    return dict(call.data, room_id=room_id, keyword=f'\0{{M:{node:016x}:{guild:016x}:{target:016x}}}')
+    return dict(data, room_id=room_id)
 
 
 def history(call):
     db, actor, data = call.db, call.actor, call.data
     if target := data.get('replies_to'):
         data = replies(call, target)
+        if 'space_id' in data:
+            return dict(room=None, filtered=True, headers_only=data.get('headers_only', False)) | spaces.history(call, data['space_id'], data)
     scope = {key: data[key] for key in ('after_message_id', 'headers_only') if key in data}
     if 'keyword' in data or 'sender_id' in data:
         scope['filtered'] = True

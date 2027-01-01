@@ -119,19 +119,19 @@ class Methods(GuildTest):
             self.reject('invalid_reference', self.b, 'send', dict(public=True, body=self.frame(kind, wrong)))
         self.call(self.b, 'send', self.other | dict(body='试一下 ' + self.command))
         space = self.call(self.a, 'create-space')['space_id']
-        self.call(self.a, 'send', dict(space_id=space, version=1, original_id=work['article_id']), 'space')
+        self.call(self.a, 'send', dict(space_id=space, original_id=work['article_id']), 'space')
         self.assert_ledger(1000)
 
-    def test_space_reuse_must_not_reach_a_newcomer(self):
+    def test_space_reuse_includes_newcomers(self):
         scope = dict(space_id=self.call(self.a, 'create-space')['space_id'])
-        first = self.call(self.a, 'send', dict(scope, version=1, **self.content))
+        first = self.call(self.a, 'send', dict(scope, **self.content))
         source = dict(scope, original_id=first['message_id'])
-        self.call(self.a, 'send', dict(source, version=1), 'same')
-        self.call(self.a, 'send', dict(source, version=1, enclosures=[self.extra]), 'extra')
+        self.call(self.a, 'send', source, 'same')
+        self.call(self.a, 'send', dict(source, enclosures=[self.extra]), 'extra')
         self.call(self.a, 'grant-entry', scope | self.to)
         self.call(self.b, 'enter-space', scope)
-        self.reject('invalid_reference', self.a, 'send', dict(source, version=2), 'late')
-        self.reject('not_found', self.b, 'question', dict(question_id=key(self.form)), '')
+        self.call(self.a, 'send', source, 'late')
+        self.assertTrue(self.read(self.b, 'question', question_id=key(self.form))['enclosed'])
 
     def test_fresh_enclosures_belong_to_the_new_audience(self):
         first = self.call(self.a, 'send', dict(public=True, body='附上这次的做法'))

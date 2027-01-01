@@ -287,14 +287,14 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         status, space = await self.post('create-space', {'title': 'temporary'}, 'temporary')
         self.assertEqual(status, 200)
         ref = space['space_id']
-        data = dict(timeout_seconds=60, sources=[dict(kind='space', space_id=ref, joined_version=1, after='start')])
+        data = dict(timeout_seconds=60, sources=[dict(kind='space', space_id=ref, after='start')])
         async with asyncio.timeout(5):
             waiting = asyncio.create_task(self.post('wait', data))
             while not self.plain.endpoints.waits.active:
                 if waiting.done():
                     self.fail(await waiting)
                 await asyncio.sleep(0.01)
-            status, _ = await self.post('leave-space', dict(space_id=ref, version=1), 'leave')
+            status, _ = await self.post('leave-space', dict(space_id=ref, membership_id=ref), 'leave')
             self.assertEqual(status, 200)
             status, result = await waiting
             self.assertEqual(status, 404)

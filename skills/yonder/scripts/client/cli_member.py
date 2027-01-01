@@ -135,14 +135,16 @@ def economy(commands, *, skill=False):
     transfer = commands.add_parser('transfer-grant', help='move the ability to grant entry, not entry itself')
     for command in (grant, transfer, enter):
         command.add_argument('space_id')
-        target = command if command is enter else command.add_mutually_exclusive_group(required=True)
+        target = command if command is enter else command.add_mutually_exclusive_group(required=command is grant)
         target.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
         if command is not enter:
             target.add_argument('--member', dest='member_id', default=argparse.SUPPRESS)
         if command is grant:
             target.add_argument('--via-space', dest='via_space_id', default=argparse.SUPPRESS)
         if command is transfer:
-            target.add_argument('--shared', action='store_true', default=argparse.SUPPRESS, help='irrevocably share with space users')
+            target.add_argument('--shared', action='store_true', default=argparse.SUPPRESS, help='share with space members')
+            transfer.add_argument('--shared-since', default=argparse.SUPPRESS,
+                                  help='approve --member under this shared mandate or omit --member to withdraw')
     grant.add_argument('--acquire', action='store_true', default=argparse.SUPPRESS, help='one-use personal invitation')
     commands.add_parser('ubi', help='show time accrued since joining and the unclaimed cap')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')

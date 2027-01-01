@@ -122,11 +122,11 @@ class Relations(GuildTest):
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.a, 'grant-entry', dict(scope, member_id=peer))
         self.call(self.b, 'enter-space', scope)
-        msg = self.call(self.a, 'send', dict(scope, version=2, body='why?', invite_responses_seconds=30))
+        msg = self.call(self.a, 'send', dict(scope, body='why?', invite_responses_seconds=30))
         key = dict(message_id=msg['message_id'], share_with_space=True)
         self.call(self.b, 'respond', dict(key, body=self.form))
         self.assertTrue(self.read(self.b, 'answers', **ask(self.sql, scope=scope))['items'])
-        self.call(self.b, 'leave-space', dict(scope, version=2))
+        self.call(self.b, 'leave-space', self.departure(self.b, **scope))
         self.reject('not_found', self.b, 'receipt', dict(event_id=msg['event_id']), '')
         self.assertFalse(self.read(self.a, 'answers', **ask(self.sql, scope=scope))['items'])
         self.now = '2030-01-02T03:05:05.000+00:00'

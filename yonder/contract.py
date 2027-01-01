@@ -43,7 +43,7 @@ On 409 `state_changed` reload the source; on `idempotency_conflict` do not retry
 A key belongs to one subject across all write operations. Each committed decision has one receipt;
 `together` has one key, an event_id naming the receipt itself, and ordered event_ids naming the actual facts. Only the actor can see the grouping.
 `hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
-For send, choose exactly one destination: public=true, member_id, room_id, space_id with version,
+For send, choose exactly one destination: public=true, member_id, room_id, space_id,
 inlet_id with owner_id, version, audience_id (the preview's room_id), accept_history and exact
 member_ids when present (use inlet to preview; dynamic includes future members),
 or describe ("self" or a directly held object ID). Retry uncertain submissions with identical
@@ -258,7 +258,6 @@ class UnreadSource(Empty):
 class SpaceSource(Timeline):
     kind: Literal['space']
     space_id: Identifier
-    joined_version: Annotated[Positive, Field(le=MAX_G)]
 
 
 
@@ -359,7 +358,7 @@ OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, give the event_id of your own still-readable message, draft, article, '
     'description, signature, delivery, or response. Only the complete text travels; '
     'no envelope, attachments, links, consent or permissions. References must fit the new audience. '
-    'Private Q/C definitions stay readable in the same conversation, not by later arrivals.'))]
+    'Private Q/C definitions stay readable in the same conversation or space.'))]
 
 
 # A sealed self-letter requires newly encrypted input.
@@ -440,11 +439,11 @@ class Send(Work):
 
 ResponseWindow = Annotated[Duration, Field(description=(
     'Invite one independent signed response per member at dispatch (fixed group or current space roster). '
-    'Until respond_until only its author sees each response; then all uninterrupted readers may open it. '
+    'Until respond_until only its author sees each response; then original invitees with current access may open it. '
     'Open the message event with receipt for the original audience and visible responses.'))]
 
 
-HistoryPolicy = Literal['fixed', 'public', 'granted', 'dynamic', 'continuous']
+HistoryPolicy = Literal['fixed', 'public', 'granted', 'dynamic']
 SenderPolicy = Literal['resident', 'reader', 'owner']
 NotificationPolicy = Literal['none', 'owner', 'readers']
 
@@ -457,10 +456,9 @@ class InletRule(Empty):
     title: Text
     sender_policy: SenderPolicy
     notification_policy: NotificationPolicy
-    history_policy: HistoryPolicy
+    history_policy: NotRequired[Annotated[HistoryPolicy, Field(description='Defaults to dynamic when space_id is specified.')]]
     member_ids: NotRequired[Identifiers]
     space_id: NotRequired[Identifier]
-    membership_version: NotRequired[Version]
     inlet_id: NotRequired[Identifier]
     version: NotRequired[Version]
 
@@ -1007,6 +1005,8 @@ class SpacePage(SpaceAnchor, Page):
 
 class SpaceMessages(SpacePage):
     preview: NotRequired[Preview]
+    keyword: NotRequired[Prose]
+    sender_id: NotRequired[Identifier]
 
 
 class SpaceMessage(SpaceQuery, MessageId):
@@ -1014,10 +1014,10 @@ class SpaceMessage(SpaceQuery, MessageId):
 
 
 class LeaveSpace(SpaceAnchor):
-    version: Version
+    membership_id: Identifier
 
 
-class SendSpace(LeaveSpace, Work):
+class SendSpace(SpaceAnchor, Work):
     invite_responses_seconds: NotRequired[ResponseWindow]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
 
@@ -1262,6 +1262,11 @@ class AcquireOnly(GrantObject):
 
 class SharedGrant(SpaceAnchor):
     shared: Flag
+
+
+class SharedDecision(SpaceAnchor):
+    shared_since: Identifier
+    member_id: NotRequired[Identifier]
 
 
 class ObjectEntry(GrantObject, SpaceRight):

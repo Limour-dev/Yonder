@@ -175,13 +175,13 @@ def submit(session, action, data, key, receipts, original=None):
     if key is not None:
         # An explicit retry must carry the original condition, not a new observation.
         if condition is not None:
-            raise InvalidRequest('missing_version', 'supply the original version fields with an explicit --retry')
+            raise InvalidRequest('missing_stay', 'supply the original --membership-id with an explicit --retry')
         return dispatch(session, action, data, key, original)
     try:
         with reservation(session) as db:
             pending = Pending.reserve(db, session, action, data, upload_size=size, condition=condition)
             if condition:
-                data = data | condition.fields(pending.version)
+                data = data | condition.fields(pending.membership_id)
     except OSError:
         return 1, CACHE_ERROR.copy()
     return send_pending(session, action, data, pending, receipts, original)

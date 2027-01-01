@@ -420,7 +420,7 @@ class Objects(SkillCase):
 
     def test_batch_addresses_each_use_independently(self):
         space = self.cli('A', 'create-space')
-        note = dict(action='send', body='tide', space_id=space['space_id'], version=space['version'])
+        note = dict(action='send', body='tide', space_id=space['space_id'])
         bio = dict(action='send', describe='self', body='harbour')
         self.cli('A', 'batch', body=json.dumps([note, bio | note]).encode(), error='invalid_batch')
         self.assertFalse(self.cli('A', 'space-messages', space['space_id'])['items'])

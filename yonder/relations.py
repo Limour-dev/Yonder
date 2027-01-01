@@ -79,7 +79,7 @@ VIEWS = {
                  'SELECT promise_id,subject_promise_id,promise_id FROM promises WHERE subject_promise_id IS NOT NULL'),
     '指定确认': View({'资金承诺': 'V', '确认人': 'U'}, 'SELECT promise_id,promise_id,member_id FROM consents'),
     '发言': View({'发言人': 'U', '信件': 'M'}, '''SELECT message_id,sender,message_id FROM letters WHERE room_id=:room
-                UNION ALL SELECT message_id,sender,message_id FROM discussion WHERE membership_id=:membership'''),
+                UNION ALL SELECT message_id,sender,message_id FROM space_letters WHERE space_id=:space'''),
     '保障': View({'工作承诺': 'V', '资金承诺': 'V', '出资人': 'U', '受益人': 'U'},
                  '''SELECT p.promise_id,w.promise_id,p.promise_id,p.issuer,w.issuer FROM promises p
                     JOIN promises w ON p.subject_promise_id=w.promise_id
@@ -141,7 +141,7 @@ class Walk:
             return
         spec = VIEWS[name]
         sql = spec.sql
-        params = dict(room=None, membership=None, space=None, now=None, actor=self.actor) | self.sources.params
+        params = dict(room=None, space=None, now=None, actor=self.actor) | self.sources.params
         if name in DRAFTS:
             if self.scope[0] not in ('G', 'S', 'F', 'D'):
                 return

@@ -62,13 +62,13 @@ class Contract(unittest.TestCase):
         for target in ({'room_id': identifier}, {'member_id': identifier}):
             data = dict(body='text', **target)
             self.assertEqual(send.validate_python(data), data)
-        for target in (dict(describe='self'), dict(describe=identifier), dict(space_id=identifier, version=1)):
+        for target in (dict(describe='self'), dict(describe=identifier), dict(space_id=identifier)):
             data = dict(body='text', **target)
             self.assertEqual(send.validate_python(data), data)
             for extra in (dict(public=True), dict(member_id=identifier)):
                 with self.assertRaises(ValidationError):
                     send.validate_python(data | extra)
-        for target in (dict(space_id=identifier), dict(describe='self', space_id=identifier, version=1)):
+        for target in (dict(space_id=identifier, version=1), dict(describe='self', space_id=identifier, version=1)):
             with self.assertRaises(ValidationError):
                 send.validate_python(dict(body='text', **target))
         with self.assertRaises(ValidationError):
@@ -140,7 +140,6 @@ class Contract(unittest.TestCase):
                   dict(kind='dm', room_id=ref, message_id=ref), dict(kind='space', space_id=ref, message_id=ref)]
         for event in events:
             event['position'] = dict(after=ref)
-        events[-1]['position']['joined_version'] = 1
         self.assertEqual(reply.validate_python(dict(data, events=events))['events'], events)
         with self.assertRaises(ValidationError):
             reply.validate_python(dict(data, events=[dict(kind='discussion', message_id=ref)]))
@@ -275,7 +274,7 @@ class Contract(unittest.TestCase):
             self.assertIn('message_id', schema['required'])
             self.assertEqual(set(schema['properties']) - set(schema['required']), {'body', 'original_id'})
             self.assertFalse(schema['additionalProperties'])
-        for action, required in [('space', {'joined_version', 'can_grant', 'member_ids'}),
+        for action, required in [('space', {'membership_id', 'residential', 'can_grant', 'member_ids'}),
                                  ('respond', {'event_id', 'message_id', 'respond_until'}),
                                  ('draft', {'citations', 'common_draft_id', 'path_draft_ids'})]:
             op = api['paths']['/v1/' + action]['post']

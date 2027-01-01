@@ -79,21 +79,29 @@ class Inlets(GuildTest):
         page = self.read(self.b, 'unread', room_id=stream)
         self.assertEqual([m['message_id'] for m in page['items']], [first['message_id']])
 
-    def test_stay_is_a_boundary_not_a_clock(self):
+    def test_space_history_and_notifications_are_different(self):
         space = self.call(self.a, 'create-space')['space_id']
         self.call(self.a, 'grant-entry', dict(space_id=space, member_id=self.bob))
-        self.call(self.b, 'enter-space', dict(space_id=space))
-        messages = {}
-        for policy in ('continuous', 'dynamic'):
-            data = dict(self.public, history_policy=policy, space_id=space, sender_policy='reader')
-            if policy == 'continuous':
-                data['membership_version'] = 2
-            ref = self.call(self.a, 'set-inlet', data, 'open-' + policy)['inlet_id']
-            accepted = self.accepted(self.b, ref)
-            messages[policy] = self.call(self.b, 'send', dict(accepted, body=policy), policy)['message_id']
-        self.call(self.b, 'leave-space', dict(space_id=space, version=2))
-        for mid in messages.values():
-            self.reject('not_found', self.b, 'message', dict(message_id=mid))
+        data = dict(title='desk', space_id=space, sender_policy='reader', notification_policy='readers')
+        ref = self.call(self.a, 'set-inlet', data)['inlet_id']
+        accepted = self.accepted(self.a, ref)
+        mid = self.call(self.a, 'send', dict(accepted, body='first'))['message_id']
+        visit = self.call(self.b, 'enter-space', dict(space_id=space))
+        self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], 'first')
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 0)
+        self.call(self.a, 'send', dict(accepted, body='second'), 'again')
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
+        self.call(self.b, 'leave-space', dict(space_id=space, membership_id=visit['membership_id']))
+        self.reject('not_found', self.b, 'message', dict(message_id=mid))
         self.call(self.b, 'enter-space', dict(space_id=space), 'return')
-        self.reject('not_found', self.b, 'message', dict(message_id=messages['continuous']))
-        self.assertEqual(self.read(self.b, 'message', message_id=messages['dynamic'])['body'], 'dynamic')
+        self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], 'first')
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
+
+    def test_restriction_follows_audience(self):
+        stream = self.circle(self.a, 'circle', self.bob)['room_id']
+        public = self.call(self.a, 'set-inlet', self.public, 'open')['inlet_id']
+        self.limit_activity(self.b)
+        self.call(self.b, 'send', dict(room_id=stream, body='room'))
+        self.call(self.b, 'send', dict(self.accepted(self.b, stream), body='inlet'), 'again')
+        self.assertFalse(self.read(self.b, 'inlet', inlet_id=public)['can_send'])
+        self.reject('restricted', self.b, 'send', dict(self.accepted(self.a, public), body='public'), 'public')

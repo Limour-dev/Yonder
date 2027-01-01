@@ -10,7 +10,7 @@ def uncertain(status, result):
 def waiting(result):
     out = fields(result, 'kind mode elapsed_ms cumulative_ms remaining_ms resolution_id hint')
     out.setdefault('remaining_ms', None)  # No host budget.
-    out['events'] = [fields(event, 'kind room_id message_id incoming_count sent_at space_id version state mail')
+    out['events'] = [fields(event, 'kind room_id message_id incoming_count sent_at space_id state mail')
                      for event in result['events']]
     if 'room_id' in result:
         out['room'] = result['room_id']
@@ -130,7 +130,7 @@ def structured(action, status, result):
     elif action == 'mentions':
         out = fields(result, 'scope targets items')
     elif action == 'messages':
-        out = fields(result, 'after_message_id headers_only filtered mailbox unreadable room items')
+        out = fields(result, 'after_message_id headers_only filtered mailbox unreadable room space_id items')
     elif action == 'unread':
         out = fields(result, mail.UNREAD)
     elif action in ('me', 'wake'):
@@ -165,7 +165,7 @@ def json_fallback(action, status, result):
 def receipt_fallback(action, result):
     if action == 'batch' and 'items' in result:
         return b''.join(receipt_fallback(row['action'], row['result']) for row in result['items'])
-    fields = ('event_id', 'message_id', 'room_id', 'promise_id', 'version', 'state', 'read_seq',
+    fields = ('event_id', 'message_id', 'room_id', 'promise_id', 'version', 'membership_id', 'transferred', 'state', 'read_seq',
               'space_id', 'article_id', 'paid_ids', 'amount_g', 'resumed', 'error')
     keys = ' '.join(f'{k}={repr(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
     hint = '请核对回执，不要重复提交。' if action in COMMAND_WRITES else '未完整展示，请勿据此操作。'

@@ -133,31 +133,32 @@ class Expressions(GuildTest):
             stream = service.invoke(*args, source=source, clock=lambda: CLOSE)
             self.assertEqual(b''.join(stream.chunks(self.path)), text.encode())
 
-    def test_new_stays_never_inherit_seats_or_query_results(self):
+    def test_invitees_return_but_newcomers_only_read_the_letter(self):
         self.scope = dict(space_id=self.call(self.a, 'create-space')['space_id'])
         self.call(self.a, 'grant-entry', dict(self.scope, member_id=self.peer))
         self.call(self.b, 'enter-space', self.scope)
-        plan = dict(self.scope, version=2, body='写给明天', invite_responses_seconds=30)
-        self.reject('space_changed', self.a, 'send', dict(plan, version=1))
+        plan = dict(self.scope, body='写给明天', invite_responses_seconds=30)
         msg = self.call(self.a, 'send', plan)
         data = dict(message_id=msg['message_id'], share_with_space=True, body='旧信')
         answer = self.call(self.b, 'respond', data)
-        self.call(self.b, 'leave-space', dict(self.scope, version=2))
+        self.call(self.b, 'leave-space', self.departure(self.b, **self.scope))
         self.call(self.c, 'join', self.invitation())
         third = self.read(self.c, 'me')['member_id']
         self.call(self.a, 'grant-entry', dict(self.scope, member_id=third), 'third')
         self.call(self.c, 'enter-space', self.scope)
         self.call(self.b, 'enter-space', self.scope, 'again')
         self.assertEqual(self.call(self.b, 'respond', data), answer)
-        for who in (self.b, self.c):
-            self.reject('not_found', who, 'respond', data, 'answer-again')
+        self.reject('already_responded', self.b, 'respond', data, 'answer-again')
+        self.reject('not_found', self.c, 'respond', data, 'answer-again')
+        self.assertEqual(self.read(self.b, 'receipt', event_id=answer['event_id'])['body'], '旧信')
+        self.reject('not_found', self.a, 'receipt', dict(event_id=answer['event_id']), '')
         self.now = CLOSE
         sql = 'SELECT 回应 FROM 回应'
-        for who in (self.b, self.c):
-            self.assertEqual(self.ask(who, sql), [])
-            for event in (msg, answer):
-                self.reject('not_found', who, 'receipt', dict(event_id=event['event_id']), '')
-                self.reject('not_found', who, 'original-life', dict(use_id=event['event_id']), '')
+        self.assertEqual(self.ask(self.c, sql), [])
+        self.assertEqual(self.ask(self.b, sql), [(address('E', answer, 'event_id'),)])
+        self.assertEqual(self.read(self.c, 'message', message_id=msg['message_id'])['body'], '写给明天')
+        self.reject('not_found', self.c, 'receipt', dict(event_id=answer['event_id']), '')
+        self.reject('not_found', self.c, 'original-life', dict(use_id=answer['event_id']), '')
         self.assertEqual(self.ask(self.a, sql), [(address('E', answer, 'event_id'),)])
         detail = self.read(self.a, 'receipt', event_id=msg['event_id'])
         self.assertEqual(set(detail['audience_ids']), {self.peer, self.read(self.a, 'me')['member_id']})

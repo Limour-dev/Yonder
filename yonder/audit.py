@@ -555,8 +555,8 @@ def check_births(db):
         LEFT JOIN inlets i ON i.audience_id=d.stream LEFT JOIN audiences c ON c.id=d.stream
         WHERE x.audience IS NOT 'channel' OR x.destination IS NOT d.stream OR x.author<>d.sender
            OR d.sent_at<>e.created_at OR d.body_bytes<>l.size_bytes OR (d.header IS NULL)<>(d.parcel_proof IS NULL)
-           OR CASE WHEN d.membership_version IS NOT NULL THEN NOT EXISTS (
-               SELECT 1 FROM stays WHERE space_id=d.stream AND member_id=d.sender AND joined_version<=d.membership_version
+           OR CASE WHEN c.id IS NULL THEN d.seq<>d.message_id OR d.recipient<>d.sender OR NOT EXISTS (
+               SELECT 1 FROM stays WHERE space_id=d.stream AND member_id=d.sender AND membership_id<d.message_id
                AND (left_event IS NULL OR left_event>d.message_id))
               WHEN c.first_u IS NOT NULL THEN d.sender NOT IN (c.first_u,c.second_u) OR d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)
               ELSE i.owner_u IS NOT d.recipient END LIMIT 1''').fetchone(), 'delivery evidence')

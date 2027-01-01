@@ -28,13 +28,15 @@ def authorize(db, actor, space):
 
 def describe(call, space):
     result = dict(can_grant=can_grant(call.db, call.actor, space))
+    if since := shared_since(call.db, space):
+        result['shared_since'] = since
     if obj := inside(call.db, call.actor, space):
         result.update(object_id=obj, mark=object_mark(call.guild['node_id'], call.guild['guild_id'], obj))
     return result
 
 
 def create(call, space, authority, exterior=None):
-    call.db.execute('INSERT INTO spaces VALUES (?,?,1,?,?)',
+    call.db.execute('INSERT INTO spaces VALUES (?,?,?,?)',
                     (space, call.data.get('title', ''), exterior or call.actor, authority))
     rights.issue(call.db, call.actor, space, call.actor, 'enter', space)
     rights.issue(call.db, call.actor, space, space, 'display', space)
@@ -42,14 +44,11 @@ def create(call, space, authority, exterior=None):
 
 def arrive(call, space, event, residential=False):
     db, actor = call.db, call.actor
-    if db.execute('SELECT 1 FROM space_members WHERE member_id=? AND space_id=?', (actor, space)).fetchone():
-        raise Problem('already_inside', 'use space to read your current stay', 409)
-    version, = db.execute('UPDATE spaces SET version=version+1 WHERE space_id=? RETURNING version', (space,)).fetchone()
     if residential:
         check_parent(db, actor, space)
-    db.execute('INSERT INTO stays VALUES (?,?,?,?,?,?,NULL)', (space, actor, event, call.now, version, residential))
+    db.execute('INSERT INTO stays VALUES (?,?,?,?,?,NULL)', (space, actor, event, call.now, residential))
     db.changed(Source.SPACE, space)
-    return version
+    return event
 
 
 def authorize_invitation(db, actor, space):
@@ -149,21 +148,52 @@ def display(call, event, space):
     return space, call.data
 
 
+def shared_since(db, space):
+    from .codes import ACTION
+    row = db.execute('''SELECT id FROM events WHERE action=? AND object_id=? AND result->>'shared'
+                        AND EXISTS (SELECT 1 FROM spaces WHERE space_id=? AND authority_id=space_id)
+                        ORDER BY id DESC LIMIT 1''', (ACTION['transfer-grant'], space, space)).fetchone()
+    return row[0] if row else None
+
+
+def consent(call, space):
+    # Only the latest instruction of each present holder during this mandate counts.
+    # Leaving or withdrawing never triggers a transfer. The final signature does.
+    from .codes import ACTION
+    db, data = call.db, call.data
+    since = shared_since(db, space)
+    if not since or data['shared_since'] != since:
+        raise Problem(*FORBIDDEN)
+    nominee = data.get('member_id')
+    if nominee is not None:
+        target(db, call.actor, data)
+    pending = db.execute('''SELECT 1 FROM space_members s WHERE space_id=? AND member_id<>?
+        AND (SELECT e.result->>'member_id' FROM events e WHERE e.action=? AND e.object_id=s.space_id
+             AND e.actor=s.member_id AND e.id>max(?,s.membership_id) ORDER BY e.id DESC LIMIT 1) IS NOT ? LIMIT 1''',
+                         (space, call.actor, ACTION['transfer-grant'], since, nominee)).fetchone()
+    moved = nominee is not None and not pending
+    if moved:
+        db.execute('UPDATE spaces SET authority_id=? WHERE space_id=?', (nominee, space))
+    return space, data | dict(transferred=moved)
+
+
 def mutate(call, event):
     db, actor, data = call.db, call.actor, call.data
     if call.action == 'create-space':
         # A place without a movable exterior needs no new object or payment.
         create(call, event, actor)
-        db.execute('INSERT INTO stays VALUES (?,?,?,?,1,0,NULL)', (event, actor, event, call.now))
-        return event, dict(space_id=event, version=1, authority_id=actor)
+        arrive(call, event, event)
+        return event, dict(space_id=event, membership_id=event, authority_id=actor)
     ref = data['space_id']
     if call.action in ('place-reference', 'take-reference'):
         return display(call, event, ref)
     if call.action in ('grant-entry', 'transfer-grant'):
         authorize(db, actor, ref)
+        if 'shared_since' in data:
+            return consent(call, ref)
         bearer = target(db, actor, data)
         if call.action == 'transfer-grant':
-            # Shared use does not include taking the grant away from other users.
+            # A unilateral transfer needs exclusive authority.
             moved = db.execute('''UPDATE spaces SET authority_id=? WHERE space_id=?
                                   AND authority_id<>space_id AND authority_id<>?''', (bearer, ref, bearer))
             if not moved.rowcount:
@@ -184,23 +214,41 @@ def mutate(call, event):
     bearer = data.get('object_id', actor)
     if 'object_id' in data:
         require_held(db, actor, bearer)
+    acquiring = data.get('acquire_only', False)
+    reside = data.get('reside', False)
+    stay = None if acquiring else db.execute('''SELECT membership_id,residential FROM space_members
+        WHERE space_id=? AND member_id=?''', (ref, actor)).fetchone()
+    if stay and stay['residential'] == reside:
+        raise Problem('already_inside', 'already in this mode', 409)
+    if stay and not reside:
+        # Releasing a physical edge needs no new grant, even if the ticket moved.
+        return change_mode(db, ref, stay['membership_id'], data)
     passage = db.execute('SELECT acquire,bearer FROM passages WHERE space_id=? AND bearer=?', (ref, bearer)).fetchone()
     if not passage and bearer == actor:
         # This stay authorizes a visit, not a new personal passage. Record the route for replay.
         passage = db.execute('''SELECT p.acquire,p.bearer FROM stays m JOIN passages p ON p.bearer=m.space_id
                                 WHERE m.member_id=? AND m.left_event IS NULL AND p.space_id=?
                                 ORDER BY p.bearer LIMIT 1''', (actor, ref)).fetchone()
-    acquiring = data.get('acquire_only', False)
     if not passage or (acquiring and not passage[0]):
         raise Problem(*FORBIDDEN)
     receipt = data | dict(acquired=bool(passage[0]))
     if passage['bearer'] != bearer:
         receipt['via_space_id'] = passage['bearer']
+    if stay:
+        check_parent(db, actor, ref)
+        # Changing mode does not redeem an invitation or start another stay.
+        return change_mode(db, ref, stay['membership_id'], receipt)
     if not acquiring:
-        receipt['version'] = arrive(call, ref, event, data.get('reside', False))
+        receipt['membership_id'] = arrive(call, ref, event, reside)
     if passage[0]:
         acquire(db, actor, ref, bearer, event)
     return ref, receipt
+
+
+def change_mode(db, ref, membership_id, data):
+    db.execute('UPDATE stays SET residential=? WHERE space_id=? AND membership_id=?',
+               (data.get('reside', False), ref, membership_id))
+    return ref, data | dict(acquired=False, membership_id=membership_id)
 
 
 def query(call):

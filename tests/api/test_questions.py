@@ -71,20 +71,17 @@ class Questions(GuildTest):
         text = search('search', keyword='sample')
         key = dict(question_id=hex_id(questions.identity(text)))
         data = dict(scope, body=address('Q', peer | key, 'question_id'), enclosures=[text])
-        self.call(self.a, 'send', dict(data, version=1))
+        self.call(self.a, 'send', data)
         self.call(self.a, 'grant-entry', dict(scope, member_id=peer['member_id']))
         self.call(self.b, 'enter-space', scope)
-        with self.assertRaisesRegex(store.Problem, 'not_found'):
-            self.read(self.b, 'question', **key)
-        self.call(self.a, 'send', dict(data, version=2), 'later')
         self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
-        self.call(self.b, 'leave-space', dict(scope, version=2))
+        self.call(self.b, 'leave-space', self.departure(self.b, **scope))
         with self.assertRaisesRegex(store.Problem, 'not_found'):
             self.read(self.b, 'answers', **key)
 
         self.call(self.b, 'enter-space', scope, 'again')
-        self.reject('not_found', self.b, 'question', key, '')
-        self.assertFalse(self.read(self.b, 'mentions', scope=scope, targets=[data['body']])['items'])
+        self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
+        self.assertTrue(self.read(self.b, 'mentions', scope=scope, targets=[data['body']])['items'])
 
     def test_only_proven_equivalence_retires_an_address(self):
         def register(text, token):

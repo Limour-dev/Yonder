@@ -64,7 +64,7 @@ class Receipts(GuildTest):
         self.reject('not_found', self.b, 'receipt', first, '')
         self.call(self.b, 'enter-space', scope)
         self.assertEqual(self.read(self.b, 'receipt', **first)['statement'], 'Review')
-        letter = self.call(self.a, 'send', dict(scope, version=2, body='inside'))
+        letter = self.call(self.a, 'send', dict(scope, body='inside'))
         message = dict(event_id=letter['event_id'])
         self.assertEqual(self.read(self.b, 'receipt', **message)['body'], 'inside')
         item = self.read(self.b, 'receipt', **delivery)
@@ -72,7 +72,7 @@ class Receipts(GuildTest):
         source = item['delivery']['source']
         stream = invoke(self.path, self.b, 'receipt', delivery, source=source)
         self.assertEqual(b''.join(stream.chunks(self.path)), body.encode())
-        self.call(self.b, 'leave-space', dict(scope, version=2))
+        self.call(self.b, 'leave-space', self.departure(self.b, **scope))
         self.reject('not_found', self.b, 'receipt', message, '')
         self.reject('not_found', self.b, 'receipt', first, '')
         self.reject('not_found', self.b, 'receipt', delivery, '')

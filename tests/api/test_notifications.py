@@ -347,7 +347,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
         await asyncio.sleep(0)
         await self.signal(self.b, 'presence', route=route, place=place)
-        self.call(self.b, 'leave-space', dict(space_id=space, version=2))
+        self.call(self.b, 'leave-space', self.departure(self.b, space))
         self.assertFalse((await self.signal(self.a, 'presence', place=place))['present'])
         await self.signal(self.a, 'say', place=place, text='after departure')
         self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
@@ -368,7 +368,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await asyncio.sleep(0)
         await self.signal(self.b, 'say', route=route, place=place, text='hello')
         self.assertTrue((await self.signal(self.a, 'presence', place=place))['present'])
-        self.call(self.b, 'leave-space', dict(space_id=space, version=2))
+        self.call(self.b, 'leave-space', self.departure(self.b, space))
         self.call(self.b, 'enter-space', dict(space_id=space), 'again')  # Same clock, address, resident and turn; a different stay.
         await self.signal(self.a, 'say', place=place, text='before the new visit')
         self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
@@ -383,7 +383,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         speech = (await asyncio.wait_for(listener, 2))['speech']
         self.assertEqual(speech['place'], dict(space_id=int(space, 16)))
         self.assertEqual(speech['text'], 'after handover')
-        self.call(self.a, 'leave-space', dict(space_id=space, version=4))
+        self.call(self.a, 'leave-space', self.departure(self.a, space))
         self.assertTrue((await self.signal(self.b, 'presence', place=place))['present'])
 
     async def test_pending_speech_cannot_be_delivered_on_a_speakers_next_stay(self):
@@ -396,13 +396,13 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.join_space(space)
         # Queue a phrase, but don't yield to the listener until the speaker has returned.
         await self.signal(self.b, 'say', place=place, text='before leaving')
-        self.call(self.b, 'leave-space', dict(space_id=space, version=2))
+        self.call(self.b, 'leave-space', self.departure(self.b, space))
         self.call(self.b, 'enter-space', dict(space_id=space), 'again')
         self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
 
     async def test_space_speech_can_point_back_to_the_original_here_only(self):
         space = self.call(self.a, 'create-space', dict(title='Desk'))
-        message = self.call(self.a, 'send', dict(space_id=space['space_id'], version=space['version'], body='hello'))
+        message = self.call(self.a, 'send', dict(space_id=space['space_id'], body='hello'))
         text = f"\0{{M:{message['node_id']}:{message['guild_id']}:{message['message_id']}}}"
         here = await self.signal(self.a, 'say', place=dict(space_id=space['space_id']), text=text)
         self.assertEqual(here['outcome'], 'spoken')

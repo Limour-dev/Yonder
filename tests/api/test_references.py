@@ -27,7 +27,7 @@ class References(GuildTest):
 
     def test_space_mentions_keep_the_original_audience(self):
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
-        audience = dict(space_id=space, version=1)
+        audience = dict(space_id=space)
         promise = self.call(self.a, 'make-promise', dict(space_id=space, statement='private'))
         letter = self.call(self.a, 'send', dict(audience, body='first\n\n- second'), 'first')
         mid = letter['message_id']

@@ -99,7 +99,7 @@ test('A ticket at the door lets a guest visit without a permanent grant', async 
   await login('A');
   await click('#income');
   await evaluate(`window.prompt = () => '${object_id}'`);
-  await click('#possessions section button:nth-of-type(3)');
+  await click('#possessions section button:nth-of-type(4)');
   await check(`q('passages').textContent.includes('凭物 ${object_id}')`);
   await click('#possessions section button:first-of-type');
   await check(`q('objectSpace').value !== '${space_id}' && q('passages').textContent.includes('进入')`);

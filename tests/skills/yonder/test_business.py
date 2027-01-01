@@ -788,7 +788,7 @@ class Business(SkillCase):
                 self.assertIn(f'enter {ref} --object {star} --acquire-only', listing)
         self.assertIn('已取得', self.view('enter', ref, '--object', star, '--acquire-only'))
         self.assertNotIn(ref, self.view('list', 'spaces', guild))
-        self.assertIn('已进入', self.view('enter', ref))
+        self.assertIn('正在访问', self.view('enter', ref))
 
     def test_display_a_mark_and_a_poem(self):
         guild = self.guild_code
@@ -2801,14 +2801,16 @@ class Business(SkillCase):
         space = self.cli('A', '--brief', 'create-space', 'Notes')['space_id']
         self.cli('A', 'grant-entry', space, '--member', self.b)
         self.cli('B', 'enter-space', space)
-        first = self.cli('B', '--brief', 'send', '--space', space, '--version', '2', body=b'Notes\n- one\n- two')
+        first = self.cli('B', '--brief', 'send', '--space', space, body=b'Notes\n- one\n- two')
         # A has never loaded the space discussion or the other member's receipt.
         opened = self.view(first['message_id'])
         self.assertIn('Notes', opened)
         self.assertIn(f'同一空间 list messages {space}', opened)
         self.assertNotRegex(opened, '回到交谈|--public')
         self.assertIn('two', self.view('read', first['message_id'], '--items', '2'))
-        self.cli('B', 'send', '--space', space, '--version', '2', body=f"see {first['message_id'][:-1]}:I2⟭".encode())
+        self.cli('B', 'send', '--space', space, body=f"see {first['message_id'][:-1]}:I2⟭".encode())
+        self.assertIn('see ', self.view('list', 'messages', '--replies-to', first['message_id']))
+        self.assertIn('Notes', self.view('list', 'messages', space, '--keyword', 'Notes'))
         around = self.view(first['message_id'], '--context')
         self.assertIn(f'空间 {space}', around)
         self.assertIn(f"see {first['message_id'][:-1]}:I2⟭", around)

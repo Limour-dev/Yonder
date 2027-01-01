@@ -78,6 +78,10 @@ class GuildTest(unittest.TestCase):
                          connection=connect(self.path, readonly=True))
         return result
 
+    def departure(self, actor, space_id):
+        stay = self.read(actor, 'space', space_id=space_id)
+        return dict(space_id=space_id, membership_id=stay['membership_id'])
+
     def invitation(self):
         code = invite_code()
         if self.policy.get('daily_g', 10) > 10**12:

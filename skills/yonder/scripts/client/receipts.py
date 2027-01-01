@@ -58,7 +58,7 @@ class Pending:
     path: Path
     intent: bytes
     token: str
-    version: int | None
+    membership_id: str | None
     resumed: bool
     envelope: tuple[bytes, bytes] | None = None
 
@@ -69,19 +69,19 @@ class Pending:
             return index(session.scope, action, fields if upload_size is None else [fields, upload_size])
 
         db.execute('''CREATE TABLE IF NOT EXISTS pending (intent BLOB PRIMARY KEY, token TEXT NOT NULL,
-                      version INTEGER, shared INTEGER DEFAULT 0)''')
+                      membership_id TEXT, shared INTEGER DEFAULT 0)''')
         intent = fingerprint(data)
-        version = None
-        row = db.execute('SELECT token,version FROM pending WHERE intent=?', (intent,)).fetchone()
+        membership_id = None
+        row = db.execute('SELECT token,membership_id FROM pending WHERE intent=?', (intent,)).fetchone()
         if row:
-            token, version = row
+            token, membership_id = row
             db.execute('UPDATE pending SET shared=1 WHERE intent=?', (intent,))
         else:
             token = 'auto:' + secrets.token_hex(16)
             if condition:
-                version = condition.read(db)
-            db.execute('INSERT INTO pending(intent,token,version) VALUES (?,?,?)', (intent, token, version))
-        return cls(session.paths.home / 'writes.sqlite3', intent, token, version, bool(row), envelope)
+                membership_id = condition.read(db)
+            db.execute('INSERT INTO pending(intent,token,membership_id) VALUES (?,?,?)', (intent, token, membership_id))
+        return cls(session.paths.home / 'writes.sqlite3', intent, token, membership_id, bool(row), envelope)
 
     def active(self, db):
         return db.execute('SELECT 1 FROM pending WHERE intent=? AND token=?', (self.intent, self.token)).fetchone()
@@ -165,7 +165,7 @@ class Slot:
     batch: Batch
     position: str
     resumed: bool
-    version = None
+    membership_id = None
 
     @property
     def token(self):
@@ -212,5 +212,5 @@ def settle_refusal(pending, status, result):
         return False
     if recovery in ('retry', 'unavailable'):
         return not pending.resumed and outcome == 'rejected'  # Keep the original key.
-    stale = pending.version is not None and recovery == 'refresh' and result.get('error') in ('state_changed', 'space_changed')
+    stale = pending.membership_id is not None and result.get('error') == 'stay_changed'
     return pending.refuse(stale)

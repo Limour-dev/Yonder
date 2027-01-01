@@ -95,9 +95,9 @@ class TwoClients(SerialClientCase):
         self.assertIn(ref, [p['space_id'] for p in self.cli('C', 'passages')['items']])
         accept = ('enter-space', ref, '--retry', 'yes')
         receipt = self.cli('C', *accept)
-        message = self.cli('C', 'send', '--space', ref, '--version', '2', '--retry', 'note', body=b'notes')['message_id']
-        self.cli('B', 'send', '--space', ref, '--version', '2', '--retry', 'reply', body=b'thanks')
-        self.cli('C', 'leave-space', ref, '--version', '2', '--retry', 'out')
+        message = self.cli('C', 'send', '--space', ref, '--retry', 'note', body=b'notes')['message_id']
+        self.cli('B', 'send', '--space', ref, '--retry', 'reply', body=b'thanks')
+        self.cli('C', 'leave-space', ref, '--membership-id', receipt['membership_id'], '--retry', 'out')
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertNotIn(ref, [item['space_id'] for item in self.cli('C', 'spaces')['items']])
         self.cli('C', 'space', ref, error='not_found')
@@ -106,7 +106,7 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'space-message', ref, message)['body'], 'notes')
         self.assertEqual(self.cli('B', 'space', ref)['member_ids'], [ids['B']])
         self.cli('C', 'enter-space', ref, '--retry', 'again')
-        self.cli('C', 'message', message, error='not_found')
+        self.assertEqual(self.cli('C', 'message', message)['body'], 'notes')
 
     def test_long_group_original_stays_in_the_room(self):
         ids = self.join_members('B', 'C')
@@ -173,7 +173,7 @@ class TwoClients(SerialClientCase):
             drafts.append(self.cli('A', 'write-draft', space, body=raw)['draft_id'])
             books.append(self.cli('A', 'publish-article', str(i), body=raw)['article_id'])
             messages.append(self.cli('B', 'dm', me, body=raw))
-            self.cli('A', 'send', '--space', space, '--version', '1', body=raw)
+            self.cli('A', 'send', '--space', space, body=raw)
         room = messages[0]['room_id']
         self.cli('B', 'send', '--describe', 'self', body=texts[0])
         promise = self.cli('A', 'make-promise', 'draft')['promise_id']

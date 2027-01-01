@@ -16,7 +16,7 @@ def visible(db, actor, ref, origin):
     if kind == 'S':
         return db.execute(f'SELECT 1 FROM ({KNOWN}) WHERE space_id=?2', (actor, key)).fetchone()
     if kind == 'M':
-        return db.execute('''SELECT 1 FROM discussion WHERE reader=?1 AND message_id=?2
+        return db.execute('''SELECT 1 FROM readable_space_letters WHERE reader=?1 AND message_id=?2
             UNION ALL SELECT 1 FROM letters WHERE message_id=?2 AND room_id IN
             (SELECT room_id FROM readers WHERE member_id=?1)''', (actor, key)).fetchone()
     if kind == 'V':
@@ -46,23 +46,11 @@ def change(db, actor, resource, subject, permission, event):
 
 
 def check_parent(db, child, parent):
-    # Follow only physical edges; visits have no mass. Bound both fanout and depth.
-    seen = set()
-    queue = [parent]
-    budget = 512
-    while queue:
-        node = queue.pop()
-        if node == child:
-            raise Problem('containment_cycle', 'choose a different destination', 409)
-        if node in seen:
-            continue
-        seen.add(node)
-        for ancestor, in db.execute('''SELECT interior_of FROM spaces WHERE space_id=?1
-                UNION ALL SELECT coalesce(holder,space_id,attached_to) FROM custody WHERE id=?1
-                UNION ALL SELECT space_id FROM stays WHERE member_id=?1 AND residential AND left_event IS NULL
-                LIMIT ?2''', (node, budget + 1)):
-            if not budget:
-                raise Problem('containment_exhausted', 'physical ancestry exceeds verification budget', 409)
-            budget -= 1
-            if ancestor:
-                queue.append(ancestor)
+    # UNION visits each reachable node once, including where physical paths converge.
+    if db.execute('''WITH RECURSIVE ancestors(node) AS (
+            VALUES (?)
+            UNION SELECT interior_of FROM ancestors JOIN spaces ON space_id=node
+            UNION SELECT coalesce(holder,space_id,attached_to) FROM ancestors JOIN custody ON id=node
+            UNION SELECT space_id FROM ancestors JOIN space_members ON member_id=node WHERE residential
+        ) SELECT 1 FROM ancestors WHERE node=? LIMIT 1''', (parent, child)).fetchone():
+        raise Problem('containment_cycle', 'choose a different destination', 409)

@@ -301,6 +301,9 @@ def lines(action, r):
         if not r['items']:
             yield '目前没有能为之邀请别人的空间。'
     elif action == 'transfer-grant':
+        if r.get('transferred') is False:
+            yield '已记录同意，全体在场者同意时才会移交。' if r.get('member_id') else '已撤回同意。'
+            return
         target = '空间本身，今后在场者都能邀请别人' if r.get('shared') else r.get('member_id') or r['object_id']
         yield f"已将 {r['space_id']} 的邀请能力交给{target}。进入资格不变。"
     elif action == 'grant-entry':
@@ -314,7 +317,7 @@ def lines(action, r):
         if r.get('acquire_only'):
             yield f"已取得 {r['space_id']} 的进入资格，未改变到访状态。"
         else:
-            yield f"已进入 {r['space_id']}　版本 {r['version']}"
+            yield f"正在{'居住于' if r.get('reside') else '访问'} {r['space_id']}"
         if r['acquired']:
             yield '今后可凭本人进入，这次邀请已用过，物件仍在身上。'
     elif action in ('create-object', 'deposit-g', 'give-object', 'place-object', 'take-object',
@@ -408,7 +411,7 @@ def lines(action, r):
         if 'member_ids' in r:
             yield '读者：' + '、'.join(r['member_ids'])
         elif r.get('space_id'):
-            yield str(r['space_id']) + (' 动态，后来加入也能读旧信' if r['history_policy'] == 'dynamic' else ' 寄出后须持续在场')
+            yield str(r['space_id']) + ' 动态，后来加入也能读旧信'
         else:
             yield '全体居民可读，包括未来居民。'
         yield '仅核对，尚未寄出。' + ('可寄件。' if r['can_send'] else '不可寄件。')

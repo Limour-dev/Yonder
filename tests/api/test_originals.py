@@ -41,7 +41,7 @@ class Originals(GuildTest):
         for actor in (self.b, self.c):  # Even a correspondent who can read both endpoints.
             for event in (article, signature, letter, self.seed):
                 self.reject('not_found', actor, 'uses', dict(event_id=event), '')
-        self.call(self.a, 'leave-space', dict(space_id=space, version=1))
+        self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
         self.assertEqual(self.call(self.a, 'fulfil-promise', submit), delivery)
         for event in (signature, done):
             self.reject('not_found', self.a, 'uses', dict(event_id=event), '')
@@ -62,7 +62,7 @@ class Originals(GuildTest):
     def test_public_room_and_responses_use_identity_not_equality(self):
         letter = self.call(self.a, 'send', dict(public=True, body='同意'))['message_id']
         space = self.call(self.a, 'create-space')['space_id']
-        invitation = dict(space_id=space, version=1, invite_responses_seconds=60, original_id=letter)
+        invitation = dict(space_id=space, invite_responses_seconds=60, original_id=letter)
         message = self.call(self.a, 'send', invitation, 'invite')['message_id']
         answer = dict(message_id=message, share_with_space=True, original_id=message)
         self.reject('invalid_fields', self.a, 'respond', answer | dict(body='also'))
@@ -74,7 +74,7 @@ class Originals(GuildTest):
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=reason)['items']],
                          [first, reason, message, letter])
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=second)['items']], [second])
-        self.call(self.a, 'leave-space', dict(space_id=space, version=1))
+        self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=first)['items']], [first, letter])
         self.reject('not_found', self.a, 'make-promise', dict(original_id=reason))
 

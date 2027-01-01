@@ -27,6 +27,20 @@ class Eternity(GuildTest):
         super().setUp()
         self.bean = self.read(self.b, 'me')['member_id']
 
+    def test_space_readers_can_keep_an_older_original_without_opening_it_to_outsiders(self):
+        scope = dict(space_id=self.call(self.a, 'create-space')['space_id'])
+        kept = self.call(self.a, 'send', dict(scope, body='keep'))['message_id']
+        fleeting = self.call(self.a, 'send', dict(scope, body='fade'), 'another')['message_id']
+        self.call(self.a, 'grant-entry', dict(scope, member_id=self.bean))
+        self.call(self.b, 'enter-space', scope)
+        self.call(self.b, 'make-eternal', decision(kept))
+        self.call(self.b, 'leave-space', self.departure(self.b, **scope))
+        self.reject('not_found', self.b, 'message', dict(message_id=kept), '')
+        self.now = iso_time(START + 60 * DAY_MS)
+        self.call(self.b, 'enter-space', scope, 'return')
+        self.assertEqual(self.read(self.b, 'message', message_id=kept)['body'], 'keep')
+        self.assertEqual(self.read(self.b, 'message', message_id=fleeting)['body'], {'faded': True})
+
     def life(self, reader, use):
         return self.read(reader, 'original-life', use_id=use)
 

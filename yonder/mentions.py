@@ -78,9 +78,9 @@ SIGNATURES = """SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, N
            UNION ALL SELECT 'V', promise_id, 'delivery', issuer, e.created_at, NULL, NULL
            FROM events e JOIN promises ON promise_id=e.object_id
            WHERE e.id={event} AND completion_id=e.id AND delivery_bytes IS NOT NULL AND space_id IS {space}"""
-SPACE = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at*1000 written_at,
-                  NULL title, NULL inline FROM discussion
-           WHERE message_id={event} AND membership_id={membership}"""
+SPACE = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at written_at,
+                  NULL title, NULL inline FROM space_letters
+           WHERE message_id={event} AND space_id={space}"""
 DRAFT = """SELECT 'F' code, draft_id ref, 'draft' kind, author_id, written_at, NULL title, NULL inline
            FROM readable_drafts WHERE draft_id={event}"""
 LISTED_DRAFT = """SELECT 'F',draft_id,'draft',author_id,written_at,NULL,NULL
@@ -109,8 +109,7 @@ def sources(call, kind, ref):
         return Sources(call.db, GUILD, actor=participant.member_id, room=public_stream(call.db), space=None)
     if isinstance(participant, spaces.Correspondent):
         return Sources(call.db, CONVERSATION, actor=participant.member_id, room=participant.room_id, space=None, now=call.now)
-    return Sources(call.db, DISCUSSION, actor=participant.member_id, room=None, space=participant.space_id,
-                   membership=participant.membership_id, now=call.now)
+    return Sources(call.db, DISCUSSION, actor=participant.member_id, room=None, space=participant.space_id, now=call.now)
 
 
 class Sources:

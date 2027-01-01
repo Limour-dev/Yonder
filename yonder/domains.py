@@ -99,7 +99,7 @@ READABLE = manuscripts.FOR_READER + f''',
     prose(kind,record_id,size,writer) AS (
         SELECT 'message',message_id,body_bytes,sender FROM letters WHERE message_id=?2
             AND EXISTS (SELECT 1 FROM readers p WHERE p.room_id=letters.room_id AND member_id=?1)
-        UNION ALL SELECT 'message',message_id,body_bytes,sender FROM discussion WHERE message_id=?2 AND reader=?1
+        UNION ALL SELECT 'message',message_id,body_bytes,sender FROM readable_space_letters WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'article',article_id,body_bytes,author FROM published WHERE article_id=?2
         UNION ALL SELECT 'article',event_id,size_bytes,author FROM expressions JOIN original_lives USING(root_id)
             WHERE audience='method' AND event_id=?2
@@ -315,7 +315,7 @@ OPERATIONS = {
     'send': Operation(Access.WRITE, questions.with_enclosures(social.send),
                       q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendSpace | q.Describe,
                       r.Dispatch,
-                      'Deliver to a reviewed inlet_id, public=true, a space_id at its roster version, a member_id or a room_id. '
+                      'Deliver to a reviewed inlet_id, public=true, a space_id, a member_id or a room_id. '
                       'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
                       'Only keep_public=true keeps this edition guild-readable after replacement or withdrawal.',
@@ -324,8 +324,8 @@ OPERATIONS = {
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
     'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
-    'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space discussion since joining. An optional conversation scope restricts the read.', download=True),
-    'message-context': read(social, q.MessageContext, r.MessageContext, 'Read excerpts in the same conversation or uninterrupted space stay. Default around includes the visible original and up to three each side. Earlier/later exclude it and return up to six. Never acknowledges.'),
+    'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space history while inside. An optional conversation scope restricts the read.', download=True),
+    'message-context': read(social, q.MessageContext, r.MessageContext, 'Read excerpts in the same conversation or space. Default around includes the visible original and up to three each side. Earlier/later exclude it and return up to six. Never acknowledges.'),
     'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
     'block': write(social, q.MemberId, r.Block, 'Stop new DMs in both directions. Keep existing mail and read positions. Mute this sender in public and group notifications.'),
     'unblock': write(social, q.MemberId, r.Block, 'Remove your block. New DMs require neither party to block the other. No redelivery.'),
@@ -338,13 +338,13 @@ OPERATIONS = {
 
     'respond': write(spaces, q.GroupResponse | q.SpaceResponse, r.ResponseReceipt,
                      'Respond once before respond_until. Confirm named disclosure at that instant to the opening '
-                     'audience still present. Leaving ends access without erasing a response. No authority follows.',
+                     'audience with current access, including returning invitees. No authority follows.',
                      upload='body', check=lambda call: resolve_text(call, 'body')),
     'create-space': write(interiors, q.NewSpace, r.CreatedSpace, 'Start a place and enter it yourself. No cost or exterior object. You receive a passage and can transfer the ability to grant entry.'),
-    'leave-space': write(spaces, q.LeaveSpace, r.SpaceReceipt, 'End this stay, not your passages. Returning starts a new discussion history.'),
+    'leave-space': write(spaces, q.LeaveSpace, r.SpaceReceipt, 'End just this membership_id. On return, all surviving space letters are readable again.'),
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the current roster and whether you can grant entry.'),
     'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your current stays. See passages for places you can enter.'),
-    'space-messages': read(spaces, q.SpaceMessages, r.SpaceMessages, 'Read visible space messages.', download=True),
+    'space-messages': read(spaces, q.SpaceMessages, r.SpaceMessages, 'Read or search retained space messages.', download=True, check=references.check_keyword),
     'space-message': read(spaces, q.SpaceMessage, r.MessageResult, 'Read one visible space message.', download=True),
     'write-draft': prose(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.'),
     'drafts': read(manuscripts, q.Drafts, r.DraftPage, 'Find drafts visible to you.', check=references.check_keyword),
@@ -394,12 +394,12 @@ OPERATIONS = {
     'open-interior': write(objects, q.Interior, r.ObjectReceipt, 'Spend 1 G on an interior and a separate grant object. You receive personal entry.'),
     'grant-entry': write(interiors, q.NamedRight | q.ObjectEntry | q.SpaceEntry, r.EntryReceipt,
                          'Grant or revoke entry, invitation or display rights to a U, direct holder of an O, or current occupants of an S. Only entry may be redeemable (acquire).'),
-    'transfer-grant': write(interiors, q.PersonalEntry | q.GrantObject | q.SharedGrant, r.EntryReceipt,
-                            'Move exclusive grant authority to a resident or held object, or irrevocably share it with the space. Does not grant entry.'),
+    'transfer-grant': write(interiors, q.PersonalEntry | q.GrantObject | q.SharedGrant | q.SharedDecision, r.EntryReceipt,
+                            'Move authority to a resident, held object or the space. For shared authority, cite shared_since and name a resident (omit to withdraw). Transfer requires matching consent from every current holder.'),
     'authorities': read(interiors, q.BearerPage, r.Page[r.Authority], 'List spaces you can grant entry to. Optionally filter by a held object.'),
     'passages': read(interiors, q.BearerPage, r.Page[r.Passage], 'List personal, carried and current space passages. Optionally filter by a held object.'),
     'enter-space': write(interiors, q.Enter | q.AcquireOnly, r.EntryReceipt,
-                         'Visit using a personal passage or one through a current stay, or name a held object. With acquire_only=true, redeem a held one-use invitation without a visit.'),
+                         'Visit or change residence in place using a personal passage or one through a current stay, or name a held object. With acquire_only=true, redeem a held one-use invitation without a visit.'),
     'fix-object': write(objects, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. With place=true, place and fix atomically.'),
     'offer-key': write(objects, q.OfferKey, r.ObjectReceipt, 'Offer your held key for one exact delivery by a named resident. No transfer yet. Moving the key ends all its offers.'),
     'withdraw-key': write(objects, q.KeyOffer, r.ObjectReceipt, 'Withdraw one live offer of your key.'),
@@ -433,8 +433,7 @@ OPERATIONS = {
                       'Wait without acknowledging mail. Each changed source emits one event in subscription order. '
                       'Use positions or start. Room and unread sources use a message watermark in DMs (survives expiry) '
                       'and an existing room message in groups. Merge each event.position into its source. '
-                      'Set hearing for explicit rooms. Speech does not move any position. Reload on cursor_lost; '
-                      'review membership on source_changed.'),
+                      'Set hearing for explicit rooms. Speech does not move any position. Space positions survive re-entry. Reload on cursor_lost.'),
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '

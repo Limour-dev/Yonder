@@ -166,7 +166,7 @@ function transferControls(node, space_id) {
       const shared = field === 'shared';
       const target = shared || prompt(field === 'member_id' ? '居民完整 ID' : '随身物完整 ID');
       if (!target) return;
-      const effect = shared ? '永久交给空间，今后所有在场者都能邀请别人，不能收回' : `移交给 ${target}，原凭据将失效`;
+      const effect = shared ? '交给空间，在场者都能邀请别人；全体共同同意后可以再移交' : `移交给 ${target}，原凭据将失效`;
       objectWrite('transfer-grant', {space_id, [field]: target}, `将 ${space_id} 的邀请能力${effect}？进入资格不变。`);
     };
     node.append(button);
@@ -231,9 +231,24 @@ async function showObjects() {
     const space = await api('space', {space_id});
     const exterior = text('section', `外面是唯一物 ${space.object_id} · 标记 ⟬${space.mark}⟭`);
     const leave = text('button', '离开');
-    leave.onclick = () => objectWrite('leave-space', {space_id, version: space.version},
-      `离开 ${place}？将无法回看本次停留的讨论，再次进入仍需资格。`);
-    exterior.append(leave);
+    leave.onclick = () => objectWrite('leave-space', {space_id, membership_id: space.membership_id},
+      `离开 ${place}？再次进入仍需资格，回来可读全部留存的留言。`);
+    const mode = text('button', space.residential ? '改为访问' : '改为居住');
+    mode.onclick = () => objectWrite('enter-space', space.residential ? {space_id} : {space_id, reside: true},
+      `${mode.textContent}？保留本次停留，只有居住算作物理包含。`);
+    exterior.append(leave, mode);
+    if (space.shared_since) {
+      const decision = {space_id, shared_since: space.shared_since};
+      const sign = text('button', '同意移交管理权');
+      sign.onclick = () => {
+        const member_id = prompt('接管居民完整 ID');
+        if (member_id) objectWrite('transfer-grant', {...decision, member_id},
+          `同意将 ${place} 的管理权交给 ${member_id}？全体在场者同意时立即移交。`);
+      };
+      const withdraw = text('button', '撤回移交同意');
+      withdraw.onclick = () => objectWrite('transfer-grant', decision, `撤回你对 ${place} 尚未生效的移交同意？`);
+      exterior.append(sign, withdraw);
+    }
     if (space.can_grant) grantControls(exterior, space_id);
     exterior.append(socialButton('在这里签署承诺', () => newPromise({space_id}, refreshAccount)));
     box.append(exterior);

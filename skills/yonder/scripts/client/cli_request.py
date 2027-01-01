@@ -22,7 +22,7 @@ def addressed(data):
         if (subject := data.pop('describe')) != 'self':
             data['object_id'] = subject
     elif 'space_id' in data:
-        data = dict(data, action='send-space', version=data.get('version'))
+        data = dict(data, action='send-space')
     elif 'member_id' in data:
         data = dict(data, action='dm')
     elif 'public' in data:

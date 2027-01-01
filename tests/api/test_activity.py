@@ -73,8 +73,8 @@ class LocalActivity(GuildTest):
 
     def test_private_stay_and_preservation_do_not_grant_an_audience(self):
         home = self.call(self.b, 'create-space')['space_id']
-        here = dict(space_id=home, version=1)
-        hall = dict(space_id=self.hall, version=self.read(self.b, 'space', space_id=self.hall)['version'])
+        here = dict(space_id=home)
+        hall = dict(space_id=self.hall)
         self.limit_activity(self.b)
         self.reject('restricted', self.b, 'send', dict(hall, body='公告'))
         self.call(self.b, 'send', dict(here, body='日记'))
@@ -87,7 +87,7 @@ class LocalActivity(GuildTest):
         self.reject('restricted', self.b, 'draft-access', dict(draft_id=ref, space_access='read'))
         msg = self.call(self.a, 'send', dict(hall, body='公开', invite_responses_seconds=60), 'invite')
         self.reject('restricted', self.b, 'respond', dict(message_id=msg['message_id'], body='答', share_with_space=True))
-        self.call(self.b, 'leave-space', here)
+        self.call(self.b, 'leave-space', dict(here, membership_id=home))
         self.call(self.b, 'enter-space', dict(space_id=home))
 
     def test_payer_does_not_change_creator_or_author(self):

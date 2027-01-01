@@ -42,9 +42,9 @@ ROLES = {
     'V': 'promise_id promise_ids subject_promise_id work_id paid_ids',
     'R': 'inlet_id audience_id room_id room_ids dm_room_id context_room_id sheet_room_ids',
     'S': 'space_id space_ids via_space_id', 'Q': 'question_id',
-    'M': 'message_id message_ids after after_id after_message_id first_message_id last_unread_id '
+    'M': 'message_id message_ids replies_to after after_id after_message_id first_message_id last_unread_id '
          'next_after_id through_id resolve_through_id room_tail_id notification_message_id',
-    'E': 'event_id event_ids use_id round_id closing_event_id seed_event_id resolution_id delivery_id completion_id release_id',
+    'E': 'event_id event_ids use_id round_id closing_event_id seed_event_id resolution_id delivery_id completion_id release_id membership_id shared_since',
     'F': 'draft_id draft_ids cited_draft_id common_draft_id compare_draft_id compare_path_draft_ids '
          'parent_draft_id path_draft_ids source_draft_id',
     'X': 'credential_id revoked_credential_id recovery_id invite invite_id watch_id',
@@ -160,7 +160,7 @@ def record_kind(record, field):
         return record[field + '_kind']
     if field == 'revision_id' and 'restricted' in record:
         return 'E'
-    if field == 'authority_id' and 'version' in record and 'space_id' in record:
+    if field == 'authority_id' and 'membership_id' in record and 'space_id' in record:
         # The opening stay of a free space names a resident, not a minted object.
         return 'U'
     if field == 'name':

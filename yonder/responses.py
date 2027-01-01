@@ -408,6 +408,7 @@ class Conversation(Projection, total=False):
 
 class Messages(Overview, total=False):
     mailbox: bool
+    space_id: ID
     member_id: ID
     after_message_id: ID
     filtered: bool
@@ -471,7 +472,6 @@ class InletPreview(Origin):
     notification_policy: contract.NotificationPolicy
     history_policy: contract.HistoryPolicy
     space_id: ID | None
-    membership_version: int | None
     member_ids: NotRequired[list[ID]]
     can_read: bool
     can_send: bool
@@ -537,12 +537,6 @@ class MessagePosition(Empty):
     after: Literal['start'] | ID
 
 
-class SpacePosition(MessagePosition):
-    joined_version: int
-
-
-
-
 class PublicEvent(Empty):
     position: MessagePosition
     kind: Literal['public', 'self']
@@ -560,17 +554,10 @@ class RoomEvent(Empty):
 
 
 class SpaceEvent(Empty):
-    position: SpacePosition
+    position: MessagePosition
     kind: Literal['space']
     space_id: ID
     message_id: ID
-
-
-
-
-
-
-Position = MessagePosition | SpacePosition
 
 
 class DMDelivery(Empty):
@@ -637,7 +624,7 @@ class Signal(Origin):
 
 class Positions(Read):
     member_id: ID
-    positions: list[Position]
+    positions: list[MessagePosition]
 
 
 class ResolutionEvent(Empty):
@@ -754,8 +741,9 @@ class SpaceResult(Read, Space):
     object_id: NotRequired[ID]
     mark: NotRequired[ObjectMark]
     can_grant: bool
-    version: int
-    joined_version: int
+    membership_id: ID
+    residential: bool
+    shared_since: NotRequired[ID]
     member_ids: list[ID]
 
 
@@ -764,7 +752,7 @@ class SpaceReceipt(Receipt):
 
 
 class CreatedSpace(SpaceReceipt):
-    version: int
+    membership_id: ID
     authority_id: ID
 
 
@@ -954,7 +942,9 @@ class EntryReceipt(Receipt):
     member_id: NotRequired[ID]
     object_id: NotRequired[ID]
     via_space_id: NotRequired[ID]
-    version: NotRequired[int]
+    membership_id: NotRequired[ID]
+    shared_since: NotRequired[ID]
+    transferred: NotRequired[bool]
     acquire: NotRequired[bool]
     acquired: NotRequired[bool]
     acquire_only: NotRequired[bool]

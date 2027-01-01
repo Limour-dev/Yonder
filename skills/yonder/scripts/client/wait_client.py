@@ -184,14 +184,8 @@ def identity(result):
     return ids
 
 
-def check_cursor(source, cursor):
-    def positive(value):
-        return type(value) is int and value > 0
+def check_cursor(cursor):
     expected = {'after'}
-    if 'space_id' in source:
-        expected.add('joined_version')
-        if not positive(cursor['joined_version']):
-            raise ValueError('bad membership')
     if set(cursor) != expected or (cursor['after'] != 'start' and not valid_id(cursor['after'])):
         raise ValueError('bad anchor')
 
@@ -206,7 +200,7 @@ def load_positions(cache, sources):
             owner = item['owner']
             if not isinstance(owner, list) or len(owner) != 3 or not all(map(valid_id, owner)):
                 raise ValueError('bad identity')
-            check_cursor(sources[key], item['cursor'])
+            check_cursor(item['cursor'])
             saved[key] = item
     except (KeyError, ValueError, TypeError, RecursionError):
         raise Damaged from None
@@ -262,9 +256,7 @@ def valid_poll(result, query):
         cursor = event['position']
         if event['kind'] == 'resolution' and cursor != dict(after=event['resolution_id']):
             return False
-        check_cursor(source, cursor)
-        if 'space_id' in source and cursor['joined_version'] != source['joined_version']:
-            return False
+        check_cursor(cursor)
         if event['kind'] != 'resolution':
             field = 'message_id'
             if not valid_id(event[field]):
@@ -296,7 +288,7 @@ def resume(session, cache, sources, reset, deadline, after_output, *, latest_inc
         fresh = {k: dict(owner=owner, cursor=cursor, fresh=True)
                  for k, cursor in zip(missing, result['positions'], strict=True)}
         for k, value in fresh.items():
-            check_cursor(missing[k], value['cursor'])
+            check_cursor(value['cursor'])
         # Durable BEFORE parking. A killed process must not establish a later baseline on restart.
         if not reset:
             cache.save(fresh)
@@ -381,7 +373,7 @@ def describe(home, scope, rooms):
                 continue
             try:
                 cursor = json.loads(raw, object_pairs_hook=unique_fields)['cursor']
-                check_cursor(room, cursor)
+                check_cursor(cursor)
                 room['notification_message_id'] = cursor['after']
             except (ValueError, TypeError, KeyError, RecursionError):
                 room['notification_error'] = True
