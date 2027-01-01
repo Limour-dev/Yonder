@@ -14,7 +14,7 @@ def fingerprint(key_hash):
     return bytes.fromhex(key_hash)
 
 
-def authenticate(db, key_hash, action, now):
+def authenticate(db, key_hash, action, now, data=None):
     if action == 'invitation':  # Only the two commitments, never a membership or session.
         return None, None, False
     auth = db.execute('SELECT member_id,id,purpose,revoked_at FROM credentials WHERE key_hash=?',
@@ -24,6 +24,19 @@ def authenticate(db, key_hash, action, now):
             raise Problem(*UNAUTHORIZED)
         return auth['member_id'], auth['id'], False
     if not auth and action in ('join', 'meet', 'decline-invite'):
+        from hashlib import sha256
+        from .store import uid
+        invitation = db.execute('''SELECT issued_event,recipient FROM invite_status WHERE digest=?
+            AND admission AND state='unused' ''', (sha256(data['invite'].encode()).digest(),)).fetchone()
+        if invitation:
+            actor, recipient = invitation
+            if recipient or db.execute('SELECT 1 FROM credentials WHERE member_id=?', (actor,)).fetchone():
+                raise Problem(*FORBIDDEN)
+            credential = uid(db)
+            db.execute('INSERT INTO credentials VALUES (?,?,?,0,?,NULL)', (credential, actor, key_hash, now))
+            return actor, credential, True
+        if action == 'join':
+            raise Problem('invalid_invite', 'request an unused invitation', 403)
         actor, credential = register(db, key_hash, now)
         return actor, credential, True
     raise Problem(*UNAUTHORIZED)
@@ -73,13 +86,13 @@ def public_place(call, place):
     if 'promise_id' in place:
         return call.db.execute('''SELECT 1 FROM promises WHERE promise_id=? AND (space_id IS NULL OR
             (space_id=? AND EXISTS (SELECT 1 FROM space_members WHERE member_id=? AND space_id=promises.space_id)))''',
-            (place['promise_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
+            (place['promise_id'], call.guild['host_u'], call.actor)).fetchone() is not None
     if 'draft_id' in place:
         return call.db.execute('''SELECT 1 FROM live_grants WHERE resource=?1 AND permission='read'
             AND (subject IS NULL OR (subject=?2 AND EXISTS
             (SELECT 1 FROM space_members WHERE space_id=?2 AND member_id=?3)))''',
-                               (place['draft_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
-    return place.get('space_id', 0) == call.guild['entry_s']
+                               (place['draft_id'], call.guild['host_u'], call.actor)).fetchone() is not None
+    return place.get('space_id', 0) == call.guild['host_u']
 
 
 def paused(call):
@@ -91,37 +104,34 @@ def paused(call):
         if 'inlet_id' in data:
             stream = preview(call.db, call.actor, data['inlet_id'])['room_id']
         return ('describe' in data or data.get('public', False) or public_audience(call, stream)
-                or data.get('space_id', 0) == call.guild['entry_s'])
+                or data.get('space_id', 0) == call.guild['host_u'])
     if action == 'say':
         return public_place(call, data.get('place', data))
     if action == 'article-access':
         return 'share_with_guests' in data
     if action == 'write-draft':
-        return bool(data.get('guild_access') or (data.get('space_id', 0) == call.guild['entry_s'] and data.get('space_access')))
+        return bool(data.get('guild_access') or (data.get('space_id', 0) == call.guild['host_u'] and data.get('space_access')))
     if action == 'draft-access':
         if not data['permissions']:
             return False
         if data['subject'] == 'space':
             return call.db.execute('''SELECT 1 FROM restricted d JOIN events e ON e.id=d.draft_id
-                WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
+                WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, call.guild['host_u'])).fetchone() is not None
         return data['subject'] == 'guild'
     if action == 'grant-entry':
-        return not data.get('revoke') and data.get('via_space_id', 0) == call.guild['entry_s']
+        return data.get('via_space_id', 0) == call.guild['host_u']
     if action == 'respond':
         return call.db.execute('SELECT 1 FROM response_readers WHERE message_id=? AND reader=? AND space_id=?',
-                               (data['message_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
-    if action in ('place-reference', 'place-object'):
-        return data.get('space_id', call.guild['entry_s']) == call.guild['entry_s']
+                               (data['message_id'], call.actor, call.guild['host_u'])).fetchone() is not None
+    if action == 'place-reference':
+        return data.get('space_id', call.guild['host_u']) == call.guild['host_u']
     if action == 'fix-object':
         # First fastening mints a unique key, even inside a private space.
-        space = data.get('space_id', call.guild['entry_s'])
-        if data.get('place') and space == call.guild['entry_s']:
-            return True
+        space = data.get('space_id', call.guild['host_u'])
         # Never disclose whether an inaccessible object has a key.
-        return call.db.execute('''SELECT 1 FROM custody o JOIN space_members m ON m.space_id=? AND m.member_id=?
-            WHERE o.id=? AND CASE WHEN ? THEN o.holder=m.member_id ELSE o.space_id=m.space_id END
-            AND NOT EXISTS (SELECT 1 FROM fastenings WHERE object_id=o.id)''',
-            (space, call.actor, data['object_id'], data.get('place', False))).fetchone() is not None
+        return call.db.execute('''SELECT 1 FROM floor o JOIN space_members m ON m.space_id=? AND m.member_id=?
+            WHERE o.id=? AND o.space_id=m.space_id AND NOT EXISTS (SELECT 1 FROM fastenings WHERE object_id=o.id)''',
+            (space, call.actor, data['object_id'])).fetchone() is not None
     return False
 
 
@@ -149,7 +159,7 @@ def visitor(call):
             WHERE m.message_id=? AND p.member_id=?''', (data['message_id'], call.actor)).fetchone():
         raise Problem(*FORBIDDEN)
     if action == 'send' and (not data.keys() & {'room_id', 'member_id'} or data.keys() & {
-            'after_seconds', 'on_article_id', 'on_sender_id', 'unless_sender_id', 'enclosures', 'object_ids'}):
+            'after_seconds', 'on_article_id', 'on_sender_id', 'unless_sender_id', 'enclosures', 'eternity_g', 'source_id'}):
         raise Problem(*FORBIDDEN)
     peer = data.get('member_id', data.get('peer_id'))
     if peer is not None and peer != call.actor and not contact(call.db, call.actor, peer):

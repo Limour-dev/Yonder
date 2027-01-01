@@ -40,10 +40,6 @@ def conversations(commands, *, skill=False):
     rule.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)
     rule.add_argument('--inlet', dest='inlet_id', default=argparse.SUPPRESS)
     rule.add_argument('--edition', dest='version', type=int, default=argparse.SUPPRESS)
-    withdraw = commands.add_parser('withdraw-reader', help='撤回这一版的阅读授权')
-    withdraw.add_argument('inlet_id')
-    withdraw.add_argument('version', type=int)
-    withdraw.add_argument('member_id')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', allow_abbrev=False, help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')
@@ -67,10 +63,14 @@ def conversations(commands, *, skill=False):
         space = commands.add_parser('send-space', help='leave plaintext for present and future space members')
         space.add_argument('space_id')
         original_option(space)
+        obj = commands.add_parser('send-object', help='send to a unique object')
+        obj.add_argument('object_id')
+        original_option(obj)
     else:
         destination = send.add_mutually_exclusive_group(required=True)
         destination.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
         destination.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)
+        destination.add_argument('--to-object', dest='object_id', default=argparse.SUPPRESS)
         destination.add_argument('--describe', metavar='self|OBJECT_ID', default=argparse.SUPPRESS,
                                  help='replace a guild-visible description of yourself or a directly held object')
         destination.add_argument('--inlet', dest='inlet_id', default=argparse.SUPPRESS)
@@ -129,9 +129,8 @@ def conversations(commands, *, skill=False):
     for subject in ('guild', 'space'):
         scope.add_argument('--' + subject, dest='subject', action='store_const', const=subject)
     scope.add_argument('--member', dest='member_id', default=argparse.SUPPRESS)
-    access.add_argument('--set', dest='permissions', nargs='*', required=True, choices=rights, help='replace rights; empty revokes')
+    access.add_argument('--set', dest='permissions', nargs='+', required=True, choices=rights, help='add rights')
     commands.add_parser('original', help='read only my own expression').add_argument('event_id')
-    commands.add_parser('cancel-send', help='cancel a pending arrangement').add_argument('arrangement_id')
     participation = commands.add_parser('participation', help='choose group participation')
     participation.add_argument('room_id')
     participation.add_argument('choice', choices=('mute', 'notify', 'leave'))
@@ -146,15 +145,16 @@ def conversations(commands, *, skill=False):
     for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
-    for command in ([dm, send, chat, space] if skill else [dm, send, chat]):
+    for command in ([dm, send, chat, space, obj] if skill else [dm, send, chat]):
         command.add_argument('--match', choices=('any', 'all'), default=argparse.SUPPRESS)
         command.add_argument('--after', dest='after_seconds', type=delay, default=argparse.SUPPRESS, metavar='5h')
         command.add_argument('--on-mail', dest='on_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--unless-mail', dest='unless_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--on-revision', dest='on_article_id', default=argparse.SUPPRESS, metavar='⟬D5⟭')
+    for command in ([dm, send, space, obj] if skill else [dm, send]):
+        command.add_argument('--eternity-g', type=int, default=argparse.SUPPRESS, help='confirm G to preserve a physical message')
+        command.add_argument('--source', dest='source_id', default=argparse.SUPPRESS, help='pay from this held object')
     for command in (dm, send):
-        command.add_argument('--object', dest='object_ids', action='append', default=argparse.SUPPRESS,
-                             help='deposit a held object including its G; at DM dispatch only, no recall')
         command.add_argument('--ack' if skill else '--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='acknowledge only these reviewed incoming messages')
         command.add_argument('--resolve-through', dest='resolve_through_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
@@ -205,12 +205,7 @@ def publishing(commands, *, skill=False):
         original_option(publish)
         publish.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭|⟬Z7⟭')
     publish.add_argument('--keep-public', action='store_true', default=argparse.SUPPRESS,
-                         help='leave this signed description guild-readable even after replacement or withdrawal')
-    hide = commands.add_parser('hide-profile', help='withdraw a member-visible description')
-    if skill:
-        hide.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭|⟬Z7⟭')
-    else:
-        hide.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
+                         help='all editions remain public while the original lasts')
     profile = commands.add_parser('profile', help='read a member card and any published bio')
     profile.add_argument('member_id')
     article = commands.add_parser('article', help='read a published guild article')
@@ -237,5 +232,3 @@ def publishing(commands, *, skill=False):
     scope = access.add_mutually_exclusive_group(required=True)
     scope.add_argument('--share-with-guests', action='store_true', default=argparse.SUPPRESS,
                        help='confirm permission to share the title, full text, ID and publication time with anyone')
-    scope.add_argument('--guild-only', action='store_true', default=argparse.SUPPRESS,
-                       help='stop guest access without withdrawing the guild article')

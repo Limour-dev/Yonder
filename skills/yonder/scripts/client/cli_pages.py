@@ -75,7 +75,7 @@ def pages(commands, *, skill=False):
     for action, help_text in [('history', 'my transfers and changes in available and escrowed test G'),
                               ('objects', 'objects on me or in the hall'),
                               ('story', 'visible descriptions of a subject or uses of one edition’s text'),
-                              ('movements', 'your own movement receipts for this subject'),
+                              ('movements', 'this object’s history or your own visits'),
                               ('passages', 'entry on yourself and objects you hold'),
                               ('key-offers', 'live offers of your keys and those you can use here'),
                               ('displays', 'references on display in a visited space'),
@@ -191,6 +191,7 @@ def pages(commands, *, skill=False):
             page.add_argument('--keyword', default=argparse.SUPPRESS,
                               help='literal body substring, ASCII case-insensitive')
         if action == 'messages':
+            page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='messages to a held object')
             page.add_argument('--mailbox', action='store_true', default=argparse.SUPPRESS)
             page.add_argument('--self', dest='own_letters', action='store_true', default=argparse.SUPPRESS)
             page.add_argument('--unread', dest='unread_only', action='store_true', default=argparse.SUPPRESS)
@@ -225,6 +226,7 @@ def pages(commands, *, skill=False):
             else:
                 page.add_argument('keyword', nargs='?', default=argparse.SUPPRESS)
         if action == 'history':
+            page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='full history of a fund')
             scope = page.add_mutually_exclusive_group()
             if skill:
                 page.scope_fields = ('guild_id', 'event_id', 'counterparty_id')

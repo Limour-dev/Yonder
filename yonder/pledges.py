@@ -1,5 +1,5 @@
 """Lock G for an explicitly approved delivery. Return it to its exact origin."""
-from . import objects, promises, spaces
+from . import objects, originals, promises, spaces
 from .codes import ACTION
 from .common import deadline_after, encode
 from .outages import tick
@@ -11,7 +11,7 @@ def eligible_work(call):
     work = promises.visible(call, call.data['work_id'])
     # Nominating new readers requires board access, not merely a prior nomination.
     spaces.board(call, work['space_id'])
-    if work['action'] != ACTION['make-promise'] or work['closing'] == ACTION['withdraw-promise']:
+    if work['action'] != ACTION['make-promise']:
         raise Problem(*CHANGED)
     if work['issuer'] != call.data['recipient_id'] or work['issuer'] == call.actor:
         raise Problem('invalid_fields', 'name the other resident who signed the work promise')
@@ -30,6 +30,7 @@ def reserve(call, event):
     source = objects.payer(call)
     deadline = deadline_after(tick(db, call.now), data['duration_seconds'])
 
+    preservation = originals.sustain(call, event, work=data['work_id'])
     promises.sign(call, event, subject=work['promise_id'], space=work['space_id'])
     transfer(db, event, 'reserve', event, source, event, amount, actor=actor)
     db.execute('INSERT INTO commitments VALUES (?,?,?,?,?,?,?)',
@@ -38,7 +39,7 @@ def reserve(call, event):
     result = {k: data[k] for k in ('work_id', 'amount_g', 'recipient_id', 'reviewer_ids', 'duration_seconds', 'required') if k in data}
     if source != actor:
         result['source_id'] = source
-    return event, result | dict(promise_id=event, deadline_at=deadline)
+    return event, result | preservation | dict(promise_id=event, deadline_at=deadline)
 
 
 def settle(db, ref, event, kind, destination, amount, actor):
@@ -47,14 +48,6 @@ def settle(db, ref, event, kind, destination, amount, actor):
     db.execute('UPDATE promises SET completion_id=? WHERE promise_id=?', (event, ref))
 
 
-def release_unused(call, work, event):
-    # Even a single instalment remains reviewable. Only future submissions cease.
-    if call.db.execute('SELECT 1 FROM submissions WHERE promise_id=?', (work,)).fetchone():
-        return
-    rows = call.db.execute('''SELECT promise_id,origin,amount_g FROM commitments
-                              WHERE work_id=? ORDER BY promise_id''', (work,)).fetchall()
-    for ref, origin, amount in rows:
-        settle(call.db, ref, event, 'release', origin, amount, call.actor)
 
 
 def reviewable(call, ref, service_time):
@@ -94,10 +87,6 @@ def confirm(call, event):
 
 
 def mutate(call, event):
-    if call.action == 'withdraw-promise':
-        ref, receipt = promises.mutate(call, event)
-        release_unused(call, ref, event)
-        return ref, receipt
     if call.action == 'back-promise':
         return reserve(call, event)
     return confirm(call, event)

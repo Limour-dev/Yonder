@@ -95,8 +95,6 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                     pending = await client.dm('2' * 16, 'later', key='schedule', after_seconds=30)
                     self.assertNotIn('message_id', pending)
                     self.assertEqual((await client.outbox())['items'][0]['arrangement_id'], ref)
-                    await client.cancel(ref, key='cancel')
-                self.assertEqual(post.await_args_list[-1].kwargs['headers']['Idempotency-Key'], 'cancel')
 
     async def test_malformed_write_receipt_never_confirms_a_letter(self):
         with TemporaryDirectory() as root:

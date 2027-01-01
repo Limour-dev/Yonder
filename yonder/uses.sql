@@ -147,8 +147,13 @@ CREATE VIEW notifications AS SELECT m.* FROM unread_mail m WHERE NOT EXISTS (
     SELECT 1 FROM reading WHERE state='muted' AND reader_u=m.member_id AND stream=m.room_id);
 -- The address is the place. Only the reader's current access matters.
 CREATE VIEW space_letters AS SELECT space_id,message_id,sender,sent_at,body_bytes
-    FROM deliveries JOIN spaces ON space_id=stream;
+    FROM deliveries JOIN spaces ON space_id=stream WHERE NOT object_mail;
+CREATE VIEW floor AS SELECT id,space_id FROM custody WHERE space_id IS NOT NULL
+    UNION ALL SELECT id,holder FROM custody WHERE holder IS NOT NULL
+    UNION ALL SELECT o.id,m.space_id FROM custody o JOIN space_letters m USING(message_id);
 CREATE VIEW readable_space_letters AS SELECT member_id reader,m.* FROM space_letters m JOIN space_members USING(space_id);
+CREATE VIEW object_letters AS SELECT holder reader,stream object_id,d.message_id,sender,sent_at,body_bytes
+    FROM deliveries d JOIN custody o ON o.id=d.stream WHERE object_mail;
 CREATE UNIQUE INDEX one_answer ON expressions(destination,author) WHERE audience='response';
 CREATE VIEW answers_given AS SELECT destination message_id,author member_id,event_id,size_bytes body_bytes
     FROM expressions JOIN original_lives USING(root_id) WHERE audience='response';

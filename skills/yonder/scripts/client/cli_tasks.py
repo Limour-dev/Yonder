@@ -24,7 +24,6 @@ def discovery(commands, *, skill=False):
         command('together', help='atomic immediate writes; one actor and retry key').add_argument(
             'steps', type=steps, help='JSON array of action objects. Use *_step for prior IDs; require_paid for settlement.')
     command('promise', 'promise_id').add_argument('--edition', dest='delivery_id')
-    command('withdraw-promise', 'promise_id')
     command('fulfil-promise', 'promise_id', help='append an immutable delivery on stdin').add_argument(
         '--partial', action='store_true', help='submit without declaring fulfilment')
     sign = command('make-promise', help='sign this exact declaration; no transfer')
@@ -36,6 +35,7 @@ def discovery(commands, *, skill=False):
         text.add_argument('--original', dest='original_id', help='sign your whole existing text, not a citation')
     promise_refs(sign, skill=skill)
     back.add_argument('--source', dest='source_id', help='lock G from this held object')
+    back.add_argument('--eternity-g', type=int, help='confirm G for new terms and unpreserved work, normally 2')
     back.add_argument('--amount', dest='amount_g', type=int, required=True)
     back.add_argument('--duration-seconds', type=int, required=True)
     back.add_argument('--reviewer', dest='reviewer_ids', action='append', required=True)

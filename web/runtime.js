@@ -31,7 +31,7 @@ export function readingHere() {
 }
 export let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
-const object = /⟬⟬|⟭⟭|⟬([DUVMFQZz])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
+const object = /⟬⟬|⟭⟭|⟬([DUVMFQZzOS])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
 export function proseInput(value) {
   return value.replace(object, (raw, kind, origin, id, paragraph) => {
     if (raw.length === 2) return raw[0];

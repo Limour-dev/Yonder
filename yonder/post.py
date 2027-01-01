@@ -63,7 +63,6 @@ def page(call):
 
 
 def prepare(db, item, headers=False, preview=False):
-    mailbox.describe(db, item)
     item['unread'] = bool(item['unread'])
     for field in ('room_id', 'peer_id', 'memory_id'):
         if item.get(field) is None:

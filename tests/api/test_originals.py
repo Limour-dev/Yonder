@@ -8,6 +8,7 @@ from .test_mentions import REMOTE, address
 
 
 class Originals(GuildTest):
+    personal = 10
     def test_private_history_across_audiences_and_delivery(self):
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.c, 'join', self.invitation())

@@ -17,7 +17,6 @@ class PromiseReplay:
         self.threshold = {}
         self.counts = {}
         self.deliveries = {}
-        self.withdrawn = set()
         self.signers = {}
         self.sources = {}
 
@@ -55,7 +54,7 @@ class PromiseReplay:
             else:
                 request.update({k: data[k] for k in ('amount_g', 'duration_seconds', 'reviewer_ids', 'work_id', 'recipient_id')})
                 work, amount = data['work_id'], data['amount_g']
-                require(work in self.work and work not in self.withdrawn and self.work[work] == row['space_id']
+                require(work in self.work and self.work[work] == row['space_id']
                         and self.signers[work] == data['recipient_id'] != actor and row['subject_promise_id'] == work
                         and bool(row['inherited_space']) == (row['space_id'] is not None), 'beneficiary')
                 reviewers = data['reviewer_ids']
@@ -71,31 +70,23 @@ class PromiseReplay:
                 source = self.sources[obj] = book.payer(actor, data)
                 if source != actor:
                     request['source_id'] = source
+                if 'eternity_g' in data:
+                    request['eternity_g'] = data['eternity_g']
+                book.sustain(actor, source, data, at, work)
                 book.move('reserve', obj, source, obj, amount)
-        elif action in ('fulfil-promise', 'withdraw-promise'):
-            require(obj in self.work and obj not in self.withdrawn and actor == self.signers[obj]
-                    and data['promise_id'] == obj, 'delivery signer')
+        elif action == 'fulfil-promise':
+            require(obj in self.work and actor == self.signers[obj] and data['promise_id'] == obj, 'delivery signer')
             request = dict(promise_id=obj)
-            if action == 'withdraw-promise':
-                require(obj not in self.closed, 'already completed')
-                self.withdrawn.add(obj)
-                self.closed[obj] = event
-                if not any(work == obj for work, _, _ in self.deliveries.values()):
-                    for ref in sorted(k for k, v in self.live.items() if v[0] == obj):
-                        _, amount, _, _ = self.live.pop(ref)
-                        book.move('release', ref, ref, self.sources[ref], amount)
-                        self.closed[ref] = event
+            size, = book.db.execute('SELECT delivery_bytes FROM submissions WHERE delivery_id=?', (event,)).fetchone()
+            self.deliveries[event] = obj, at, size
+            if data.get('partial'):
+                request['partial'] = True
             else:
-                size, = book.db.execute('SELECT delivery_bytes FROM submissions WHERE delivery_id=?', (event,)).fetchone()
-                self.deliveries[event] = obj, at, size
-                if data.get('partial'):
-                    request['partial'] = True
-                else:
-                    self.closed.setdefault(obj, event)
-                if 'text_digest' in data:
-                    request['original_id'] = reused(book.db, event, actor, size, data['text_digest'])
-                else:
-                    request['body'] = size
+                self.closed.setdefault(obj, event)
+            if 'text_digest' in data:
+                request['original_id'] = reused(book.db, event, actor, size, data['text_digest'])
+            else:
+                request['body'] = size
         elif action == 'expire-promise':
             work, amount, end, last = self.live.pop(obj)
             require(actor is None and at >= last and clock >= end and data == dict(refund_g=amount), 'refund authority')

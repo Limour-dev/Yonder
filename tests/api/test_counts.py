@@ -16,6 +16,7 @@ def rows(page):
 
 
 class Counts(GuildTest):
+    personal = 10
     def ask(self, sql, *deps, **options):
         return self.read(self.b, 'answers', **query(search('ask', sql=sql), *deps), **options)
 
@@ -95,7 +96,7 @@ class Counts(GuildTest):
                                                       space_access=['read']))
         saved = self.call(self.a, 'register-question', dict(definitions=[search('ask', sql=groups)]), 'public')
         key = dict(question_id=saved['question_id'], page_size=1, evidence=True)
-        for change, expected in [(None, []), (dict(subject='guild', permissions=['read']), [("'雪'", '1')]), (dict(subject='guild', permissions=[]), [])]:
+        for change, expected in [(None, []), (dict(subject='guild', permissions=['read']), [("'雪'", '1')])]:
             if change:
                 self.call(self.a, 'draft-access', dict(change, draft_id=draft['draft_id']), str(bool(expected)))
             page = self.read(self.b, 'answers', **key)

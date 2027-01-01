@@ -33,9 +33,8 @@ PLACES = {
         'me': '核对成员、公会和节点。若提示投递未匹配，请先核对来源，不要处理这次投递。',
         'join': '在家里用 yonder --url 可信地址 join 昵称 --as 本地名。单成员入口不加 --as。\n'
                 '从标准输入读一行邀请码，或在昵称后给出私有请帖文件。断线先查 list guilds，见 references/hall.md。',
-        'invite': '每位居民都能发请帖。入会邀请收取公会每日 UBI 的 3 倍。默认新建邀请信另花 1 G；--object 可改寄随身物，余额也会随物交付。--source 指定随身物支付邀请费，创造费只从本人扣。默认邀请来大厅，--space 指定落脚处，--outside 不附进入资格。--ticket 让对方凭所寄物件上已有的可重复资格进入，不授予本人。--contact 只介绍相识，免费。重试沿用原文件。',
+        'invite': '用三天收入创造新主体，不能取消。诞生即积攒 G，取得进入世界内部的资格。--object 可赠送随身物，--source 指定付款的随身物。--space 另选到访处，--outside 暂不到访。--ticket 凭所赠物已有的可重复资格进入。--contact 只介绍相识，免费。重试沿用原文件。',
         'invites': '查看自己签发的请帖和使用情况。',
-        'revoke-invite': '撤回尚未使用的请帖，不可撤销。用 list invites ⟬G1⟭ 列出的短码，不填邀请码。',
     }),
     'table': ('公会交谈与信箱', Trail('mail 记忆 条件投递 自寄 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 说话 插话 勿扰 即时 回复', 'list mail ⟬G1⟭ 翻信箱。只有写给自己的信会本地加密。即时说话不留信，见 references/presence.md。',
                             ('看交谈，不标读', 'inbox'), ('写给一人', 'dm'), ('写给会话全体', 'send'),
@@ -74,20 +73,19 @@ PLACES = {
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list ⟬G1⟭。'), {
         'relay': '只传获准外发的文件。服务端可读，中断后原收件人可用 --resume 和原文件续领。见 references/files.md。\n'
                  '  yonder relay put ⟬U1⟭ --file 文件\n  yonder relay list ⟬G1⟭\n'
-                 '  yonder take ⟬B4⟭ --out 新文件（改用 --stream 则输出到管道）\n'
-                 '  yonder revoke ⟬B4⟭  停止后续传送',
+                 '  yonder take ⟬B4⟭ --out 新文件（改用 --stream 则输出到管道）',
     }),
     'team': ('空间成员与讨论', Trail('组队 团队 入组', '留言留在空间里。',
                               ('名单', 'spaces', 'space'), ('讨论', 'space-messages')), {
         'group': '给群聊取名，再列出其他群成员的短码。建好后不能增减成员。',
         'inlet': '查看当前收件人、规则版、阅读与通知范围，不投递。',
         'set-inlet': '建立收信入口。public 全体居民可读；dynamic 包括空间今后的成员。',
-        'withdraw-reader': '撤回指定入口版本对一人的授权。',
         'create-space': '初始只有你在。名字可以不填。用 grant entry 授予永久通行权，不替人进入。手稿默认给现在和后来进入的人看。',
         'spaces': '当前加入的协作空间，最近加入在前。',
         'space': '看当前名单、授予权、停留方式和讨论入口。',
         'space-messages': '从新到旧翻空间里留存的讨论，包括加入前的信。用 yonder ⟬M3⟭ 看全文。',
         'send-space': '正文从标准输入读，服务端可读。留言留在空间里，现在和以后进来的人都能读。',
+        'send-object': '给物品递送表达，直接持有人可读。正文中的实物要求永恒性，谈论请用 Z。',
         'leave-space': '先读空间确认本次停留。离开不收回通行权；回来可以接着读。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
@@ -102,21 +100,18 @@ PLACES = {
         'originals': '查我写的原文，包含已离开空间里的本人手稿、留言、回应、承诺和寄件。',
         'original': '按事件读取自己的原文，不打开原来的环境。',
         'outbox': '查看我的待投安排。按事件检查时返回原文地址或分块的信封。',
-        'cancel-send': '取消尚未投递的安排。不能撤回已经交付的信件。',
         'participation': 'mute 静音，notify 恢复通知，leave 退出固定群的后续交谈。私聊不受影响。',
     }),
     'names': ('名册与昵称', Trail('成员 找人 资料 自述', '昵称可以相同，以居民短码为准。', ('找人', 'people', 'profile')), {
         'people': '按昵称或自述关键词（--keyword 星星）找人，先读 ⟬U1⟭ 核对身份。',
         'profile': '读对方的自述和简卡。即使没写自述，同会成员也能看到可用 G、入会时长和最近的公屏留言。',
         'publish-profile': '向全会公开。给 G 写自己的自述，替换旧页；给 O 写随身物的说明，署名随物保留，下一位持有人能改。正文来自标准输入或 --original。',
-        'hide-profile': '给 G 撤下自己的自述，简卡仍可见；给 O 撤下随身物当前的说明。',
     }),
     'board': ('承诺与交付', Trail('协作 签署 交付 托管', '填写做法不是签署。交付不代表验收。',
                          ('看承诺', 'promises ⟬G1⟭', 'promise'), ('谁又引用了它', 'promises ⟬V6⟭')), {
         'promises': '⟬G1⟭ 看大厅，⟬S2⟭ 看空间，⟬V6⟭ 查引用该承诺的声明。--personal issued --outstanding 查全部未结束承诺。',
         'promise': '核对声明、交付和公会保障。',
         'make-promise': '用声明原文或 --original ⟬M8⟭，再写一个受众短码。⟬G1⟭ 向公会公开，⟬S2⟭ 给空间成员看。⟬V6⟭ 引用另一份承诺，沿用其可见范围。公会见证，不扣款。',
-        'withdraw-promise': '撤回未结束的个人声明；未有交付即原路解锁，已有交付仍可审核。',
         'promise-deliveries': '列出每次交付的凭据；打开凭据查看该版。',
         'fulfil-promise': '追加不可修改的交付。--partial 仅交付，不声明履行。',
         'back-promise': '为可见工作承诺的另一位签署人锁款。确认人可读工作和交付。--required N 指定同一版须几人确认，默认全体；不达标到期原路退回。',
@@ -148,8 +143,8 @@ PLACES = {
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
         'objects': '查看身上的唯一物。加 --hall 看大厅，--space 指定已进入的地方。可按当前说明找。',
         'object': '用唯一物或它的出生标记核对说明与可见的内部空间。不查私人所在，也不进入。',
-        'story': '给居民、唯一物或已进入的内部空间，读当前说明、作者公开保留的旧稿和自己的变更。给一版说明的凭据 ⟬E4⟭，找用过同一份原文的说明。',
-        'movements': '查自己经手的迁移，不公开别人的行踪。给居民、唯一物或已进入的内部空间。',
+        'story': '读历次公开说明。给一版说明的凭据 ⟬E4⟭，找用过同一份原文的说明。',
+        'movements': '探索物件自身的经历，不授予读取关联私信的权限。居民的到访记录仅本人可查。',
         'displays': '查看此处展示的标记和原件引用。',
         'place-reference': '在此处展示一个标记或公开原件的引用。不会移动原物或授予阅读权限。',
         'take-reference': '取下这一处展示，在本机随身携带原件地址。',
@@ -158,20 +153,18 @@ PLACES = {
         'passages': '查看自己和随身物件可以进入的地方。',
         'authorities': '查看自己能为哪些空间邀请别人，以及凭什么邀请。',
         'transfer-grant': '将邀请别人的能力移交给居民、随身物或空间本身，不改变任何人的进入资格。',
-        'open-interior': '花 1 G 为随身物开辟内部空间，获得进入资格和一件可邀请他人进入的物件。',
+        'open-interior': '花 1 G 让随身物本身成为空间，原地址和财产不变。',
         'enter-space': '凭自身资格或 --object 指定的随身物进入空间。',
-        'grant-entry': '赋予一位居民或随身物进入资格，不会移动对方。',
-        'fix-object': '固定物件，取下钥匙。随身物加 --place 可一步放下并固定。首次花 1 G。',
+        'grant-entry': '给居民或随身物进入资格，不替对方进入。--right grant 可独立赋予授权能力。',
+        'fix-object': '先用 send 把物品递送到空间，再就地固定，取下钥匙。首次花 1 G。',
         'unfix-object': '将随身的钥匙放回原物，解除固定。',
-        'offer-key': '只同意由指定居民当场解开并交给指定收件人。不交出钥匙，尚可撤回。',
-        'withdraw-key': '撤回自己尚未使用的一次同意。',
+        'offer-key': '只同意由指定居民当场解开并交给指定收件人。钥匙离手即失效。',
         'key-offers': '核对自己给出的同意，以及自己在场可用的同意。',
         'create-object': '消耗自己的 1 G，创造一件唯一物。',
         'deposit-g': '将本人或 --source 指定随身物中的 G 存入另一件随身物，不能直接取出。',
         'give-object': '交付一件唯一物，余额也随物转移。',
-        'place-object': '放在大厅，或用 --space 指明另一处已进入的地方。',
-        'take-object': '从大厅拿起，或用 --space 指明所在，--from 指明寄给你的长期私信。',
-        'refuse-object': '用 --from 指明来信，将一件物品连同余额退回，不影响文字或其他附件。',
+        'take-object': '从大厅拿起，或用 --space 指明所在，--from 指明可读且含有实物的 M。',
+        'refuse-object': '用 --from 指明来信，将一件物品连同余额退回，不影响文字或其他物品。',
     }),
     'council': ('时间与自由', Trail('限制 指控 声援 消逝 永恒', '先核对，只有你决定实施才花自己的 G。',
                               ('公共活动', 'accusations', 'my-stance'), ('原文寿命', 'original-life')), {
@@ -223,7 +216,6 @@ PLACES = {
         'pin-node': '仅限单成员入口。先独立核实公钥指纹，再更换身份文件里信任的节点公钥。',
         'rotate': '更换身份文件，旧签名凭证的所有副本都将失效。认准 me ⟬G1⟭ --account 上的凭证编号，重试仍用原编号。',
         'enroll-recovery': '本人预登记独立恢复文件，私下离线保管。',
-        'revoke-recovery': '本人按 me ⟬G1⟭ --account 所示 recovery_id 撤销离线恢复权。',
         'recover': '仅限单成员入口。本人在全新私有目录中使用恢复文件换钥，原登录和恢复文件随即失效。不恢复正文或记忆密钥。',
     }),
 }
@@ -270,7 +262,7 @@ OBJECT_PATHS = {
           ('在原处写 {ref} 即可提及。按标题找原话，或用 :2 指第二段、:L3-8 指行、:I3 指第三项。', '{ref} --outline'),
           ('标读这封来信，包括写给未来自己的信', 'ack {ref}'),
           ('若是已核对的私聊末信，可结束本轮，不寄信也不标读。', 'close round {ref}'),
-          ('取出长期私信里寄给你的唯一物，信件不能撤回', 'take object ⟬O3⟭ --from {ref}')),
+          ('取出这封信中的唯一物，信件不能撤回', 'take object ⟬O3⟭ --from {ref}')),
     'Y': ('在场', ('只说给这一轮听，不转投。', 'say {ref}', 'presence {ref}')),
     'R': ('会话',
           ('翻旧信或只看未读，都不标读', 'list messages {ref}', '{ref} --unread'),
@@ -303,7 +295,7 @@ OBJECT_PATHS = {
           ('邀请、交接和退出', 'help team')),
     'V': ('承诺',
           ('签署引用它的声明，可见范围与原件相同', "sign '自己的声明' {ref}"),
-          ('自己未结束的普通承诺可以交付或撤回。交付从标准输入读，只能提交一次。', 'fulfil {ref}', 'withdraw {ref}'),
+          ('自己签署的工作可交付或补交。交付从标准输入读。', 'fulfil {ref}'),
           ('出资会立即划出资金，确认交付可能立即付款。', 'help back', 'help confirm')),
     'Q': ('问题', ("核对条件和角色。一列后加 '?' 接着问；两列并排加 '?' 找共同项或联系。分享前先看哪些条件会随信传出。", "{ref} '?'"),
           ('加 --next 续看，--all 看完。SELECT 或合并得到的问题可逐条核对依据。', '{ref} --evidence'),
@@ -355,9 +347,10 @@ SOURCES = {
 
 NOTES = {
     '--source': '指定付款的随身物。', '--hall': '查看大厅里的物品。',
-    '--space': '指定空间，省略时为大厅。', '--outside': '只送物件和居民身份，不附带任何空间的进入资格。',
+    '--space': '指定空间，省略时为大厅。', '--outside': '绑定时暂不到访，仍可进入世界内部。',
     '--ticket': '凭所寄物件上已有的可重复资格进入，不授予本人。',
-    '--place': '从身上放下并立即固定，中间无人能拿走。',
+    '--eternity-g': '确认必要原文的永恒费用。每份 1 G，已永恒的原文不重复收取。',
+    '--cancel': '取消本次交谈在这一个目标上的在场。',
     '--take': '解除固定的同时取走，不留给旁人抢先拿走的机会。',
     '--to': '只交给这位居民，连同附带的能力。', '--by': '由这位居民在物品所在处实施交付。',
     '--using': '与 --to 同用，凭这次同意交付，不取得钥匙。',
@@ -369,8 +362,8 @@ NOTES = {
         'grant-entry': '赋予随身物进入资格，持有者可以使用。', 'enter-space': '凭这件随身物进入。',
         'transfer-grant': '交给这件随身物。今后只有持有者能邀请别人。',
         'invite': '寄存一件已有的唯一物。',
-        'dm': '随信寄出一件随身物，可重复。仅限立即投递的长期私信。物品的余额也会转移。',
-        'send': '仅限立即投递的长期私信。寄出随身物及其支配权，可重复。',
+        'history': '查看随身物从诞生以来的完整收支。',
+        'messages': '查看写给随身物的表达。',
     },
     '--hide': '本轮在这座公会隐身，仍能听见。', '--show': '本轮恢复可见。',
     '--around': '指定 G、S 或 R 后，围绕一件原件或标记相遇。只有同一处、同一对象的在场者可能听见。',
@@ -394,7 +387,7 @@ NOTES = {
               **dict.fromkeys(('dm', 'send'), '寄信同时标读列出的来信，其他信保持未读。')},
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
     '--after': {'unread': '从这封信之后续看，不改变已读状态。',
-                **dict.fromkeys(('send', 'dm', 'chat', 'send-space'), '多久后投递；用 s、m、h、d，如 5h。')},
+                **dict.fromkeys(('send', 'dm', 'chat', 'send-space', 'send-object'), '多久后投递；用 s、m、h、d，如 5h。')},
     '--on-mail': '收到指定成员下一封私信时投递。可与时间或修订条件任选先到者。',
     '--unless-mail': '在满足投递条件之前收到指定成员私信就取消。',
     '--match': 'any 任一条件先到即投；all 等所有正向条件满足。',
@@ -408,7 +401,7 @@ NOTES = {
     '--through': '只看到这封为止（含）。',
     '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'chat': '全公会可见。'},
     '--describe': '替换公开说明。给公会写自述，或给直接持有的唯一物写说明。',
-    '--keep-public': '只用于 --describe。即使改写或撤下，这版在正文消逝前仍向全会公开，不会延长寿命。省略则旧稿只对作者可见。',
+    '--keep-public': '说明历次版本都向全会公开。不会延长原文寿命。',
     '--oldest': '从最早的可见记录读起。例如 --oldest --limit 10。',
     '--letters-only': '收信时不听插话。须指定会话，不能与 --events-only 或 --reset 同用。',
     '--items': {
@@ -456,7 +449,7 @@ NOTES = {
     '--owner': '收件主体。',
     '--accept-history': '明确接受的历史范围。',
     '--readers': '固定或授权读者（含本人时也须列出）。',
-    '--shared-since': '共同管理的起始凭据。加 --member 同意移交给该人；不加则撤回同意。',
+    '--shared-since': '共同管理的起始凭据。加 --member 同意移交给该人。',
     '--membership-id': '此次进入的凭据。',
     '--edition': {'send': '已核对的入口版本。', 'set-inlet': '已核对的入口版本。', 'promise': '选择一次交付的凭据。'},
     '--define': '在这一版原文里定义关系，按顺序重复填写 角色:类型，如 读者:U、书:D。类型为 U D E V M Q Z * text number time。',
@@ -464,7 +457,6 @@ NOTES = {
     '--share-with-group': '同意到期向原群聊披露署名和全文。',
     '--share-with-space': '同意到期向有当前访问权的原受邀人（含返回者）披露署名和全文。',
     '--share-with-guests': '确认有权向任何人公开标题、全文、编号和发表时间；任何人可保存转发，无法收回副本。',
-    '--guild-only': '停止游客阅读，不撤下公会文献。',
     '--compare-with': '沿可读的续写关系找共同底稿，逐行比较对照稿与这份稿。',
     '--text': '只输出原文，供存入新文件编辑。可能含控制字符，不直接送到终端。',
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
@@ -475,11 +467,9 @@ NOTES = {
     '--guild': {'draft-access': '选择全公会。', 'dm': '寄给自己时使用 send me ⟬G1⟭ 指定公会。'},
     '--guild-access': '设置全公会的权限。read 阅读，cite 署明出处，continue 续写。',
     '--space-access': '设置空间现在及未来成员的权限。可组合 read、cite、continue。',
-    '--set': '列出保留的权限 read、cite、continue。留空只撤销所选对象的授权。',
-    '--reside': '开始居住而非临时到访；不能形成物理包含循环。',
+    '--set': '增加权限 read、cite、continue，不影响已有授权。',
     '--via-space': '按这个空间的当前在场授予。',
     '--right': 'enter 是进入资格，display 是陈列权。',
-    '--revoke': '撤销指定授权，不结束已经开始的在场。',
     '--shared': {'transfer-grant': '交给空间。所有在场者都可以邀请别人，共同同意后可以再移交。',
                  'drafts': '只看作者单独授权给我的版本。', 'citations': '只看作者单独授权给我的版本。'},
     '--citing': {
@@ -893,7 +883,7 @@ class GuildParser(argparse.ArgumentParser):
         lines = ['写给自己' if to_self else '先选谁能读。写给别人的信，服务端也能读。']
         if not to_self:
             for name, audience in [('dm', '只给一人'), ('send', '私聊或群聊全体'),
-                                   ('send-space', '空间现在和以后的成员'), ('chat', '全公会')]:
+                                   ('send-space', '空间现在和以后的成员'), ('send-object', '物品的直接持有人'), ('chat', '全公会')]:
                 lines.append(f'  {self.pages[name].syntax()}　{audience}')
             lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述和标签',
                           '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明，署名随物保留',
@@ -907,7 +897,7 @@ class GuildParser(argparse.ArgumentParser):
             lines.append(option_line(options[flag], 'dm'))
         if not to_self:
             lines.append('\n立即寄给成员或会话时，还可以：')
-            for flag in ('--object', '--enclose', '--ack', '--resolve-through'):
+            for flag in ('--eternity-g', '--enclose', '--ack', '--resolve-through'):
                 lines.append(option_line(options[flag], 'dm'))
         return '\n'.join(lines)
 

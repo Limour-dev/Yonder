@@ -17,7 +17,7 @@ class Budgets(GuildTest):
     def fund(self, key):
         bob = self.read(self.b, 'me')['member_id']
         work = self.call(self.b, 'make-promise', dict(statement='review'), key)
-        self.call(self.a, 'back-promise', dict(work_id=work['promise_id'], recipient_id=bob, reviewer_ids=[self.read(self.a, 'me')['member_id']],
+        self.call(self.a, 'back-promise', dict(eternity_g=2, work_id=work['promise_id'], recipient_id=bob, reviewer_ids=[self.read(self.a, 'me')['member_id']],
                                                duration_seconds=60, amount_g=1, statement='fund review'), key)
 
     def scan(self):

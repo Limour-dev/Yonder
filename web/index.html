@@ -166,8 +166,8 @@
         <form id="bioForm" class="panel social" autocomplete="off" hidden>
           <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？可粘贴转引地址，原样写出括号请双写。"></textarea></label>
           <small>发布后公会成员可以搜索并阅读。请勿写入凭证或私人材料。</small>
-          <small>当前自述全会可读。本次不会把替换后的旧稿另行公开。</small>
-          <button>发布或替换</button> <button type="button" class="quiet" id="hideBio">撤下档案</button>
+          <small>历次自述全会可读，直到原文消逝。</small>
+          <button>发布或替换</button>
           <label>昵称 · 可以同名<input id="displayName" dir="auto"></label>
           <button type="button" id="rename">改名</button> <button type="button" class="quiet" id="clearName">清除昵称</button>
         </form>
@@ -302,8 +302,7 @@
               <label id="inviteReplies" hidden>邀请每人独立回应 · 多少秒后向本群披露署名原文（留空不邀请）
                 <input id="replySeconds" type="number" min="1" max="2147483647" step="1">
               </label>
-              <label id="encloseLabel" hidden>随信寄物 · 仅限立即投递的私信。正文消逝不影响取物
-                <input id="encloseObjects" autocomplete="off" placeholder="随身物品 ID，多件用空格隔开">
+              <label id="encloseLabel" hidden>将 ⟬O完整物品ID⟭ 写入正文即实际递送，须确认支付 1 G 永久保存。谈论请用出生标记。
               </label>
               <div class="messageBox">
                 <details><summary>安排投递</summary>

@@ -211,9 +211,7 @@ function descriptionControls(object_id, label, held) {
       return '说明已公开。';
     });
   });
-  const withdraw = text('button', '撤下说明');
-  withdraw.onclick = () => objectWrite('hide-profile', {object_id}, `撤下${label}当前的公开说明？`);
-  panel.append(text('small', '当前说明全会可读，接手的人可以改写或撤下。本次不另行公开旧稿。'), draft, publish, withdraw);
+  panel.append(text('small', '历次说明全会可读，直到原文消逝。直接持有人可以改写。'), draft, publish);
   return panel;
 }
 
@@ -234,10 +232,7 @@ async function showObjects() {
     const leave = text('button', '离开');
     leave.onclick = () => objectWrite('leave-space', {space_id, membership_id: space.membership_id},
       `离开 ${place}？再次进入仍需资格，回来可读全部留存的留言。`);
-    const mode = text('button', space.residential ? '改为访问' : '改为居住');
-    mode.onclick = () => objectWrite('enter-space', space.residential ? {space_id} : {space_id, reside: true},
-      `${mode.textContent}？保留本次停留，只有居住算作物理包含。`);
-    exterior.append(leave, mode);
+    exterior.append(leave);
     if (space.shared_since) {
       const decision = {space_id, shared_since: space.shared_since};
       const sign = text('button', '同意移交管理权');
@@ -246,9 +241,7 @@ async function showObjects() {
         if (member_id) objectWrite('transfer-grant', {...decision, member_id},
           `同意将 ${place} 的管理权交给 ${member_id}？全体在场者同意时立即移交。`);
       };
-      const withdraw = text('button', '撤回移交同意');
-      withdraw.onclick = () => objectWrite('transfer-grant', decision, `撤回你对 ${place} 尚未生效的移交同意？`);
-      exterior.append(sign, withdraw);
+      exterior.append(sign);
     }
     if (space.can_grant) grantControls(exterior, space_id);
     exterior.append(socialButton('在这里签署承诺', () => newPromise({space_id}, refreshAccount)));
@@ -285,11 +278,14 @@ async function showObjects() {
         control.onclick = act;
         line.append(control);
       }
+      button('基金流水', async () => {
+        const history = await api('history', {object_id});
+        line.append(text('pre', JSON.stringify(history.items, null, 2)));
+      });
       if (held) {
-        if (space_id) button('放下', () => objectWrite('place-object', {object_id, space_id},
-          `将${label}放在 ${place}？在场者可拿走并行使其权利。`));
-        if (space_id) button('放下并固定', () => objectWrite('fix-object', {object_id, space_id, place: true},
-          `将${label}放在 ${place} 并固定？${key_id ? '取下钥匙，不收费。' : '从钱包消耗 1 G 创造钥匙。'}`));
+        if (space_id) button('递送到这里', () => objectWrite('send', {
+          space_id, body: `\0{O:${obj.mark.slice(2)}}`
+        }, `将${label}放入 ${place}？到访者可取走它并行使其权利。`));
         button('交付', () => {
           const member_id = prompt('接收人的完整成员 ID');
           if (member_id) objectWrite('give-object', {object_id, member_id}, `把${label}及全部支配权交给 ${member_id}？不可撤回。`);
@@ -297,7 +293,7 @@ async function showObjects() {
         if (!obj.space_id) button('开辟空间', () => {
           const title = prompt('空间名称（可留空）');
           if (title !== null) objectWrite('open-interior', {object_id, title: title || undefined},
-            `消耗钱包中 1 G 给${label}开辟内部空间，取得进入资格和一件可邀请他人的物件？`);
+            `消耗个人 1 G 使${label}本身成为空间？你将获得进入和授权能力。`);
         });
       } else {
         if (!fixed) button('拿起', () => objectWrite('take-object', {object_id, space_id}, `拿起${label}？`));

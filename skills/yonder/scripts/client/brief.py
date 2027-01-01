@@ -157,8 +157,6 @@ class LocalView:
         if key == 'sql' and self.action == 'show':
             value = text_refs.sql_names(value, local=True)
         if '\0' in value:
-            if key in ('body', 'body_preview') and record.get('attachments'):
-                value = text_refs.with_parcels(value, record['attachments'], self.origin)
             text_refs.collect(value, self.frames)
         # SQL literals already carry their own quoting. They must round-trip.
         if self.action in ('ask', 'union', 'show') and (key == 'sql' or key == 'value' and value.startswith("'")):

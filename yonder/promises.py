@@ -13,7 +13,7 @@ SIGNATURES = '''FROM promises p JOIN events e ON e.id=p.promise_id
 STATUS = 'p.promise_id,p.issuer,p.space_id,p.completion_id,e.action,c.action closing'
 PUBLICATION = STATUS + ''',p.subject_promise_id,p.statement_bytes,
                  e.created_at issued_at,e.result,c.created_at completed_at'''
-OUTCOME = {None: None, ACTION['fulfil-promise']: 'fulfilled', ACTION['withdraw-promise']: 'withdrawn',
+OUTCOME = {None: None, ACTION['fulfil-promise']: 'fulfilled',
            ACTION['confirm-delivery']: 'paid', ACTION['expire-promise']: 'refunded'}
 PARTY = 'EXISTS (SELECT 1 FROM parties WHERE promise_id=p.promise_id AND member_id=?)'
 
@@ -38,8 +38,6 @@ def describe(db, row, *, detail=False, delivery=None):
     row['outcome'] = OUTCOME[row.pop('closing')]
     receipt = row.pop('result')
     if row.pop('action') == ACTION['back-promise']:
-        if row['outcome'] == 'withdrawn':
-            row['outcome'] = 'refunded'
         row['guarantee'] = guarantee(db, ref, receipt)
     if detail:
         version = db.execute('''SELECT delivery_id,delivery_bytes FROM submissions WHERE promise_id=?
@@ -164,7 +162,7 @@ def mutate(call, event):
     row = visible(call, ref)
     if row['issuer'] != call.actor:
         raise Problem(*FORBIDDEN)
-    if row['action'] != ACTION['make-promise'] or row['closing'] == ACTION['withdraw-promise']:
+    if row['action'] != ACTION['make-promise']:
         raise Problem(*CHANGED)
     receipt = dict(promise_id=ref)
     if call.action == 'fulfil-promise':

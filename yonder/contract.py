@@ -51,7 +51,7 @@ input and the same idempotency key.
 For self-addressed mail supply your member_id, a client-generated memory_id and a sealed body
 in the envelope format below. Immediate self mail is quiet. after_seconds, on_sender_id (next DM)
 and on_article_id (next revision) race by default; match=all waits for every positive condition.
-unless_sender_id cancels on a DM before readiness. Use outbox and cancel-send with the queued event_id as arrangement_id.
+unless_sender_id cancels on a DM before readiness. Use outbox with the queued event_id as arrangement_id.
 A queued receipt is not a letter. The node stores the envelope and conditions across restarts.
 At dispatch it rechecks access. Only a delivered letter gets a message_id. Replay the same request
 and key to check for delivery or a final undelivered reason. Subscribe to self for unread conditional deliveries.
@@ -64,7 +64,7 @@ if the source has faded or access was lost, it will not be sent. New prose is bo
 An independent response remains readable in that capacity until 30 days after disclosure, without
 extending ordinary access to any other edition.
 The envelope still identifies the act. Signed terms and delivery evidence remain with their own audience.
-Only DMs between residents accept object_ids. No reservation: you keep custody until actual dispatch.
+Use local O/S frames inside the body to deliver real objects to a member, object or space. A single bare frame into U or S moves directly without M or charge. For an M confirm eternity_g=1 for new content; use z for mention. No reservation: you keep custody until actual dispatch.
 Missing custody fails the entire send. On dispatch the objects stay in the letter
 until the recipient calls take-object or refuse-object with both message_id and object_id. Marks in prose never transfer
 custody. For read-chat supply message_ids from one conversation, or one
@@ -302,7 +302,7 @@ class MakeEternal(Empty):
 OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, give the event_id of your own still-readable message, draft, article, '
     'description, signature, delivery, or response. Only the complete text travels; '
-    'no envelope, attachments, links, consent or permissions. References must fit the new audience. '
+    'no audience, links, consent or permissions. Sending a reused O/S frame requires current custody. References must fit the new audience. '
     'Private Q/C definitions stay readable in the same conversation or space.'))]
 
 
@@ -364,7 +364,8 @@ PublicLetter = shape('PublicLetter', Scheduled, public=Flag)
 
 @with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', LETTER_ONLY))
 class Send(Scheduled):
-    object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any G, in a DM at dispatch. No recall.')]]
+    eternity_g: NotRequired[Positive]
+    source_id: NotRequired[Identifier]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms shared only with this letter, in dependency order. No publication or answers.')]]
     message_ids: NotRequired[Identifiers]
     resolve_through_id: NotRequired[Annotated[Identifier, Field(description=(
@@ -391,15 +392,13 @@ InletRule = shape('InletRule', title=Text, sender_policy=SenderPolicy, notificat
     history_policy=NotRequired[Annotated[HistoryPolicy, Field(description='Defaults to dynamic when space_id is specified.')]],
     member_ids=NotRequired[Identifiers], space_id=NotRequired[Identifier], inlet_id=NotRequired[Identifier],
     version=NotRequired[Version])
-WithdrawReader = shape('WithdrawReader', Inlet, member_id=Identifier, version=Version)
 ToInlet = shape('ToInlet', Scheduled, Inlet, owner_id=Identifier, audience_id=Identifier, version=Version,
                 accept_history=HistoryPolicy, member_ids=NotRequired[Identifiers], invite_responses_seconds=NotRequired[ResponseWindow])
 SendToRoom = shape('SendToRoom', Send, room_id=Identifier, invite_responses_seconds=NotRequired[ResponseWindow])
 ShareArticle = shape('ShareArticle', article_id=Identifier, share_with_guests=Flag)
-UnshareArticle = shape('UnshareArticle', article_id=Identifier, guild_only=Flag)
 DraftAccess = shape('DraftAccess', draft_id=Identifier)
-SetDraftRights = shape('SetDraftRights', DraftAccess, subject=Literal['guild', 'space'] | Identifier, permissions=DraftRights,
-    doc="Replace just this subject's set. Empty removes it. Readable addresses need no formal citation right.")
+SetDraftRights = shape('SetDraftRights', DraftAccess, subject=Literal['guild', 'space'] | Identifier, permissions=Annotated[DraftRights, Field(min_length=1)],
+    doc='Extend the rights of one subject without changing earlier grants.')
 GroupResponse = shape('GroupResponse', Body, message_id=Identifier, share_with_group=Flag)
 SpaceResponse = shape('SpaceResponse', Body, message_id=Identifier, share_with_space=Flag)
 Page = shape('Page', ReadOptions, optional=True, before=Cursor, page_size=PageSize)
@@ -477,6 +476,7 @@ class Place(Empty):
     promise_id: NotRequired[Identifier]
     room_id: NotRequired[Identifier]
     space_id: NotRequired[Identifier]
+    object_id: NotRequired[Identifier]
     around: NotRequired[Prose]
 
     @model_validator(mode='after')
@@ -490,7 +490,7 @@ class Place(Empty):
 
 SayHere = shape('SayHere', SayText, place=Place)
 SayTurn = shape('SayTurn', SayText, presence_id=Identifier)
-AtPlace = shape('AtPlace', place=Place, route=NotRequired[Digest])
+AtPlace = shape('AtPlace', place=Place, route=NotRequired[Digest], cancel=NotRequired[Flag])
 FindTurn = shape('FindTurn', presence_id=Identifier)
 FindMember = shape('FindMember', peer_id=Identifier)
 Visibility = shape('Visibility', route=Digest, hidden=bool)
@@ -510,7 +510,6 @@ CreateTransfer = shape('CreateTransfer', operation=Literal['create'], boot=Relay
                        peer_id=Identifier, size=RelayOffset, secret=Digest)
 WithStream = shape('WithStream', stream_key=StreamKey)
 RelayCreate = shape('RelayCreate', CreateTransfer, WithStream)
-RelayRevoke = shape('RelayRevoke', operation=Literal['revoke'], transfer=RelayId)
 RelayBinding = shape('RelayBinding', transfer=RelayId, secret=Digest)
 ClaimTransfer = shape('ClaimTransfer', RelayBinding, operation=Literal['claim'], offset=NotRequired[RelayOffset],
                       prefix_hash=NotRequired[Digest])
@@ -526,9 +525,9 @@ Push = shape('Push', RelayBlock, operation=Literal['push'], block_hash=Digest,
 RelayPull = shape('RelayPull', Pull, WithStream)
 RelayProbe = shape('RelayProbe', Probe, WithStream)
 RelayPush = shape('RelayPush', Push, WithStream)
-RelayControl = Annotated[RelayQuery | CreateTransfer | ClaimTransfer | RelayRevoke | RelayAbort | RelayFinish |
+RelayControl = Annotated[RelayQuery | CreateTransfer | ClaimTransfer | RelayAbort | RelayFinish |
                          Pull | Probe | Push, Field(discriminator='operation')]
-RelayInput = Annotated[RelayQuery | RelayCreate | RelayClaim | RelayRevoke | RelayAbort | RelayFinish |
+RelayInput = Annotated[RelayQuery | RelayCreate | RelayClaim | RelayAbort | RelayFinish |
                        RelayPull | RelayProbe | RelayPush, Field(discriminator='operation')]
 
 AccountRead = shape('AccountRead', ReadOptions, optional=True, with_account=Flag)
@@ -593,7 +592,7 @@ def exclusive(fields, *, conflicts=()):
 
 
 MessageScope = shape('MessageScope', ReadOptions, optional=True, room_id=Identifier, after_message_id=Identifier)
-Messages = shape('Messages', MessageScope, Page, optional=True, space_id=Identifier, since_ms=Positive, until_ms=Positive,
+Messages = shape('Messages', MessageScope, Page, optional=True, object_id=Identifier, space_id=Identifier, since_ms=Positive, until_ms=Positive,
                  member_id=Identifier, mailbox=Flag, unread_only=Flag, headers_only=Flag, preview=Preview, keyword=Prose,
                  sender_id=Identifier, replies_to=Identifier)
 MessageId = shape('MessageId', message_id=Identifier)
@@ -611,9 +610,8 @@ Unread = shape('Unread', Conversation, optional=True, preview=Preview, page_size
 ReadChat = shape('ReadChat', message_ids=Identifiers, room_id=NotRequired[Identifier])
 PendingMail = shape('PendingMail', Page, optional=True, kind=Literal['dm', 'group'])
 KeepPublic = Annotated[Flag, Field(description=(
-    'Keep this signed text readable to the guild in story even after replacement or withdrawal. Applies only to this edition.'))]
+    'Descriptions remain guild-readable after replacement while the original lasts.'))]
 Describe = shape('Describe', Body, describe=Literal['self'] | Identifier, keep_public=NotRequired[KeepPublic])
-HideProfile = shape('HideProfile', optional=True, object_id=Identifier)
 People = shape('People', Page, optional=True, keyword=Prose)
 SpaceQuery = shape('SpaceQuery', SpaceAnchor, ReadOptions)
 SpacePage = shape('SpacePage', SpaceAnchor, Page)
@@ -621,7 +619,9 @@ SpaceMessages = shape('SpaceMessages', SpacePage, optional=True, replies_to=Iden
                       since_ms=Positive, until_ms=Positive, preview=Preview, keyword=Prose, sender_id=Identifier)
 SpaceMessage = shape('SpaceMessage', SpaceQuery, MessageId, paragraph=NotRequired[Version])
 LeaveSpace = shape('LeaveSpace', SpaceAnchor, membership_id=Identifier)
+SendObject = shape('SendObject', Scheduled, object_id=Identifier, eternity_g=NotRequired[Positive], source_id=NotRequired[Identifier])
 SendSpace = shape('SendSpace', SpaceAnchor, Scheduled, optional=True, invite_responses_seconds=ResponseWindow,
+    eternity_g=Positive, source_id=Identifier,
     enclosures=Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')])
 WriteDraft = shape('WriteDraft', Body, optional=True, space_id=Identifier, parent_draft_id=Identifier, guild_access=DraftRights,
                    citations=Annotated[list[DraftSource], Field(min_length=1)], space_access=DraftRights)
@@ -651,13 +651,11 @@ class Invitation(Empty):
 
 Introduction = shape('Introduction', invite_hash=Digest, description_hash=Digest)
 Meet = shape('Meet', invite=Invite, invite_id=Identifier, issuer=Identifier, description_hash=Digest)
-RevokeInvite = shape('RevokeInvite', invite_id=Identifier)
 Candidate = shape('Candidate', candidate_proof=Text)
 RotationTarget = shape('RotationTarget', credential_id=Identifier, new_key_hash=Digest)
 RecoveryTarget = shape('RecoveryTarget', MemberId, node_id=Identifier, guild_id=Identifier, new_key_hash=Digest)
 Rotate = shape('Rotate', RotationTarget, Candidate)
 Recovery = shape('Recovery', RecoveryTarget, Candidate)
-RevokeRecovery = shape('RevokeRecovery', recovery_id=Identifier)
 Name = shape('Name', name=NotRequired[Text])
 
 HISTORY_FILTERS = ('event_id', 'payments', 'counterparty_id')
@@ -665,12 +663,16 @@ HISTORY_FILTERS = ('event_id', 'payments', 'counterparty_id')
 
 @with_config(strict=True, extra='forbid', json_schema_extra=exclusive(HISTORY_FILTERS))
 class History(AccountPage, total=False):
+    object_id: Identifier
+    mark: Annotated[str, Field(pattern=r'^z(:[0-7][0-9a-f]{15}){3}$')]
     event_id: Identifier
     payments: Flag
     counterparty_id: Identifier
 
     @model_validator(mode='after')
     def one_filter(self):
+        if 'mark' in self and 'object_id' in self:
+            raise ValueError('choose one fund')
         if len(self.keys() & HISTORY_FILTERS) > 1:
             raise ValueError('choose one history filter')
         return self
@@ -697,8 +699,7 @@ SameOriginal = shape('SameOriginal', Timeline, event_id=Annotated[Identifier, Fi
 SubjectPage = ByObjectPage | ByMarkPage | ByMemberPage | BySpacePage
 
 ObjectAtSpace = shape('ObjectAtSpace', ObjectId, space_id=NotRequired[Identifier])
-Fix = shape('Fix', ObjectAtSpace, place=NotRequired[Annotated[Flag, Field(
-    description='Place from your hands and fix in a single transaction.')]])
+Fix = ObjectAtSpace
 Unfix = shape('Unfix', ObjectAtSpace, take=NotRequired[Annotated[Flag, Field(
     description='Take the released object with its key in a single transaction.')]])
 OfferKey = shape('OfferKey', ObjectId, key_id=Identifier, peer_id=Identifier, recipient_id=Identifier)
@@ -707,15 +708,15 @@ Deliver = shape('Deliver', ObjectAtSpace, recipient_id=Identifier, release_id=No
 BearerPage = shape('BearerPage', Page, optional=True, object_id=Identifier)
 TakeLetter = shape('TakeLetter', ObjectId, message_id=Identifier)
 Interior = shape('Interior', ObjectId, title=NotRequired[Text])
-Enter = shape('Enter', space_id=Identifier, object_id=NotRequired[Identifier], reside=NotRequired[Flag])
+Enter = shape('Enter', space_id=Identifier, object_id=NotRequired[Identifier])
 PersonalEntry = shape('PersonalEntry', MemberId, space_id=Identifier)
-SpaceRight = shape('SpaceRight', optional=True, right=Literal['enter', 'display', 'invite'], revoke=Flag)
+SpaceRight = shape('SpaceRight', optional=True, right=Literal['enter', 'display', 'invite', 'grant'])
 NamedRight = shape('NamedRight', PersonalEntry, SpaceRight)
 SpaceEntry = shape('SpaceEntry', SpaceAnchor, SpaceRight, via_space_id=Identifier)
 GrantObject = shape('GrantObject', ObjectId, SpaceAnchor)
 AcquireOnly = shape('AcquireOnly', GrantObject, acquire_only=Flag)
 SharedGrant = shape('SharedGrant', SpaceAnchor, shared=Flag)
-SharedDecision = shape('SharedDecision', SpaceAnchor, shared_since=Identifier, member_id=NotRequired[Identifier])
+SharedDecision = shape('SharedDecision', SpaceAnchor, shared_since=Identifier, member_id=Identifier)
 ObjectEntry = shape('ObjectEntry', GrantObject, SpaceRight, acquire=NotRequired[Flag])
 Give = shape('Give', ObjectId, MemberId)
 

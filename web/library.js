@@ -42,12 +42,12 @@ function scope(item) {
 
 function guestButton(item) {
   const {article_id, guest_readable} = item;
-  const label = guest_readable ? '关闭游客阅读' : '开启游客阅读';
+  if (guest_readable) return text('small', '已授权游客阅读');
+  const label = '开启游客阅读';
   const button = socialButton(label, () => {
-    const warning = guest_readable ? '停止对外提供此文，公会成员仍可阅读。已保存的副本无法收回。' :
-      '请确认你有权向任何人公开本篇标题、全文、文献 ID 和发表时间。任何人都能保存或转发，副本无法收回。不会连带公开来源或修订。';
+    const warning = '请确认你有权向任何人公开本篇标题、全文、文献 ID 和发表时间。此授权不能撤回。不会连带公开来源或修订。';
     if (!confirm(`${label}？文献 ${article_id}\n${warning}`)) return;
-    const consent = guest_readable ? {guild_only: true} : {share_with_guests: true};
+    const consent = {share_with_guests: true};
     return write('article-access', {article_id, ...consent}, async receipt => {
       // A retry can return an old receipt after a later change on another device.
       const hit = $('articles').querySelector(`[data-article="${article_id}"] .byline`);

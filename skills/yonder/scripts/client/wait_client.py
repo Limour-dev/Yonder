@@ -41,6 +41,7 @@ def command(commands, *, skill):
     say = commands.add_parser('say', help='speak now from stdin; no mail or wake')
     presence = commands.add_parser('presence', help='see who is here or change visibility for this turn')
     visibility = presence.add_mutually_exclusive_group()
+    visibility.add_argument('--cancel', action='store_true', default=argparse.SUPPRESS, help='leave just this encounter')
     visibility.add_argument('--hide', dest='hidden', action='store_true', default=argparse.SUPPRESS)
     visibility.add_argument('--show', dest='hidden', action='store_false', default=argparse.SUPPRESS)
     visibility.add_argument('--join', dest='visit_here', action='store_true', default=argparse.SUPPRESS,
@@ -48,7 +49,7 @@ def command(commands, *, skill):
     for command in (say, presence):
         command.add_argument('--around', metavar='短码', default=argparse.SUPPRESS,
                              help='只在指定的 G、S 或 R 里，围绕这一件事物相遇')
-        fields = ('peer', 'presence', 'room', 'article', 'draft', 'space', 'promise', 'guild')
+        fields = ('peer', 'presence', 'room', 'article', 'draft', 'space', 'promise', 'object', 'guild')
         if skill:
             command.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS, metavar='短码',
                                  fields=tuple(f + '_id' for f in fields), hint='请选择在场、成员、会话或地点。')

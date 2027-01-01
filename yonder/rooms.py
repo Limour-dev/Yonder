@@ -17,12 +17,11 @@ ROOMS = f'''SELECT {ROOM_FIELDS},
 
 def message(db, row):
     item = dict(row)
-    mailbox.describe(db, item)
     return item
 
 
 def reachable(db, actor, peer, private=True):
-    if db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
+    if db.execute('SELECT 1 FROM spaces JOIN identities ON space_id=id WHERE id=?', (peer,)).fetchone():
         return True
     return private and db.execute('SELECT 1 FROM contacts WHERE actor=? AND peer=?', (actor, peer)).fetchone()
 

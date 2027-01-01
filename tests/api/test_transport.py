@@ -67,7 +67,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         cls.addClassCleanup(cls.plain.worker.shutdown)
         cls.addClassCleanup(cls.encrypted.worker.shutdown)
         invite = (cls.directory / 'root.invite').read_text().strip()
-        status, _ = asyncio.run(cls().post('join', dict(invite=invite), 'join'))
+        status, resident = asyncio.run(cls().post('join', dict(invite=invite), 'join'))
         assert status == 200
         from yonder.store import connect
         from yonder.service import invoke
@@ -75,9 +75,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             host = db.execute('SELECT key_hash FROM credentials ORDER BY id LIMIT 1').fetchone()[0].hex()
         cls.token = invoke(cls.directory, host, 'create-object', {}, 'token')['object_id']
         invoke(cls.directory, host, 'deposit-g', dict(object_id=cls.token, amount_g=30), 'load')
-        invoke(cls.directory, host, 'place-object', dict(object_id=cls.token), 'place')
-        status, _ = asyncio.run(cls().post('take-object', dict(object_id=cls.token), 'take'))
-        assert status == 200
+        invoke(cls.directory, host, 'give-object', dict(object_id=cls.token, member_id=resident['member_id']), 'give')
 
     async def test_page_budget_preserves_cross_page_quotes(self):
         _, first = await self.post('send', dict(public=True, body='source'), 'quote-original')
@@ -227,8 +225,6 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await exchange(self.plain.app, '/v1/guest-article', encode(query), {}))[0], 404)
         await self.post('article-access', dict(query, share_with_guests=True), 'open')
         self.assertEqual(await exchange(self.plain.app, '/v1/guest-article', encode(query), {}), (200, body))
-        await self.post('article-access', dict(query, guild_only=True), 'close')
-        self.assertEqual((await exchange(self.plain.app, '/v1/guest-article', encode(query), {}))[0], 404)
         auth = await self.headers('download-article', request, '')
         self.assertEqual(await exchange(self.plain.app, '/v1/article/original', encode(request), auth), (200, body))
 
@@ -276,17 +272,16 @@ class Transport(unittest.IsolatedAsyncioTestCase):
                 status, error = await call('quiet', dict(seconds=0))
                 self.assertEqual((status, error['hint']), (429, 'retry later'))
                 self.assertEqual((await call('relay', dict(operation='list'), 'volatile'))[0], 200)
-                status, error = await call('relay', dict(operation='revoke', transfer='0' * 32), 'volatile')
-                self.assertEqual((status, error['error'], error['recovery']), (410, 'relay_gone', 'denied'))
                 self.assertFalse(endpoints.streams.relay_active)
             with patch.object(endpoints.streams.relay_limits, 'allow', return_value=False):
                 status, error = await call('relay', dict(operation='list'), 'volatile')
                 self.assertEqual((status, error['hint']), (429, 'wait before retrying with the same key and input'))
 
     async def test_wait_rechecks_membership_after_exit(self):
-        status, space = await self.post('create-space', {'title': 'temporary'}, 'temporary')
+        _, me = await self.post('me', {})
+        ref = me['member_id']
+        status, space = await self.post('enter-space', dict(space_id=ref), 'temporary')
         self.assertEqual(status, 200)
-        ref = space['space_id']
         data = dict(timeout_seconds=60, sources=[dict(kind='space', space_id=ref, after='start')])
         async with asyncio.timeout(5):
             waiting = asyncio.create_task(self.post('wait', data))
@@ -294,7 +289,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
                 if waiting.done():
                     self.fail(await waiting)
                 await asyncio.sleep(0.01)
-            status, _ = await self.post('leave-space', dict(space_id=ref, membership_id=ref), 'leave')
+            status, _ = await self.post('leave-space', dict(space_id=ref, membership_id=space['membership_id']), 'leave')
             self.assertEqual(status, 200)
             status, result = await waiting
             self.assertEqual(status, 404)

@@ -105,19 +105,21 @@ class Delivery(GuildTest, unittest.IsolatedAsyncioTestCase):
         note, = self.read(self.b, 'unread', **room)['items']
         self.assertEqual(note['body'], 'first')
         ref = '\0{M:%s:%s:%s}' % (first['node_id'], first['guild_id'], mid)
-        reply = dict(**room, body=ref, message_ids=[mid], resolve_through_id=mid, object_ids=[self.seed])
+        reply = self.cargo(self.seed, **room, body=ref, message_ids=[mid], resolve_through_id=mid)
         # Only the holder can enclose the parcel. A rejected reply cannot acknowledge.
         with self.assertRaisesRegex(Problem, 'forbidden'):
             await self.write(self.b, 'send', **reply)
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
-        del reply['object_ids']
+        reply.pop('eternity_g')
+        reply['body'] = ref
         closed = await self.write(self.b, 'send', **reply)
         self.assertEqual(closed['message_count'], 2)
-        parcel = await self.write(self.a, 'send', 'parcel', **room, body='last', object_ids=[self.seed])
+        last = self.cargo(self.seed, **room, body='last', source_id=self.seed)
+        parcel = await self.write(self.a, 'send', 'parcel', **last)
         await self.restart()
         self.assertEqual(closed, await self.write(self.b, 'send', **reply))
         page = self.read(self.a, 'message-context', message_id=closed['message_id'])
-        self.assertEqual([m['body'] for m in page['items']], ['first', ref, 'last'])
+        self.assertEqual([m['body'] for m in page['items']], ['first', ref, last['body']])
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
         await self.write(self.b, 'take-object', object_id=self.seed, message_id=parcel['message_id'])
         self.assert_ledger(1000)

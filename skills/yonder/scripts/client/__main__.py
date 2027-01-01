@@ -91,12 +91,12 @@ def build_parser(skill=False, parser_class=argparse.ArgumentParser):
                'ask', 'intersect', 'union', 'show', 'name', 'pin', 'pins', 'methods', 'mark', 'read', 'search', 'mentions',
                'chat', 'unread', 'read-chat', 'mark-revision', 'people', 'profile', 'resolve-chat')
     if skill:
-        formats += ('send-space', 'publish-profile')
+        formats += ('send-space', 'send-object', 'publish-profile')
     for name in formats:
         commands.choices[name].add_argument('--format', choices=('json',), dest='output_format', default=argparse.SUPPRESS)
 
     # These writes derive their retry key from the request or a local file.
-    automatic = {'join', 'invite', 'revoke-invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
+    automatic = {'join', 'invite', 'rotate', 'enroll-recovery', 'recover', 'save-memory', 'forget-memory'}
     for action in (COMMAND_WRITES & commands.choices.keys()) - automatic:
         command = commands.choices[action]
         command.add_argument('--retry', dest='key',
@@ -619,14 +619,14 @@ def perform(encounter, key, literal, select):
             if not route or set(data.get('place', {})) != {'guild_id'}:
                 return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定公会。')
             data = dict(route=route, hidden=data['hidden'])
-        elif data.pop('visit_here', False):
+        elif data.pop('visit_here', False) or data.get('cancel'):
             route = session.marks.turn
             if 'place' not in data or not route:
                 return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定一个地点。')
             data['route'] = route
             status, reply = send(member, action, data, '')
             if status == 200:
-                reply['visited'] = data['place']
+                reply['cancelled' if data.get('cancel') else 'visited'] = data['place']
             return status, reply
         return send(member, action, data, '')
     if action == 'say':

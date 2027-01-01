@@ -68,6 +68,7 @@ class Route:
 
     def visit(self, visit, now):
         self.places[visit.location] = visit, now + PRESENCE_TTL
+        self.expires = max(self.expires, now + PRESENCE_TTL)
 
     def at(self, location, now):
         if (entry := self.places.get(location)) and entry[1] > now:
@@ -157,7 +158,7 @@ class Waits:
             del self.active[member]
 
     async def signal(self, reader, action, data, authorize):
-        if action == 'presence' and 'hidden' not in data:
+        if action == 'presence' and 'hidden' not in data and not data.get('cancel'):
             result = await authorize(dict(self.snapshot(data)))
         elif action == 'say' and 'presence_id' in data:
             result = await authorize({r.address: owner for owner, r in self.turns() if not r.hidden})
@@ -168,13 +169,24 @@ class Waits:
             visit = result.pop('visit', None)
             if key := data.get('route'):
                 now = monotonic()
-                route = self.routes(actor, now).get(key)
+                turns = self.routes(actor, now)
+                route = turns.get(key)
                 if not route:
-                    raise Problem('expired', 'no active turn', 410)
+                    if data.get('cancel') or 'hidden' in data:
+                        raise Problem('expired', 'no active session', 410)
+                    if len(turns) >= max(1, self.limit // 8):
+                        raise Problem('busy', 'too many sessions', 429)
+                    route = turns[key] = Route()
+                    self.passive[actor] = turns
                 if 'hidden' in data:
                     route.hidden = data['hidden']
                     return dict(result, hidden=route.hidden, outcome='ready')
-                route.visit(visit, now)
+                if data.get('cancel'):
+                    route.places.pop(Location.of(data['place']), None)
+                else:
+                    route.visit(visit, now)
+            elif data.get('cancel'):
+                raise Problem('invalid_fields', 'identify your session')
             # The database check can straddle a departure or one place's deadline.
             active = {r.address: r for _, r in self.turns() if not r.hidden}
             now = monotonic()

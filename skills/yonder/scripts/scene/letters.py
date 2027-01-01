@@ -24,18 +24,6 @@ def message_ref(item):
     return located(mid, item.get('paragraph'))
 
 
-def envelope(item):
-    for obj in item.get('attachments', ()):
-        title = '唯一物'
-        if obj.get('refused'):
-            yield f"  已拒收 · {obj['mark']}"
-            if not obj['taken']:
-                yield f"寄件人可取回：take object {obj['object_id']} --from {item['message_id']}"
-        elif obj['taken']:
-            yield f"  随信{title}已取走 · {obj['mark']}"
-        else:
-            yield f"  随信{title} {obj['object_id']} · {obj['mark']} · 收信人可取：take object {obj['object_id']} --from {item['message_id']}"
-            yield f"  或拒收：refuse object {obj['object_id']} --from {item['message_id']}"
 
 
 def body(item):
@@ -54,7 +42,6 @@ def letter(item):
     if item.get('sent_at'):
         header += datetime.fromisoformat(item['sent_at']).strftime('　%Y-%m-%d %H:%M UTC')
     yield header
-    yield from envelope(item)
     if 'outline' in item:
         yield '目录 · 标题为来信内容。'
         for section in item['outline']:

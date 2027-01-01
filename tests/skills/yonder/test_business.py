@@ -64,7 +64,7 @@ class Business(SkillCase):
         self.assertEqual(dest.read_bytes(), source.read_bytes())
         self.cli(*take, '--resume', dest, error='relay_gone')
 
-    def test_write_read_share_and_cancel_by_address(self):
+    def test_write_read_share_by_address(self):
         guild = self.guild_code
         draft = self.view('create', 'draft', guild, body=b'private writing')
         code = re.search(r'⟬F\d+⟭', draft)[0]
@@ -72,15 +72,12 @@ class Business(SkillCase):
         bob = self.cli('B', '--brief', 'me')['member_id']
         self.view('access', code, '--member', bob, '--set', 'read', 'cite')
         self.view('access', code, '--guild', '--set', 'read')
-        self.view('access', code, '--guild', '--set')
         event = re.search(r'⟬E\d+⟭', self.view('list', 'originals', guild, '--keyword', 'writing'))[0]
         self.assertIn('private writing', self.view('read', 'original', event))
         self.assertIn('署明出处', self.view('list', 'grants', code))
         queued = self.view('send', guild, '--public', '--after', '5h', body=code.encode())
         ref = re.search(r'⟬E\d+⟭', queued)[0]
         self.assertIn(ref, self.view('list', 'outbox', guild))
-        self.view('cancel', 'send', ref)
-        self.assertNotIn(ref, self.view('list', 'outbox', guild))
 
     def test_inlet_work_and_query_wait(self):
         guild = self.guild_code
@@ -109,7 +106,7 @@ class Business(SkillCase):
         menu = json.loads(self.view(work, '--format=json', '?'))['paths']
         back = next(p['ref'] for p in menu if p['title'].startswith('出资保障'))
         proposed = json.loads(self.view(back, '--write', '给{受益人}保管{金额} G，限{期限秒}秒，由{确认人}确认{标准}。',
-                                        '受益人=' + bob, '金额=30', '期限秒=3600', '确认人=' + alice,
+                                        '受益人=' + bob, '永恒费用=2', '金额=30', '期限秒=3600', '确认人=' + alice,
                                         '--format=json', '?'))['command_id']
         self.view(proposed, '确认=出资', '?', failed=True)
         self.view('send', alice, body=proposed.encode())
@@ -123,5 +120,5 @@ class Business(SkillCase):
         self.assertEqual(len(self.cli('A', 'promises')['items']), 1)
         receipt = self.view(ready['command_id'], '确认=出资', '!')
         self.assertIn(statement, self.view(re.search(r'⟬V\d+⟭', receipt)[0]))
-        self.assertEqual(self.cli('A', 'wallet')['available_g'], balance - 30)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], balance - 32)
         self.assertEqual(self.cli('B', 'wallet')['available_g'], payee)

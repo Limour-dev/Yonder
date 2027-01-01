@@ -99,6 +99,7 @@ READABLE = manuscripts.FOR_READER + f''',
     prose(kind,record_id,size,writer) AS (
         SELECT 'message',message_id,body_bytes,sender FROM readable_letters WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'message',message_id,body_bytes,sender FROM readable_space_letters WHERE message_id=?2 AND reader=?1
+        UNION ALL SELECT 'message',message_id,body_bytes,sender FROM object_letters WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'article',article_id,body_bytes,author FROM published WHERE article_id=?2
         UNION ALL SELECT 'article',event_id,size_bytes,author FROM expressions JOIN original_lives USING(root_id)
             WHERE audience='method' AND event_id=?2
@@ -282,7 +283,7 @@ def together(call, event):
 
         def resolve(source, target):
             if type(source) is int:
-                source = dict(step=source, field=target)
+                source = dict(step=source, field='object_id' if target == 'content_id' else target)
             if not isinstance(source, dict) or source.keys() != {'step', 'field'}:
                 raise Problem(*invalid)
             n, key = source['step'], source['field']
@@ -308,6 +309,9 @@ def together(call, event):
                         binding = resolve(item, name[:-1])
                         values[j] = hex_id(binding[2])
                         bindings[f'{name}:{j}'] = binding
+        if action == 'send' and 'content_id' in bindings and 'body' not in fields:
+            # A step may supply the whole expression: one unique object, no side channel.
+            fields['body'] = '\0{O:%016x:%016x:%s}' % (call.guild['node_id'], call.guild['guild_id'], fields.pop('content_id'))
         model = q.adapter(op.domain_input)
         try:
             validated = model.validate_python(fields)
@@ -339,9 +343,8 @@ OPERATIONS = {
                      'List declarations in a space or the hall, or follow a subject. Personal lists cover all audiences unless scoped. Review shows the latest still-unconfirmed delivery or a pending invitation.', download=True, paged=True),
     'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read terms and latest submission, or select an exact delivery_id.', download=True),
     'promise-deliveries': read(promises, c.Versions, r.Page[c.VersionInfo], 'List immutable versions newest first.'),
-    'withdraw-promise': write(pledges, c.PromiseId, c.PromiseReceipt, 'Withdraw an open declaration. Existing submissions remain reviewable; otherwise release holds to their exact origins.'),
     'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Append a submission. Unless partial=true, declare fulfilment. Supplements never change the original completion or imply acceptance.'),
-    'back-promise': prose(pledges, c.Back, c.Backed, 'Lock personal or held object G for another signer. Named reviewers can read this guarantee and work including deliveries. Pay on required distinct approvals of one version before deadline; default all.', field='statement'),
+    'back-promise': prose(pledges, c.Back, c.Backed, 'Confirm eternity_g for the statement and necessary work originals (1 G per new root), then lock personal or held object G for another signer. Named reviewers can read this guarantee and work including deliveries. Pay on required distinct approvals of one version before deadline; default all.', field='statement'),
     'confirm-delivery': write(pledges, c.Confirm, c.Confirmed, 'Irrevocably approve this delivery against exactly the named reservations. Last confirmation pays each immediately.'),
     'together': Operation(Access.WRITE, together, c.Together, c.JointReceipt,
                           'One actor, one key, ordinary immediate writes in order. Replace *_id with *_step: N (one-based) or {step:N,field:"key_id"}. A list of IDs can contain the same reference objects. On confirmation set require_paid:true to abort unless all named holds pay.'),
@@ -352,20 +355,18 @@ OPERATIONS = {
     'lobby': read(dashboard, q.Lobby, r.Lobby,
                   'Explore chat alongside your queues. Set chat_limit to zero to omit the preview.'),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
-    'invite': authenticated(q.Invitation, r.Invite, 'Admission costs three days of UBI. Deposit a held object or pay 1 G more to create one. Optional held source_id pays admission only. Creation always spends your own G. Grant arrival at space_id (default: first interior of the guild subject granting invite to its occupants, if any), or set outside=true for no passage. With ticket=true arrive using the deposited object’s reusable passage instead of granting personal entry. Submit SHA256 hex of a random invitation code.'),
+    'invite': authenticated(q.Invitation, r.Invite, 'Spend three days of income to create an unbound subject. Irreversible. Optional source_id pays from a held fund; object_id gifts a possession now. Every subject can enter the world. Choose an additional space_id or outside=true to defer visiting. Submit the SHA256 digest of a secret code.'),
     'introduce': authenticated(q.Introduction, r.Invite, 'Offer correspondence without granting admission.'),
     'meet': authenticated(q.Meet, r.MemberReceipt, 'Establish a private contact without joining.'),
-    'decline-invite': authenticated(q.Meet, r.Invite, 'Relinquish an invitation; keep existing correspondence.'),
+    'decline-invite': authenticated(q.Meet, r.Invite, 'Decline an introduction only; keep existing correspondence.'),
     'invitation': read(members, q.Introduction, r.Door, 'Check an invitation commitment without registering or spending it.'),
     'invites': read(members, q.AccountPage, r.Page[r.Invitation], 'List invitations you issued.'),
-    'revoke-invite': authenticated(q.RevokeInvite, r.Invite, 'Invalidate an unused invitation.'),
     'rotate': authenticated(q.Rotate, r.Credential, 'Replace the signing credential with the proven candidate.',
                             target=q.RotationTarget),
     'enroll-recovery': authenticated(q.Recovery, r.Credential, 'Enroll a separate recovery key. Keep it offline.',
                                      target=q.RecoveryTarget),
     'recover': authenticated(q.Recovery, r.Credential, 'Sign with the recovery key to replace the member key.',
                              target=q.RecoveryTarget),
-    'revoke-recovery': authenticated(q.RevokeRecovery, r.Recovery, 'Revoke the indicated recovery key.'),
     'set-name': write(names, q.Name, r.NameReceipt, 'Set your non-exclusive display name, or omit name to clear it. Always address residents by member_id.'),
 
     'watch-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Watch direct revisions.'),
@@ -373,7 +374,7 @@ OPERATIONS = {
     'article-watches': read(library, q.Page, r.Page[r.RevisionWatch], 'List watched articles.'),
     'publish-article': prose(library, q.PublishArticle, r.ArticleReceipt, 'Publish to members without recall. Corrections are new works. Guest access requires a separate grant.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
-    'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
+    'article-access': write(library, q.ShareArticle, r.ArticleReceipt, 'Authorize guest access to this edition.'),
     'register-question': write(questions, methods.Register, methods.Registered, 'Write a public .ydr original, or prove two registered CQs equivalent. Definitions fade with their source unless preserved via the registration event. Addresses are reserved, not access grants. Never stores answers.'),
     'question': read(questions, methods.QuestionQuery, methods.Question, 'Read a Q or inert C by its numeric ID. Private definitions require a readable letter. Only Q can have answers, as yourself.'),
     'answers': read(questions, methods.AnswersQuery, methods.Answers, (
@@ -400,19 +401,17 @@ OPERATIONS = {
     'save-memory': write(memory, q.SaveMemory, r.MemoryReceipt, 'Store client-encrypted ciphertext. Use memory_id as key. Never send the secret.', upload='ciphertext'),
     'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use forget:memory_id as key.'),
     'set-inlet': write(inlets, q.InletRule, r.EditionReceipt, 'Create an inlet or replace its current version. Old letters retain their edition.'),
-    'withdraw-reader': write(inlets, q.WithdrawReader, r.EditionReceipt, 'Withdraw an individual grant to this edition.'),
     'inlet': read(inlets, q.Inlet, r.InletPreview, 'Review the current edition before sending. Dynamic readers include future arrivals.'),
     'send': Operation(Access.WRITE, questions.with_enclosures(social.send),
-                      q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendSpace | q.Describe,
+                      q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendSpace | q.SendObject | q.Describe,
                       r.Dispatch,
-                      'Deliver to a reviewed inlet_id, public=true, a space_id, a member_id or a room_id. '
+                      'Deliver to a reviewed inlet_id, public=true, an object_id, a space_id, a member_id or a room_id. '
                       'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
-                      'Only keep_public=true keeps this edition guild-readable after replacement or withdrawal.',
+                      'Former descriptions remain public while their original survives.',
                       upload='body', check=resolve_text, defer=delivery.defer, receipt_view=social.receipt_view),
     'participation': write(social, q.Participation, r.Participation, 'Mute or resume notifications, or leave a fixed audience for future letters.'),
     'outbox': read(delivery, q.Outbox, r.Page[r.Arrangement], 'Pending sends only. Specify arrangement_id to inspect the envelope and base64 body in byte blocks.'),
-    'cancel-send': write(delivery, q.Arrangement, r.Cancellation, 'Cancel one pending send before dispatch.'),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
@@ -423,8 +422,6 @@ OPERATIONS = {
     'block': write(social, q.MemberId, r.Block, 'Stop new DMs in both directions. Keep existing mail and read positions. Mute this sender in public and group notifications.'),
     'unblock': write(social, q.MemberId, r.Block, 'Remove your block. New DMs require neither party to block the other. No redelivery.'),
     'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming letters by ID without retrieving their contents.'),
-    'hide-profile': write(profiles, q.HideProfile, r.Publication,
-                          'Withdraw the current description of yourself or a directly held object. Past editions remain readable by their authors.'),
     'people': read(profiles, q.People, r.Page[r.DirectoryEntry], 'Browse current self-descriptions or search by nickname and current self-description.', check=references.check_keyword),
     'profile': read(profiles, q.ProfileQuery, r.ProfileResult,
                     'Read a member card: optional bio, available G, days since joining and up to three public excerpts from the last week.', download=True),
@@ -433,7 +430,7 @@ OPERATIONS = {
                      'Respond once before respond_until. Confirm named disclosure at that instant to the opening '
                      'audience with current access, including returning invitees. No authority follows.',
                      upload='body', check=lambda call: resolve_text(call, 'body')),
-    'create-space': write(interiors, q.NewSpace, r.CreatedSpace, 'Start a place and enter it yourself. No cost or exterior object. You receive a passage and can transfer the ability to grant entry.'),
+    'create-space': write(objects, q.NewSpace, r.CreatedSpace, 'Spend 2 personal G to create a unique object, give it an interior and visit it.'),
     'leave-space': write(spaces, q.LeaveSpace, r.SpaceReceipt, 'End just this membership_id. On return, all surviving space letters are readable again.'),
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the current roster and whether you can grant entry.'),
     'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your current stays. See passages for places you can enter.'),
@@ -443,7 +440,7 @@ OPERATIONS = {
     'drafts': read(manuscripts, q.Drafts, r.DraftPage, 'Find drafts visible to you.', check=references.check_keyword),
     'draft': read(manuscripts, q.DraftDetail, r.DraftResult, 'Read a draft. Compare visible ancestry with compare_draft_id.', download=True),
     'draft-grants': read(manuscripts, q.DraftGrants, r.DraftGrants, 'List individual grants for your draft.'),
-    'draft-access': write(manuscripts, q.SetDraftRights, r.DraftReceipt, 'Change exactly one space, guild or individual permission.'),
+    'draft-access': write(manuscripts, q.SetDraftRights, r.DraftReceipt, 'Add space, guild or individual permissions to one edition.'),
 
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
@@ -464,7 +461,7 @@ OPERATIONS = {
                     'For an invitation message, page through visible responses (only your own before respond_until). '
                     'Movements and passages describe your act then, not custody or access now. Only paid_ids paid at confirmation. '
                     'Originals keep their own audience. An address grants no access.', download=True),
-    'history': read(economy, q.History, r.History, 'Your transfers. Filter by event_id, payments or counterparty_id.'),
+    'history': read(economy, q.History, r.History, 'Your transfers, or the full ledger of a fund by object_id or birth mark. Filter by event_id, payments or counterparty_id.'),
     'ubi': read(economy, q.AccountRead, r.Income, 'Inspect accrued income and eligibility.'),
     'claim-ubi': write(economy, q.Payment, r.Payment, 'Claim accrued whole G.'),
     'accusations': read(economy, q.AccountRead, r.Accusations,
@@ -479,36 +476,34 @@ OPERATIONS = {
                                'End your own round by consuming exactly cost_g. Pass it as amount_g with revision_id from accusations. On state_changed review again before deciding.'),
     'object': read(objects, q.ObjectId | q.ByMark | q.MemberId | q.SpaceAnchor, r.ObjectIdentity, 'Resolve a resident, visited interior, object or permanent mark and read its current description without disclosing custody.', download=True),
     'story': read(objects, q.SubjectPage | q.SameOriginal, r.Story,
-                  'Read current and voluntarily archived descriptions plus your own changes. By event_id, follow one original across descriptions. Newest first unless oldest=true.', download=True),
+                  'Read the public history of descriptions. By event_id, follow one original across descriptions. Newest first unless oldest=true.', download=True),
     'movements': read(objects, q.SubjectPage, r.Page[r.Movement],
-                      'Your own movement receipts, newest first unless oldest=true. Neither a mark nor custody reveals other residents’ movements.'),
+                      'Object history, including previous holders. Private message bodies require their own access.'),
     'objects': read(objects, q.Objects, r.Page[r.Possession], 'List objects on you or in a visited place. Search current descriptions with keyword.', check=references.check_keyword),
     'displays': read(interiors, q.SpacePage, r.Page[r.Display], 'See references on display in a visited interior.'),
     'place-reference': write(interiors, q.Display, r.DisplayReceipt, 'Display a reference here. No transfer of custody or reading rights.'),
     'take-reference': write(interiors, q.Display, r.DisplayReceipt, 'Remove one display here and keep the reference.'),
-    'open-interior': write(objects, q.Interior, r.ObjectReceipt, 'Spend 1 G on an interior and a separate grant object. You receive personal entry.'),
+    'open-interior': write(objects, q.Interior, r.ObjectReceipt, 'Spend 1 personal G. The same object becomes a space. You receive entry and grant authority.'),
     'grant-entry': write(interiors, q.NamedRight | q.ObjectEntry | q.SpaceEntry, r.EntryReceipt,
-                         'Grant or revoke entry, invitation or display rights to a U, direct holder of an O, or current occupants of an S. Only entry may be redeemable (acquire).'),
+                         'Grant entry, invitation, display or independent grant rights to a U, direct holder of an O, or current occupants of an S. Only entry may be redeemable (acquire). Visitors to a U can take unfixed possessions.'),
     'transfer-grant': write(interiors, q.PersonalEntry | q.GrantObject | q.SharedGrant | q.SharedDecision, r.EntryReceipt,
-                            'Move authority to a resident, held object or the space. For shared authority, cite shared_since and name a resident (omit to withdraw). Transfer requires matching consent from every current holder.'),
+                            'Move authority to a resident, held object or the space. For shared authority, cite shared_since and name a resident. Transfer requires matching consent from every current holder.'),
     'authorities': read(interiors, q.BearerPage, r.Page[r.Authority], 'List spaces you can grant entry to. Optionally filter by a held object.'),
     'passages': read(interiors, q.BearerPage, r.Page[r.Passage], 'List personal, carried and current space passages. Optionally filter by a held object.'),
     'enter-space': write(interiors, q.Enter | q.AcquireOnly, r.EntryReceipt,
-                         'Visit or change residence in place using a personal passage or one through a current stay, or name a held object. With acquire_only=true, redeem a held one-use invitation without a visit.'),
-    'fix-object': write(objects, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. With place=true, place and fix atomically.'),
+                         'Visit an interior using a personal passage or one through a current stay, or name a held object. With acquire_only=true, redeem a held one-use invitation without a visit.'),
+    'fix-object': write(objects, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. Use send before fastening.'),
     'offer-key': write(objects, q.OfferKey, r.ObjectReceipt, 'Offer your held key for one exact delivery by a named resident. No transfer yet. Moving the key ends all its offers.'),
-    'withdraw-key': write(objects, q.KeyOffer, r.ObjectReceipt, 'Withdraw one live offer of your key.'),
     'key-offers': read(objects, q.Page, r.Page[r.KeyOffer], 'Your live offers and those addressed to you, without revealing the location.'),
     'unfix-object': write(objects, q.Unfix | q.Deliver, r.ObjectReceipt, 'Use your key or an exact delivery authorization, even remotely. An optional space_id constrains the location.'),
     'create-object': write(objects, q.Empty, r.ObjectReceipt, 'Consume 1 of your own G to create a unique object.'),
     'deposit-g': write(objects, q.Deposit, r.ObjectReceipt, 'Deposit into a held object from yourself or another held source_id. No direct withdrawal.'),
     'give-object': write(objects, q.Give, r.ObjectReceipt, 'Transfer exclusive possession including any spending authority.'),
-    'place-object': write(objects, q.ObjectAtSpace, r.ObjectReceipt, 'Leave in a visited space, default hall.'),
-    'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default hall) or a received letter.'),
-    'refuse-object': write(objects, q.TakeLetter, r.ObjectReceipt, 'Return one uncollected object intact. If the sender resides inside it, only the sender can collect after leaving.'),
+    'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default: world) or a readable message.'),
+    'refuse-object': write(objects, q.TakeLetter, r.ObjectReceipt, 'Return one uncollected object intact.'),
 
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,
-                          'Find visible turns. A route records a visit for up to 30 minutes or changes visibility for this turn.'),
+                          'Find visible turns. Each session route independently adds, refreshes or cancels visits (30 minutes), without an active poll.'),
     'say': Operation(Access.SIGNAL, wait_sources.signal, q.SayRoom | q.SayMember | q.SayTurn | q.SayHere, r.Signal,
                      'Sign once with empty key. No history or redelivery. Spoken discloses no listeners. Wait/view mean a live poll accepted the words, not that its response arrived. Steer means client acceptance, not reading. Never retry an uncertain interruption.'),
     'quiet': Operation(Access.SIGNAL, wait_sources.signal, q.Quiet, r.Signal,
@@ -539,6 +534,6 @@ OPERATIONS = {
                        'If full or wait, back off and probe. Finish with file_hash (SHA256 hex of the complete file). '
                        'Pull at the next offset only after verifying and saving each block: this acknowledges the previous block. '
                        'Repeat an unacknowledged offset on reply loss. At EOF verify size and file_hash then complete with that hash. '
-                       'Either side may abort. Sender may revoke. No progress for five minutes or node restart can discard the transfer.',
+                       'Either side may abort. No progress for five minutes or node restart can discard the transfer.',
                        target=q.RelayControl, validate=relay.validate),
 }

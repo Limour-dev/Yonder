@@ -12,6 +12,7 @@ def address(kind, receipt, field, suffix=''):
 
 
 class Mentions(GuildTest):
+    personal = 10
     def test_same_original_is_not_equal_words_or_a_way_to_read_private_sources(self):
         alice = self.read(self.a, 'me')['member_id']
         bob = self.read(self.b, 'me')['member_id']
@@ -19,12 +20,10 @@ class Mentions(GuildTest):
         text = '我怕打雷。'
         letter = self.call(self.a, 'send', dict(member_id=bob, body=text))['message_id']
         bio = self.call(self.a, 'send', dict(describe='self', original_id=letter, keep_public=True), 'bio')
-        self.call(self.a, 'hide-profile')
         equal = self.call(self.a, 'send', dict(describe=self.seed, body=text, keep_public=True), 'copy')
         note = dict(describe=self.seed, original_id=bio['event_id'], keep_public=True)
         linked = self.call(self.a, 'send', note, 'use')
         self.assertTrue(self.call(self.a, 'send', note | dict(original_id=letter), 'same')['unchanged'])
-        hidden = self.call(self.a, 'send', dict(describe=self.seed, original_id=letter), 'private')
         self.call(self.a, 'give-object', dict(object_id=self.seed, member_id=bob))
         self.call(self.b, 'send', dict(describe=self.seed, body='豆包'))
         uses = self.read(self.c, 'story', event_id=linked['event_id'], oldest=True)
@@ -34,10 +33,8 @@ class Mentions(GuildTest):
         self.assertEqual(first['event_id'], bio['event_id'])
         self.assertEqual(second['event_id'], linked['event_id'])
         self.assertEqual(self.read(self.c, 'receipt', event_id=linked['event_id'])['items'], [second])
-        self.reject('not_found', self.c, 'receipt', dict(event_id=hidden['event_id']), '')
         self.assertEqual(self.read(self.c, 'story', event_id=equal['event_id'])['total'], 1)
-        for source in (letter, hidden['event_id']):
-            self.reject('not_found', self.c, 'story', dict(event_id=source), '')
+        self.reject('not_found', self.c, 'story', dict(event_id=letter), '')
         self.reject('not_found', self.c, 'send', dict(describe='self', original_id=linked['event_id']))
         self.assertFalse(self.read(self.b, 'objects', keyword='打雷')['items'])
         self.assertEqual(self.read(self.b, 'objects', keyword='豆包')['items'][0]['object_id'], self.seed)
@@ -48,8 +45,7 @@ class Mentions(GuildTest):
         last = self.read(self.c, 'story', **page, before=old['next_before'])
         self.assertEqual([item['body'] for item in last['items']], ['豆包'])
         self.assertIsNone(last['next_before'])
-        self.assertFalse(self.read(self.c, 'movements', **page)['items'])
-        self.assertEqual(self.read(self.a, 'movements', **page)['items'][0]['action'], 'take-object')
+        self.assertEqual(self.read(self.c, 'movements', **page)['items'][0]['action'], 'create-object')
         self.assert_ledger(1000)
 
     def test_story_is_not_a_custody_log_or_a_public_archive(self):
@@ -72,18 +68,13 @@ class Mentions(GuildTest):
         self.assertTrue(current['current'])
         self.assertFalse(old['current'])
         self.assertEqual(old['body'], '渡口 ' + REMOTE)
-        self.assertIsNone(self.read(self.b, 'story', **obj, page_size=1)['next_before'])
-        self.assertFalse(self.read(self.b, 'mentions', scope='guild', targets=[REMOTE])['items'])
-        self.call(self.b, 'hide-profile', obj)
-        self.assertEqual(self.read(self.a, 'story', **obj)['items'], [old])
-        self.assertFalse(self.read(self.b, 'movements', **obj)['items'])
-        move, take = self.read(self.a, 'movements', **obj)['items']
-        self.assertEqual((move['action'], move['member_id'], take['action']), ('give-object', bob, 'take-object'))
-        self.assertIn(space, [m['space_id'] for m in self.read(self.a, 'movements', member_id=alice)['items']])
-        self.assertFalse(self.read(self.b, 'movements', member_id=alice)['items'])
+        self.assertIsNotNone(self.read(self.b, 'story', **obj, page_size=1)['next_before'])
+        self.assertIn(old, self.read(self.a, 'story', **obj)['items'])
+        self.assertEqual(self.read(self.b, 'movements', **obj)['items'][0]['member_id'], bob)
+        self.reject('forbidden', self.b, 'movements', dict(member_id=alice), '')
         self.assert_ledger(1001)
 
-    def test_return_to_an_old_description_after_withdrawal(self):
+    def test_return_to_an_old_description_after_replacement(self):
         alice = self.read(self.a, 'me')['member_id']
         publish = dict(describe='self', body='渡口')
         first = self.call(self.a, 'send', publish)
@@ -91,18 +82,14 @@ class Mentions(GuildTest):
         self.assertTrue(rewrite['unchanged'])  # Same presentation, independent edition.
         self.assertNotEqual(first['event_id'], rewrite['event_id'])
         self.call(self.a, 'send', dict(describe='self', body='桥'), 'edit')
-        self.call(self.a, 'hide-profile')
-        self.call(self.a, 'hide-profile', {}, 'again')
-        self.assertFalse(self.read(self.b, 'story', member_id=alice)['items'])
+        self.assertTrue(self.read(self.b, 'story', member_id=alice)['items'])
         restored = self.call(self.a, 'send', dict(describe='self', original_id=first['event_id']), 'return')
         page = self.read(self.a, 'story', member_id=alice, page_size=2)
-        active, withdrawal = page['items']
+        active, previous = page['items']
         self.assertEqual(active['event_id'], restored['event_id'])
-        self.assertFalse(withdrawal['published'])
-        self.assertNotIn('body', withdrawal)
-        edit, repeated, old = self.read(self.a, 'story', object_id=alice, before=page['next_before'])['items']
+        self.assertEqual(previous['body'], '桥')
+        repeated, old = self.read(self.a, 'story', object_id=alice, before=page['next_before'])['items']
         self.assertEqual(repeated['event_id'], rewrite['event_id'])
-        self.assertEqual(edit['body'], '桥')
         self.assertEqual(old['body'], active['body'])
         self.assertFalse(self.read(self.b, 'people', keyword='桥')['items'])
         self.assertEqual(self.read(self.b, 'people', keyword='渡口')['items'][0]['member_id'], alice)
@@ -137,15 +124,10 @@ class Mentions(GuildTest):
         links = ask(f'SELECT * FROM 提及 WHERE 出处={source}')
         self.assertEqual(len(self.read(self.b, 'answers', **links)['items']), 1)
         self.call(self.a, 'give-object', obj | dict(member_id=bob))
-        self.reject('forbidden', self.a, 'hide-profile', obj)
+        self.reject('forbidden', self.a, 'send', dict(describe=self.seed, body='old holder'), 'lost')
         self.assertEqual(self.read(self.a, 'object', mark=card['mark']), card)
         self.call(self.b, 'send', dict(describe=self.seed, body=body), 'replace')
         self.assertEqual(self.read(self.a, 'object', **obj)['description']['author_id'], bob)
-        self.call(self.b, 'hide-profile', obj)
-        self.assertNotIn('description', self.read(self.b, 'object', **obj))
-        self.assertFalse(self.read(self.b, 'answers', **links)['items'])
-        self.call(self.a, 'hide-profile')
-        self.assertFalse(self.read(self.b, 'mentions', **marks)['items'])
         self.assertEqual(self.read(self.b, 'message', message_id=letter['message_id'])['body'], body)
         self.assert_ledger(1000)
 
@@ -209,8 +191,6 @@ class Mentions(GuildTest):
         self.assertEqual([h['kind'] for h in hits], ['delivery', 'promise', 'profile'])
         for hit in hits:
             self.assertIn(REMOTE, hit['places'][0]['excerpt'])
-        self.call(self.a, 'hide-profile')
-        self.assertEqual(len(self.read(self.b, 'mentions', **q)['items']), 2)
 
     def test_room_and_selected_lines_do_not_cross_audiences(self):
         peer = self.read(self.b, 'me')['member_id']

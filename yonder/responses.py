@@ -62,15 +62,15 @@ DescriptionChange = shape('DescriptionChange', event_id=ID, object_id=ID, member
                           author_id=ID, written_at=Time, current=bool, published=bool, body=NotRequired[Text])
 Story = shape('Story', PageInfo, items=list[DescriptionChange], total=int)
 Movement = shape('Movement', event_id=ID, at=Time, action=str, space_id=NotRequired[ID],
-                 member_id=NotRequired[ID], message_id=NotRequired[ID])
+                 member_id=NotRequired[ID], message_id=NotRequired[ID], actor_id=ID, destination_id=NotRequired[ID])
 ObjectIdentity = shape('ObjectIdentity', Read, Marked, optional=True, member_id=ID, space_id=ID,
                        held=Held, description=Description)
-Join = shape('Join', MemberReceipt, Name, Marked, optional=True, space_id=ID, ticket=bool)
+Join = shape('Join', MemberReceipt, Name, optional=True, object_id=ID, mark=ObjectMark, space_id=ID, ticket=bool)
 NameReceipt = shape('NameReceipt', MemberReceipt, Name)
 InviteState = Literal['unused', 'used', 'revoked']
 Invitation = shape('Invitation', invite_id=ID, created_at=Time, state=InviteState, seq=int)
 Door = shape('Door', Read, issuer=ID, invite_id=ID, admission=bool, state=InviteState)
-Invite = shape('Invite', Receipt, invite_id=ID, object_id=NotRequired[ID], mark=NotRequired[ObjectMark],
+Invite = shape('Invite', Receipt, invite_id=ID, member_id=NotRequired[ID], object_id=NotRequired[ID], mark=NotRequired[ObjectMark],
                source_id=NotRequired[ID], cost_g=NotRequired[int], invite_days=NotRequired[int], outside=NotRequired[bool],
                ticket=NotRequired[bool], space_id=NotRequired[ID], state=NotRequired[Literal['revoked']])
 Credential = shape('Credential', MemberReceipt, optional=True, credential_id=ID, revoked_credential_id=ID, recovery_id=ID)
@@ -92,9 +92,8 @@ Block = shape('Block', MemberReceipt, blocked=bool)
 # Correspondence
 RoomKind = Literal['dm', 'group', 'public']
 MessageIdentity = shape('MessageIdentity', message_id=ID, sender=ID, sent_at=Time)
-Attachment = shape('Attachment', Marked, taken=bool, refused=NotRequired[bool])
 Message = shape('Message', MessageIdentity, optional=True, respond_until=Time, roles=contract.Roles,
-                attachments=list[Attachment], memory_id=ID, unread=bool, peer_id=ID, paragraph=int, match_offset=int,
+                memory_id=ID, unread=bool, peer_id=ID, paragraph=int, match_offset=int,
                 room_id=ID, name=DisplayName, seq=int, body=Text, body_preview=str, preview=Preview, truncated=bool)
 MessageResult = shape('MessageResult', Read, Message, public=NotRequired[bool], room_kind=NotRequired[RoomKind],
                       body=Text, after_message_id=NotRequired[ID], space_id=NotRequired[ID])
@@ -109,7 +108,7 @@ Room = shape('Room', optional=True, muted=bool, left=bool, inlet_id=ID | None, o
              seq=int, unread=int, read_seq=int, members=list[RoomMember])
 Conversation = shape('Conversation', optional=True, room=Room, items=list[Message], remaining=int, peer_id=ID,
                      member_id=ID, as_of=Time, resolution_id=ID, skipped=int, next_after_id=ID | None, through_id=ID)
-Messages = shape('Messages', Overview, mailbox=NotRequired[bool], space_id=NotRequired[ID], member_id=NotRequired[ID],
+Messages = shape('Messages', Overview, mailbox=NotRequired[bool], object_id=NotRequired[ID], space_id=NotRequired[ID], member_id=NotRequired[ID],
                  after_message_id=NotRequired[ID], filtered=NotRequired[bool], headers_only=NotRequired[bool],
                  items=list[Message], next_before=contract.Continuation | None, room=Room | None)
 Incoming = with_config(strict=True, extra='forbid', json_schema_extra={
@@ -128,14 +127,13 @@ InletPreview = shape('InletPreview', Origin, inlet_id=ID, room_id=ID, version=in
                      can_read=bool, can_send=bool)
 Sent = shape('Sent', RoundView, optional=True, inlet_id=ID, owner_id=ID, roles=contract.Roles, respond_until=Time,
              queued=bool, undelivered=str, sealed=bool, newer_mail=bool, read_seq=int, message_id=ID, room_id=ID,
-             space_id=ID, seq=int, version=int, object_ids=list[ID])
+             member_id=ID, space_id=ID, object_id=ID, eternity_g=int, source_id=ID, seq=int, version=int, object_ids=list[ID])
 Dispatch = TypeAliasType('Dispatch', Sent | SelfPublication | ObjectPublication)
 Participation = shape('Participation', Receipt, room_id=ID, choice=Literal['mute', 'notify', 'leave'])
-Cancellation = shape('Cancellation', Receipt, arrangement_id=ID)
 Arrangement = shape('Arrangement', optional=True, arrangement_id=ID, due=Time | None, match=Literal['any', 'all'],
                     after_seconds=int, on_sender_id=ID, unless_sender_id=ID, on_article_id=ID, member_id=ID,
                     memory_id=ID, room_id=ID, space_id=ID, public=bool, inlet_id=ID, version=int, owner_id=ID,
-                    audience_id=ID, accept_history=str, member_ids=list[ID], object_ids=list[ID], message_ids=list[ID],
+                    audience_id=ID, accept_history=str, member_ids=list[ID], object_id=ID, eternity_g=int, source_id=ID, message_ids=list[ID],
                     resolve_through_id=ID, original_id=ID, enclosures=list[str], roles=contract.Roles,
                     invite_responses_seconds=int, size=int, block=str, next_offset=int | None)
 RoomReceipt = shape('RoomReceipt', RoundView, optional=True, room_id=ID, message_id=ID, read_seq=int)
@@ -156,7 +154,7 @@ DMBatch = shape('DMBatch', kind=Literal['dms'], position=MessagePosition, items=
 DMStatePosition = shape('DMStatePosition', state=Digest)
 DMStateEvent = shape('DMStateEvent', kind=Literal['dm_state'], position=DMStatePosition)
 Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DMBatch | DMStateEvent, Field(discriminator='kind')]
-Location = shape('Location', optional=True, guild_id=ID, article_id=ID, draft_id=ID, promise_id=ID, room_id=ID, space_id=ID, around=str)
+Location = shape('Location', optional=True, guild_id=ID, article_id=ID, draft_id=ID, promise_id=ID, room_id=ID, space_id=ID, object_id=ID, around=str)
 Present = shape('Present', presence_id=ID, member_id=ID, name=DisplayName, places=list[Location])
 Speech = shape('Speech', sender=ID, name=DisplayName, room_id=NotRequired[ID], presence_id=NotRequired[ID],
                place=NotRequired[Location], text=str)
@@ -189,9 +187,9 @@ RevisionWatch = shape('RevisionWatch', article_id=ID)
 Space = shape('Space', space_id=ID, title=str)
 Membership = shape('Membership', Space, membership_id=ID, joined_at=Time)
 SpaceResult = shape('SpaceResult', Read, Space, object_id=NotRequired[ID], mark=NotRequired[ObjectMark], can_grant=bool,
-                    membership_id=ID, residential=bool, shared_since=NotRequired[ID], member_ids=list[ID])
+                    membership_id=ID, shared_since=NotRequired[ID], member_ids=list[ID])
 SpaceReceipt = shape('SpaceReceipt', Receipt, space_id=ID)
-CreatedSpace = shape('CreatedSpace', SpaceReceipt, membership_id=ID, authority_id=ID)
+CreatedSpace = shape('CreatedSpace', SpaceReceipt, membership_id=ID, authority_id=ID, object_id=ID, cost_g=int, mark=ObjectMark)
 Draft = shape('Draft', optional=True, draft_id=ID, space_id=ID | None, parent_draft_id=ID | None, author_id=ID,
               written_at=Time, space_access=contract.DraftRights | None, guild_access=contract.DraftRights,
               personal_grant=contract.DraftRights, can_cite=bool, guild_readable=bool, can_continue=bool, continued=bool,
@@ -229,8 +227,8 @@ Passage = shape('Passage', seq=int, space_id=ID, title=str, object_id=ID | None,
 Display = shape('Display', seq=int, reference=str, member_id=ID)
 DisplayReceipt = shape('DisplayReceipt', SpaceReceipt, reference=str)
 Authority = shape('Authority', seq=int, space_id=ID, title=str, object_id=ID | None, shared=bool)
-EntryReceipt = shape('EntryReceipt', Receipt, reside=NotRequired[bool], right=NotRequired[Literal['enter', 'display', 'invite']],
-                     revoke=NotRequired[bool], space_id=ID, member_id=NotRequired[ID], object_id=NotRequired[ID],
+EntryReceipt = shape('EntryReceipt', Receipt, right=NotRequired[Literal['enter', 'display', 'invite', 'grant']],
+                     space_id=ID, member_id=NotRequired[ID], object_id=NotRequired[ID],
                      via_space_id=NotRequired[ID], membership_id=NotRequired[ID], shared_since=NotRequired[ID],
                      transferred=NotRequired[bool], acquire=NotRequired[bool], acquired=NotRequired[bool],
                      acquire_only=NotRequired[bool], shared=NotRequired[bool])
@@ -238,7 +236,7 @@ ObjectReceipt = shape('ObjectReceipt', Receipt, Marked, optional=True, space_id=
                       take=bool, title=str, message_id=ID, pending_return=bool, member_id=ID, source_id=ID, amount_g=int,
                       cost_g=int, peer_id=ID, recipient_id=ID, release_id=ID, issuer=ID)
 KeyOffer = shape('KeyOffer', seq=int, release_id=ID, issuer=ID, object_id=ID, key_id=ID, peer_id=ID, recipient_id=ID,
-                 state=Literal['live', 'delivered', 'withdrawn', 'ended'])
+                 state=Literal['live', 'delivered', 'ended'])
 
 # Relay
 Stream = shape('Stream', name=RelayId, wrapped=str)
@@ -253,8 +251,7 @@ Backpressure = shape('Backpressure', Ticket, received=int, wait=Literal[True])
 BlockData = shape('BlockData', Ticket, offset=int, block=Annotated[str, Field(description='Standard padded base64 of raw bytes')], block_hash=Digest)
 EndOfFile = shape('EndOfFile', Ticket, offset=int, file_hash=Digest)
 AwaitData = shape('AwaitData', Ticket, offset=int, wait=Literal[True])
-Revoked = shape('Revoked', Origin, revoked=Literal[True])
 Completed = shape('Completed', Origin, complete=Literal[True])
 Aborted = shape('Aborted', Origin, aborted=Literal[True])
 type Relay = (Prepared | Transfers | TransferStatus | Credit | Backpressure | BlockData | EndOfFile |
-              AwaitData | Revoked | Completed | Aborted)
+              AwaitData | Completed | Aborted)

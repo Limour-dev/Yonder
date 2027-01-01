@@ -72,12 +72,11 @@ test('One long letter travels as an article and a signature, without its private
   cli(['claim-ubi', '--amount', '60'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const bob = cli(['join', 'PrivatePeer', `${root}/B.invite`]).member_id;
-  const [{object_id}] = cli(['objects'], '', 'A').items;
   await login('A');
   await click('#talk');
   await click('#newDm');
   await evaluate(`window.letter = '小麦听见了。'.repeat(12000) + '\\n\\n手稿还开着。';
-    q('recipient').value = '${bob}'; q('chatBody').value = letter; q('encloseObjects').value = '${object_id}'`);
+    q('recipient').value = '${bob}'; q('chatBody').value = letter`);
   await click('#sendMessage');
   await check(`q('messages').querySelector('.originalLink')`);
   const choose = await pens(ui);
@@ -101,16 +100,16 @@ test('One long letter travels as an article and a signature, without its private
   await click('#reader .originalLink');
   await check(`page()?.querySelector('.manuscript').textContent === letter && page().textContent.includes(writes[0].data.original_id)`);
   await choose('签作承诺');
-  await check(`writes.length === 2 && page().textContent.includes('撤回仍保留')`);
+  await check(`writes.length === 2 && page().textContent.includes('签署不可撤回')`);
   await choose('公开签署承诺');
   await check(`Object.keys(writes[2].data).join() === 'original_id' && page().querySelectorAll('.useHistory .byline').length === 3`);
   await reader.login('B');
   await reader.click('#talk');
   await reader.click('#inbox button');
-  await reader.check(`!q('messages').querySelector('.originalLink') && q('messages').textContent.includes('${object_id}')`);
+  await reader.check(`!q('messages').querySelector('.originalLink') && q('messages').textContent.includes('小麦听见了')`);
   await reader.click('#library');
   await reader.click('#articles .bookActions button');
-  await reader.check(`q('reader').textContent.includes('手稿还开着') && !q('reader').querySelector('.originalLink') && !q('reader').textContent.includes('${object_id}')`);
+  await reader.check(`q('reader').textContent.includes('手稿还开着') && !q('reader').querySelector('.originalLink')`);
 });
 
 test('A promise can describe a held object; an edit starts a new expression', async t => {

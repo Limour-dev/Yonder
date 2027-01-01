@@ -5,6 +5,7 @@ from yonder import guest_library, originals
 
 
 class Manuscripts(GuildTest):
+    personal = 10
     def setUp(self):
         super().setUp()
         self.serial = 0
@@ -39,10 +40,6 @@ class Manuscripts(GuildTest):
         self.reject('not_found', self.a, 'answers', query)
         sources = ask('SELECT * FROM 取材')
         self.assertIn(base, str(self.read(self.b, 'answers', **sources)))
-        self.call(self.a, 'draft-access', dict(draft_id=base, subject='guild', permissions=[]))
-        self.assertFalse(self.read(self.b, 'answers', **query)['items'])
-        self.assertFalse(self.read(self.b, 'answers', **sources)['items'])
-        self.assertIn(new, str(self.read(self.b, 'answers', **ask(f'SELECT * FROM 提及 WHERE 目标={mention}'))))
 
     def test_find_a_line_only_in_readable_versions(self):
         hidden = self.write(self.a, self.first, '灯油 private')
@@ -63,10 +60,6 @@ class Manuscripts(GuildTest):
         self.assertEqual(self.read(self.c, 'draft', draft_id=ref, paragraph=2)['body'], line)
         across, = self.read(self.c, 'drafts', keyword='AbC\n\n🧭')['items']
         self.assertIsNone(across['matched_paragraph'])
-        self.call(self.a, 'draft-access', dict(draft_id=ref, permissions=[], subject=self.reader), 'stop')
-        self.assertEqual(self.read(self.c, 'drafts', **query)['items'], [])
-        self.assertFalse(self.read(self.c, 'drafts', keyword='灯油')['items'])
-        self.reject('not_found', self.c, 'draft', dict(draft_id=ref, paragraph=2))
 
     def test_filter_before_paging_without_cursors_for_hidden_matches(self):
         base = self.write(self.a, self.first, 'original', guild_access=['read', 'continue', 'cite'])
@@ -81,9 +74,6 @@ class Manuscripts(GuildTest):
         last = self.read(self.c, 'drafts', before=page['next_before'], **query)
         self.assertEqual([r['draft_id'] for r in last['items']], visible[:1])
         self.assertIsNone(last['next_before'])
-        self.call(self.a, 'draft-access', dict(draft_id=visible[0], subject='guild', permissions=[]))
-        self.assertIsNone(self.read(self.c, 'drafts', **query)['next_before'])
-        self.assertEqual(self.read(self.c, 'drafts', before=page['next_before'], **query)['items'], [])
 
     def test_common_source_needs_two_unbroken_readable_paths(self):
         root = self.write(self.a, self.first, 'early', guild_access=['read', 'continue', 'cite'])
@@ -111,8 +101,6 @@ class Manuscripts(GuildTest):
         ancestor = self.read(self.c, 'draft', draft_id=base, compare_draft_id=left)
         self.assertEqual(ancestor['path_draft_ids'], [base])
         self.assertEqual(ancestor['compare_path_draft_ids'], [base, bridge, left])
-        self.call(self.a, 'draft-access', dict(draft_id=bridge, permissions=[], subject=self.reader), 'stop')
-        self.assertEqual(self.read(self.c, 'draft', **pair), missing)
 
     def test_private_sources_are_not_public_footnotes(self):
         first = self.write(self.a, self.first, 'private log\n\nmissing signature')
@@ -149,15 +137,8 @@ class Manuscripts(GuildTest):
         self.assertEqual(b''.join(guest.chunks(self.path)), essay['body'].encode())
         self.assertEqual(self.read(self.c, 'search', keyword='signature')['items'], [])
 
-        self.call(self.a, 'draft-access', dict(target, permissions=[], subject=author), 'stop')
-        self.assertEqual(self.call(*publish), receipt)
-        self.reject('idempotency_conflict', self.b, 'publish-article', dict(essay, draft_sources=links[:1]), 'blank')
-        self.assertNotIn(first, str(self.read(self.b, 'article', **ref)))
-        self.reject('not_found', self.b, 'search', dict(target))
-        self.assertTrue(self.read(self.a, 'draft', **target)['has_articles'])
-        self.call(self.b, 'article-access', dict(ref, guild_only=True), 'private')
         self.assertEqual(self.read(self.a, 'search', **target)['items'][0]['article_id'], ref['article_id'])
-        self.assertIsNone(guest_library.article(self.path, ref['article_id']))
+        self.assertIsNotNone(guest_library.article(self.path, ref['article_id']))
         self.assert_ledger(1000)
 
     def test_read_only_backlinks_page_by_work_not_passage_or_edition(self):
@@ -185,8 +166,6 @@ class Manuscripts(GuildTest):
         self.assertNotIn(ref, [r['article_id'] for r in self.read(self.c, 'search', **target)['items']])
         self.call(self.a, 'draft-access', dict(draft_id=cited, permissions=['read'], subject=self.reader), 'reveal')
         self.assertEqual(self.read(self.c, 'search', **target)['items'][0]['article_id'], ref)
-        self.call(self.a, 'draft-access', dict(target, permissions=[], subject=self.reader), 'stop')
-        self.reject('not_found', self.c, 'search', last)
 
     def test_join_for_discussion_then_read_and_continue_just_one_version(self):
         hidden = self.write(self.a, self.first, 'notes', space_access=[])
@@ -210,34 +189,6 @@ class Manuscripts(GuildTest):
         receipt = self.call(*allow)
         child = self.write(self.c, self.first, 'another ending', **links)
         self.call(self.c, 'leave-space', self.departure(self.c, self.first))
-        self.call(self.a, 'draft-access', dict(target, subject='space', permissions=[]), 'close')
-        self.assertEqual(self.call(*allow), receipt)
-        self.call(self.c, 'enter-space', dict(space_id=self.first), 'again')
-        self.reject('not_found', self.c, 'draft', dict(target, paragraph=2))
-        page = self.read(self.c, 'draft', draft_id=child)
-        self.assertIsNone(page['parent_draft_id'])
-        self.assertEqual(page['citations'], [])
-        self.call(self.a, 'draft-access', dict(target, subject='space', permissions=['read']), 'restore')
-        self.assertEqual(self.read(self.c, 'draft', draft_id=child)['citations'], links['citations'])
-        self.assertEqual(self.read(self.c, 'draft', **target)['body'], 'first\n\nold ending')
-
-    def test_author_can_withdraw_space_access_without_revoking_other_grants(self):
-        self.join()
-        ref = self.write(self.c, self.first, 'mine')
-        target = dict(draft_id=ref)
-        owner = self.read(self.a, 'me')['member_id']
-        self.call(self.c, 'leave-space', self.departure(self.c, self.first))
-        self.call(self.c, 'draft-access', dict(target, subject=owner, permissions=['read']), 'trial')
-        self.call(self.c, 'draft-access', dict(target, subject='space', permissions=[]), 'close')
-        self.assertEqual(self.read(self.c, 'draft-grants', **target)['space_access'], [])
-        self.assertEqual(self.read(self.c, 'draft', **target)['body'], 'mine')
-        self.call(self.c, 'draft-access', dict(target, subject='space', permissions=['continue']), 'again')
-        self.assertTrue(self.read(self.a, 'draft', **target)['can_continue'])
-        self.call(self.c, 'draft-access', dict(target, subject='guild', permissions=['read']), 'publish')
-        self.assertIsNone(self.read(self.b, 'draft', **target)['space_access'])
-        self.call(self.c, 'draft-access', dict(target, subject='guild', permissions=[]), 'withdraw')
-        self.assertTrue(self.read(self.a, 'draft', **target)['can_continue'])
-        self.reject('not_found', self.b, 'draft', target)
 
     def test_one_version_without_a_seat_or_other_readers(self):
         base = self.write(self.a, self.first, 'private')
@@ -267,10 +218,6 @@ class Manuscripts(GuildTest):
         self.assertEqual(self.read(self.a, 'draft', **target)['body'], 'start\n\nsecond')
         roster = self.read(self.a, 'draft-grants', **target)
         self.assertEqual(roster['items'], [dict(member_id=self.reader, permissions=['read'])])
-        self.call(self.a, 'draft-access', dict(target, subject=self.reader, permissions=[]), 'stop')
-        self.assertEqual(self.call(*trial), receipt)
-        self.reject('not_found', self.c, 'draft', dict(target, paragraph=2))
-        self.assertEqual(self.read(self.c, 'drafts')['items'], [])
 
     def test_read_write_and_restore_without_inheriting_permissions(self):
         ref = self.write(self.a, self.first, 'version one')
@@ -284,51 +231,8 @@ class Manuscripts(GuildTest):
         self.reject('not_found', self.a, 'draft', dict(draft_id=child))
         self.reject('not_found', self.c, 'draft', dict(draft_id=child))
         self.assertFalse(self.read(self.c, 'draft', **target)['cited'])
-        self.call(self.a, 'draft-access', dict(target, permissions=['read'], subject=recipient), 'demote')
         write = dict(space_id=self.second, body='another')
-        for key, value in links.items():
-            self.reject('forbidden', self.b, 'write-draft', write | {key: value})
         self.reject('not_found', self.b, 'write-draft', dict(write, space_id=self.first))
-        self.call(self.a, 'draft-access', dict(target, permissions=[], subject=recipient), 'stop')
-        page = self.read(self.b, 'draft', draft_id=child)
-        self.assertEqual(page['body'], 'revision')
-        self.assertIsNone(page['parent_draft_id'])
-        self.assertEqual(page['citations'], [])
-        self.assertEqual(self.read(self.c, 'draft', **target)['personal_grant'], ['read'])
-        self.call(self.a, 'draft-access', dict(target, permissions=['read', 'continue'], subject=recipient), 'again')
-        original = self.read(self.b, 'draft', **target)['body']
-        restored = self.write(self.b, self.second, original, parent_draft_id=ref)
-        self.assertEqual(self.read(self.b, 'draft', draft_id=restored)['body'], 'version one')
-        self.assertEqual(self.read(self.b, 'draft', draft_id=child)['citations'], links['citations'])
-        self.assert_ledger(1000)
-
-    def test_roster_public_and_personal_access_are_additive(self):
-        ref = self.write(self.a, self.first, 'version')
-        target = dict(draft_id=ref)
-        read = dict(target, subject=self.reader, permissions=['read'])
-        cancel = dict(read, permissions=[])
-        for bad in (self.read(self.a, 'me')['member_id'], self.first):
-            self.reject('invalid_members', self.a, 'draft-access', dict(read, subject=bad))
-        self.call(self.a, 'draft-access', read, 'trial')
-        self.join()
-        self.assertTrue(self.read(self.c, 'draft', **target)['can_continue'])
-        self.call(self.c, 'leave-space', self.departure(self.c, self.first), 'leave')
-        self.assertFalse(self.read(self.c, 'draft', **target)['can_continue'])
-        self.call(self.a, 'draft-access', cancel, 'stop')
-        self.reject('not_found', self.c, 'draft', target)
-        self.call(self.c, 'enter-space', dict(space_id=self.first), 'again')
-        self.assertFalse(self.read(self.c, 'draft', **target)['personal_grant'])
-        self.call(self.c, 'leave-space', self.departure(self.c, self.first), 'leave-again')
-        self.reject('not_found', self.c, 'draft', target)
-        self.call(self.a, 'draft-access', dict(target, subject='guild', permissions=['read']), 'publish')
-        self.call(self.a, 'draft-access', read, 'again')
-        self.call(self.a, 'draft-access', cancel, 'stop-again')
-        self.assertFalse(self.read(self.c, 'draft', **target)['can_continue'])
-        self.assertEqual(self.read(self.c, 'drafts', shared=True)['items'], [])
-        self.call(self.a, 'draft-access', read, 'last')
-        self.call(self.a, 'draft-access', dict(target, subject='guild', permissions=[]), 'private')
-        self.assertFalse(self.read(self.c, 'draft', **target)['can_continue'])
-        self.assertEqual(len(self.read(self.a, 'draft-grants', **target)['items']), 1)
 
     def test_only_one_ending_visible_after_leaving_and_both_again_after_rejoining(self):
         base = self.write(self.a, self.first, 'common page', guild_access=['read', 'continue', 'cite'])
@@ -338,7 +242,8 @@ class Manuscripts(GuildTest):
         self.reject('forbidden', self.c, 'draft-access', dict(draft_id=left, subject='guild', permissions=['read']))
         # The public version survives even a closed source space.
         self.call(self.b, 'leave-space', self.departure(self.b, self.second))
-        home = self.call(self.c, 'create-space', dict(title='Reading'))['space_id']
+        home = self.reader
+        self.call(self.c, 'enter-space', dict(space_id=home), 'reading')
         sources = [dict(draft_id=left, paragraph=2), dict(draft_id=right, paragraph=1)]
         essay = self.write(self.c, home, 'reading', parent_draft_id=left, citations=sources, guild_access=['read'])
         self.assertEqual(self.read(self.c, 'space', space_id=home)['member_ids'], [self.reader])
@@ -364,33 +269,6 @@ class Manuscripts(GuildTest):
         self.assertEqual(self.read(self.c, 'draft', draft_id=essay)['parent_draft_id'], left)
         self.assert_ledger(1000)
 
-    def test_only_explicit_disclosure_and_restricted_author_can_stop_sharing(self):
-        ref = self.write(self.b, self.second, 'private')
-        target = dict(draft_id=ref)
-        for invalid in ({}, dict(subject='guild'), dict(subject='guild', permissions=['unknown'])):
-            self.reject('invalid_fields', self.b, 'draft-access', target | invalid)
-        self.call(self.b, 'draft-access', dict(target, subject='guild', permissions=['read']), 'share')
-        self.limit_activity(self.b)
-        self.call(self.b, 'draft-access', dict(target, subject='guild', permissions=[]), 'stop')
-        self.reject('restricted', self.b, 'draft-access', dict(target, subject='guild', permissions=['read']), 'again')
-        self.reject('not_found', self.c, 'draft', target)
-
-    def test_stop_sharing_cuts_off_links_and_original_not_the_other_work(self):
-        ref = self.write(self.a, self.first, 'secret\n\nold')
-        self.write(self.a, self.first, 'latest', parent_draft_id=ref, guild_access=['read'])
-        share = self.a, 'draft-access', dict(draft_id=ref, subject='guild', permissions=['read', 'cite']), 'open'
-        receipt = self.call(*share)
-        query = dict(draft_id=ref, paragraph=2)
-        work = self.write(self.b, self.second, 'essay', citations=[query], guild_access=['read'])
-        self.assertEqual(self.read(self.c, 'draft', **query)['body'], 'old')
-        self.assertTrue(self.read(self.c, 'draft', draft_id=ref)['cited'])
-        self.call(self.a, 'leave-space', self.departure(self.a, self.first))
-        self.call(self.a, 'draft-access', share[2], 'after')
-        self.call(self.a, 'draft-access', dict(draft_id=ref, subject='guild', permissions=[]), 'stop')
-        self.assertEqual(receipt, self.call(*share))
-        self.reject('not_found', self.c, 'draft', query)
-        self.assertEqual(self.read(self.c, 'draft', draft_id=work)['citations'], [])
-        self.assertNotIn(ref, str(self.read(self.c, 'drafts')))
 
     def test_visibility_before_backlinks_pagination_and_bad_citation_is_atomic(self):
         ref = self.write(self.a, self.first, 'start', guild_access=['read', 'cite', 'continue'])

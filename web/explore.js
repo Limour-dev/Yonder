@@ -107,9 +107,9 @@ export function passages(article) {
 
 function timelines(dialog, object_id) {
   const scope = {object_id};
-  dialog.append(related('故事 · 当前说明、公开旧稿和自己的旧稿', 'story', scope, item => {
+  dialog.append(related('故事 · 历次说明', 'story', scope, item => {
     const entry = text('section', '', 'panel entry');
-    const status = item.current ? '当前说明' : item.published ? (item.keep_public ? '公开旧稿' : '我的旧稿') : '我撤下了说明';
+    const status = item.current ? '当前说明' : '公开旧稿';
     entry.append(text('small', `${new Date(item.written_at).toLocaleString()} · ${status} · ${item.author_id}`));
     if (item.published) entry.append(text('pre', item.body));
     if (item.published) offerOriginal(entry, 'description', item);

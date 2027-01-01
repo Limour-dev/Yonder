@@ -33,10 +33,7 @@ def public_stream(db):
 
 
 def destination_at(db, event):
-    """Resolve an implicit destination at the original act, even after revocation."""
-    return db.execute('''SELECT min(resource) FROM grants JOIN spaces ON space_id=resource
-        WHERE subject=resource AND permission='invite' AND interior_of=(SELECT host_u FROM world)
-        AND granted_event<?1 AND (revoked_event IS NULL OR revoked_event>?1)''', (event,)).fetchone()[0]
+    return db.execute('SELECT host_u FROM world').fetchone()[0]
 
 CREATE_G, INVITE_DAYS = 1, 3
 
@@ -97,11 +94,11 @@ def check_rules(db):
         raise ValueError('unsupported guild rules; use matching code')
 
 
-# A description edition is private to its author unless current or explicitly archived.
-ARCHIVED = 'c.archived'
-VISIBLE_DESCRIPTION = f'''FROM selection_history c JOIN events e ON e.id=c.event_id
+# Replacement changes the current selection, never the audience of published prose.
+ARCHIVED = 'c.expression IS NOT NULL'
+VISIBLE_DESCRIPTION = '''FROM selection_history c JOIN events e ON e.id=c.event_id
     LEFT JOIN current_selection d ON d.bio_id=c.event_id
-    WHERE (e.actor={{actor}} OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
+    WHERE (e.actor={actor} OR c.expression IS NOT NULL)'''
 
 # The same gate for exact reads, original lifetimes, mentions and relational evidence.
 READABLE_RESPONSE = ''' FROM response_readers p JOIN answers_given b USING(message_id)

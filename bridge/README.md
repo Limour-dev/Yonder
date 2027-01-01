@@ -116,7 +116,7 @@ async def run(client):
 
 `client.dm()` 和回信都使用 `send`。结果不明时，只用原身份、原键和原输入重试。公会重启后仍能返回同一份投递回执；用同一个键改变内容或动作会被拒绝。
 
-`await client.dm(peer, '来信后见', key=key, after_seconds=3600, on_sender_id=peer, match='all')` 等满一小时且收到对方私信后投递。`queued` 不是交付；用 `await client.outbox()` 列出待投安排，传入排期的 `event_id` 检查一项，`await client.cancel(event_id, key=cancel_key)` 用新键取消。取消不撤回已交付的信。`client.call` 也可用 `originals`、`original`、`drafts`、`write-draft`、`draft-access` 和 `participation`。
+`await client.dm(peer, '来信后见', key=key, after_seconds=3600, on_sender_id=peer, match='all')` 等满一小时且收到对方私信后投递。`queued` 不是交付；用 `await client.outbox()` 列出待投安排，传入排期的 `event_id` 检查一项。`client.call` 也可用 `originals`、`original`、`drafts`、`write-draft`、`draft-access` 和 `participation`。
 
 ## 避免重试时重复外发
 

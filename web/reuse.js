@@ -213,15 +213,14 @@ function description(describe, object) {
   return {action: 'send', data: {describe}, commit: self ? '署名公开自述' : '署名公开说明',
     target: self ? '我的自述' : `唯一物 ${describe} · ⟬${object.mark}⟭`,
     previous: self && object?.bio ? {body: object.bio, author_id: member} : object?.description,
-    effect: '以你的名义替换当前说明，全公会可读。不签承诺。本版被替换或撤下后，不再对全会公开。' + (self ?
-      '' : '物件不转手。以后的持有人可以更换或撤下说明。')};
+    effect: '以你的名义替换当前说明。历次说明在原文消逝前全公会可读。不签承诺。' + (self ? '' : '物件不转手。以后的持有人可以改写说明。')};
 }
 
 function signature(scope = {}) {
   const audience = scope.space_id ? `空间 ${scope.space_id} 现在和未来的成员` : '全公会现在和未来的成员';
   return {action: 'make-promise', data: scope, commit: scope.space_id ? '在空间签署承诺' : '公开签署承诺',
     target: '独立承诺',
-    effect: `以你的名义签署，${audience}可读。撤回仍保留签署记录。不付款，不设担保。`};
+    effect: `以你的名义签署，${audience}可读。签署不可撤回。不付款，不设担保。`};
 }
 
 export function newPromise(scope, done) {

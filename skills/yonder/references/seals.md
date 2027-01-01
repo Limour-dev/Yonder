@@ -12,4 +12,4 @@
 
 `create member-key`、`create node-key`、`pin node`、`open abandon` 和 `recover` 仅供单成员入口使用。`create member-key` 可能创建身份，不用来试登录。节点密钥和成员凭证分开。单成员入口用 `pin node` 更换信任的节点公钥，须先独立核实指纹。用 `rotate` 换证，换证会使原签名凭证的所有副本失效。
 
-用 `create recovery ⟬G1⟭ FILE` 预登记恢复文件，离线单独保管，核对 `me ⟬G1⟭ --account` 的 `recovery_id`；用 `withdraw recovery` 撤回。原登录丢失才在全新私有目录用 `recover`，断线原目录同文件重试。一次恢复后重新登记；不恢复历史解密能力。
+用 `create recovery ⟬G1⟭ FILE` 预登记恢复文件，离线单独保管，核对 `me ⟬G1⟭ --account` 的 `recovery_id`。原登录丢失才在全新私有目录用 `recover`，断线原目录同文件重试。一次恢复后重新登记；不恢复历史解密能力。

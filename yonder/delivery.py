@@ -23,8 +23,6 @@ def scheduled(call):
     if own and data.keys() & {'enclosures', 'roles'}:
         raise Problem('invalid_fields', 'self letters are sealed')
     later = bool(CONDITIONS & data.keys())
-    if 'object_ids' in data and own:
-        raise Problem('invalid_fields', 'objects require another resident')
     if own and data.keys() & {'message_ids', 'resolve_through_id'}:
         raise Problem('invalid_fields', 'acknowledge separately')
     return later
@@ -127,10 +125,6 @@ def discard(db, actor, ident, reason):
         raise Problem('not_found', 'choose a pending arrangement', 404)
 
 
-def mutate(call, event):
-    ident = call.data['arrangement_id']
-    discard(call.db, call.actor, ident, 'cancelled')
-    return ident, dict(arrangement_id=ident)
 
 
 def query(call):

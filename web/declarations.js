@@ -58,12 +58,12 @@ function reservationText({amount_g, duration_seconds, reviewer_ids, required}) {
   return `保管 ${money(amount_g)} · ${duration_seconds} 秒内同一版须 ${required ?? reviewer_ids.length} 人确认：${reviewer_ids.join('、')}`;
 }
 
-export const outcome = {fulfilled: '已声明履行', paid: '已付款', refunded: '已退回', withdrawn: '已撤回'};
+export const outcome = {fulfilled: '已声明履行', paid: '已付款', refunded: '已退回'};
 
 export function offer(work, back, signed) {
   const box = panel('为这份承诺提供资金保障', back);
   box.append(text('small', `收款人 ${work.issuer} · 工作 ${work.promise_id} · ${work.space_id ? '空间 ' + work.space_id : '全公会'}`), text('pre', work.statement),
-    text('p', '立即锁定，不可单方撤回。指定确认人可读工作、交付和本约定，不负有义务。未交付即撤回或到期未达条件，原路退回。'));
+    text('p', '立即锁定，不可单方撤回。指定确认人可读工作、交付和本约定，不负有义务。到期未达条件，原路退回。'));
   const read = reservationFields(box);
   const criteria = field(box, '确认标准', true);
   const source = field(box, '付款物品完整 ID（留空用本人 G）');
@@ -75,7 +75,12 @@ export function offer(work, back, signed) {
     if (source.value.trim()) terms.source_id = source.value.trim();
     const payer = terms.source_id ? `随身物 ${terms.source_id}` : '本人';
     if (confirm(`从${payer}为工作 ${work.promise_id} 立即保管，收款人 ${work.issuer}，不可撤回。\n${reservationText(terms)}\n${statement}`))
-      return recordPromise('back-promise', {work_id: work.promise_id, recipient_id: work.issuer, ...terms, statement}, signed);
+    {
+      const cost = prompt('必要原文每份消耗 1 G（不计入锁款）。请确认新增永恒费用：声明与工作通常共 2 G，已永恒的依据不重复收费。', '2');
+      if (cost === null || !/^\d+$/.test(cost)) return;
+      return recordPromise('back-promise', {work_id: work.promise_id, recipient_id: work.issuer, ...terms, statement,
+        ...(Number(cost) ? {eternity_g: Number(cost)} : {})}, signed);
+    }
   }));
 }
 
@@ -105,7 +110,7 @@ export async function review(promise_id, back, version) {
     text('h3', `工作 ${work.promise_id}`), text('pre', work.statement));
   if (pledge.outcome) box.append(text('p', `${outcome[pledge.outcome]} · 结算凭据 ${pledge.completion_id} · ${pledge.completed_at}`));
   if (!work.delivery_id) {
-    box.append(text('p', work.outcome ? '声明已撤回，无交付。' : '尚未交付。'));
+    box.append(text('p', '尚未交付。'));
     return;
   }
   const {delivery_id} = work;

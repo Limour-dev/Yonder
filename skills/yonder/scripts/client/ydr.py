@@ -87,7 +87,7 @@ class Module:
     def check(self):
         from graphlib import TopologicalSorter, CycleError
         graph = {}
-        known = set(CONSTRUCTORS) | set(c.COMMANDS) | {'self', 'guild'}
+        known = set(CONSTRUCTORS) | set(c.COMMANDS) | {'self', 'guild', 'interior'}
 
         for name in self.defs:
             item = self.defs[name]
@@ -210,6 +210,8 @@ class Module:
                 raise InvalidRequest(*c.INVALID)
             elif word == 'guild':
                 value = Address(*self.origin, 'G', self.origin[1])
+            elif word == 'interior':
+                value = Address(*self.origin, 'S', int(self.reader.member, 16))
             elif word == 'self':
                 value = SELF
             elif word.startswith('['):

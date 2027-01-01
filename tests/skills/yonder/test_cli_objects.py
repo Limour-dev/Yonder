@@ -26,18 +26,17 @@ class Objects(SkillCase):
         book = self.cli('A', '--brief', 'create-object')['object_id']
         peer = self.cli('B', '--brief', 'me')['member_id']
         guild = self.cli('A', 'guilds')['guilds'][0]
-        key = re.search(r'钥匙 (⟬O\d+⟭)', skill('A', 'fix', 'object', book, '--place'))[1]
+        space = self.cli('A', '--brief', 'spaces')['items'][0]['space_id']
+        self.cli('A', 'send', '--space', space, body=book.encode())
+        key = re.search(r'钥匙 (⟬O\d+⟭)', skill('A', 'fix', 'object', book))[1]
         terms = ('offer', 'key', key, book, '--by', peer, '--to', peer)
-        first = re.search(r'⟬E\d+⟭', skill('A', *terms))[0]
-        self.assertIn(first, skill('A', 'withdraw', 'key', first))
-        second = re.search(r'⟬E\d+⟭', skill('A', *terms))[0]
-        self.assertNotEqual(first, second)
-        self.assertIn(second, skill('B', 'list', 'key-offers', guild))
-        self.assertIn(book, skill('B', second))
-        done = skill('B', 'unfix', 'object', book, '--using', second, '--to', peer)
+        offer = re.search(r'⟬E\d+⟭', skill('A', *terms))[0]
+        self.assertIn(offer, skill('B', 'list', 'key-offers', guild))
+        self.assertIn(book, skill('B', offer))
+        done = skill('B', 'unfix', 'object', book, '--using', offer, '--to', peer)
         self.assertIn('已交给 ' + peer, done)
-        self.assertIn(second, done)
-        self.assertNotIn(second, skill('A', 'list', 'key-offers', guild))
+        self.assertIn(offer, done)
+        self.assertNotIn(offer, skill('A', 'list', 'key-offers', guild))
 
     def test_explore_a_distant_promise_without_joining(self):
         resident = self.root / 'visitor'

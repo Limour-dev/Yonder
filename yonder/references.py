@@ -16,7 +16,7 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDVMFQCZzE'
+PROSE_KINDS = b'UDVMFQCZzEOS'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 # A claim begins at the defining work’s frame in compact UTF-8, not in expanded wire text.
 # Include the visible edition: one V or profile can have several originals.
@@ -210,6 +210,14 @@ def check(call, body, room=None, *, space=None):
         groups = {}
         for ref in batch:
             kind, node, guild, target = ref.address
+            if kind in 'OS':
+                if (node, guild) != origin or visitor or (not isinstance(body, Stored) and
+                        (call.action != 'send' or 'describe' in call.data or not db.execute(
+                            'SELECT 1 FROM custody WHERE id=? AND holder=?', (target, call.actor)).fetchone())):
+                    raise Problem('forbidden', 'send only objects you hold; mention using z', 403)
+                if kind == 'S' and not db.execute('SELECT 1 FROM spaces WHERE space_id=?', (target,)).fetchone():
+                    raise Problem(*INVALID)
+                continue
             # An E is a citation, not evidence. Never turn validation (including
             # reusing someone's words) into an oracle for private events.
             if kind == 'E':
@@ -308,6 +316,8 @@ def positions(db, event, start, raw):
         at = pos - start
         if not raw.startswith(MARK, at):
             raise Problem('storage_error', 'invalid object position', 503)
+        if kind in 'OS' and not db.execute('SELECT 1 FROM custody WHERE id=? AND message_id=?', (target, event)).fetchone():
+            kind = 'z'
         yield at, Reference((kind, node, guild, target), paragraph)
 
 

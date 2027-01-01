@@ -38,25 +38,22 @@ class KeyOffers(r.PageInfo):
 # Only completed changes with independent, durable evidence. In particular, a send
 # can be a description, a letter or a parcel. Never expose general send metadata.
 PASSAGES = {
-    'grant-entry': ('member_id', 'object_id', 'via_space_id', 'acquire', 'right', 'revoke'),
+    'grant-entry': ('member_id', 'object_id', 'via_space_id', 'acquire', 'right'),
     'transfer-grant': ('member_id', 'object_id', 'shared', 'shared_since', 'transferred'),
-    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'membership_id', 'reside'),
+    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'membership_id'),
     'leave-space': (),
     'create-space': ('membership_id', 'authority_id'),
 }
 MOVES = {
     'give-object': ('member_id',),
-    'place-object': ('space_id',),
     'take-object': ('space_id', 'message_id'),
     'refuse-object': ('message_id', 'recipient_id', 'pending_return'),
     'create-object': (),
     'open-interior': ('space_id', 'authority_id'),
     'fix-object': ('space_id', 'key_id', 'place'),
     'unfix-object': ('space_id', 'key_id', 'take', 'release_id', 'recipient_id', 'issuer'),
-    'withdraw-key': ('key_id', 'release_id'),
     'join': ('space_id', 'ticket'),
     'invite': ('space_id', 'ticket', 'outside'),
-    'revoke-invite': (),
     'decline-invite': (),
 }
 
@@ -80,7 +77,7 @@ def evidence(label, view, actions, receipt, *bases, **fixed):
 Passage = evidence('Passage', 'passage', PASSAGES, r.EntryReceipt, space_id=Required[r.ID])
 Movement = evidence('Movement', 'movement', MOVES, r.ObjectReceipt, r.Marked,
                     cost_g=NotRequired[int], source_id=NotRequired[r.ID])
-Parcel = shape('Parcel', Effect, view=Literal['parcel'], action=Literal['send'], message_id=r.ID, object_ids=list[r.ID],
+Parcel = shape('Parcel', Effect, view=Literal['parcel'], action=Literal['send'], message_id=NotRequired[r.ID], space_id=NotRequired[r.ID], member_id=NotRequired[r.ID], object_ids=list[r.ID],
                doc='Objects enclosed at dispatch, not a claim that the recipient collected them.')
 Approval = shape('Approval', Effect, view=Literal['confirmation'], action=Literal['confirm-delivery'],
                  delivery_id=r.ID, promise_ids=list[r.ID], paid_ids=list[r.ID],
@@ -135,7 +132,7 @@ def own_act(call, ref, action):
     if action == 'send':
         if not data.get('object_ids'):
             raise Problem(*MISSING)
-        return dict(act, view='parcel', message_id=ref, object_ids=data['object_ids'])
+        return dict(act, view='parcel', **{k: data[k] for k in ('message_id', 'space_id', 'member_id', 'object_ids') if k in data})
     if action in PASSAGES:
         return dict(act, view='passage', space_id=data['space_id'],
                     **{k: data[k] for k in PASSAGES[action] if k in data})
@@ -149,7 +146,7 @@ def movement(call, act, data):
     mark = object_mark(call.guild['node_id'], call.guild['guild_id'], obj)
     item = dict(act, view='movement', object_id=obj, mark=mark)
     item.update({k: data[k] for k in MOVES[action] if k in data})
-    if action in ('place-object', 'take-object', 'fix-object', 'invite'):
+    if action in ('take-object', 'fix-object', 'invite'):
         if not item.keys() & {'message_id', 'space_id', 'outside'}:
             from .store import destination_at
             item['space_id'] = destination_at(call.db, act['event_id'])
@@ -204,8 +201,6 @@ def event(call, ref, action, parent, actor):
         return read(call, promises.query, 'promise', promise_id=ref)
     elif action == 'fulfil-promise':
         return read(call, promises.query, 'promise', promise_id=parent, delivery_id=ref)
-    elif action == 'withdraw-promise':
-        return read(call, promises.query, 'promise', promise_id=parent)
     elif action == 'send' and call.db.execute(
             'SELECT 1 FROM space_letters WHERE message_id=?', (ref,)).fetchone():
         return read(call, social.query, 'message', message_id=ref)

@@ -20,7 +20,7 @@ class Together(GuildTest):
         self.call(self.a, 'claim-ubi', dict(amount_g=10))
         space = self.read(self.a, 'spaces')['items'][0]['space_id']
         steps = [dict(action='create-object'), dict(action='deposit-g', amount_g=6, object_step=1),
-                 dict(action='place-object', space_id=space, object_step=2)]
+                 dict(action='send', space_id=space, content_step=dict(step=2, field='object_id'))]
         self.reject('invalid_fields', self.a, 'together', dict(steps=steps[:2] + [dict(steps[2], object_step=3)]))
         self.assertEqual(self.read(self.a, 'wallet')['available_g'], 19)
         result = self.call(self.a, 'together', dict(steps=steps), 'atomic')
@@ -30,10 +30,10 @@ class Together(GuildTest):
         with store.connect(self.path) as db:
             ref = int(result['event_id'], 16)
             facts = list(db.execute('SELECT id,step,action FROM events WHERE receipt_id=? ORDER BY sequence', (ref,)))
-            self.assertEqual([tuple(r)[1:] for r in facts], [(0, 124), (1, 151), (2, 127)])
+            self.assertEqual([tuple(r)[1:] for r in facts], [(0, 124), (1, 151), (2, 72)])
             self.assertEqual([f'{r[0]:016x}' for r in facts], result['event_ids'])
-            self.assertEqual(db.execute('SELECT space_id FROM custody WHERE id=?', (facts[0][0],)).fetchone()[0], int(space, 16))
-        self.assert_ledger(1010)
+            self.assertEqual(db.execute('SELECT space_id FROM floor WHERE id=?', (facts[0][0],)).fetchone()[0], int(space, 16))
+        self.assert_ledger(1000)
 
     def test_object_can_back_the_same_words_without_disclosing_the_envelope(self):
         text = '读到最后一页再决定。'
@@ -43,8 +43,8 @@ class Together(GuildTest):
                      amount_g=3, reviewer_ids=[self.bob], **self.source)
         for extra in [dict(statement=text), dict(original_id=work)]:
             self.reject('not_found' if 'original_id' in extra else 'invalid_fields', self.a, 'back-promise', terms | extra)
-        backed = self.call(self.a, 'back-promise', terms)
-        self.assertEqual(self.call(self.a, 'back-promise', terms), backed)
+        backed = self.call(self.a, 'back-promise', dict(terms, eternity_g=2))
+        self.assertEqual(self.call(self.a, 'back-promise', dict(terms, eternity_g=2)), backed)
         declaration = self.read(self.c, 'promise', promise_id=backed['promise_id'])
         self.assertEqual(declaration['statement'], text)
         self.assertNotIn('original_id', declaration)
@@ -53,12 +53,12 @@ class Together(GuildTest):
             source, = db.execute('SELECT source_id FROM expressions WHERE event_id=?',
                                  (int(backed['promise_id'], 16),)).fetchone()
             self.assertEqual(source, int(letter, 16))
-        self.assert_ledger(1000)
+        self.assert_ledger(990)
 
     def reservations(self, duration=60):
         work = self.call(self.c, 'make-promise', dict(statement='交稿'))['promise_id']
         terms = dict(work_id=work, recipient_id=self.clara, duration_seconds=duration, statement='印费', **self.source)
-        ids = [self.call(self.a, 'back-promise', dict(terms, amount_g=i, reviewer_ids=reviewers), str(i))['promise_id']
+        ids = [self.call(self.a, 'back-promise', dict(terms, eternity_g=2 if i == 4 else 1, amount_g=i, reviewer_ids=reviewers), str(i))['promise_id']
                for i, reviewers in [(4, [self.bob]), (6, [self.alice, self.bob])]]
         delivery = self.call(self.c, 'fulfil-promise', dict(promise_id=work, body='原稿'))['event_id']
         return dict(action='confirm-delivery', delivery_id=delivery, promise_ids=ids, require_paid=True)
@@ -66,7 +66,7 @@ class Together(GuildTest):
     def test_key_and_joint_payment_or_neither(self):
         pay = self.reservations()
         book = dict(object_id=self.book)
-        key = self.call(self.a, 'fix-object', dict(place=True, **book))['key_id']
+        key = self.fasten(self.a, book)['key_id']
         consent = dict(key_id=key, peer_id=self.bob, recipient_id=self.clara, **book)
         release = self.call(self.a, 'offer-key', consent)['release_id']
         deliver = dict(action='unfix-object', recipient_id=self.clara, release_id=release, **book)
@@ -76,7 +76,7 @@ class Together(GuildTest):
         for ref in pay['promise_ids']:
             self.assertFalse(self.read(self.b, 'promise', promise_id=ref)['guarantee']['confirmations'])
         self.assertEqual(self.read(self.a, 'object', object_id=self.seed)['held']['escrow_g'], 10)
-        self.assert_ledger(1000)
+        self.assert_ledger(990)
         prior = self.call(self.a, 'confirm-delivery', dict(delivery_id=pay['delivery_id'], promise_ids=pay['promise_ids'][1:]))
         approval = self.read(self.a, 'receipt', event_id=prior['event_id'])
         self.assertEqual(approval['promise_ids'], pay['promise_ids'][1:])
@@ -107,7 +107,7 @@ class Together(GuildTest):
         self.reject('not_found', self.c, 'receipt', dict(event_id=receipt['event_id']), '')
         public = self.read(self.a, 'history', event_id=settled)
         self.assertEqual({(x['reference'], x['kind']) for x in public['items']}, {(i, 'honour') for i in pay['promise_ids']})
-        self.assert_ledger(1000)
+        self.assert_ledger(990)
         with store.connect(self.path) as db:
             db.execute('DROP TRIGGER immutable_receipts_update')
             db.execute('UPDATE receipts SET request_hash=zeroblob(32) WHERE id=?', (int(receipt['event_id'], 16),))
@@ -122,9 +122,9 @@ class Together(GuildTest):
         self.call(self.a, 'scan')
         self.assertIn('held', self.read(self.b, 'object', object_id=self.book))
         self.assertEqual(self.read(self.a, 'object', object_id=self.seed)['held']['escrow_g'], 0)
-        self.assert_ledger(1000)
+        self.assert_ledger(990)
         for ref in pay['promise_ids']:
-            enrolled, = self.read(self.a, 'receipt', event_id=ref)['items']
+            enrolled, = [t for t in self.read(self.a, 'receipt', event_id=ref)['items'] if t['kind'] == 'reserve']
             self.assertEqual((enrolled['kind'], enrolled['destination']), ('reserve', ref))
             closed = self.read(self.a, 'promise', promise_id=ref)
             refund, = self.read(self.a, 'receipt', event_id=closed['completion_id'])['items']
@@ -141,7 +141,7 @@ class Together(GuildTest):
         self.call(self.b, 'together', dict(steps=[pay, self.give]))
         self.assertEqual(self.read(self.c, 'wallet')['available_g'], 10)
         self.assertIn('held', self.read(self.c, 'object', object_id=self.book))
-        self.assert_ledger(1002)
+        self.assert_ledger(992)
 
     def test_residents_can_pair_entry_and_delivery_without_money(self):
         entry = self.call(self.a, 'open-interior', dict(object_id=self.book))
@@ -166,7 +166,8 @@ class Together(GuildTest):
         self.now = '2030-05-02T03:04:05.000+00:00'
         self.call(self.c, 'give-object', dict(object_id=self.book, member_id=self.bob))
         self.assertIn('held', self.read(self.b, 'object', object_id=self.book))
-        moved, born = self.read(self.a, 'movements', object_id=self.book)['items']
+        latest, moved, opened, born = self.read(self.a, 'movements', object_id=self.book)['items']
+        self.assertEqual((latest['actor_id'], opened['action']), (self.clara, 'open-interior'))
         self.assertEqual(moved['event_id'], given)
         self.assertNotIn('together_id', self.read(self.a, 'receipt', event_id=born['event_id']))
         for event, step in [(granted, grant), (given, self.give)]:
@@ -180,4 +181,4 @@ class Together(GuildTest):
                 self.reject('not_found', reader, 'receipt', dict(event_id=event), '')
         self.assertEqual(self.read(self.a, 'receipt', **ref), joint)
         self.assertEqual(self.call(self.a, 'together', request, 'same'), first)
-        self.assert_ledger(1000)
+        self.assert_ledger(990)

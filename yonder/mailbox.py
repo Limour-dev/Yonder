@@ -28,18 +28,33 @@ def revised(db, event):
 
 
 def store(db, room, seq, event, actor, size, now, recipient):
-    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,NULL,NULL)',
-               (event, room, seq, recipient, actor, size, now))
+    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,0)', (event, room, seq, recipient, actor, size, now))
     db.changed(Source.ROOM, room)
 
 
-def enclose(db, event, actor, data):
-    # Preserve the signed envelope for custody replay, not the body or derived command state.
-    envelope = {k: data[k] for k in ('member_id', 'room_id', 'object_ids', 'original_id') if k in data}
-    header = json.dumps({'parcel': envelope})
-    for obj in data['object_ids']:
-        Move(obj, At(holder=actor), At(letter=event)).apply(db, event)
-    db.execute('UPDATE deliveries SET header=? WHERE message_id=?', (header, event))
+def contents(db, original):
+    return [obj for obj, in db.execute('''SELECT object_id FROM original_references r
+        JOIN object_addresses a ON a.id=r.address_id WHERE event_id=? AND kind IN ('O','S') ORDER BY offset''',
+        (original,))]
+
+
+def deliver(call, event, receipt):
+    # A reused edition carries the same marks. Only a new physical decision moves them.
+    from . import originals
+    items = contents(call.db, originals.root(call.db, call.data.get('original_id', event)))
+    if not items:
+        if 'eternity_g' in call.data or 'source_id' in call.data:
+            raise Problem('invalid_fields', 'no unique contents to deliver')
+        return
+    if len(set(items)) != len(items):
+        raise Problem('invalid_fields', 'a unique object can occur only once; use z for mentions')
+    if 'room_id' in receipt and not call.db.execute('SELECT 1 FROM streams WHERE id=? AND kind=1',
+                                                  (receipt['room_id'],)).fetchone():
+        raise Problem('invalid_fields', 'choose an object, space or resident')
+    receipt.update(originals.sustain(call, event))
+    for obj in items:
+        Move(obj, At(holder=call.actor), At(letter=event)).apply(call.db, event)
+    receipt['object_ids'] = items
 
 
 def filters(call, alias):
@@ -66,19 +81,6 @@ def filters(call, alias):
                 args.extend((*origin, target))
     return where, args
 
-def describe(db, item):
-    """The signed envelope fixes what was sent; only current custody determines what remains."""
-    mid = item['message_id']
-    rows = db.execute('''SELECT o.id,
-            o.message_id IS NOT d.message_id, g.node_id, g.guild_id,
-            EXISTS (SELECT 1 FROM events WHERE action=129 AND object_id=o.id AND json_extract(result,'$.message_id')=d.message_id)
-        FROM deliveries d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN custody o ON o.id=j.value
-        CROSS JOIN world g WHERE d.message_id=? ORDER BY j.key''', (mid,))
-    attachments = [dict(object_id=obj, taken=bool(taken), mark=object_mark(node, guild, obj),
-                        **({'refused': True} if refused else {}))
-                   for obj, taken, node, guild, refused in rows]
-    if attachments:
-        item['attachments'] = attachments
 
 
 def close(db, event, room, last):

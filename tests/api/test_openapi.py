@@ -52,12 +52,10 @@ class Contract(unittest.TestCase):
     def test_signed_alternatives(self):
         identifier = '0000000000000001'
         access = request_model('article-access')
-        for change in ({'guild_only': True}, {'share_with_guests': True}):
-            data = dict(article_id=identifier, **change)
-            self.assertEqual(access.validate_python(data), data)
-        for change in ({}, {'guild_only': 1}, {'guild_only': True, 'share_with_guests': True}):
-            with self.assertRaises(ValidationError):
-                access.validate_python(dict(article_id=identifier, **change))
+        data = dict(article_id=identifier, share_with_guests=True)
+        self.assertEqual(access.validate_python(data), data)
+        with self.assertRaises(ValidationError):
+            access.validate_python(dict(article_id=identifier))
         send = request_model('send')
         for target in ({'room_id': identifier}, {'member_id': identifier}):
             data = dict(body='text', **target)
@@ -99,7 +97,7 @@ class Contract(unittest.TestCase):
                     stream_key=b64encode(bytes(1184)).decode())
         self.assertEqual(relay.validate_python(data), data)
         for invalid in (data | {'offset': False}, data | {'operation': 'probe'},
-                        data | {'operation': 'revoke'}, {'operation': 'claim', 'transfer': transfer}):
+                        {'operation': 'claim', 'transfer': transfer}):
             with self.assertRaises(ValidationError):
                 relay.validate_python(invalid)
         wait = request_model('wait')
@@ -274,7 +272,7 @@ class Contract(unittest.TestCase):
             self.assertIn('message_id', schema['required'])
             self.assertEqual(set(schema['properties']) - set(schema['required']), {'body', 'original_id'})
             self.assertFalse(schema['additionalProperties'])
-        for action, required in [('space', {'membership_id', 'residential', 'can_grant', 'member_ids'}),
+        for action, required in [('space', {'membership_id', 'can_grant', 'member_ids'}),
                                  ('respond', {'event_id', 'message_id', 'respond_until'}),
                                  ('draft', {'citations', 'common_draft_id', 'path_draft_ids'})]:
             op = api['paths']['/v1/' + action]['post']

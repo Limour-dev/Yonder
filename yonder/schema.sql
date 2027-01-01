@@ -26,7 +26,7 @@ CREATE TABLE outages (
 -- are canonical definitions, never allocated by this registry.
 CREATE TABLE entities (
     id INTEGER PRIMARY KEY CHECK(id>0),
-    kind TEXT NOT NULL CHECK(kind IN ('U','O','S','M','D','V','F','R','I','K','E')),
+    kind TEXT NOT NULL CHECK(kind IN ('U','O','M','D','V','F','R','I','K','E')),
     birth_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 CREATE INDEX born ON entities(birth_event);
@@ -49,7 +49,7 @@ CREATE TABLE invitations (
     contact_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     accepted_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     revoked_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    CHECK(object_o IS NOT NULL OR (destination_s IS NULL AND description_hash IS NOT NULL)),
+    CHECK(description_hash IS NOT NULL OR contact_event IS NULL),
     CHECK(accepted_event IS NULL OR revoked_event IS NULL)
 ) STRICT;
 CREATE INDEX issued_by ON invitations(issuer,id);
@@ -114,10 +114,10 @@ CREATE TABLE events (
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER,
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
-        action IN (19,20,31,41,42,47,49,52,54,62,64,65,69,70,71,72,83,88,89,
-                   91,92,93,94,95,100,109,110,111,114,115,116,
-                   120,121,122,123,124,126,127,128,129,130,131,132,133,134,135,136,137,138,
-                   139,141,142,143,144,146,147,148,151,150,152,153,154,155)
+        action IN (19,31,41,42,47,49,54,62,64,65,70,71,72,83,88,89,
+                   91,92,93,94,95,100,109,111,114,115,116,
+                   120,121,122,123,124,126,128,129,130,131,132,133,134,135,136,137,138,
+                   141,142,143,144,146,147,148,151,150,152,154)
     ),
     receipt_id INTEGER,
     step INTEGER CHECK(step>=0),
@@ -135,7 +135,7 @@ CREATE TABLE events (
 -- The product and its birth fact commit together, including signed originals.
 CREATE TRIGGER primary_birth AFTER INSERT ON events WHEN NEW.action<>148 BEGIN
     INSERT INTO entities SELECT NEW.id,CASE
-        WHEN NEW.action IN (42,130) THEN 'S'
+        WHEN NEW.action=19 THEN 'U'
         WHEN NEW.action IN (150,152) THEN 'R'
         WHEN NEW.action=62 THEN 'D'
         WHEN NEW.action=93 THEN 'F'
@@ -169,11 +169,10 @@ CREATE TABLE custody (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     changed_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     holder INTEGER REFERENCES identities(id),
-    deposit INTEGER UNIQUE REFERENCES invitations(id),
     message_id INTEGER REFERENCES deliveries(message_id),
     space_id INTEGER REFERENCES spaces(space_id),
     attached_to INTEGER UNIQUE REFERENCES custody(id) CHECK (attached_to<>id),
-    CHECK ((holder IS NOT NULL)+(deposit IS NOT NULL)+(message_id IS NOT NULL)+
+    CHECK ((holder IS NOT NULL)+(message_id IS NOT NULL)+
            (space_id IS NOT NULL)+(attached_to IS NOT NULL)=1)
 ) STRICT;
 CREATE INDEX possessions ON custody(holder,id);
@@ -200,7 +199,7 @@ BEGIN
     DELETE FROM key_offers WHERE key_id=OLD.id;
 END;
 -- One terminal act per offer; a key that simply leaves custody has no such act.
-CREATE UNIQUE INDEX key_outcome ON events(json_extract(result,'$.release_id')) WHERE action IN (134,139);
+CREATE UNIQUE INDEX key_outcome ON events(json_extract(result,'$.release_id')) WHERE action=134;
 
 -- Displays name originals. Removing one never changes an original or its custody.
 CREATE TABLE placements (
@@ -215,24 +214,24 @@ CREATE TABLE grants (
     issuer_u INTEGER NOT NULL REFERENCES identities(id),
     subject INTEGER REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     resource INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
-    permission TEXT NOT NULL CHECK(permission IN ('enter','display','invite','read','continue','cite','guest')),
+    permission TEXT NOT NULL CHECK(permission IN ('enter','grant','display','invite','read','continue','cite','guest')),
     acquire INTEGER NOT NULL DEFAULT 0 CHECK(acquire IN (0,1) AND (acquire=0 OR permission='enter')),
+    via INTEGER NOT NULL DEFAULT 0 CHECK(via IN (0,1) AND NOT (via AND acquire)),
     granted_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    revoked_event INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(revoked_event>granted_event),
+    redeemed_event INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(redeemed_event IS NULL OR (acquire AND redeemed_event>granted_event)),
     -- An unqualified grant has an explicit audience, never an implicit space.
     CHECK(CASE WHEN subject IS NULL THEN permission IN ('guest','read','continue','cite') ELSE permission<>'guest' END)
 ) STRICT;
-CREATE UNIQUE INDEX live_right ON grants(resource,ifnull(subject,0),permission) WHERE revoked_event IS NULL;
-CREATE INDEX rights_by_subject ON grants(subject,resource) WHERE revoked_event IS NULL;
-CREATE VIEW live_grants AS SELECT * FROM grants WHERE revoked_event IS NULL;
--- Optional shorthand only. A space owner can withdraw this invitation right.
-CREATE VIEW setting AS SELECT world.*, (SELECT min(resource) FROM live_grants JOIN spaces ON space_id=resource
-    WHERE subject=resource AND permission='invite' AND interior_of=host_u) entry_s FROM world;
-CREATE VIEW passages AS SELECT seq,resource space_id,subject bearer,acquire FROM live_grants WHERE permission='enter';
+CREATE UNIQUE INDEX live_right ON grants(resource,ifnull(subject,0),permission,via) WHERE redeemed_event IS NULL;
+CREATE INDEX rights_by_subject ON grants(subject,resource) WHERE redeemed_event IS NULL;
+CREATE VIEW live_grants AS SELECT * FROM grants WHERE redeemed_event IS NULL;
+CREATE VIEW setting AS SELECT * FROM world;
+CREATE VIEW passages AS SELECT seq,resource space_id,subject bearer,acquire FROM live_grants WHERE NOT via AND permission='enter';
 CREATE TRIGGER grant_scope BEFORE INSERT ON grants BEGIN
     SELECT RAISE(ABORT,'invalid grant') WHERE NOT CASE NEW.permission
         WHEN 'guest' THEN EXISTS(SELECT 1 FROM published WHERE article_id=NEW.resource AND author=NEW.issuer_u)
         WHEN 'enter' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
+        WHEN 'grant' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'display' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'invite' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'read' THEN EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant'
@@ -242,10 +241,10 @@ CREATE TRIGGER grant_scope BEFORE INSERT ON grants BEGIN
         OR (NEW.subject IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE id=NEW.subject
             UNION ALL SELECT 1 FROM custody WHERE id=NEW.subject UNION ALL SELECT 1 FROM spaces WHERE space_id=NEW.subject));
 END;
-CREATE TRIGGER stable_grant BEFORE UPDATE ON grants WHEN OLD.revoked_event IS NOT NULL
+CREATE TRIGGER stable_grant BEFORE UPDATE ON grants WHEN OLD.redeemed_event IS NOT NULL
     OR OLD.issuer_u<>NEW.issuer_u OR OLD.resource<>NEW.resource OR OLD.subject IS NOT NEW.subject
-    OR OLD.granted_event<>NEW.granted_event OR OLD.permission<>NEW.permission OR OLD.acquire<>NEW.acquire
-    OR OLD.seq<>NEW.seq OR NEW.revoked_event IS NULL BEGIN SELECT RAISE(ABORT,'immutable grant'); END;
+    OR OLD.via<>NEW.via OR OLD.granted_event<>NEW.granted_event OR OLD.permission<>NEW.permission OR OLD.acquire<>NEW.acquire
+    OR OLD.seq<>NEW.seq OR NEW.redeemed_event IS NULL BEGIN SELECT RAISE(ABORT,'immutable grant'); END;
 
 
 
@@ -318,29 +317,31 @@ CREATE TABLE deliveries (
     sender INTEGER NOT NULL REFERENCES identities,
     body_bytes INTEGER NOT NULL CHECK(body_bytes>0),
     sent_at INTEGER NOT NULL,
-    header TEXT CHECK(header IS NULL OR json_type(header,'$.parcel') IS 'object'),
-    parcel_proof BLOB,
+    object_mail INTEGER NOT NULL DEFAULT 0 CHECK(object_mail IN (0,1)),
     UNIQUE(stream,seq)
 ) STRICT;
 CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     title TEXT NOT NULL,
-    interior_of INTEGER NOT NULL REFERENCES entities(id),
+    created_by INTEGER NOT NULL REFERENCES identities(id),
+    shared INTEGER NOT NULL DEFAULT 0 CHECK(shared IN (0,1)),
     authority_id INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 CREATE INDEX grant_bearers ON spaces(authority_id,space_id);
-CREATE INDEX interiors ON spaces(interior_of,space_id);
-CREATE TRIGGER exterior BEFORE INSERT ON spaces WHEN NOT EXISTS(
-    SELECT 1 FROM identities WHERE id=NEW.interior_of UNION ALL SELECT 1 FROM custody WHERE id=NEW.interior_of)
-    BEGIN SELECT RAISE(ABORT,'invalid exterior'); END;
-CREATE TRIGGER retain_exterior BEFORE UPDATE OF space_id,interior_of ON spaces
-    BEGIN SELECT RAISE(ABORT,'immutable exterior'); END;
+CREATE TRIGGER interior BEFORE INSERT ON spaces WHEN NOT EXISTS(SELECT 1 FROM custody WHERE id=NEW.space_id)
+    AND NOT EXISTS(SELECT 1 FROM identities WHERE id=NEW.space_id AND id=NEW.created_by)
+    BEGIN SELECT RAISE(ABORT,'not an object'); END;
+CREATE TRIGGER retain_interior BEFORE UPDATE OF space_id,created_by ON spaces
+    BEGIN SELECT RAISE(ABORT,'immutable interior'); END;
+-- Subject birth and the subject's only interior are the same fact.
+CREATE TRIGGER irreversible_birth BEFORE UPDATE OF revoked_event ON invitations
+WHEN NEW.revoked_event IS NOT NULL AND EXISTS(SELECT 1 FROM identities WHERE id=NEW.issued_event)
+BEGIN SELECT RAISE(ABORT,'irreversible birth'); END;
 CREATE TABLE stays (
     space_id INTEGER NOT NULL REFERENCES spaces(space_id),
     member_id INTEGER NOT NULL REFERENCES identities(id),
     membership_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     joined_at INTEGER NOT NULL,
-    residential INTEGER NOT NULL DEFAULT 0 CHECK(residential IN (0,1)),
     left_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(left_event>membership_id),
     PRIMARY KEY(space_id,membership_id)
 ) STRICT, WITHOUT ROWID;
@@ -371,7 +372,7 @@ CREATE INDEX memory_usage ON memories(owner,size_bytes);
 
 
 CREATE VIEW invite_status AS
-    SELECT i.id seq,i.id invite_id,i.issuer,i.digest,i.description_hash,i.object_o IS NOT NULL admission,
+    SELECT i.id seq,i.id invite_id,i.issuer,i.digest,i.description_hash,e.action=19 admission,i.issued_event,i.object_o,
            i.destination_s,c.actor recipient,e.created_at,
            CASE WHEN i.revoked_event IS NOT NULL THEN 'revoked'
                 WHEN i.accepted_event IS NOT NULL THEN 'used' ELSE 'unused' END state

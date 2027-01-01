@@ -31,6 +31,7 @@ class Reader:
 
 
 class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
+    personal = 10
     def setUp(self):
         super().setUp()
         self.waits = Waits()
@@ -242,6 +243,21 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             return service.execute(self.path, service.Intent(key, action, data), live=live, clock=lambda: self.now)
         return await self.waits.signal(Reader(), action, data, authorize)
 
+    async def test_sessions_choose_multiple_places_without_polling(self):
+        hall = dict(guild_id=self.read(self.a, 'me')['guild_id'])
+        obj = dict(object_id=self.call(self.a, 'create-object')['object_id'])
+        one, two = 'a' * 64, 'b' * 64
+        for route in (one, two):
+            await self.signal(self.b, 'presence', route=route, place=hall)
+        await self.signal(self.b, 'presence', route=one, place=obj)
+        self.assertEqual(len((await self.signal(self.a, 'presence', place=hall))['present']), 2)
+        await self.signal(self.b, 'presence', route=one, place=hall, cancel=True)
+        for place in (hall, obj):
+            self.assertEqual(len((await self.signal(self.a, 'presence', place=place))['present']), 1)
+        await self.signal(self.b, 'hear', route=one, mode='close')
+        self.assertFalse((await self.signal(self.a, 'presence', place=obj))['present'])
+        self.assertTrue((await self.signal(self.a, 'presence', place=hall))['present'])
+
     async def test_visits_expire_independently_and_close_by_turn(self):
         clock = self.enterContext(patch('yonder.waiting.monotonic', return_value=10))
         peer = self.read(self.b, 'me')['member_id']
@@ -441,21 +457,6 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.signal(self.c, 'hear', route=route, mode='close')
         await listener
 
-    async def test_revoked_draft_access_stops_discovery_and_delivery(self):
-        space = self.call(self.a, 'create-space', dict(title='Desk'))['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='notes', guild_access=['read']))['draft_id']
-        place = dict(draft_id=draft)
-        route = 'd' * 64
-        listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
-        await asyncio.sleep(0)
-        await self.signal(self.b, 'presence', route=route, place=place)
-        self.assertEqual(len((await self.signal(self.a, 'presence', place=place))['present']), 1)
-        self.call(self.a, 'draft-access', dict(draft_id=draft, subject='guild', permissions=[]))
-        self.assertFalse((await self.signal(self.a, 'presence', place=place))['present'])
-        with self.assertRaises(Problem):
-            await self.signal(self.b, 'presence', place=place)
-        await self.signal(self.a, 'say', place=place, text='private')
-        self.assertNotIn('speech', await listener)
 
     async def test_group_speech_carries_a_return_address_without_claiming_the_room(self):
         room = self.circle(self.a, 'study', self.read(self.b, 'me')['member_id'])['room_id']

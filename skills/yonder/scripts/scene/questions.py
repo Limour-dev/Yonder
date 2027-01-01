@@ -8,7 +8,7 @@ TITLES = {
     'union': '合并答案',
     'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
     'revision-updates': '未读修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',
-    'story': '说明的故事', 'movements': '我经手的迁移',
+    'story': '说明的故事', 'movements': '物件经历',
 }
 FILTER_NAMES = {
     'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'personal': '与我的关系',

@@ -84,6 +84,10 @@ ORIGINALS = {'F': 'draft_id', 'V': 'promise_id', 'D': 'article_id'}
 def require_original(call, field, ref):
     db, actor = call.db, call.actor
     member = spaces.enter(call, 'G', call.guild['guild_id'])
+    if field == 'object_id':
+        if not db.execute('SELECT 1 FROM custody WHERE id=?', (ref,)).fetchone():
+            raise Problem('not_found', 'choose an object', 404)
+        return member
     if field == 'draft_id':
         manuscripts.require(db, actor, ref)
     elif field == 'promise_id':

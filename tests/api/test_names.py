@@ -3,6 +3,7 @@ from .guild import GuildTest
 
 
 class Names(GuildTest):
+    personal = 10
     def test_same_name_at_admission_and_after_edits(self):
         alice = self.read(self.a, 'me')['member_id']
         invitation = self.invitation()
@@ -30,7 +31,7 @@ class Names(GuildTest):
         self.call(self.a, 'scan')
         for actor in self.a, self.c:
             self.assertEqual(self.read(actor, 'me')['name'], 'same')
-            self.assertEqual(self.read(actor, 'wallet')['available_g'], 0)
+            self.assertEqual(self.read(actor, 'wallet')['available_g'], 10 if actor == self.a else 0)
         self.assert_ledger(1000)
 
     def test_group_and_space_share_names_but_not_authority(self):

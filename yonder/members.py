@@ -33,24 +33,29 @@ def mutate_authenticated(call, event):
     if action in ('meet', 'decline-invite'):
         row = find_invitation(db, actor, data)
         if action == 'decline-invite':
+            if row['admission']:
+                raise Problem('irreversible_birth', 'a subject cannot be uncreated', 409)
             db.execute('UPDATE invitations SET revoked_event=? WHERE id=?', (event, row['invite_id']))
             result = dict(invite_id=row['invite_id'])
-            if row['admission']:
-                result['object_id'] = objects.collect(db, row['invite_id'], row['issuer'], event)
             return row['invite_id'], result
         if row['issuer'] == actor or row['recipient'] is not None:
             raise Problem(*FORBIDDEN)
-        db.execute('''UPDATE invitations SET contact_event=?,accepted_event=iif(object_o IS NULL,?,NULL)
-                      WHERE id=?''', (event, event, row['invite_id']))
+        db.execute('''UPDATE invitations SET contact_event=?,accepted_event=iif(NOT ?,?,NULL)
+                      WHERE id=?''', (event, row['admission'], event, row['invite_id']))
         return row['invite_id'], dict(member_id=actor)
     if action in ('invite', 'introduce'):
         invitation = uid(db)
         birth(db, invitation, 'I', event)
         obj = destination = None
         if action == 'invite':
-            obj = data.get('object_id', event)
+            db.execute('INSERT INTO identities(id) VALUES (?)', (event,))
+            db.execute("INSERT INTO spaces VALUES (?,'',?,0,?)", (event, event, event))
+            from . import rights
+            world = call.guild['host_u']
+            rights.issue(db, world, world, event, 'enter', event)
+            obj = data.get('object_id')
             if not data.get('outside'):
-                destination = data.get('space_id', call.guild['entry_s'])
+                destination = data.get('space_id', call.guild['host_u'])
         description = bytes.fromhex(data['description_hash']) if 'description_hash' in data else None
         if not db.execute('''INSERT INTO invitations(id,issuer,digest,description_hash,object_o,destination_s,issued_event)
                              VALUES (?,?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING''',
@@ -58,19 +63,6 @@ def mutate_authenticated(call, event):
             raise Problem('duplicate_invite', 'use a new invitation file', 409)
         result = objects.deposit(call, event, invitation) if action == 'invite' else {}
         return invitation, result | {'invite_id': invitation}
-    if action == 'revoke-invite':
-        invitation = data['invite_id']
-        row = db.execute('SELECT state,admission FROM invite_status WHERE invite_id=? AND issuer=?',
-                         (invitation, actor)).fetchone()
-        if not row:
-            raise Problem('not_found', 'check invite_id in invites', 404)
-        if row['state'] != 'unused':
-            raise Problem('invite_unavailable', 'already used or revoked; refresh invites', 409)
-        db.execute('UPDATE invitations SET revoked_event=? WHERE id=?', (event, invitation))
-        result = dict(invite_id=invitation, state='revoked')
-        if row['admission']:
-            result['object_id'] = objects.collect(db, invitation, actor, event)
-        return invitation, result
     return change_key(db, actor, call.credential, action, data, now, event)
 
 
@@ -90,26 +82,24 @@ def admit(call, event):
     row = find_invitation(db, actor, call.data)
     if row['admission'] == 0:
         raise Problem(*FORBIDDEN)
-    if row['issuer'] == actor:
-        raise Problem(*FORBIDDEN)
+    if row['issued_event'] != actor:
+        raise Problem('invalid_invite', 'bind this invitation with a fresh key', 403)
     db.execute('UPDATE invitations SET accepted_event=? WHERE id=?', (event, row['invite_id']))
     db.execute('UPDATE identities SET admitted=? WHERE id=? AND admitted IS NULL', (event, actor))
-    obj = objects.collect(db, row['invite_id'], actor, event)
-    return dict(member_id=actor, object_id=obj) | interiors.admit(call, row['invite_id'], event, obj)
+    obj = row['object_o']
+    result = dict(member_id=actor) | interiors.admit(call, row['invite_id'], event)
+    if obj:
+        result['object_id'] = obj
+    return result
 
 
 def change_key(db, actor, credential, action, data, now, event):
     recovery = db.execute("SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL",
                           (actor,)).fetchone()
-    if action == 'revoke-recovery':
-        if not recovery or recovery[0] != data['recovery_id']:
-            raise Problem(*FORBIDDEN)
-        db.execute('UPDATE credentials SET revoked_at=? WHERE id=?', (now, recovery[0]))
-        return recovery[0], data
     enrolling = action == 'enroll-recovery'
     if enrolling:
         if recovery:
-            raise Problem('already_enrolled', 'revoke current recovery_id before replacing it', 409)
+            raise Problem('already_enrolled', 'a recovery key is already registered', 409)
     else:
         if action == 'recover':
             if not recovery or recovery[0] != credential:

@@ -5,7 +5,6 @@ from . import income
 from .codes import TRANSFER
 from .store import USED, MAX_G, Problem, transfer, uid, wallet
 
-
 def query(call):
     db, actor, data = call.db, call.actor, call.data
     if call.action == 'accusations':
@@ -27,9 +26,19 @@ def query(call):
                 CASE WHEN t.kind=18 THEN iif(t.destination=?1,lock.actor_u,t.destination) END counterparty_id
              FROM transfers t JOIN events e ON e.id=t.event_id
              LEFT JOIN transfers lock ON lock.kind=17 AND lock.reference=t.source AND t.source_kind='V'
-             WHERE (?2=0 OR t.seq<?2) AND (t.actor_u=?1 OR t.destination=?1 OR
+             WHERE (?2=0 OR t.seq<?2)'''
+    if 'mark' in data or 'object_id' in data:
+        from .objects import mark
+        fund = data.get('object_id') or int(data['mark'].split(':')[-1], 16)
+        if ('mark' in data and data['mark'] != mark(call, fund) or
+                not db.execute('SELECT 1 FROM custody WHERE id=?', (fund,)).fetchone()):
+            raise Problem('not_found', 'choose the birth mark of a local fund', 404)
+        sql += ' AND (t.source=?1 OR t.destination=?1 OR lock.source=?1)'
+        args = fund, data['before']
+    else:
+        sql += ''' AND (t.actor_u=?1 OR t.destination=?1 OR
                 t.source IN (SELECT destination FROM transfers WHERE actor_u=?1 AND kind=17))'''
-    args = actor, data['before']
+        args = actor, data['before']
     if 'event_id' in data:
         sql += ' AND t.event_id=?'
         args += (data['event_id'],)

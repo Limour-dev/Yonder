@@ -74,7 +74,7 @@ class Restart(SerialClientCase):
         recipient = self.cli('B', *options, 'join', 'B', invite)['member_id']
         work = self.cli('B', 'make-promise', 'Prepare map')['promise_id']
         return ('back-promise', work, recipient, 'Check map', '--reviewer', client('me')['member_id'],
-                '--amount', str(amount), '--duration-seconds', '3600', '--retry', 'post')
+                '--eternity-g', '2', '--amount', str(amount), '--duration-seconds', '3600', '--retry', 'post')
 
     def test_same_delivery_and_two_sided_receipt_after_restart(self):
         from types import SimpleNamespace
@@ -92,7 +92,7 @@ class Restart(SerialClientCase):
                 self.cli('A', 'claim-ubi', '--amount', '1000')
         work = self.cli('B', 'make-promise', 'Compare maps')['promise_id']
         ref = self.cli('A', 'back-promise', work, ids['B'], 'Check landmarks', '--reviewer', ids['C'],
-                       '--amount', '15', '--duration-seconds', '3600')['promise_id']
+                       '--eternity-g', '2', '--amount', '15', '--duration-seconds', '3600')['promise_id']
 
         def capture(phase):
             who = field_capture.ROLES[phase]
@@ -195,4 +195,4 @@ class Restart(SerialClientCase):
         self.assertEqual(self.remote(*args), receipt)
         self.assertEqual(self.remote('history'), history)
         wallet = self.remote('wallet')
-        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (969, 0))
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (968, 0))

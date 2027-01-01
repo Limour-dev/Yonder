@@ -11,6 +11,7 @@ def pairs(**values):
 
 
 class Relations(GuildTest):
+    personal = 10
     def setUp(self):
         super().setUp()
         me = self.read(self.a, 'me')
@@ -166,10 +167,6 @@ class Relations(GuildTest):
         claim, = self.read(self.b, 'answers', **direct)['items'][0]['claims']
         self.assertTrue(claim['at'].startswith(source[:-1] + ':@'))
         self.call(self.b, 'publish-article', dict(body=claim['at'], share_with_guild=True))
-        self.call(self.a, 'draft-access', dict(key, subject=peer, permissions=[]), 'revoke')
-        self.reject('not_found', self.b, 'draft', key, '')
-        self.reject('not_found', self.b, 'answers', query, '')
-        self.reject('not_found', self.b, 'answers', direct, '')
 
     def test_draft_claims_follow_each_listing_not_just_read_access(self):
         space = dict(space_id=self.call(self.a, 'create-space', dict(title='Studio'))['space_id'])
@@ -191,9 +188,6 @@ class Relations(GuildTest):
         self.call(self.a, 'draft-access', dict(key, subject='guild', permissions=['read']), 'publish')
         listed(space, True)
         listed('guild', True)
-        self.call(self.a, 'draft-access', dict(key, subject='guild', permissions=[]), 'withdraw')
-        listed(space, True)
-        listed('guild', False)
 
     def test_native_relations(self):
         new = self.call(self.a, 'publish-article', dict(body=self.doc, share_with_guild=True,

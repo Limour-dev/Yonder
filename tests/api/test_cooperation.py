@@ -103,8 +103,6 @@ class Cooperation(GuildTest):
         bio = self.read(self.a, 'profile', **who)
         self.assertEqual(bio['bio'], 'about me')
         self.assertEqual(bio['public'], excerpts)
-        self.call(self.b, 'hide-profile')
-        self.assertEqual(self.read(self.a, 'profile', **who)['public'], excerpts)
 
     def test_member_card_is_guild_wide_but_dm_link_is_private(self):
         who = dict(member_id=self.read(self.b, 'me')['member_id'])

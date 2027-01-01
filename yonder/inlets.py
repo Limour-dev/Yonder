@@ -37,7 +37,7 @@ def public_audience(call, stream):
     if stream is None:
         return False
     return call.db.execute('''SELECT 1 FROM audiences WHERE id=? AND (history_policy='public' OR scope=?)''',
-                           (stream, call.guild['entry_s'])).fetchone() is not None
+                           (stream, call.guild['host_u'])).fetchone() is not None
 
 
 def query(call):
@@ -65,21 +65,12 @@ def mutate(call, event):
     ref = rule.get('inlet_id')
     version = 1
     if ref:
-        old = preview(db, actor, ref, edition=call.action == 'withdraw-reader')
+        old = preview(db, actor, ref)
         if old['owner_id'] != actor:
             raise Problem(*MISSING)
         if old['version'] != rule.get('version'):
             raise Problem(*CHANGED)
         version += old['version']
-        if call.action == 'withdraw-reader':
-            u = rule['member_id']
-            if old['history_policy'] != 'granted' or u not in old['member_ids']:
-                raise Problem(*MISSING)
-            if rights.consume(db, old['room_id'], u, 'read', event) != actor:
-                raise Problem(*MISSING)
-            db.changed(Source.ROOM, old['room_id'])
-            db.changed(Source.UNREAD, u)
-            return ref, dict(member_id=u, inlet_id=old['inlet_id'], room_id=old['room_id'], version=old['version'])
     if 'history_policy' not in rule:
         if 'space_id' not in rule:
             raise Problem('invalid_fields', 'choose an audience')

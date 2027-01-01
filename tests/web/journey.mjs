@@ -76,6 +76,7 @@ test('A search goes by letter, changes with its reader, and can be published sep
 test('An immutable draft branches, cites one paragraph, and leads to a published work', async t => {
   const {cli, guild, login, click, evaluate, check, viewport} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '2'], '', 'A');
   await login('A');
   await click('#library');
   await click('#newDraft');
@@ -394,16 +395,10 @@ test('A long article is one Markdown document for both the author and a guest', 
   await check(complete);
   await click('#reader .guestAccess');
   const path = (await evaluate('location.pathname.split("/").pop() + location.search')).value;
-  const article = new URLSearchParams(path.split('?')[1]).get('article');
   await open(path);
   await until(async () => (await evaluate(complete)).value);
   await open('guest.html?q=夜航');
   await until(async () => (await evaluate(`document.querySelector('#results a')?.pathname + document.querySelector('#results a')?.search === '/tools/yonder/${path}'`)).value);
-  cli(['article-access', article, '--guild-only'], '', 'A');
-  await open(path);
-  await until(async () => (await evaluate(`q('results').textContent.includes('文献不可用')`)).value);
-  await open((await evaluate(`q('memberLogin').search`)).value);
-  await check(`visible('key') && q('enter').textContent.includes('重查图书馆') && location.pathname + location.search === '/tools/yonder/${path}'`);
 });
 
 

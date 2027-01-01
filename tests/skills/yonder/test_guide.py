@@ -85,7 +85,7 @@ class Guide(unittest.TestCase):
         for command, operation in {
             'send ⟬U1⟭': 'dm', 'send ⟬R2⟭': 'send', 'send ⟬G1⟭ --public': 'chat', 'send ⟬S1⟭': 'send-space',
             'send ⟬G1⟭ --describe': 'publish-profile', 'send ⟬O3⟭ --describe': 'publish-profile',
-            'send ⟬G1⟭ --describe --public': None, 'send ⟬O3⟭': None, 'send ⟬U1⟭ --describe': None,
+            'send ⟬G1⟭ --describe --public': None, 'send ⟬O3⟭': 'send-object', 'send ⟬U1⟭ --describe': None,
             'say ⟬U1⟭': 'say', 'ack ⟬M1⟭ ⟬M2⟭': 'read-chat', 'say ⟬M1⟭': None,
             'ack ⟬D9⟭ --revision': 'mark-revision', 'close round ⟬M3⟭': 'resolve-chat',
             'list messages ⟬S1⟭': 'space-messages',

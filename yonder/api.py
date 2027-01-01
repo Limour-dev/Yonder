@@ -255,7 +255,7 @@ def register(invocation):
     if not op.readable:
         failures.update(CONFLICT)
     if op.access is Access.RELAY:
-        failures.update(errors({410: 'Transfer expired or revoked; do not reclaim.'}))
+        failures.update(errors({410: 'Transfer unavailable; do not reclaim.'}))
     elif op.access is Access.WAIT:
         failures.update(errors({409: 'Position lost. Obtain a new baseline.'}))
 

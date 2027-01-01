@@ -12,6 +12,7 @@ def key(text):
 
 
 class Methods(GuildTest):
+    personal = 10
     def setUp(self):
         super().setUp()
         self.call(self.c, 'join', self.invitation())

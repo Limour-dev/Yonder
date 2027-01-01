@@ -90,7 +90,7 @@ def invoke(intent, connection, *, access, clock, on_commit, live):
             db.execute('BEGIN')
         now = epoch_ms(clock())
         originals.bind(connection_db, clock, now)
-        actor, credential, registered = access.authenticate(db, fingerprint, intent.action, now)
+        actor, credential, registered = access.authenticate(db, fingerprint, intent.action, now, data)
         guild = dict(db.execute('SELECT * FROM setting').fetchone())
         call = Call(db, actor, credential, registered, guild, now, intent.action, data, intent.key)
         access.authorize(call)
@@ -135,6 +135,9 @@ def _record(call, intent, access):
     if op.check:
         op.check(call)
     event = uid(db)
+    if call.registered and not db.execute('SELECT 1 FROM entities WHERE id=?', (call.credential,)).fetchone():
+        from .store import birth
+        birth(db, call.credential, 'K', event)
     result = op.defer(call, event, request_hash) if op.defer else None
     if result is None:
         result = call.complete(event, request_hash, op.handler)

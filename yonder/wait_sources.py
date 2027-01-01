@@ -99,7 +99,8 @@ def signal(call, live):
             result['rooms'] = [room for room in data.get('rooms', ()) if open_dm(db, actor, room)]
     elif call.action == 'presence':
         if 'place' in data:
-            result['visit'] = presence.Location.of(data['place']).require(call)
+            if not data.get('cancel'):
+                result['visit'] = presence.Location.of(data['place']).require(call)
         result['present'] = list(presence.find(call, live or {}))
     elif call.action == 'say':
         text = data['text']

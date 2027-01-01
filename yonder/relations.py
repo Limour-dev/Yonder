@@ -36,7 +36,7 @@ IDENTITY = {
     '我的行动': View({'主体': 'U', '事件': 'E'},
                    'SELECT id,actor,id FROM events WHERE actor=:actor ORDER BY sequence'),
     '我的邀请': View({'发行人': 'U', '发行事件': 'E', '状态': 'text'},
-                   '''SELECT issued_event,i.issuer,issued_event,s.state FROM invitations i
+                   '''SELECT i.issued_event,i.issuer,i.issued_event,s.state FROM invitations i
                       JOIN invite_status s ON s.invite_id=i.id WHERE i.issuer=:actor'''),
 }
 # Restrict rows before Q joins, counts and provenance are evaluated.
@@ -48,12 +48,12 @@ PLACES = {
     '公开来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
         FROM deliveries d JOIN audiences a ON a.id=d.stream WHERE a.history_policy='public' '''),
     '我的所在': View({'空间': 'S', '方式': 'text'}, '''SELECT space_id,space_id,
-        CASE residential WHEN 1 THEN '居住' ELSE '访问' END FROM stays WHERE member_id=:actor AND left_event IS NULL'''),
+        '访问' FROM stays WHERE member_id=:actor AND left_event IS NULL'''),
     '我持有': View({'物品': 'O'}, 'SELECT id,id FROM custody WHERE holder=:actor'),
     '在场': View({'空间': 'S', '主体': 'U'}, '''SELECT space_id,space_id,member_id FROM space_members WHERE space_id IN
         (SELECT space_id FROM space_members WHERE member_id=:actor)'''),
-    '内部': View({'外部': '*', '空间': 'S'}, f'''SELECT space_id,kind,interior_of,space_id FROM spaces
-        JOIN entities ON id=interior_of WHERE space_id IN ({rights.KNOWN})'''.replace('?1', ':actor')),
+    '内部': View({'外部': '*', '空间': 'S'}, f'''SELECT space_id,kind,space_id,space_id FROM spaces JOIN entities ON id=space_id
+        WHERE space_id IN ({rights.KNOWN})'''.replace('?1', ':actor')),
     '可进入': View({'空间': 'S'}, f'''SELECT DISTINCT resource,resource FROM ({rights.EFFECTIVE})
         WHERE permission='enter' '''.replace('?1', ':actor')),
     '我的权利': View({'资源': '*', '权利': 'text'}, f'''SELECT DISTINCT resource,kind,resource,permission

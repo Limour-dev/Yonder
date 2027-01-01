@@ -46,8 +46,6 @@ def promise(r, ref):
         yield '引用的承诺 ' + subject
     if r.get('outcome') == 'fulfilled':
         yield f"签署人已声明履行，不代表验收 · 凭据 {r['completion_id']} · {r['completed_at']}"
-    elif r.get('outcome') == 'withdrawn':
-        yield f"已撤回 · 凭据 {r['completion_id']} · {r['completed_at']}"
     if 'delivery' in r:
         yield f"交付凭据 {r['delivery_id']}"
         yield passage(r, 'delivery')
@@ -69,7 +67,7 @@ def page(r):
 
 
 RECEIPTS = {
-    'make-promise': '承诺已签署', 'withdraw-promise': '承诺已撤回',
+    'make-promise': '承诺已签署',
     'back-promise': '资金已交公会保管', 'confirm-delivery': '已记录你的确认',
     'fulfil-promise': '交付已记录，尚不代表验收',
 }

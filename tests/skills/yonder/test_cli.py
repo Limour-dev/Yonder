@@ -27,7 +27,8 @@ class TwoClients(SerialClientCase):
 
     def test_replayed_space_acceptance_does_not_restore_access(self):
         ids = self.join_members('B', 'C')
-        ref = self.cli('B', 'create-space', 'guide')['space_id']
+        ref = ids['B']
+        self.cli('B', 'enter-space', ref, '--retry', 'inside')
         self.cli('B', 'grant-entry', ref, '--member', ids['C'], '--retry', 'grant')
         accept = ('enter-space', ref, '--retry', 'yes')
         receipt = self.cli('C', *accept)

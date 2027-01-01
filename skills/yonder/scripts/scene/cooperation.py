@@ -25,9 +25,9 @@ def spaces(action, r):
             yield f"  给予永久通行权：grant entry {r['space_id']} --member 成员短码"
         yield '  在组成员 ' + '、'.join(r['member_ids'])
         ref = r['space_id']
-        yield f"  当前{'居住' if r['residential'] else '访问'}　留存的讨论 list messages {ref}"
+        yield f"  当前访问　留存的讨论 list messages {ref}"
         if 'shared_since' in r:
-            yield f"  共同管理：transfer grant {ref} --shared-since {r['shared_since']} --member 成员短码；省略 --member 撤回同意"
+            yield f"  共同管理：transfer grant {ref} --shared-since {r['shared_since']} --member 成员短码"
         yield f'  现在和以后加入的成员可见　承诺 list promises {ref}'
         yield f'  可读手稿 list drafts {ref}'
         yield f"  这里提到过什么、可以做什么　yonder {ref} '?'"

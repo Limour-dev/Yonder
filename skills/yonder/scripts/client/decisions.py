@@ -174,23 +174,21 @@ def _member_request(form):
         request['action'] = 'set-inlet'
     elif operation in ('deliver', 'solicit'):
         request['action'] = 'send'
-    elif operation in ('grant-read', 'grant-continuation', 'revoke-read'):
-        permissions = {'grant-read': ['read'], 'grant-continuation': ['read', 'continue', 'cite'], 'revoke-read': []}
+    elif operation in ('grant-read', 'grant-continuation'):
+        permissions = {'grant-read': ['read'], 'grant-continuation': ['read', 'continue', 'cite']}
         request.update(action='draft-access', permissions=permissions[operation])
     elif operation in ('write-draft', 'continue-draft', 'inscribe'):
         request.update(action='write-draft')
         if 'space_access' in request:
             request['space_access'] = [r for r in request['space_access'].split() if r != 'none']
-    elif operation == 'reside':
-        request.update(action='enter-space', reside=True)
+    elif operation == 'send-content':
+        request.update(action='send')
     elif operation == 'invite-through':
         request.update(action='grant-entry', right='invite')
     elif operation == 'register-question':
         request['definitions'] = [request.pop('definition')]
     elif operation == 'grant-through':
         request['action'] = 'grant-entry'
-    elif operation == 'fix-object':
-        request['place'] = True
     elif operation == 'move-g':
         request['action'] = 'deposit-g'
     elif operation == 'keep-from-object':

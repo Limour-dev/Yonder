@@ -105,11 +105,11 @@ class CollectiveWill(GuildTest):
         self.fund()
         work = self.call(self.a, 'make-promise', dict(statement='等风来'))
         who = self.read(self.a, 'me')['member_id']
-        self.call(self.b, 'back-promise', dict(work_id=work['promise_id'], recipient_id=who, reviewer_ids=[self.target],
-                                              amount_g=49, duration_seconds=60, statement='同行'))
+        self.call(self.b, 'back-promise', dict(eternity_g=2, work_id=work['promise_id'], recipient_id=who, reviewer_ids=[self.target],
+                                              amount_g=47, duration_seconds=60, statement='同行'))
         self.call(self.a, 'accuse', dict(data, amount_g=3))
         state = self.check(3, 1, 2)
-        self.assertEqual(state['wallet'], dict(available_g=1, escrow_g=49))
+        self.assertEqual(state['wallet'], dict(available_g=1, escrow_g=47))
         self.reject('insufficient_funds', self.b, 'clear-accusations', authorize(state))
         self.assertEqual(self.check(3, 1, 2), state)
         self.assert_ledger(1100)

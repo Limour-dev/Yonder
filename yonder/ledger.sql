@@ -3,7 +3,7 @@ CREATE TABLE transfers (
     seq INTEGER PRIMARY KEY,
     event_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     actor_u INTEGER REFERENCES identities(id),
-    kind INTEGER NOT NULL CHECK(kind IN (7,17,18,19,20,21,22,23,24,25,26)),
+    kind INTEGER NOT NULL CHECK(kind IN (7,17,18,19,20,21,22,23,24,25,26,27)),
     reference INTEGER NOT NULL,
     source_kind TEXT NOT NULL,
     source INTEGER REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
@@ -17,7 +17,7 @@ CREATE TABLE transfers (
     CHECK (source_kind<>'U' OR source IS actor_u),
     CHECK ((kind=7 AND source_kind='TIME' AND destination_kind='U' AND destination IS actor_u) OR
            (kind=26 AND source_kind IN ('U','O') AND destination_kind='O') OR
-           (kind=20 AND source_kind='U' AND destination_kind='USED' AND amount_g=1) OR
+           (kind IN (20,27) AND source_kind='U' AND destination_kind='USED' AND amount_g=1) OR
            (kind IN (22,23,24) AND source_kind='U' AND destination_kind='USED') OR
            (kind IN (21,25) AND source_kind IN ('U','O') AND destination_kind='USED') OR
            (kind=17 AND source_kind IN ('U','O') AND destination_kind='V' AND destination IS reference) OR
@@ -66,9 +66,9 @@ CREATE TRIGGER authorize_postings AFTER INSERT ON events BEGIN
     SELECT RAISE(ABORT,'posting authority') FROM transfers WHERE event_id=NEW.id AND
         (actor_u IS NOT NEW.actor OR NOT CASE kind
          WHEN 7 THEN NEW.action=41 WHEN 17 THEN NEW.action=114 WHEN 18 THEN NEW.action=115
-         WHEN 19 THEN NEW.action IN (100,110) WHEN 20 THEN NEW.action IN (19,124,130,133)
+         WHEN 19 THEN NEW.action=100 WHEN 20 THEN NEW.action IN (42,124,133) WHEN 27 THEN NEW.action IN (42,130)
          WHEN 21 THEN NEW.action=19 WHEN 22 THEN NEW.action=141 WHEN 23 THEN NEW.action=142
-         WHEN 24 THEN NEW.action=143 WHEN 25 THEN NEW.action=144 WHEN 26 THEN NEW.action=151 END);
+         WHEN 24 THEN NEW.action=143 WHEN 25 THEN NEW.action IN (72,114,144) WHEN 26 THEN NEW.action=151 END);
 END;
 CREATE TRIGGER paid_birth BEFORE INSERT ON custody BEGIN
     SELECT RAISE(ABORT,'unpaid birth') WHERE NOT EXISTS

@@ -9,6 +9,7 @@ from .test_mentions import REMOTE, address
 
 
 class Fading(GuildTest):
+    personal = 10
     def setUp(self):
         super().setUp()
         self.now = epoch_ms(self.now) + 357
@@ -29,18 +30,6 @@ class Fading(GuildTest):
             store.check_database(db)
         self.assert_ledger(1000 + getattr(self, 'claimed', 0))
 
-    def test_recheck_read_grant_between_download_blocks(self):
-        space = self.call(self.a, 'create-space')['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='甲' * 100_000))['draft_id']
-        self.call(self.a, 'draft-access', dict(draft_id=draft, subject=self.peer, permissions=['read']))
-        args = dict(draft_id=draft)
-        handle = self.read(self.b, 'draft', **args)['body']['source']
-        stream = service.invoke(self.path, self.b, 'draft', args, source=handle, clock=self.clock)
-        chunks = stream.chunks(self.path)
-        self.assertTrue(next(chunks))
-        self.call(self.a, 'draft-access', dict(draft_id=draft, subject=self.peer, permissions=[]), 'revoke')
-        with self.assertRaises(store.Problem):
-            next(chunks)
 
     def test_command_address_cannot_keep_private_words_alive(self):
         form = encode(['command', dict(type='dm', values={'正文': '岛上的雾'})]).decode()
@@ -106,16 +95,6 @@ class Fading(GuildTest):
         self.now += 30 * DAY_MS
         self.drain()
 
-    def test_a_parcel_uses_its_own_envelope(self):
-        first = self.call(self.a, 'send', dict(public=True, body='取件'))
-        data = dict(member_id=self.peer, original_id=first['event_id'], object_ids=[self.seed])
-        parcel = self.call(self.a, 'send', data, 'parcel')
-        self.assertEqual(self.call(self.a, 'send', data, 'parcel'), parcel)
-        self.assert_ledger(1000)
-        self.now += 31 * DAY_MS
-        self.drain()
-        self.call(self.b, 'take-object', dict(object_id=self.seed, message_id=parcel['message_id']))
-        self.assert_ledger(1000)
 
     def test_one_birth_many_audiences_and_a_new_inscription(self):
         text = '夏日' + REMOTE + '\n\n' + '岸' * 100_000
@@ -168,7 +147,7 @@ class Fading(GuildTest):
         self.assertIn('source', self.read(self.b, 'message', message_id=new)['body'])
 
     def test_missing_birth_is_neither_a_publication_right_nor_custody_evidence(self):
-        letter = self.call(self.a, 'send', dict(member_id=self.peer, body='原文' + REMOTE, object_ids=[self.seed]))
+        letter = self.call(self.a, 'send', dict(member_id=self.peer, body='原文' + REMOTE))
         mid = letter['message_id']
         self.assert_ledger(1000)
         with store.connect(self.path) as db:
@@ -183,7 +162,7 @@ class Fading(GuildTest):
         with store.connect(self.path, readonly=True) as db:
             db.execute('BEGIN')
             self.assertIsNotNone(db.execute('PRAGMA foreign_key_check').fetchone())
-            with self.assertRaisesRegex(audit.AuditError, 'mail'):
+            with self.assertRaisesRegex(audit.AuditError, 'expression origin'):
                 audit.verify(db)
 
     def test_interrupted_cleanup_rolls_back_the_whole_turn(self):
@@ -201,57 +180,6 @@ class Fading(GuildTest):
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
         self.drain()
 
-    def test_authority_survives_but_prose_does_not(self):
-        self.call(self.c, 'join', self.invitation())
-        method = encode(['search', {'keyword': 'private phrase'}]).decode()
-        key = dict(question_id=hex_id(questions.identity(method)))
-        target = address('Q', self.read(self.b, 'me') | key, 'question_id')
-        sent = self.call(self.a, 'send', dict(member_id=self.peer, body='交给你' + target, object_ids=[self.seed],
-                                              enclosures=[method]))
-        self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
-        with store.connect(self.path, readonly=True) as db:
-            self.assertNotIn('private phrase', db.execute('SELECT header FROM deliveries WHERE header IS NOT NULL').fetchone()[0])
-        self.assert_ledger(1000)
-        envelope = dict(message_id=sent['message_id'])
-        self.now += 31 * DAY_MS
-        for _ in range(2):
-            self.reject('not_found', self.b, 'question', key, '')
-            self.reject('not_found', self.c, 'message', envelope, '')
-            self.reject('not_found', self.c, 'message', dict(message_id='7fffffffffffffff'), '')
-            item = self.read(self.b, 'message', **envelope)
-            self.assertEqual(item['body'], {'faded': True})
-            self.assertEqual(item['attachments'][0]['object_id'], self.seed)
-            if self.step():
-                self.assert_ledger(1000)
-            self.drain()
-        with store.connect(self.path, readonly=True) as db:
-            self.assertNotIn('private phrase', db.execute('SELECT header FROM deliveries WHERE header IS NOT NULL').fetchone()[0])
-            self.assertFalse(db.execute('SELECT 1 FROM enclosures').fetchone())
-        self.call(self.b, 'take-object', dict(object_id=self.seed, **envelope))
-        self.assertGreater(self.read(self.b, 'object', object_id=self.seed)['held']['available_g'], 0)
-        self.assert_ledger(1000)
-
-    def test_parcel_and_escrow_cross_the_same_deadline(self):
-        self.now += DAY_MS
-        self.call(self.a, 'claim-ubi', dict(amount_g=5))
-        self.claimed = 5
-        note = self.call(self.a, 'send', dict(member_id=self.peer, object_ids=[self.seed], body='随信寄来'))
-        chat = self.call(self.b, 'send', dict(room_id=note['room_id'], body='收到'))
-        work = self.call(self.b, 'make-promise', dict(statement='画一幅地图'))['promise_id']
-        backing = self.call(self.a, 'back-promise', dict(work_id=work, recipient_id=self.peer, amount_g=5,
-                            reviewer_ids=[self.read(self.a, 'me')['member_id']], statement='亲自验收',
-                            duration_seconds=40 * 86400))['promise_id']
-        self.now += 30 * DAY_MS
-        self.drain()
-        for letter in (chat, note):
-            self.assertEqual(self.read(self.b, 'message', message_id=letter['message_id'])['body'], {'faded': True})
-        self.assertEqual(self.read(self.a, 'wallet')['escrow_g'], 5)
-        self.assertEqual(self.read(self.b, 'promise', promise_id=backing)['statement'], {'faded': True})
-        self.call(self.b, 'take-object', dict(message_id=note['message_id'], object_id=self.seed))
-        sent = self.call(self.b, 'fulfil-promise', dict(promise_id=work, body='地图'))
-        self.call(self.a, 'confirm-delivery', dict(delivery_id=sent['event_id'], promise_ids=[backing]))
-        self.assertEqual(self.read(self.b, 'wallet')['available_g'], 5)
-        self.assert_ledger(1005)
 
     def test_preserve_the_signature_not_the_publication(self):
         text = '等雨停了' + REMOTE

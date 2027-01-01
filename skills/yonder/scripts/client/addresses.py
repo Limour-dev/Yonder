@@ -48,7 +48,7 @@ ROLES = {
     'F': 'draft_id draft_ids cited_draft_id common_draft_id compare_draft_id compare_path_draft_ids '
          'parent_draft_id path_draft_ids source_draft_id',
     'X': 'credential_id revoked_credential_id recovery_id invite invite_id watch_id',
-    'O': 'object_id object_ids source_id authority_id key_id unlocks_id',
+    'O': 'object_id object_ids source_id content_id destination_id key_id unlocks_id',
     'B': 'parcel_id', 'C': 'command_id', 'Y': 'presence_id',
 }
 TYPE = {key: kind for kind, fields in ROLES.items() for key in fields.split()}
@@ -160,8 +160,7 @@ def record_kind(record, field):
         return record[field + '_kind']
     if field == 'revision_id' and 'restricted' in record:
         return 'E'
-    if field == 'authority_id' and 'membership_id' in record and 'space_id' in record:
-        # The opening stay of a free space names a resident, not a minted object.
+    if field in ('authority_id', 'actor_id'):
         return 'U'
     if field == 'name':
         # A default name repeats the speaker's own ID. A nickname, column

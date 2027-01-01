@@ -99,17 +99,31 @@ class GuildTest(unittest.TestCase):
         self.seed = self.call(self.host, 'create-object')['object_id']
         reserve = min(10**15, self.read(self.host, 'wallet')['available_g'] // 2)
         self.call(self.host, 'deposit-g', dict(object_id=self.seed, amount_g=reserve))
-        self.call(self.host, 'place-object', dict(object_id=self.seed))
-        self.call(self.a, 'take-object', dict(object_id=self.seed), 'seed')
+        self.call(self.host, 'give-object', dict(object_id=self.seed, member_id=self.alice))
         self.call(self.b, 'join', self.invitation())
         if self.personal:
             self.now = NOW
             self.call(self.a, 'claim-ubi', dict(amount_g=self.personal), 'tools')
+            self.call(self.b, 'claim-ubi', dict(amount_g=self.personal), 'tools')
         if self.funded:
             self.now = NOW
             for actor in (self.a, self.b):
                 self.call(actor, 'claim-ubi', dict(amount_g=1000), 'initial-claim')
 
+    def cargo(self, *objects, body='', **destination):
+        info = self.read(self.a, 'me')
+        prefix = f"\0{{O:{info['node_id']}:{info['guild_id']}:"
+        if body or len(objects) > 1:
+            destination['eternity_g'] = 1
+        return dict(destination, body=body + ''.join(prefix + obj + '}' for obj in objects))
+
+    def put(self, actor, item, key=None):
+        space = item.get('space_id') or self.read(actor, 'spaces')['items'][-1]['space_id']
+        return self.call(actor, 'send', self.cargo(item['object_id'], space_id=space), key or secrets.token_hex(8))
+
+    def fasten(self, actor, item, key='test'):
+        self.put(actor, item)
+        return self.call(actor, 'fix-object', item, key)
     def circle(self, actor, title, *others):
         owner = self.read(actor, 'me')['member_id']
         return self.call(actor, 'set-inlet', dict(title=title, member_ids=[owner, *others], history_policy='fixed',
@@ -198,4 +212,4 @@ class GuildTest(unittest.TestCase):
         with connect(self.path, readonly=True) as db:
             db.execute('BEGIN')
             self.assertIsNone(db.execute('PRAGMA foreign_key_check').fetchone())
-            self.assertEqual(audit.verify(db), supply)
+            self.assertEqual(audit.verify(db), supply + self.personal * 2)

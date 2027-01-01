@@ -20,8 +20,8 @@ async function readFile(id) {
   return (await file.text()).trim();
 }
 
-export const objects = {D: '文献', F: '手稿', U: '居民', V: '承诺', M: '消息', Q: '问题', Z: '自由标记', z: '唯一物标记'};
-const frame = /\0\{([DUVMFQZz]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([^{}:\0]+))?\}/g;
+export const objects = {O: '随信唯一物', S: '随信空间', D: '文献', F: '手稿', U: '居民', V: '承诺', M: '消息', Q: '问题', Z: '自由标记', z: '唯一物标记'};
+const frame = /\0\{([DUVMFQZzOS]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::([^{}:\0]+))?\}/g;
 let inspect;
 export function bindObjects(open) { inspect = open; }
 
@@ -38,20 +38,19 @@ export function position(kind, part) {
   return ` · 第 ${part} 段`;
 }
 
-export function prose(node, value, attachments = []) {
+export function prose(node, value) {
   if (value?.faded) value = '〔原文已消逝〕';
-  const live = new Set(attachments.filter(obj => !obj.taken).map(obj => obj.mark));
   node.replaceChildren();
   let start = 0;
   for (const match of value.matchAll(frame)) {
     const [raw, kind, source, guild, id, paragraph] = match;
     const place = position(kind, paragraph);
-    const label = kind === 'z' && live.delete(raw.slice(2, -1)) ? '随信唯一物' : objects[kind];
+    const label = objects[kind];
     const badge = text(inspect ? 'button' : 'span', `${label} · ${id}${place}`, 'objectRef');
     badge.title = editable(raw);
     if (inspect) {
       badge.type = 'button';
-      badge.onclick = () => inspect(kind, source, guild, id, badge, paragraph);
+      badge.onclick = () => inspect(['O','S'].includes(kind) ? 'z' : kind, source, guild, id, badge, paragraph);
     }
     node.append(value.slice(start, match.index), badge);
     start = match.index + raw.length;

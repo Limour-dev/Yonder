@@ -35,7 +35,7 @@ FORMS = {
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'attention')},
     'accusations': Form('read accusations', 'G'), 'my-stance': Form('read stance', 'U'),
-    'original': Form('read original', 'E'), 'cancel-send': Form('cancel send', 'E'),
+    'original': Form('read original', 'E'),
     'participation': Form('participation', 'R'),
     'original-life': Form('read life', 'MFDVE'), 'make-eternal': Form('make eternal', 'MFDVE'),
     'clear-accusations': Form('clear accusations', 'E'),
@@ -45,17 +45,18 @@ FORMS = {
     'chat': Form('send', 'G', ('--public',)), 'dm': Form('send', 'U'), 'send': Form('send', 'R'),
     'message-context': Form('read', 'M', ('--context',)),
     'send-space': Form('send', 'S'),
+    'send-object': Form('send', 'O'),
     'respond': Form('respond', 'M'), 'set-name': Form('set-name', 'G'),
     'read-chat': Form('ack', 'RM'), 'mark-revision': Form('ack', 'D', ('--revision',)),
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
     'group': Form('create group'), 'create-space': Form('create space'),
-    'inlet': Form('inlet'), 'set-inlet': Form('create inlet'), 'withdraw-reader': Form('withdraw reader'),
+    'inlet': Form('inlet'), 'set-inlet': Form('create inlet'),
     'write-draft': Form('create draft'), 'deposit-g': Form('deposit'), 'create-object': Form('create object'),
-    'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
+    'take-object': Form('take object'), 'give-object': Form('give object'),
     'refuse-object': Form('refuse object'), 'promise-deliveries': Form('deliveries', 'V'),
     'open-interior': Form('open interior'), 'fix-object': Form('fix object'), 'unfix-object': Form('unfix object'),
-    'offer-key': Form('offer key'), 'withdraw-key': Form('withdraw key'), 'key-offers': Form('list key-offers'),
+    'offer-key': Form('offer key'), 'key-offers': Form('list key-offers'),
     'grant-entry': Form('grant entry', 'S'), 'enter-space': Form('enter', 'S'),
     'transfer-grant': Form('transfer grant', 'S'),
     'place-reference': Form('place reference', 'S'), 'take-reference': Form('take reference', 'S'),
@@ -63,8 +64,6 @@ FORMS = {
     'displays': Form('list displays', 'S'),
     'publish-profile': Form('send', 'GOZ', ('--describe',)),
     'publish-article': Form('publish article'),
-    'hide-profile': Form('withdraw profile'),
-    'withdraw-promise': Form('withdraw', 'V'),
     'draft-access': Form('access', 'F'), 'article-access': Form('access', 'D'),
     'leave-space': Form('leave', 'S'),
     'make-promise': Form('sign'), 'fulfil-promise': Form('fulfil', 'V'),
@@ -72,7 +71,6 @@ FORMS = {
     'say': Form('say', 'URYDFSGV'),
     'presence': Form('presence', 'URYDFSGV'),
     'resolve-chat': Form('close round', 'M'),
-    'revoke-invite': Form('withdraw invite'), 'revoke-recovery': Form('withdraw recovery'),
     'enroll-recovery': Form('create recovery'), 'claim-ubi': Form('claim ubi'),
     'memory-keygen': Form('create memory-key'), 'keygen': Form('create member-key'),
     'node-keygen': Form('create node-key'), 'verify-key': Form('verify key'), 'pin-node': Form('pin node'),
@@ -223,7 +221,7 @@ def route(parser, argv):
     if CODE.fullmatch(argv[0]) or LOCATED.fullmatch(argv[0]):
         argv = ['read', *argv]
     head, *args = argv
-    if head in ('take', 'revoke') and args and kind_of_ref(args[0]) == 'B':
+    if head == 'take' and args and kind_of_ref(args[0]) == 'B':
         return ['relay', head, *args]
     if head in ('help', 'relay'):
         return argv

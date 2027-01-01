@@ -39,9 +39,9 @@ class LocalActivity(GuildTest):
         self.reject('restricted', self.b, 'send', public)
         self.reject('restricted', self.b, 'send', dict(room_id=first['room_id'], body='alternate'))
         obj = self.read(self.b, 'objects')['items'][0]['object_id']
-        private = dict(member_id=self.alice, body='给你', object_ids=[obj])
+        private = self.cargo(obj, member_id=self.alice, body='给你')
         sent = self.call(self.b, 'send', private, 'mail')
-        self.assertEqual(self.read(self.a, 'message', message_id=sent['message_id'])['body'], '给你')
+        self.assertEqual(self.read(self.a, 'message', message_id=sent['message_id'])['body'], private['body'])
         self.call(self.a, 'take-object', dict(message_id=sent['message_id'], object_id=obj))
         self.reject('restricted', self.b, 'send', dict(describe='self', original_id=sent['event_id']))
         self.reject('restricted', self.b, 'publish-article', dict(title='稿', original_id=sent['event_id'], share_with_guild=True))
@@ -95,7 +95,7 @@ class LocalActivity(GuildTest):
         obj = self.call(self.a, 'create-object')['object_id']
         old = self.call(self.a, 'create-object', {}, 'old')['object_id']
         fixed = dict(space_id=home, object_id=old)
-        self.call(self.a, 'fix-object', dict(fixed, place=True), 'first')
+        self.fasten(self.a, fixed, 'first')
         self.call(self.a, 'unfix-object', fixed)
         frame = '\0{' + self.read(self.a, 'object', object_id=obj)['mark'] + '}'
         source = dict(source_id=self.seed)
@@ -105,8 +105,7 @@ class LocalActivity(GuildTest):
         for action, fields in [('create-object', {}), ('deposit-g', dict(source, object_id=obj, amount_g=1)),
                                ('deposit-g', dict(object_id=obj, amount_g=1)), ('create-space', {}),
                                ('open-interior', dict(object_id=obj)), ('invite', dict(source, invite_hash=digest('door'), object_id=obj)),
-                               ('fix-object', dict(space_id=home, object_id=obj, place=True)),
-                               ('place-object', dict(object_id=obj)), ('place-reference', dict(space_id=self.hall, reference=frame)),
+                               ('send', self.cargo(obj, space_id=self.hall)), ('place-reference', dict(space_id=self.hall, reference=frame)),
                                ('send', dict(describe=obj, body='海报')), ('make-promise', dict(statement='new')),
                                ('back-promise', dict(source, work_id=work, statement='offer', amount_g=1, duration_seconds=60,
                                                      recipient_id=self.bob, reviewer_ids=[self.alice]))]:
@@ -114,7 +113,8 @@ class LocalActivity(GuildTest):
                 self.reject('restricted', self.a, action, fields, 'new')
         self.assertEqual(self.read(self.a, 'object', object_id=self.seed)['held'], balance)
         self.assertEqual(self.call(self.a, 'fix-object', fixed)['cost_g'], 0)
-        self.call(self.a, 'place-object', dict(space_id=home, object_id=obj))
+        self.put(self.a, dict(space_id=home, object_id=obj))
+        self.reject('restricted', self.a, 'fix-object', dict(space_id=home, object_id=obj), 'new')
         self.call(self.a, 'place-reference', dict(space_id=home, reference=frame))
         self.call(self.b, 'fulfil-promise', dict(promise_id=work, body='done'))
 

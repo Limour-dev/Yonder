@@ -201,7 +201,7 @@ class CommandForms(unittest.TestCase):
         form = cli_forms.CommandForm(self.reader.origin, 'back-promise', {})
         draft = cli_forms.write(form, '为{受益人}保管{金额} G。')
         funded = cli_forms.fill(draft, ['工作承诺=' + work, '受益人=' + recipient, '确认人=' + reviewer,
-                                       '金额=12', '期限秒=600'])
+                                       '永恒费用=2', '金额=12', '期限秒=600'])
         self.assertRaises(InvalidRequest, decisions.now, funded, [])
         request = decisions.now(funded, ['确认=出资'])
         self.assertEqual(request['statement'], f'为{recipient}保管12 G。')

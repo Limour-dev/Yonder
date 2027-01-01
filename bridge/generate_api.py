@@ -13,7 +13,7 @@ INPUTS = {
     'pending-mail': {'kind'},
     'unread': {'room_id'},
     'send': {'room_id', 'message_ids', 'body'},
-    'outbox': set(), 'cancel-send': {'arrangement_id'},
+    'outbox': set(),
     'participation': {'room_id', 'choice'},
     'messages': set(), 'originals': set(), 'original': {'event_id'},
     'drafts': set(), 'draft': {'draft_id'}, 'write-draft': {'body'},
@@ -29,7 +29,7 @@ OPTIONAL = {
     'pending-mail': {'before'},
     'unread': {'after_id', 'through_id'},
 }
-WRITES = {'join', 'send', 'read-chat', 'participation', 'cancel-send', 'write-draft', 'draft-access'}
+WRITES = {'join', 'send', 'read-chat', 'participation', 'write-draft', 'draft-access'}
 
 
 def resolve(spec, schema):

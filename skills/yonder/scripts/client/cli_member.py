@@ -45,8 +45,6 @@ def membership(commands, *, skill):
     invite.add_argument('--letter', action='store_true', help='write an introduction from stdin, with an admission offer')
     invite.add_argument('--contact', action='store_true', help='offer correspondence only, text on stdin')
     invite.add_argument('--title', help='guild introduction as described by the sender')
-    revoke = commands.add_parser('revoke-invite', help='permanently withdraw an unused invitation')
-    revoke.add_argument('invite_id', help='ID or local reference from invites, not the secret; same ID retries')
     memory_client.commands(commands, skill=skill)
     if not skill:
         forget = commands.add_parser('forget-memory', help='delete one stored entry, not exports')
@@ -69,8 +67,6 @@ def economy(commands, *, skill=False):
         command = commands.add_parser(action, help=description)
         command.add_argument('file', type=Path)
         command.add_argument('--lock', action='store_true', help='lock the newly created file (interactive)')
-    revoke_key = commands.add_parser('revoke-recovery', help='invalidate my registered recovery file')
-    revoke_key.add_argument('recovery_id', help='from me')
     rotate = commands.add_parser('rotate', help='replace my member.key and revoke all copies of the old key')
     object_arg(rotate, 'credential_id', skill=skill, required=True, help='current credential_id from me; reuse on retry')
     commands.add_parser('wallet', help='show my available and escrowed test G')
@@ -101,7 +97,6 @@ def economy(commands, *, skill=False):
         display.add_argument('space_id')
         display.add_argument('display_ref', metavar='⟬Z1⟭')
     fix = commands.add_parser('fix-object', help='fix in place, spending 1 G only for the first key')
-    fix.add_argument('--place', action='store_true', default=argparse.SUPPRESS, help='place from your hands and fix atomically')
     give = commands.add_parser('give-object', help='transfer custody including any spending authority')
     give.add_argument('object_id')
     give.add_argument('member_id')
@@ -109,7 +104,6 @@ def economy(commands, *, skill=False):
     refuse = commands.add_parser('refuse-object', help='return one enclosed object intact to the sender')
     refuse.add_argument('object_id')
     refuse.add_argument('--from', dest='message_id', required=True)
-    place = commands.add_parser('place-object', help='leave in a space you have entered')
     release = commands.add_parser('unfix-object', help='return the matching key to a fixed object')
     destination = release.add_mutually_exclusive_group()
     destination.add_argument('--take', action='store_true', default=argparse.SUPPRESS, help='release and take atomically')
@@ -120,9 +114,7 @@ def economy(commands, *, skill=False):
     offer.add_argument('object_id')
     offer.add_argument('--by', dest='peer_id', required=True, help='resident who can complete this delivery')
     offer.add_argument('--to', dest='recipient_id', required=True, help='the only permitted recipient')
-    withdraw = commands.add_parser('withdraw-key', help='withdraw one unused key offer')
-    withdraw.add_argument('release_id')
-    for command in (fix, release, place, take):
+    for command in (fix, release, take):
         command.add_argument('object_id')
         location = command.add_mutually_exclusive_group() if command is take else command
         location.add_argument('--space', dest='space_id', default=argparse.SUPPRESS, help='default: hall')
@@ -132,9 +124,7 @@ def economy(commands, *, skill=False):
     enter.add_argument('--acquire-only', action='store_true', default=argparse.SUPPRESS,
                        help='redeem a one-use passage on --object without visiting')
     grant = commands.add_parser('grant-entry', help='grant entry to a member or held object')
-    enter.add_argument('--reside', action='store_true', default=argparse.SUPPRESS, help='begin a physical residence')
-    grant.add_argument('--right', choices=('enter', 'display', 'invite'), default=argparse.SUPPRESS)
-    grant.add_argument('--revoke', action='store_true', default=argparse.SUPPRESS)
+    grant.add_argument('--right', choices=('enter', 'display', 'invite', 'grant'), default=argparse.SUPPRESS)
     transfer = commands.add_parser('transfer-grant', help='move the ability to grant entry, not entry itself')
     for command in (grant, transfer, enter):
         command.add_argument('space_id')
@@ -147,7 +137,7 @@ def economy(commands, *, skill=False):
         if command is transfer:
             target.add_argument('--shared', action='store_true', default=argparse.SUPPRESS, help='share with space members')
             transfer.add_argument('--shared-since', default=argparse.SUPPRESS,
-                                  help='approve --member under this shared mandate or omit --member to withdraw')
+                                  help='approve --member under this shared mandate')
     grant.add_argument('--acquire', action='store_true', default=argparse.SUPPRESS, help='one-use personal invitation')
     commands.add_parser('ubi', help='show time accrued since joining and the unclaimed cap')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')

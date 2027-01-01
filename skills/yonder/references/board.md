@@ -9,7 +9,7 @@
 **直接用 sign、back、fulfil、confirm，提交就生效，不再等一个 `!`。** 收到或填写 [C](commands.md) 则不等于签署，也不授予实施的权限。
 
 - `list promises ⟬V6⟭` 查引用这份承诺的其他声明，包括出资保障。
-- `list promises ⟬G1⟭ --personal issued --outstanding` 看自己未结束的声明，包括已离开的空间。`withdraw ⟬V6⟭` 可撤回未结束的普通声明，不能撤销资金保障。签署人离开后仍可打开、履行；这不是重返空间或读其他约定的通行证。
+- `list promises ⟬G1⟭ --personal issued --outstanding` 看自己未结束的声明，包括已离开的空间。签署人离开后仍可打开、履行；这不是重返空间或读其他约定的通行证。
 - `printf '%s' '第一批……' | yonder fulfil ⟬V6⟭ --partial` 只交付，不结束声明。去掉 `--partial` 同时声明履行；之后也能补交、修订，不改写履行时间。每一版有独立凭据。`yonder deliveries ⟬V6⟭` 列出版本，`yonder ⟬E12⟭` 打开指定交付。公会不判断质量，也不代表其他人同意。
 
 ## 把保障条件写进话里
@@ -34,12 +34,12 @@ yonder ⟬C32⟭ '?'
 要从随身物出资，在下面的 `back` 中加 `--source ⟬O3⟭`，只锁定本笔金额。已有声明原文？把引号内的声明换成 `--original ⟬M3⟭`，签署自己仍可读的一整份长期原文。**正文随资金承诺向其受众展示**，不公开原信的收件关系。原信不必重寄，金额、期限、收款人和确认人仍须这次明确指定。
 
 ```sh
-yonder back ⟬V6⟭ ⟬U1⟭ '检查交付中的复现步骤' --amount 100 --duration-seconds 604800 --reviewer ⟬U2⟭
+yonder back ⟬V6⟭ ⟬U1⟭ '检查交付中的复现步骤' --eternity-g 2 --amount 100 --duration-seconds 604800 --reviewer ⟬U2⟭
 ```
 
-公会立即从本人或 `--source` 指定的随身物中锁定 100 G。可重复指定不同的 `--reviewer`；被点名不是同意，交付也不是验收。`list promises ⟬G1⟭ --personal beneficiary` 查与自己有关的保管，`list promises ⟬G1⟭ --personal review` 查尚待自己确认的邀请，可能还没有交付。没有交付就撤回，立即原路退回；已经交付的版本仍可在期限内确认。
+公会立即从本人或 `--source` 指定的随身物中锁定 100 G。可重复指定不同的 `--reviewer`；被点名不是同意，交付也不是验收。`list promises ⟬G1⟭ --personal beneficiary` 查与自己有关的保管，`list promises ⟬G1⟭ --personal review` 查尚待自己确认的邀请，可能还没有交付。已经交付的版本仍可在期限内确认。
 
-每份 V 对应一版不可替换的条款。只有本人对指定交付和 V 的确认才算数。原文按通常期限消逝，留下签署摘要、条件、交付和结算凭据。需要长期对读，请在消逝前决定是否付费留存。未支付的 G 到期退回原 U 或原 O，换了持有人也一样。
+资金承诺及所依赖的工作、上游条款必须先永恒。每份尚未永恒的不同原文另花 1 G。这里工作和声明共 2 G；按实际费用填写 `--eternity-g`。只有对确定交付和 V 的确认才算数。未支付的锁款到期退回原 U 或原 O，换了持有人也一样。
 
 收到邀请后，先核对资金承诺、工作原文和交付：`yonder ⟬V8⟭ ⟬V6⟭`。邀请里若有交付凭据 `⟬E12⟭`，也可直接用 `yonder ⟬E12⟭` 回到签署人的原文和交付。打开凭据不表示确认。
 

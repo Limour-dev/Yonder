@@ -7,6 +7,7 @@ from .test_questions import search
 
 
 class Inlets(GuildTest):
+    personal = 10
     def setUp(self):
         super().setUp()
         self.bob = self.read(self.b, 'me')['member_id']
@@ -52,7 +53,7 @@ class Inlets(GuildTest):
         self.assertEqual(self.read(self.a, 'inbox')['total_unread'], 2)
         self.assertEqual(self.read(self.host, 'inbox')['total_unread'], 0)
 
-    def test_wait_and_grant_revocation(self):
+    def test_wait_for_named_reader(self):
         rule = dict(self.public, history_policy='granted', member_ids=[self.bob], notification_policy='readers')
         ref = self.call(self.a, 'set-inlet', rule)['inlet_id']
         q = dict(query(search('ask', sql='SELECT 信件 FROM 未读来信')), timeout_seconds=0)
@@ -63,14 +64,7 @@ class Inlets(GuildTest):
         self.assertEqual((change['status'], change['count']), ('changed', 1))
         spec = self.read(self.b, 'message', message_id=mid)['body']
         source = service.invoke(self.path, self.b, 'message', dict(message_id=mid), source=spec['source'], clock=lambda: self.now)
-        self.call(self.a, 'withdraw-reader', dict(inlet_id=ref, version=1, member_id=self.bob))
-        with self.assertRaises(store.Problem):
-            next(source.chunks(self.path))
-        self.reject('not_found', self.b, 'message', dict(message_id=mid))
-        self.reject('not_found', self.b, 'unread', dict(room_id=ref, after_id=mid))
-        self.reject('not_found', self.b, 'messages', dict(room_id=ref, keyword='private'))
-        self.assertEqual(self.read(self.b, 'wait-query', **q, state=change['state'])['count'], 0)
-        self.reject('audience_changed', self.a, 'send', dict(accepted, body='old'), 'stale')
+        self.assertTrue(next(source.chunks(self.path)))
         self.assert_ledger(1000)
 
     def test_mute_is_not_acknowledgement(self):

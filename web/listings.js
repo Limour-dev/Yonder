@@ -42,7 +42,7 @@ function promiseCard(p, back) {
   if (g) card.append(text('p', `${money(g.amount_g)} → ${g.recipient_id} · ${g.deadline_at} 前同一版须 ${g.required} 人确认`),
     text('small', `确认人：${g.reviewer_ids.join('、')} · ${g.confirmations.length} 次确认`),
     socialButton('核对工作与交付', () => review(p.promise_id, back, p.delivery_id)));
-  else if (p.issuer !== member && p.outcome !== 'withdrawn')
+  else if (p.issuer !== member)
     card.append(socialButton('提供资金保障', () => offer(p, back, () => list('promises'))));
   if (!g) card.append(disclosure('阅读交付', async panel => {
     const body = text('pre', '尚未交付');
@@ -56,17 +56,14 @@ function promiseCard(p, back) {
   }));
   if (g && (p.issuer === member || g.recipient_id === member) && p.completion_id)
     card.append(related('核对这次结算的个人流水', 'history', {event_id: p.completion_id}, transfer, '本人的账本没有这笔流水。'));
-  if (!g && p.outcome !== 'withdrawn' && p.issuer === member) {
+  if (!g && p.issuer === member) {
     const submit = partial => {
       const audience = p.space_id ? '空间成员及约定当事人可见' : '全公会可见';
       const body = prompt(`写下交付内容。${audience}，提交后不可修改，不代表已经验收。`);
       if (body?.trim()) return recordPromise('fulfil-promise', {promise_id: p.promise_id, body, ...(partial && {partial})}, back);
     };
     card.append(socialButton(p.outcome ? '补交' : '分次交付', () => submit(true)));
-    if (!p.outcome) card.append(socialButton('声明履行', () => submit(false)), socialButton('撤回', () => {
-      if (confirm('撤回自己的承诺？无交付的担保将原路退回；已有交付仍可确认。'))
-        return recordPromise('withdraw-promise', {promise_id: p.promise_id}, back);
-    }));
+    if (!p.outcome) card.append(socialButton('声明履行', () => submit(false)));
   }
   card.append(doorway('探索承诺', 'V', p.promise_id));
   offerOriginal(card, 'signature', p);

@@ -45,9 +45,6 @@ class Works(GuildTest):
         book = self.play(b, f'return publish-with-source(公会=guild, 底稿={self.ref("F", draft)}, 标题="雨", 正文="廊下");')['article_id']
         self.assertTrue(self.read(b, 'article', article_id=book)['draft_sources'])
         self.assertNotIn(draft, str(self.read(self.c, 'article', article_id=book)))
-        self.play(a, f'C 收 = use("withdraw"); return 收({grant});')
-        self.assertNotIn(draft, str(self.read(b, 'article', article_id=book)))
-        self.reject('not_found', b, 'draft', dict(draft_id=draft), '')
 
         shelves = []
         for actor, rule in ((a, 'catalogue'), (b, 'reading-list')):
@@ -77,13 +74,13 @@ class Works(GuildTest):
         destination = self.ref('S', space)
         crew = self.read(c, 'me')['member_id']
         self.play(a, f'return grant-entry(空间={destination}, 居民={self.ref("U", crew)});')
-        self.play(c, f'return reside(空间={destination});')
-        self.call(a, 'place-object', dict(space_id=space, object_id=self.seed))
+        self.play(c, f'return enter-space(空间={destination});')
+        self.put(a, dict(space_id=space, object_id=self.seed))
         private = self.call(c, 'send', dict(member_id=self.alice, body='私信'))['message_id']
         work = self.call(c, 'make-promise', dict(statement='航线'))['promise_id']
         terms = dict(work_id=work, source_id=ship, amount_g=10, duration_seconds=60,
                      recipient_id=crew, reviewer_ids=[self.alice], statement='见图付款')
-        paid, unpaid = [self.call(a, 'back-promise', terms, key)['promise_id'] for key in ('east', 'west')]
+        paid, unpaid = [self.call(a, 'back-promise', dict(terms, eternity_g=2 if key=='east' else 1), key)['promise_id'] for key in ('east', 'west')]
         self.play(a, f'return give-object(物品={vessel}, 接收人={self.ref("U", self.bob)});')
         self.assertEqual(self.read(b, 'object', object_id=ship)['held']['escrow_g'], 20)
         self.assertEqual(self.read(b, 'inlet', inlet_id=box)['owner_id'], self.alice)
@@ -99,6 +96,6 @@ class Works(GuildTest):
         self.now = epoch_ms(self.now) + 61000
         self.assertEqual(self.call(a, 'scan'), 1)
         self.assertEqual(self.read(c, 'wallet')['available_g'], 10)
-        self.assertEqual(self.read(b, 'object', object_id=ship)['held']['available_g'], 15)
+        self.assertEqual(self.read(b, 'object', object_id=ship)['held']['available_g'], 12)
         self.assertEqual([self.read(k, 'wallet')['available_g'] for k in (a, b)], balances)
-        self.assert_ledger(1100)
+        self.assert_ledger(1000)

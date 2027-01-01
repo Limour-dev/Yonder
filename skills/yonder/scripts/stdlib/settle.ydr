@@ -1,2 +1,2 @@
 # 有进入资格时，自行开始居住。
-return reside();
+return enter-space();

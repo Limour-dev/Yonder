@@ -42,9 +42,9 @@ class SettlementClock(GuildTest):
                     reviewer_ids=[self.read(self.a, 'me')['member_id']], recipient_id=bob)
 
     def test_only_open_reservations_gain_time_after_a_later_outage(self):
-        terms = self.backing()
+        terms = dict(self.backing(), eternity_g=2)
         paid = self.call(self.a, 'back-promise', terms)['promise_id']
-        pending = self.call(self.a, 'back-promise', terms, 'other')['promise_id']
+        pending = self.call(self.a, 'back-promise', dict(terms, eternity_g=1), 'other')['promise_id']
         delivery = self.call(self.b, 'fulfil-promise', dict(promise_id=terms['work_id'], body='map'))
         self.call(self.a, 'confirm-delivery', dict(delivery_id=delivery['event_id'], promise_ids=[paid]))
         before = self.read(self.a, 'promise', promise_id=paid)
@@ -59,7 +59,7 @@ class SettlementClock(GuildTest):
         self.assert_ledger(12000)
 
     def test_slow_recovery_pauses_only_the_confirmed_interval(self):
-        terms = self.backing()
+        terms = dict(self.backing(), eternity_g=2)
         receipt = self.call(self.a, 'back-promise', terms)
         self.advance(1000)
         resume = dict(resume_timers=True, outage_start=iso_time(self.wall))
@@ -96,7 +96,7 @@ class SettlementClock(GuildTest):
         self.assert_ledger(12000)
 
     def test_startup_faults_precede_outage_and_sweep(self):
-        self.call(self.a, 'back-promise', self.backing())
+        self.call(self.a, 'back-promise', dict(self.backing(), eternity_g=2))
         self.advance(2000)
         options = dict(resume_timers=True, outage_start=NOW)
         check = inspection.check_snapshot

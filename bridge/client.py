@@ -163,8 +163,6 @@ class Client:
             filters['arrangement_id'] = arrangement_id
         return await self.call('outbox', filters)
 
-    async def cancel(self, arrangement_id, *, key):
-        return await self.call('cancel-send', dict(arrangement_id=arrangement_id), key)
 
     async def wait(self, after='start', timeout=30):
         source = {'kind': 'dms', 'after': after}

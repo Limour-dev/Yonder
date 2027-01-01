@@ -15,12 +15,18 @@ HISTORY = f'SELECT {LETTER} FROM space_letters WHERE space_id=?'
 def history(call, ref, data):
     from .parameters import page_size
     db = call.db
-    current(db, call.actor, ref)
     from .mailbox import filters
-    where, args = filters(call, 'space_letters')
-    sql, params = HISTORY + where, (ref, *args)
+    if 'object_id' in data:
+        interiors.require_held(db, call.actor, ref)
+        target, view = 'object_id', 'object_letters'
+    else:
+        current(db, call.actor, ref)
+        target, view = 'space_id', 'space_letters'
+    where, args = filters(call, view)
+    sql, params = f'SELECT {LETTER} FROM {view} WHERE {target}=?' + where, (ref, *args)
     if before := data.get('before'):
-        locate(db, ref, before)
+        if not db.execute(f'SELECT 1 FROM {view} WHERE {target}=? AND message_id=?', (ref, before)).fetchone():
+            raise Problem(*MISSING_MESSAGE)
         sql += ' AND message_id<?'
         params += (before,)
     if sender := data.get('sender_id'):
@@ -39,16 +45,16 @@ def history(call, ref, data):
             del item['body_bytes']
     else:
         originals.fill(db, result['items'], preview=data.get('preview'), space=True)
-    return {'space_id': ref} | result
+    return {target: ref} | result
 
 
 def current(db, actor, ref):
-    row = db.execute('''SELECT m.membership_id,s.space_id,s.title,m.residential
+    row = db.execute('''SELECT m.membership_id,s.space_id,s.title
                         FROM spaces s JOIN space_members m USING(space_id)
                         WHERE s.space_id=? AND m.member_id=?''', (ref, actor)).fetchone()
     if not row:
         raise Problem(*MISSING)
-    return dict(row, residential=bool(row['residential']))
+    return dict(row)
 
 
 PLACES = {'guild_id': 'G', 'room_id': 'R', 'space_id': 'S'}
@@ -115,6 +121,18 @@ def roster(db, ref):
     return [row[0] for row in db.execute('SELECT member_id FROM space_members WHERE space_id=? ORDER BY member_id',
                                          (ref,))]
 
+
+def send_object(call, event):
+    from . import references
+    db, data = call.db, call.data
+    obj = data['object_id']
+    if not db.execute('SELECT 1 FROM custody WHERE id=?', (obj,)).fetchone():
+        raise Problem(*MISSING)
+    references.check(call, data['body'])
+    size = originals.save(db, event, data['body'])
+    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,1)',
+               (event, obj, event, call.actor, call.actor, size, call.now))
+    return obj, dict(object_id=obj, message_id=event)
 
 def send(call, event):
     from . import references

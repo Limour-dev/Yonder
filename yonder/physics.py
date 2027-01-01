@@ -1,9 +1,4 @@
-"""The physical world is a directed acyclic graph, not a tree.
-
-Each relation below supplies both a step in an ancestry query and the new
-edge to test on writing a fact. Only residence has physical extent; visiting,
-mail and invitation deposits do not. No verb or object kind is involved.
-"""
+"""Only actual custody participates in containment. U and Session have no parent."""
 from typing import NamedTuple
 
 
@@ -15,12 +10,10 @@ class Edge(NamedTuple):
 
 
 EDGES = (
-    Edge('spaces', 'space_id', '{r}.interior_of'),
-    Edge('custody', 'id', 'coalesce({r}.holder,{r}.space_id,{r}.attached_to)'),
-    Edge('stays', 'member_id', '{r}.space_id', '{r}.residential AND {r}.left_event IS NULL'),
+    Edge('custody', 'id', 'coalesce({r}.holder,{r}.space_id,{r}.attached_to,{r}.message_id)'),
+    Edge('deliveries', 'message_id', '{r}.stream'),
 )
 
-# UNION visits each ancestor once, including when several residences converge.
 STEPS = '\n'.join(
     f'UNION SELECT {parent.format(r="p")} FROM ancestors JOIN {table} p ON p.{child}=node WHERE {live.format(r="p")}'
     for table, child, parent, live in EDGES

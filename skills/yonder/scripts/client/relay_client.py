@@ -23,14 +23,11 @@ def command(commands, *, skill=False):
     put.add_argument('member_id')
     put.add_argument('--file', required=True, help='authorized local regular file')
     take = ops.add_parser('take', help='receive or resume a transfer')
-    revoke = ops.add_parser('revoke', help='stop sending, even during download')
     if skill:
         listing.add_argument('guild_id')
-        for page in (take, revoke):
-            page.add_argument('parcel_id')
+        take.add_argument('parcel_id')
     else:
         take.add_argument('transfer')
-        revoke.add_argument('transfer')
     dest = take.add_mutually_exclusive_group(required=True)
     dest.add_argument('--out', help='new private file; never overwrite or follow links')
     dest.add_argument('--resume', help='continue from this private, incomplete output file')
@@ -224,8 +221,6 @@ class Session:
         op = data['operation']
         if op == 'list':
             return dict(items=self.call(op)['items'])
-        if op == 'revoke':
-            return self.call(op, transfer=data['transfer'])
         try:
             if op == 'put':
                 with local_file(data['file'], False) as args:

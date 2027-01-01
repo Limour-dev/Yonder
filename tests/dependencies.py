@@ -72,12 +72,12 @@ PORTS = {
     'wait_sources': {'rooms': 'membership dm_peer reachable find_dm', 'inbox': 'deliveries dm_summary notice snapshot last_self',
                      'names': 'display', 'social': 'round_state', 'correspondence': 'blocked require_open',
                      'spaces': 'current locate Correspondent Stay'},
-    'spaces': {'rooms': 'membership', 'interiors': 'describe'},
+    'spaces': {'rooms': 'membership', 'interiors': 'describe require_held'},
     'promises': {'spaces': 'board'},
-    'social': {'spaces': 'message message_context message_row history send enter'},
+    'social': {'spaces': 'message message_context message_row history send send_object enter'},
     'inlets': {'spaces': 'current', 'economy': 'restricted_by_accusations'},
     'profiles': {'interiors': 'require_held'},
-    'members': {'objects': 'deposit collect', 'interiors': 'admit'},
+    'members': {'objects': 'deposit', 'interiors': 'admit'},
     'objects': {'profiles': 'story'},
     'pledges': {'objects': 'payer', 'spaces': 'board'},
     'transitions': {'delivery': 'pump', 'domains': 'resolve_text', 'kernel': 'Call'},
@@ -85,7 +85,7 @@ PORTS = {
     'post': {'memory': 'envelope_bytes framing'},
     'audit': {'income': 'status'},
     'audit_interiors': {'domains': 'recover_input OPERATIONS', 'objects': 'open_interior fastening',
-                        'interiors': 'inside check_arrival enter_invitation display', 'spaces': 'current', 'kernel': 'Call'},
+                        'interiors': 'inside check_arrival acquire enter_invitation display', 'spaces': 'current', 'kernel': 'Call'},
 }
 
 

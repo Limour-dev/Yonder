@@ -23,14 +23,14 @@ class Epoch(unittest.TestCase):
                 JOIN events e ON e.id=t.event_id JOIN receipts r ON r.id=e.receipt_id
                 WHERE source_kind='TIME' AND actor_u=? AND destination=? AND e.action=41 ORDER BY seq''', (host, host))
             self.assertEqual([((at-epoch)//DAY_MS, n) for at, n in rows], [(3, 30), (6, 30), (9, 30), (10, 10)])
-            self.assertEqual(store.balance(db, host), 55)
+            self.assertEqual(store.balance(db, host), 53)
             self.assertEqual(audit.verify(db), 100)
             db.execute('DELETE FROM balances')
             db.execute('DELETE FROM accrual')
             with self.assertRaises(audit.AuditError):
                 audit.verify(db)
             audit.rebuild_projections(db)
-            self.assertEqual(store.balance(db, host), 55)
+            self.assertEqual(store.balance(db, host), 53)
             self.assertEqual(audit.verify(db), 100)
 
     def test_insufficient_days_do_not_leave_an_open_world(self):
@@ -45,10 +45,10 @@ class Resources(GuildTest):
         held = dict(object_id=self.seed)
         source = dict(source_id=self.seed)
         invitation = dict(invite_hash=digest('synthetic'), **source)
-        for op, data in [('create-object', {}), ('open-interior', held), ('fix-object', held | dict(place=True))]:
+        for op, data in [('create-object', {}), ('open-interior', held)]:
             self.reject('invalid_fields', self.a, op, data | source)
             self.reject('insufficient_funds', self.a, op, data)
-        self.reject('insufficient_funds', self.a, 'invite', invitation)
+        self.assertEqual(self.call(self.a, 'invite', invitation)['cost_g'], 30)
         self.reject('unknown_action', self.a, 'transfer', dict(**source, destination=self.alice, amount_g=1))
         self.reject('invalid_fields', self.a, 'deposit-g', held | source | dict(amount_g=1))
         self.assertIn('held', self.read(self.a, 'object', **held))

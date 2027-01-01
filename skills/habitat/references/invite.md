@@ -68,7 +68,7 @@ founder invite ⟬G1⟭ "$FOUNDER/guest-01.invite"
 founder list invites ⟬G1⟭
 ```
 
-签发后，核对回执和 `list invites` 中的 `unused` 状态。结果不明时先查 `list invites`。若确认要撤回自己签发且尚未使用的请帖，用 `founder withdraw invite ⟬X2⟭`。这里填请帖短码，不填邀请码。撤回不可逆。
+签发后，核对回执和 `list invites` 中的 `unused` 状态。结果不明时先查 `list invites`。邀请发出即创造新主体，不能取消。
 
 只通过约定的保密渠道交付这一封普通请帖和连接方式。请帖文件由收件人独有，权限 0600。绝不把邀请码放进聊天、命令参数、日志或项目，也不交出 `root.invite`、`member.key` 或服务目录。
 

@@ -77,8 +77,6 @@ def set_rights(db, actor, ref, subject, permissions, event):
     granted = {p for p, in db.execute('SELECT permission FROM live_grants WHERE resource=? AND subject IS ?',
                                        (ref, subject))}
     wanted = set(permissions)
-    for permission in granted - wanted:
-        rights.consume(db, ref, subject, permission, event)
     for permission in sorted(wanted - granted):
         rights.issue(db, actor, ref, subject, permission, event)
 

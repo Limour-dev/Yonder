@@ -44,9 +44,6 @@ def capabilities(guild, obj, facts):
 
 def lines(action, r):
     if action in ('relay', 'parcel'):
-        if r.get('operation') == 'revoke':
-            yield '已停止传送，已交出的部分无法收回。'
-            return
         for item in r.get('items', [r]):
             if item.get('complete'):
                 yield f"已完整领取 {item['size']} 字节。"
@@ -193,7 +190,7 @@ def lines(action, r):
         yield f"\n账本 list history {r['guild_id']}　承诺实付 list history {r['guild_id']} --payments"
     elif action == 'ubi':
         yield '账房 · 基本保障\n'
-        yield f"  每日 {r['daily_g']} G　入会邀请 {r['invite_g']} G（新建邀请信另付 {r['create_g']} G）"
+        yield f"  每日 {r['daily_g']} G　创造新主体 {r['invite_g']} G"
         yield f"  可领取 {r['pending_g']} G　未领上限 {r['unclaimed_cap_g']} G　钱袋 {r['available_g']} G"
         if r['stopped_by']:
             yield '  已达上限，暂停积累。'
@@ -212,14 +209,14 @@ def lines(action, r):
             yield f"{note['author_id']} 写于 {when(note['written_at'])} · 全会可读"
             yield passage(note, 'body')
         yield '谈论它时写标记，不交付实物，也不透露所在。'
-        yield f"说明的故事：list story {r['object_id']}　自己经手的迁移：list movements {r['object_id']}"
+        yield f"说明的故事：list story {r['object_id']}　物件经历：list movements {r['object_id']}"
     elif action == 'story':
         if r.get('view') == 'story':
             yield '当时的记录'
         else:
-            yield f"故事 · 共 {r['total']} 次可见变更。当前说明和作者公开保留的旧稿全会可读。"
+            yield f"故事 · 共 {r['total']} 次变更。历次说明在消逝前全会可读。"
         for item in r['items']:
-            state = '当前' if item['current'] else '旧稿' if item['published'] else '撤下'
+            state = '当前' if item['current'] else '旧稿'
             if item['keep_public']:
                 state += ' · 公开保留'
             target = item['member_id'] + ' 的自述' if 'member_id' in item else f"{item['object_id']} 的说明：{item['author_id']}"
@@ -231,30 +228,21 @@ def lines(action, r):
         if not r['items']:
             yield '还没有可见的说明。'
     elif action == 'movements':
-        yield '迁移 · 只列自己经手的记录。'
+        yield '经历 · 不授予读取私人原文的资格。'
         for item in r['items']:
-            where = '　'.join(item[k] for k in ('member_id', 'space_id', 'message_id') if k in item)
-            verb = item['action']
-            if verb in ('give-object', 'place-object'):
-                where = '我 → ' + where
-            elif verb == 'take-object':
-                where += ' → 我'
-            elif verb in ('create-object', 'deposit-g'):
-                where = '诞生于我'
-            else:
-                where = f'{verb}　{where}'
-            yield f"{item['event_id']}　{when(item['at'])}　{where}".rstrip()
+            where = '　'.join(item[k] for k in ('member_id', 'space_id', 'destination_id', 'message_id') if k in item)
+            yield f"{item['event_id']}　{when(item['at'])}　{item['actor_id']}　{item['action']}　{where}".rstrip()
         if not r['items']:
-            yield '没有经手的迁移。'
-    elif action in ('publish-profile', 'hide-profile'):
+            yield '没有迁移记录。'
+    elif action == 'publish-profile':
         if 'object_id' in r:
-            yield r['object_id'] + (' 的说明已向公会公开，随物保留。' if r['published'] else ' 的说明已撤下。')
+            yield r['object_id'] + ' 的说明已向公会公开。'
         else:
             yield HEADINGS[action]
         if r.get('unchanged'):
-            yield '和当前版本相同，没有新增说明。'
+            yield '与当前版本文字相同。'
         if r.get('keep_public'):
-            yield '即使以后改写或撤下，这一版正文和署名仍向全会公开。'
+            yield '即使以后改写，这一版在消逝前仍向全会公开。'
         yield '凭据 ' + r['event_id']
     elif action == 'carried':
         yield f"{r['guild_id']}　随身引用 · 仅在本机"
@@ -280,16 +268,14 @@ def lines(action, r):
         yield '已一起办妥。按实施顺序，各项凭据：' + '、'.join(r['event_ids'])
     elif action == 'key-offers':
         for item in r['items']:
-            state = {'live': '待用', 'delivered': '已交付', 'withdrawn': '已撤回', 'ended': '已失效'}[item['state']]
+            state = {'live': '待用', 'delivered': '已交付', 'ended': '已失效'}[item['state']]
             yield (f"{item['release_id']}　{state}　{item['issuer']} 同意用钥匙 {item['key_id']}，"
                    f"仅由 {item['peer_id']} 将 {item['object_id']} 交给 {item['recipient_id']}。")
         if not r['items']:
             yield '没有可见的用钥匙约定。'
     elif action == 'offer-key':
         yield f"{r['release_id']}　你同意用钥匙 {r['key_id']}，仅由 {r['peer_id']} 将 {r['object_id']} 交给 {r['recipient_id']}。"
-        yield f"这次同意没有移动物件。尚未使用时可撤回：withdraw key {r['release_id']}"
-    elif action == 'withdraw-key':
-        yield f"已撤回 {r['release_id']}，未移动钥匙 {r['key_id']}。"
+        yield '这次同意没有移动物件。钥匙离手即失效。'
     elif action == 'objects':
         for obj in r['items']:
             yield f"{obj['object_id']}　唯一物　标记 {obj['mark']}"
@@ -319,7 +305,7 @@ def lines(action, r):
             yield '目前没有能为之邀请别人的空间。'
     elif action == 'transfer-grant':
         if r.get('transferred') is False:
-            yield '已记录同意，全体在场者同意时才会移交。' if r.get('member_id') else '已撤回同意。'
+            yield '已记录同意，全体在场者同意时才会移交。'
             return
         target = '空间本身，今后在场者都能邀请别人' if r.get('shared') else r.get('member_id') or r['object_id']
         yield f"已将 {r['space_id']} 的邀请能力交给{target}。进入资格不变。"
@@ -328,23 +314,23 @@ def lines(action, r):
             yield f"凭 {r['object_id']} 可取得 {r['space_id']} 的个人进入资格一次。"
         else:
             who = r.get('member_id') or r.get('object_id') or r['via_space_id'] + ' 的在场者'
-            right = {'display': '陈列', 'invite': '邀请', 'enter': '进入'}[r.get('right', 'enter')]
-            yield f"{'已撤回' if r.get('revoke') else '已赋予'} {who} {right} {r['space_id']} 的资格。"
+            right = {'display': '陈列', 'invite': '邀请', 'enter': '进入', 'grant': '授权'}[r.get('right', 'enter')]
+            yield f"已赋予 {who} {right} {r['space_id']} 的资格。"
     elif action == 'enter-space':
         if r.get('acquire_only'):
             yield f"已取得 {r['space_id']} 的进入资格，未改变到访状态。"
         else:
-            yield f"正在{'居住于' if r.get('reside') else '访问'} {r['space_id']}"
+            yield f"正在访问 {r['space_id']}"
         if r['acquired']:
             yield '今后可凭本人进入，这次邀请已用过，物件仍在身上。'
     elif action == 'refuse-object':
         state = '待寄件人取回' if r.get('pending_return') else '已退回'
         yield f"已拒收 {r['object_id']} · {state} · 凭据 {r['event_id']}"
-    elif action in ('create-object', 'deposit-g', 'give-object', 'place-object', 'take-object',
+    elif action in ('create-object', 'deposit-g', 'give-object', 'take-object',
                     'open-interior', 'fix-object', 'unfix-object'):
         yield f"唯一物 {r['object_id']}　标记 {r['mark']}　凭据 {r['event_id']}"
         if action == 'open-interior':
-            yield f"可进入 enter {r['space_id']}　可授予进入资格的物件 {r['authority_id']}"
+            yield f"可进入 enter {r['space_id']}　授权者 {r['authority_id']}"
         elif action == 'fix-object':
             yield f"已固定，钥匙 {r['key_id']} 在你身上。"
         elif action == 'unfix-object':
@@ -422,6 +408,14 @@ def lines(action, r):
     elif action in ('block', 'unblock'):
         yield (f"已禁止与 {r['member_id']} 互发私信，旧信不变。解除用 block {r['member_id']} --off" if r['blocked']
                else f"已解除你对 {r['member_id']} 的屏蔽。双方都未屏蔽时可再发私信。")
+    elif action in ('dm', 'send-space', 'send-object', 'send') and r.get('object_ids'):
+        if 'message_id' in r:
+            yield f"已发送 {r['message_id']}，读者可取：" + '、'.join(r['object_ids'])
+        else:
+            yield f"已直接交付给 {r.get('space_id') or r['member_id']}：" + '、'.join(r['object_ids'])
+        yield '凭据 ' + r['event_id']
+    elif action == 'send-object':
+        yield f"已发送 {r['message_id']} → {r['object_id']}"
     elif action in ('space', 'spaces', 'create-space', 'leave-space',
                     'send-space', 'space-messages'):
         yield from spaces(action, r)
@@ -435,7 +429,7 @@ def lines(action, r):
         else:
             yield '全体居民可读，包括未来居民。'
         yield '仅核对，尚未寄出。' + ('可寄件。' if r['can_send'] else '不可寄件。')
-    elif action in ('set-inlet', 'withdraw-reader'):
+    elif action == 'set-inlet':
         yield f"已实施 · 入口 {r['inlet_id']} 第 {r['version']} 版 · 受众 {r['room_id']}"
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
         yield from chat_receipt(action, r)

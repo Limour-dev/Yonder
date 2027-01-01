@@ -134,7 +134,7 @@ class Channels:
         if not charge(data.get('block')):
             raise Problem(*RATE_LIMITED)
         result = await self.outcome(Intent(handle, 'relay', data, key))
-        if data.get('operation') in ('complete', 'revoke', 'abort'):
+        if data.get('operation') in ('complete', 'abort'):
             self.expire_channels(data['transfer'])
         if not charge(result.get('block')):
             # An offer is not an acknowledgement: retrying this offset is safe.

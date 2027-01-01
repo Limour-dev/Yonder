@@ -4,12 +4,12 @@ import {trial, until} from './trial.mjs';
 test('An invitation quotes the guild rate before charging the wallet', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t, ['--ubi-daily', '7']);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '22'], '', 'A');
+  cli(['claim-ubi', '--amount', '21'], '', 'A');
   await login('A');
   await evaluate(`window.prompt = text => { (window.prompts ??= []).push(text); return ''; };
     window.confirm = text => { window.quote = text; return true; }`);
   await click('#invite');
-  await check(`prompts[0].includes('22 G') && quote.includes('本人花 1 G') && quote.includes('邀请费 21 G') && q('issued').open`);
+  await check(`prompts[0].includes('21 G') && quote.includes('消耗 21 G 创造新主体') && quote.includes('邀请不能取消') && q('issued').open`);
   if (cli(['wallet'], '', 'A').available_g !== 0) throw Error('incorrect admission fee');
 });
 
@@ -32,7 +32,7 @@ test('A resident can claim income and put a funded object in the hall', async t 
   await evaluate(`q('possessions').querySelector('textarea').value = '渡船'`);
   await click('#possessions textarea + button');
   await check(`q('message').textContent.includes('说明已公开')`);
-  await click('#possessions p button');
+  await click('#possessions p button:nth-of-type(2)');
   await check(`q('possessions').lastChild.textContent.includes('拿起')`);
   if (!cli(['objects', '--hall'], '', 'A').items.some(obj => obj.object_id === parcel.object_id)) throw Error('no parcel in hall');
   await evaluate(`const placed = Array.from(q('possessions').lastChild.querySelectorAll('p')).find(p => p.textContent.includes('${parcel.object_id}'));
@@ -48,7 +48,8 @@ test('A resident outside the hall can enter the star and fix an object there', a
   const {cli, guild, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['claim-ubi', '--amount', '31'], '', 'A');
-  cli(['invite', '--outside', `${guild}/star`], '', 'A');
+  const gift = cli(['create-object'], '', 'A');
+  cli(['invite', '--outside', '--object', gift.object_id, `${guild}/star`], '', 'A');
   cli(['join', 'B', `${guild}/star`], '', 'B');
   cli(['claim-ubi', '--amount', '3'], '', 'B');
   await login('B');
@@ -60,7 +61,7 @@ test('A resident outside the hall can enter the star and fix an object there', a
   await click('#passages button');
   await check(`q('objectSpace').selectedOptions[0].text.includes('原野')`);
   await click('#mint');
-  await click('#possessions p button');
+  await click('#possessions div p:nth-of-type(1) button:nth-of-type(2)');
   await click('#possessions div:last-child p button:last-child');
   await check(`q('possessions').textContent.includes('已固定') && q('available').textContent === '0 G'`);
 });
@@ -83,35 +84,37 @@ test('A loose reference, a fixed star and shared grant authority stay distinct',
   await check(`q('displays').textContent.includes('${object_id}')`);
   await click('#displays p button:last-child');
   await check(`!q('displays').querySelector('p')`);
-  await click('#possessions div p:nth-of-type(3) button:nth-of-type(2)');
+  await click('#possessions div p:nth-of-type(2) button:nth-of-type(2)');
+  await click('#possessions div:last-child p button:last-child');
   await check(`q('possessions').lastChild.textContent.includes('已固定')`);
   await evaluate(`q('authorities').parentElement.open = true`);
-  await click('#authorities p button:last-child');
-  await check(`q('authorities').firstChild.textContent.includes('在场者共享')`);
+  await click('#authorities p:not(:first-child) button:last-child');
+  await check(`q('authorities').textContent.includes('在场者共享')`);
 });
 
 test('A ticket at the door lets a guest visit without a permanent grant', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '30'], '', 'A');
+  cli(['claim-ubi', '--amount', '32'], '', 'A');
   const [{object_id}] = cli(['objects'], '', 'A').items;
   const {space_id} = cli(['create-space', 'Jetty'], '', 'A');
   await login('A');
   await click('#income');
   await evaluate(`window.prompt = () => '${object_id}'`);
-  await click('#possessions section button:nth-of-type(4)');
+  await click('#possessions section button:nth-of-type(3)');
   await check(`q('passages').textContent.includes('凭物 ${object_id}')`);
   await click('#possessions section button:first-of-type');
   await check(`q('objectSpace').value !== '${space_id}' && q('passages').textContent.includes('进入')`);
   cli(['invite', '--space', space_id, '--ticket', '--object', object_id, `${root}/ticket`], '', 'A');
   const guest = cli(['join', 'B', `${root}/ticket`]);
-  const [entry] = cli(['passages']).items;
+  const entry = cli(['passages']).items.find(item => item.space_id === space_id);
   if (!guest.ticket || entry.object_id !== object_id) throw Error('the passage must stay on the ticket');
 });
 
 test('Personal views retain private work after departure without publishing it', async t => {
   const {cli, guild, login, click, check} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '2'], '', 'A');
   const space = cli(['create-space', 'Studio'], '', 'A').space_id;
   cli(['make-promise', 'Studio review', '--space-id', space], '', 'A');
   cli(['leave-space', space, '--membership-id', space], '', 'A');
@@ -125,32 +128,33 @@ test('Personal views retain private work after departure without publishing it',
   await check(`q('items').textContent.includes('Studio review') && q('items').textContent.includes('${space}')`);
 });
 
-test('Only the recipient can take an object from a letter and send it back', async t => {
+test('A reader can take one inline object and send it back', async t => {
   const {cli, guild, root, login, click, check, evaluate, skillClient} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['claim-ubi', '--amount', '31'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const {member_id} = cli(['join', 'B', `${root}/B.invite`]);
+  cli(['claim-ubi', '--amount', '1']);
   const [{object_id}] = cli(['objects'], '', 'A').items;
   const skill = skillClient('A');
   const [hall] = skill(['list', 'guilds']).match(/⟬G\d+⟭/);
   const [star] = skill(['list', 'objects', hall]).match(/⟬O\d+⟭/);
   const {node_id, guild_id} = cli(['me']);
-  skill(['send', `U:${node_id}:${guild_id}:${member_id}`, '--object', star], `A star ${star}`);
+  skill(['send', `U:${node_id}:${guild_id}:${member_id}`, '--eternity-g', '1'], `A star ${star}`);
   const [{room_id}] = cli(['inbox']).items;
   await login('B');
   await click('#talk');
   await click('#inbox button');
-  await check(`!q('encloseLabel').hidden && q('messages').textContent.includes('${object_id}')`);
+  await check(`q('messages').textContent.includes('${object_id}')`);
   await check(`q('messages').querySelector('.objectRef').textContent.includes('随信唯一物')`);
   await click('#messages .chatLine small button');
   await check(`q('messages').textContent.includes('已取走')`);
   await check(`q('messages').querySelector('.objectRef').textContent.includes('唯一物标记')`);
-  await evaluate(`q('encloseObjects').value = '${object_id}'; q('chatBody').value = 'Returning it'`);
+  await evaluate(`q('chatBody').value = 'Returning it ⟬O:${node_id}:${guild_id}:${object_id}⟭'`);
   await click('#sendMessage');
-  await check(`q('messages').textContent.includes('Returning it') && !q('encloseObjects').value`);
+  await check(`q('messages').textContent.includes('Returning it') && !q('chatBody').value`);
   const [back, first] = cli(['messages', room_id], '', 'A').items;
-  if (!first.attachments[0].taken || back.attachments[0].object_id !== object_id || back.attachments[0].taken)
+  if (!first.body.includes(`z:${node_id}:${guild_id}:${object_id}`) || !back.body.includes(`O:${node_id}:${guild_id}:${object_id}`))
     throw Error('the second deposit must not refill the original');
   skill(['refuse', 'object', star, '--from', `M:${node_id}:${guild_id}:${back.message_id}`]);
   if (!cli(['objects']).items.some(o => o.object_id === object_id)) throw Error('the returned object must remain intact');
@@ -220,7 +224,7 @@ test('Open a cited article beside a letter without interpreting local codes in p
 test('Review a public promise and the recipient before committing funds', async t => {
   const {cli, guild, root, login, click, check, evaluate} = await trial(t);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
-  cli(['claim-ubi', '--amount', '1031'], '', 'A');
+  cli(['claim-ubi', '--amount', '1030'], '', 'A');
   cli(['invite', `${root}/invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/invite`]).member_id;
   const work = cli(['make-promise', 'Compare two indexes']).promise_id;
@@ -233,20 +237,21 @@ test('Review a public promise and the recipient before committing funds', async 
     fields[0].value = '25'; fields[1].value = '600'; fields[2].value = '${alice}';
     q('detail').querySelector('textarea').value = 'Check timings'`);
   if (cli(['wallet'], '', 'A').available_g !== 1000) throw Error('preview moved money');
+  await evaluate(`window.prompt=()=> '2'`);
   await click('#detail button:last-child');
   await check(`q('items').textContent.includes('Check timings')`);
-  await check(`q('available').textContent === '975 G' && q('outstanding').textContent.includes('未结束 1')`);
-  if (cli(['wallet'], '', 'A').available_g !== 975) throw Error('reservation missing');
+  await check(`q('available').textContent === '973 G' && q('outstanding').textContent.includes('未结束 1')`);
+  if (cli(['wallet'], '', 'A').available_g !== 973) throw Error('reservation missing');
 });
 
 test('Read an immutable delivery before approving one specific reservation', async t => {
   const {cli, guild, root, login, click, check} = await trial(t);
   const alice = cli(['join', 'A', `${guild}/root.invite`], '', 'A').member_id;
-  cli(['claim-ubi', '--amount', '1031'], '', 'A');
+  cli(['claim-ubi', '--amount', '1030'], '', 'A');
   cli(['invite', `${root}/invite`], '', 'A');
   const bob = cli(['join', 'B', `${root}/invite`]).member_id;
   const work = cli(['make-promise', 'Compare indexes']).promise_id;
-  const pledge = cli(['back-promise', work, bob, 'Check timings', '--amount', '25', '--duration-seconds', '600', '--reviewer', alice], '', 'A');
+  const pledge = cli(['back-promise', work, bob, 'Check timings', '--amount', '25', '--duration-seconds', '600', '--reviewer', alice, '--eternity-g', '2'], '', 'A');
   cli(['fulfil-promise', work], 'Timing report');
   await login('A');
   await click('#myJobs');

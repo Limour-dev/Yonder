@@ -62,8 +62,8 @@ def live(directory, db, key, host, source, filename, parameters):
         # init authorizes the selected whole C. No path or secret comes from the work.
         attachments = {}
         if plan.forms[0].operation == 'invite':
-            if len(plan.forms) != 1:
-                raise ValueError('only the final step may issue an invitation')
+            if plan.first_end != 1:
+                raise ValueError('issue an invitation as an independent step')
             code = create_invite(directory / 'root.invite')
             attachments['invite_hash'] = sha256(code.encode()).hexdigest()
         pairs = ['确认=' + plan.consent] if plan.consent else []
@@ -71,7 +71,7 @@ def live(directory, db, key, host, source, filename, parameters):
 
     player = Player((world['node_id'], world['guild_id']), f'{host:016x}', send)
     receipt = player.play(source, filename, parameters, decide, scratch=directory.parent)
-    if 'invite_id' not in receipt:
+    if not (directory / 'root.invite').exists():
         raise ValueError('expected a final invitation receipt')
 
 
@@ -121,6 +121,9 @@ def initialize(directory: Path, *, clock=utc_now, history_days=None, daily_g=DAI
                        (node, guild, store.INCOME_POLICY, store.CONTRACT_RULES, now, *amounts, start))
             host, _ = store.register(db, bytes.fromhex(host_key_hash), start)
             db.execute('UPDATE identities SET admitted=id WHERE id=?', (host,))
+            db.execute("INSERT INTO spaces VALUES (?,'',?,0,?)", (host, host, host))
+            from . import rights
+            rights.issue(db, host, host, host, 'display', host, via=True)
             db.commit()
         with store.connect(stage) as db:
             if starter:

@@ -42,36 +42,32 @@ function chatLine(item, room) {
   line.append(meta);
   const content = text('p', '');
   let shown = body ?? item.body_preview ?? (preview + (truncated ? '…' : ''));
-  const attachments = (item.attachments ?? []).map(obj => ({...obj}));
-  prose(content, shown, attachments);
+  prose(content, shown);
   line.append(content);
-  for (const obj of attachments) {
-    const {object_id, mark, taken} = obj;
+  for (const [raw, origin, object_id] of String(shown).matchAll(/\0\{[OS]:([0-9a-f]{16}:[0-9a-f]{16}):([0-9a-f]{16})\}/g)) {
+    const mark = `z:${origin}:${object_id}`;
     const label = `唯一物 ${object_id}`;
-    const note = text('small', obj.refused ? `${taken ? '已退回' : '拒收 · 待寄件人取回'} · ⟬${mark}⟭` :
-      taken ? `已取走 · ⟬${mark}⟭` : `随信寄出 · ${label} · ⟬${mark}⟭`);
+    const note = text('small', label);
     line.append(note);
-    if (taken || Boolean(obj.refused) !== (member === sender)) continue;
     const take = text('button', '取出', 'quiet');
     take.onclick = () => {
       if (confirm(`从这封信里取出${label}？`)) run(() => write('take-object', {object_id, message_id}, () => {
         take.remove();
-        obj.taken = true;
-        prose(content, shown, attachments);
+        shown = shown.replace(raw, `\0{${mark}}`);
+        prose(content, shown);
         note.textContent = `已取走 · ⟬${mark}⟭`;
         return `已取出${label}`;
       }));
     };
     note.append(take);
-    if (obj.refused) continue;
+    if (member === sender) continue;
     const refuse = text('button', '拒收', 'quiet');
     refuse.onclick = () => {
       if (confirm(`将${label}连同余额退回寄件人？不影响信件和其他物品。`)) run(() =>
-        write('refuse-object', {object_id, message_id}, receipt => {
-          obj.refused = true;
-          obj.taken = !receipt.pending_return;
-          note.textContent = `${obj.taken ? '已退回' : '拒收 · 待寄件人取回'} · ⟬${mark}⟭`;
-          prose(content, shown, attachments);
+        write('refuse-object', {object_id, message_id}, () => {
+          note.textContent = `已退回 · ⟬${mark}⟭`;
+          shown = shown.replace(raw, `\0{${mark}}`);
+          prose(content, shown);
           return `已拒收${label}`;
         }));
     };
@@ -119,7 +115,7 @@ function chatLine(item, room) {
     const open = socialButton('节选 · 阅读全文', async () => {
       const message = await full('message', {room_id: room.room_id, message_id});
       shown = message.body;
-      prose(content, shown, attachments);
+      prose(content, shown);
       passages(message.body);
       open.remove();
     });
@@ -265,7 +261,6 @@ $('editBio').onclick = () => run(async () => {
   const profile = card?.bio_updated_at ? card : null;
   $('bioForm').onsubmit = event => publishProfile(event, profile);
   $('bio').value = editable(profile?.bio?.faded ? '' : profile?.bio ?? '');
-  $('hideBio').hidden = !profile;
   view('community');
   $('people').replaceChildren();
   $('morePeople').hidden = true;
@@ -293,12 +288,6 @@ function publishProfile(event, profile) {
     });
   });
 }
-$('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
-  $('bioForm').reset();
-  $('bioForm').onsubmit = null;
-  await findPeople();
-  return '档案已撤下，不会清除历史发言。';
-}));
 
 function roomTitle(room) {
   if (room.kind === 'public') return '公屏';
@@ -373,7 +362,7 @@ function roomHeading(kind, title, room) {
   audience.append(text('small', `会话 ${id}`));
   if (room.inlet_id) {
     const scope = {public: '全体居民（含未来）', dynamic: '空间成员，含未来加入者',
-      granted: '具名授权，可撤回', fixed: '固定名单'};
+      granted: '具名授权', fixed: '固定名单'};
     audience.prepend(text('p', `入口 ${room.inlet_id} 第 ${room.version} 版 · 收件人 ${room.owner_id} · ${scope[room.history_policy]}`));
     if (room.history_policy !== 'fixed' || room.sender_policy !== 'reader' || room.notification_policy !== 'readers') {
       $('compose').hidden = true;
@@ -449,7 +438,6 @@ function composer(action, {room_id, recipient = ''} = {}) {
   $('recipientLabel').hidden = action !== 'dm';
   $('encloseLabel').hidden = action !== 'dm' && !(action === 'send' && recipient);
   $('inviteReplies').hidden = action !== 'send' || !!recipient;
-  $('encloseObjects').value = '';
   $('recipient').required = action === 'dm';
   $('recipient').value = recipient;
   $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
@@ -488,19 +476,20 @@ function composer(action, {room_id, recipient = ''} = {}) {
       data.invite_responses_seconds = $('replySeconds').valueAsNumber;
     if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
     if (action === 'chat') data.public = true;
-    const objects = $('encloseObjects').value.trim();
-    if (!$('encloseLabel').hidden && objects) {
-      data.object_ids = objects.split(/\s+/);
-      if (!data.object_ids.every(id => /^[0-7][0-9a-f]{15}$/.test(id))) return notice('请填写完整的随身物品 ID。');
-      if (!confirm(`把 ${data.object_ids.join('、')} 寄给 ${data.member_id || recipient}？发出后无法取回。物品的余额也会随物交出。`)) return;
-    }
     run(async () => {
       data.body = proseInput(data.body);
+      const cargo = [...data.body.matchAll(/\0\{[OS]:[0-9a-f]{16}:[0-9a-f]{16}:([0-9a-f]{16})\}/g)].map(m => m[1]);
+      if (cargo.length) {
+        const direct = data.member_id && cargo.length === 1 && data.body.length === 55;
+        if (!confirm(`${direct ? '直接交付' : '支付 1 G 永久保存这封信，并递送'} ${cargo.join('、')} 及其资金？`)) return;
+        if (!direct) data.eternity_g = 1;
+      }
       return write('send', data, async receipt => {
         $('chatBody').value = '';
         for (const id of ['delay', 'onMail', 'onRevision', 'vetoMail']) $(id).value = '';
         if (receipt.queued) return `已安排 ${receipt.event_id}，尚未寄出。`;
         if (receipt.undelivered) return `未寄出：${receipt.undelivered}`;
+        if (!receipt.message_id) return `已直接交付 · ${receipt.event_id}`;
         await Promise.all([thread(action === 'chat' ? null : receipt.room_id), inbox()]);
       });
     });
@@ -654,10 +643,6 @@ $('outbox').onclick = () => run(async () => {
         part = (await api('outbox', {arrangement_id, offset: part.next_offset})).items[0];
       }
       if (!part) body.append('〔安排已结束，未读完〕');
-    }), socialButton('取消安排', async () => {
-      if (confirm(`取消 ${arrangement_id}？`)) await write('cancel-send', {arrangement_id}, async () => {
-        await refresh(); return '已取消。';
-      });
     }));
     return row;
   }, '没有待投信件。');
@@ -676,7 +661,7 @@ $('visitInlet').onclick = () => run(async () => {
   const rule = await api('inlet', {inlet_id});
   const {title, owner_id, version, room_id, history_policy, member_ids, space_id} = rule;
   const readers = {public: '全体居民（含未来居民）', dynamic: `动态：空间 ${space_id} 当前及未来成员`,
-    fixed: `固定：${member_ids}`, granted: `可撤回：${member_ids}`};
+    fixed: `固定：${member_ids}`, granted: `具名授权：${member_ids}`};
   const notify = {none: '无人', readers: '读者', owner: '收件人'};
   const boundary = `「${title}」第 ${version} 版\n收件人 ${owner_id}\n可读：${readers[history_policy]}\n通知：${notify[rule.notification_policy]}（限可读者）`;
   if (rule.can_read && confirm(`${boundary}\n先看这一版的来信？`)) return thread(room_id);

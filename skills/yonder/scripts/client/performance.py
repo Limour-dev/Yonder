@@ -41,6 +41,8 @@ class Player:
                     raise brief.WrongOrigin
                 if 'body' in request:
                     request['body'] = text_refs.expand(request['body'], verbatim=literal)
+                if 'content_id' in request:
+                    request['body'] = '\0{O:%016x:%016x:%s}' % (*self.origin, request.pop('content_id'))
                 action, request = delivery_fields(action, request)
                 if action == 'send' and request.keys() & {'member_id', 'room_id'}:
                     raise InvalidRequest('invalid_fields', '私人通信请在交互客户端核对邮局与加密设置。')

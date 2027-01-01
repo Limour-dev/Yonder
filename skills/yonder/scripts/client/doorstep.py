@@ -152,7 +152,7 @@ def page(text):
 
 ACTIONS = {'check': '向公会核验署名和邀请现状', 'join': '加入公会，取得成员资格',
            'decline-invite': '谢绝本次邀请，保留已有往来', 'meet': '建立私人往来，不入会'}
-STATES = {'unused': '可用', 'revoked': '已撤回或谢绝', 'used': '已使用'}
+STATES = {'unused': '可用', 'revoked': '已谢绝', 'used': '已使用'}
 
 
 def history(db):
@@ -395,7 +395,8 @@ def invitation(roll, addr, *, base=None, suffix='', mode='', sending=False):
         if x in available:
             if letter['admission'] and not joined:
                 choices.append('join')
-            choices.append('decline-invite')
+            if not letter['admission']:
+                choices.append('decline-invite')
         lines.extend(f'{ACTIONS[k]} {code(command(invitation, description, k))}' for k in choices)
     elif addr.kind == 'G':
         lines.append('尚未加入。')

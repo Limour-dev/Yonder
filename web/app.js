@@ -156,24 +156,22 @@ async function enter(joined = false) {
 }
 
 $('invite').onclick = () => run(async () => {
-  const {invite_g, create_g} = await api('ubi');
-  const newLetter = invite_g + create_g;
-  const object = prompt(`留空创造新邀请信（${newLetter} G），或输入要寄存的随身物完整 ID（${invite_g} G）。物品的余额也将交给来人。`);
+  const {invite_g} = await api('ubi');
+  const object = prompt(`创造新主体消耗 ${invite_g} G。可输入一件随身物完整 ID 作为礼物，留空不赠送。`);
   if (object === null) return;
-  const source = prompt('邀请费留空由本人支付，或输入随身物完整 ID。新物创造费只能本人支付。');
+  const source = prompt('留空由本人支付，或输入支付费用的随身物完整 ID。');
   if (source === null) return;
-  const destination = prompt('来人在哪里落脚？留空使用公会开放邀请的首个空间（若有），输入空间完整 ID 直达该处，输入 - 则不授予任何进入资格。');
+  const destination = prompt('新主体出生即有进入世界内部的权利。绑定后默认到访世界，输入空间完整 ID 前往该处，输入 - 则暂不到访。');
   if (destination === null) return;
   let ticket = false;
-  if (object && destination !== '-') {
+  if (object && destination && destination !== '-') {
     const choice = prompt('留空授予本人永久资格；输入 1 仅凭所寄物件已有的可重复资格进入。');
     if (choice === null) return;
     if (choice !== '' && choice !== '1') return '请留空或输入 1，尚未寄出。';
     ticket = choice === '1';
   }
-  const arrival = destination === '-' ? '不另授进入资格' :
-    `${ticket ? '凭物进入' : '授予本人永久资格并进入'} ${destination || '公会开放邀请的首个空间'}`;
-  if (!confirm(`${object ? '寄存 ' + object + ' 及其权利' : '本人花 1 G 创造邀请信'}，${arrival}，从${source || '本人'}消耗邀请费 ${invite_g} G？撤回不退费。`)) return;
+  const arrival = destination === '-' ? '暂不到访' : `${ticket ? '凭物到访' : '到访'} ${destination || '世界内部'}`;
+  if (!confirm(`从${source || '本人'}消耗 ${invite_g} G 创造新主体，${arrival}。${object ? '同时交付 ' + object + ' 及其权利。' : ''}邀请不能取消。`)) return;
   const value = inviteCode();
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));
   const data = {invite_hash: hash, ...(source ? {source_id: source} : {}), ...(object ? {object_id: object} : {})};
@@ -182,7 +180,7 @@ $('invite').onclick = () => run(async () => {
   if (ticket) data.ticket = true;
   return write('invite', data, async receipt => {
     $('issuedCode').value = value;
-    $('issuedId').textContent = `邀请 ID ${receipt.invite_id} · 可在「邀请记录」撤回未用码`;
+    $('issuedId').textContent = `新主体 ${receipt.member_id} · 邀请 ID ${receipt.invite_id} · 请妥善保管绑定凭据`;
     $('saveCode').onclick = () => download(`${receipt.invite_id}.invite`, value);
     $('issued').showModal();
     if (listing === 'invites' && !$('listing').hidden) await list('invites');

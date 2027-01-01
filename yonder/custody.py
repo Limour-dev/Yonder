@@ -1,12 +1,10 @@
-"""One object, one place. An envelope also carries one right to collect.
+"""One object, one place. A physical message carries one claim per object.
 
 A change describes facts, not authority. Resolve the actor and the live source
 again under the writer lock; never accept a preview as a command.
 """
 from typing import NamedTuple
 
-from . import physics
-from .codes import ACTION
 from .store import FORBIDDEN, Problem
 
 
@@ -15,7 +13,13 @@ class At(NamedTuple):
     space: int | None = None
     attached: int | None = None
     letter: int | None = None
-    deposit: int | None = None
+
+    @classmethod
+    def inside(cls, db, space):
+        # U and its interior are one destination. Direct containment is holding.
+        if db.execute('SELECT 1 FROM identities WHERE id=?', (space,)).fetchone():
+            return cls(holder=space)
+        return cls(space=space)
 
 
 class Move(NamedTuple):
@@ -28,10 +32,10 @@ class Move(NamedTuple):
     def apply(self, db, event, *, unlocking_by=None):
         # Consume the exact old position. A locked object can only be lifted
         # together with the release by its current key holder.
-        moved = db.execute('''UPDATE custody SET holder=?,space_id=?,attached_to=?,message_id=?,deposit=?,changed_event=?
-            WHERE id=? AND holder IS ? AND space_id IS ? AND attached_to IS ? AND message_id IS ? AND deposit IS ?
+        moved = db.execute('''UPDATE custody SET holder=?,space_id=?,attached_to=?,message_id=?,changed_event=?
+            WHERE id=? AND holder IS ? AND space_id IS ? AND attached_to IS ? AND message_id IS ?
               AND (message_id IS NULL OR changed_event=?)
-              AND (space_id IS NULL OR CASE WHEN ? IS NULL
+              AND (CASE WHEN ? IS NULL
                   THEN NOT EXISTS (SELECT 1 FROM fixed WHERE object_id=custody.id)
                   ELSE EXISTS (SELECT 1 FROM fastenings f JOIN custody k ON k.id=f.key_id
                                WHERE f.object_id=custody.id AND k.holder=?) END)''',
@@ -58,23 +62,18 @@ class Parcel(NamedTuple):
         return Move(self.obj, At(letter=self.letter), At(holder=actor), self.event)
 
 
-def parcel(db, obj, letter):
-    row = db.execute('''SELECT d.sender,d.recipient,e.id,e.action FROM custody o JOIN deliveries d USING(message_id)
-        JOIN streams r ON r.id=d.stream JOIN events e ON e.id=o.changed_event
-        WHERE o.id=? AND o.message_id=? AND r.kind=1 AND d.recipient IN (r.dm_low_id,r.dm_high_id)''',
-        (obj, letter)).fetchone()
+def parcel(db, obj, letter, actor):
+    # The writer's copy is readable too. Check the current audience, not a
+    # snapshot of who held the destination or visited it when the M arrived.
+    row = db.execute('''SELECT d.sender,o.changed_event FROM custody o JOIN deliveries d USING(message_id)
+        WHERE o.id=?1 AND o.message_id=?2 AND (d.sender=?3 OR d.recipient=?3 OR
+          EXISTS(SELECT 1 FROM readable_space_letters WHERE reader=?3 AND message_id=?2) OR
+          EXISTS(SELECT 1 FROM object_letters WHERE reader=?3 AND message_id=?2))''', (obj, letter, actor)).fetchone()
     if not row:
         raise Problem(*FORBIDDEN)
-    sender, recipient, event, action = row
-    return Parcel(obj, letter, sender, sender if action == ACTION['refuse-object'] else recipient, event)
+    return Parcel(obj, letter, row[0], actor, row[1])
 
 
 def refusal(db, obj, letter, actor):
-    """Declining changes the claim unconditionally. Return only if collection fits."""
-    claim = parcel(db, obj, letter).refuse(actor)
-    move = claim.collect(claim.sender)
-    receipt = dict(recipient_id=claim.sender)
-    if physics.contains(db, obj, claim.sender):
-        move = move._replace(produce=move.consume)
-        receipt['pending_return'] = True
-    return move, receipt
+    claim = parcel(db, obj, letter, actor).refuse(actor)
+    return claim.collect(claim.sender), dict(recipient_id=claim.sender)

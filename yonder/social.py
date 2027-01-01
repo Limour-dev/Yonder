@@ -57,6 +57,9 @@ def read_message(call):
         # Only an unscoped lookup may follow a letter outside a conversation.
         if item := post.lookup(db, actor, mid):
             return item
+        if row := db.execute('SELECT message_id,sender,sent_at,body_bytes FROM object_letters WHERE message_id=? AND reader=?',
+                             (mid, actor)).fetchone():
+            return originals.message_detail(db, dict(row), data)
         if item := spaces.message(db, actor, data):
             return item
         if not db.execute('''SELECT 1 FROM letters JOIN readers USING(room_id)
@@ -103,6 +106,10 @@ def history(call):
         scope['filtered'] = True
     empty = scope | {'room': None, 'items': [], 'next_before': None}
     space, room_id = data.get('space_id'), data.get('room_id')
+    if obj := data.get('object_id'):
+        if data.keys() & {'member_id','space_id','room_id','mailbox','unread_only'}:
+            raise Problem('invalid_fields', 'choose one mailbox')
+        return scope | dict(room=None) | spaces.history(call, obj, data)
     if 'member_id' in data:
         _, dm = find_dm(db, actor, data['member_id'])
         if not dm or room_id and room_id != dm:
@@ -213,6 +220,8 @@ def check_pending(call):
     if (peer := data.get('member_id')) == actor:
         post.frame(data['body'])
         return
+    if 'object_id' in data:
+        return references.check(call, data['body'])
     if 'space_id' in data:
         place = spaces.enter(call, 'S', data['space_id'])
         return references.check(call, data['body'], space=place)
@@ -224,12 +233,6 @@ def check_pending(call):
     else:
         room, peer = audience(db, actor, data, call.now)
         room_id = room['room_id']
-    if 'object_ids' in data:
-        if peer is None:
-            raise Problem('invalid_fields', 'objects require a direct message')
-        for obj in data['object_ids']:
-            if not db.execute('SELECT 1 FROM custody WHERE id=? AND holder=?', (obj, actor)).fetchone():
-                raise Problem('forbidden', 'only attach objects you hold', 403)
     check_letter(call, room_id, peer)
 
 
@@ -262,11 +265,6 @@ def dispatch(call, event):
         references.check(call, data['body'])
     else:
         check_letter(call, room_id, peer)
-    if 'object_ids' in data:
-        if peer is None:
-            raise Problem('invalid_fields', 'objects require a direct message')
-        if not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
-            raise Problem('invalid_recipient', 'choose another resident')
 
     # A reply can mark selected letters read and close the round in the same transaction.
     read_seq = acknowledge(call, room) if 'message_ids' in data else None
@@ -280,9 +278,6 @@ def dispatch(call, event):
         receipt.update(inlet_id=data['inlet_id'], version=data['version'], owner_id=recipient)
         if not room['can_read']:
             del receipt['seq']
-    if 'object_ids' in data:
-        mailbox.enclose(db, event, actor, data)
-        receipt['object_ids'] = data['object_ids']
     if boundary is not None:
         receipt.update(close_round(call, room_id, boundary, event))
     if read_seq is not None:
@@ -336,6 +331,43 @@ def read_chat(call):
     return room_id, dict(room_id=room_id, read_seq=acknowledge(call, room))
 
 
+def direct(call, event):
+    """A single bare frame sent into an interior is a move, not an original."""
+    from .custody import At, Move
+    data = call.data
+    if not data.keys() & {'space_id', 'member_id', 'object_id'} or data.keys() & {
+            'original_id', 'roles', 'invite_responses_seconds', 'message_ids', 'resolve_through_id', 'enclosures'}:
+        return
+    body = data['body']
+    if isinstance(body, str):
+        if len(body) != references.WIDTH:
+            return
+        raw = body.encode()
+    else:
+        raw = body.read(references.WIDTH + 1)
+        body.seek(0)
+    match = references.FRAME.fullmatch(raw)
+    if not match or match[1] not in (b'O', b'S'):
+        return
+    references.check(call, body)
+    obj = references.from_frame(match).address[3]
+    if 'member_id' in data:
+        target = data['member_id']
+        if not reachable(call.db, call.actor, target):
+            raise Problem('invalid_members', 'choose a subject')
+        correspondence.require_open(call.db, call.actor, target)
+        destination = At(holder=target)
+        result = dict(member_id=target)
+    else:
+        target = data.get('space_id', data.get('object_id'))
+        if 'object_id' in data and not call.db.execute('SELECT 1 FROM spaces WHERE space_id=?', (target,)).fetchone():
+            return  # A plain O has no interior; it can still receive an eternal M.
+        spaces.enter(call, 'S', target)
+        destination = At.inside(call.db, target)
+        result = dict(space_id=target)
+    Move(obj, At(holder=call.actor), destination).apply(call.db, event)
+    return target, dict(result, object_ids=[obj])
+
 def send(call, event, *, scheduled=False):
     data = call.data
     if 'describe' in data:
@@ -343,7 +375,15 @@ def send(call, event, *, scheduled=False):
         return profiles.mutate(call, event)
     if data.get('member_id') == call.actor:
         return post.deliver(call, event, notify=scheduled)
-    obj, receipt = spaces.send(call, event) if 'space_id' in data else dispatch(call, event)
+    if move := direct(call, event):
+        return move
+    if 'object_id' in data:
+        obj, receipt = spaces.send_object(call, event)
+    elif 'space_id' in data:
+        obj, receipt = spaces.send(call, event)
+    else:
+        obj, receipt = dispatch(call, event)
+    mailbox.deliver(call, event, receipt)
     if 'invite_responses_seconds' in data:
         receipt['respond_until'] = deadline_after(call.now, data['invite_responses_seconds'])
     return obj, receipt | statements.receipt(data)

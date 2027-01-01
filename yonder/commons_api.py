@@ -18,7 +18,7 @@ class Signature(q.Empty, total=False):
 
 
 Declare = q.shape('Declare', Signature, optional=True, subject_promise_id=q.Identifier, space_id=q.Identifier)
-Back = q.shape('Back', Signature, source_id=NotRequired[q.Identifier], work_id=q.Identifier, recipient_id=q.Identifier,
+Back = q.shape('Back', Signature, eternity_g=NotRequired[q.Positive], source_id=NotRequired[q.Identifier], work_id=q.Identifier, recipient_id=q.Identifier,
     reviewer_ids=q.Identifiers, required=NotRequired[Annotated[q.Positive, Field(
         description='Distinct approvals on the same delivery. Omit for all.')]], amount_g=q.Version, duration_seconds=q.Duration)
 Confirm = q.shape('Confirm', delivery_id=q.Identifier, promise_ids=q.Identifiers)
@@ -45,12 +45,12 @@ PromisePage = q.shape('PromisePage', q.Page, optional=True, space_id=q.Identifie
 PromiseReceipt = r.shape('PromiseReceipt', r.Receipt, promise_id=r.ID, partial=NotRequired[bool], text_digest=NotRequired[q.Digest])
 # The receipt preserves omission of the threshold; the live terms always resolve it.
 Funding = r.shape('Funding', source_id=NotRequired[r.ID], amount_g=int, recipient_id=r.ID, reviewer_ids=list[r.ID])
-Backed = r.shape('Backed', PromiseReceipt, Funding, required=NotRequired[int], deadline_at=r.Time, work_id=r.ID, duration_seconds=int)
+Backed = r.shape('Backed', PromiseReceipt, Funding, eternity_g=NotRequired[int], required=NotRequired[int], deadline_at=r.Time, work_id=r.ID, duration_seconds=int)
 Confirmed = r.shape('Confirmed', r.Receipt, delivery_id=r.ID, promise_ids=list[r.ID], paid_ids=list[r.ID])
 Confirmation = r.shape('Confirmation', delivery_id=r.ID, member_id=r.ID, event_id=r.ID, at=r.Time)
 Guarantee = r.shape('Guarantee', Funding, required=int, confirmations=list[Confirmation], deadline_at=r.Time, duration_seconds=int)
 Declaration = r.shape('Declaration', promise_id=r.ID, issuer=r.ID, space_id=r.ID | None, subject_promise_id=r.ID | None,
                       statement=r.Text, issued_at=r.Time, completion_id=r.ID | None, completed_at=r.Time | None,
-                      outcome=Literal['fulfilled', 'withdrawn', 'paid', 'refunded'] | None,
+                      outcome=Literal['fulfilled', 'paid', 'refunded'] | None,
                       guarantee=NotRequired[Guarantee], delivery_id=NotRequired[r.ID])
 PromiseResult = r.shape('PromiseResult', Declaration, r.Read, delivery=NotRequired[r.Text])

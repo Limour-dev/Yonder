@@ -155,21 +155,14 @@ class Eternity(GuildTest):
         first = self.call(self.a, 'send', dict(describe='self', body='怕打雷。'))['event_id']
         self.assertFalse(self.life(self.b, first)['eternal'])
         later = self.call(self.a, 'send', dict(describe='self', body='养了一只狗。'), 'new')['event_id']
-        self.unavailable(self.b, first)
+        self.assertFalse(self.life(self.b, first)['eternal'])
         self.assertFalse(self.life(self.b, later)['eternal'])
         space = self.call(self.a, 'create-space')['space_id']
         draft = self.call(self.a, 'write-draft', dict(space_id=space, body='豆包'))['draft_id']
         grant = dict(draft_id=draft, subject=self.bean, permissions=['read'])
-        revoke = dict(grant, permissions=[])
         self.call(self.a, 'draft-access', grant)
         self.assertFalse(self.life(self.b, draft)['eternal'])
-        self.call(self.a, 'draft-access', revoke, 'stop')
-        self.unavailable(self.b, draft)
-        self.call(self.a, 'draft-access', grant, 'again')
         self.call(self.b, 'make-eternal', decision(draft))
-        self.call(self.a, 'draft-access', revoke, 'stop-again')
-        self.unavailable(self.b, draft)
-        self.reject('not_found', self.b, 'draft', dict(draft_id=draft), '')
         self.assertTrue(self.life(self.a, draft)['eternal'])
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 999)
         self.assert_ledger(12000)

@@ -14,6 +14,7 @@ CLOSE = '2030-01-02T03:04:35.000+00:00'
 
 
 class Expressions(GuildTest):
+    personal = 10
     def setUp(self):
         super().setUp()
         self.peer = self.read(self.b, 'me')['member_id']
@@ -33,7 +34,7 @@ class Expressions(GuildTest):
         self.assertEqual(facts(self.a, 'SELECT 状态 FROM 我的邀请'), [("'used'",)])
         self.assertFalse(facts(self.b, 'SELECT 状态 FROM 我的邀请'))
         self.assertFalse(set(facts(self.a, 'SELECT 事件 FROM 我的行动')) & set(facts(self.b, 'SELECT 事件 FROM 我的行动')))
-        self.assertEqual(facts(self.a, 'SELECT 可用 FROM 自身余额'), [("'0'",)])
+        self.assertEqual(facts(self.a, 'SELECT 可用 FROM 自身余额'), [("'10'",)])
         self.assertIn(("'454'",), facts(self.a, 'SELECT 可用 FROM 随身余额'))
         self.assertEqual(facts(self.b, 'SELECT 可用 FROM 随身余额'), [("'0'",)])
         private = self.call(self.a, 'create-space', {})['space_id']

@@ -40,8 +40,7 @@ class Opening(unittest.TestCase):
         with store.connect(self.path) as db:
             self.assertEqual(db.execute('SELECT title FROM spaces WHERE title<>\'\'').fetchone()[0], '甲板')
             self.assertFalse(store.public_stream(db))
-            self.assertIsNone(db.execute('SELECT entry_s FROM setting').fetchone()[0])
-            self.assertEqual(db.execute('SELECT count(*) FROM custody').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM custody').fetchone()[0], 2)
             self.assertEqual(db.execute('SELECT issuer=host_u FROM invitations,world').fetchone()[0], 1)
         self.assertEqual(self.call('displays', dict(space_id=joined['space_id']))['items'], [])
         with self.assertRaisesRegex(store.Problem, 'not_found'):
@@ -66,33 +65,24 @@ class Opening(unittest.TestCase):
                     C 进入 = then(书屋, enter-space(), 空间="内部");
                     return then(进入, use("shelf"), 地点="内部");'''
         receipt = resident.play(source, '雨棚.ydr', {}, consent)
-        self.assertEqual(self.call('wallet', {})['available_g'], 7)
+        self.assertEqual(self.call('wallet', {})['available_g'], 5)
         self.assertEqual(len(self.call('displays', dict(space_id=receipt['space_id']))['items']), 1)
         with store.connect(self.path) as db:
             self.assertEqual([r[0] for r in db.execute('SELECT amount_g FROM transfers WHERE kind=7 ORDER BY seq')],
                              [30, 30, 30, 10, 10])
             self.assertEqual(db.execute('SELECT count(DISTINCT owner_u) FROM inlets').fetchone()[0], 2)
-            self.assertEqual(db.execute('SELECT count(*) FROM fastenings').fetchone()[0], 2)
-            self.assertEqual(db.execute('SELECT count(*) FROM spaces WHERE title IN (\'河岸\',\'小院\',\'雨棚\')').fetchone()[0], 3)
+            self.assertEqual(db.execute('SELECT count(*) FROM fastenings').fetchone()[0], 3)
+            self.assertEqual(db.execute("SELECT count(*) FROM spaces WHERE title IN ('图书馆','告示栏','小院','雨棚')").fetchone()[0], 4)
             db.execute('BEGIN')
             self.assertEqual(audit.verify(db), 110)
 
-    def test_an_invitation_grant_is_not_management_and_can_end(self):
+    def test_every_subject_receives_world_access_at_birth(self):
         initialize(self.path, clock=lambda: self.now)
-        room = self.join()['space_id']
-        self.assertFalse(self.call('space', dict(space_id=room))['can_grant'])
         with store.connect(self.path) as db:
-            host = db.execute('SELECT key_hash FROM credentials,world WHERE member_id=host_u').fetchone()[0].hex()
-        revoke = dict(space_id=room, via_space_id=room, right='invite', revoke=True)
-        with self.assertRaisesRegex(store.Problem, 'forbidden'):
-            self.call('grant-entry', revoke, 'revoke')
-        invoke(self.path, host, 'grant-entry', revoke, 'revoke', clock=lambda: self.now)
-        with self.assertRaisesRegex(store.Problem, 'forbidden'):
-            self.call('invite', dict(space_id=room, invite_hash='a' * 64), 'invite')
-        with store.connect(self.path) as db:
-            db.execute('BEGIN')
-            self.assertIsNone(db.execute('SELECT entry_s FROM setting').fetchone()[0])
-            self.assertEqual(audit.verify(db), 100)
+            world, child = db.execute('SELECT host_u,issued_event FROM world,invitations').fetchone()
+            self.assertEqual(db.execute('SELECT count(*) FROM custody WHERE holder=?', (child,)).fetchone()[0], 3)
+            self.assertIsNotNone(db.execute("SELECT 1 FROM passages WHERE space_id=? AND bearer=?", (world, child)).fetchone())
+        self.assertEqual(self.join()['member_id'], f'{child:016x}')
 
     def test_library_and_delivery_failure(self):
         with patch('yonder.genesis.ownership.initialize', side_effect=OSError('disk')):
@@ -104,7 +94,7 @@ class Opening(unittest.TestCase):
             initialize(self.path)
         self.join()
         with store.connect(self.path) as db:
-            self.assertEqual({r[0] for r in db.execute('SELECT title FROM spaces')}, {'潮汐书馆', '阅览室'})
+            self.assertEqual({r[0] for r in db.execute('SELECT title FROM spaces WHERE title<>\'\'')}, {'潮汐书馆', '阅览室'})
             self.assertEqual({r[0][2] for r in db.execute('SELECT reference FROM placements')}, {'Q', 'C'})
             self.assertEqual(db.execute('SELECT count(*) FROM invitations').fetchone()[0], 1)
             self.assertEqual(db.execute('SELECT count(*) FROM transfers WHERE kind=7').fetchone()[0], 1)

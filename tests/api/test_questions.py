@@ -12,6 +12,7 @@ def search(action, **fields):
 
 
 class Questions(GuildTest):
+    personal = 10
     def test_shelf_matches_only_open_roles_cited_together_in_a_public_work(self):
         def form(text, token):
             q = self.call(self.a, 'register-question', dict(definitions=[text]), token)

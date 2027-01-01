@@ -121,7 +121,7 @@ def dispatch(session, action, data, key, original=None, *, pending=None):
 
 
 def expand_fields(action, data, target):
-    """Resolve attachments and prose after freezing the destination."""
+    """Resolve inline content after freezing the destination."""
     for link in data.get('relations', ()):
         target.expand(link, action)
     if action == 'draft-access' and 'member_id' in data:

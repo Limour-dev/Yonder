@@ -33,9 +33,34 @@ def root(db, event):
     return row[0] if row else event
 
 
-def parcel_proof(event, fingerprint, envelope, size):
-    # Bind the custody-bearing part of the signed input independently of the prose.
-    return request_digest([event, fingerprint.hex(), envelope, size])
+def dependencies(db, work=None):
+    """A work explicitly based on another promise inherits its terms, not ordinary mentions."""
+    while work is not None:
+        yield work
+        work, = db.execute('SELECT subject_promise_id FROM promises WHERE promise_id=?', (work,)).fetchone()
+
+
+def sustain(call, event, *, work=None):
+    """Authorize the exact additional cost before any dependent effect, once per root."""
+    from .store import USED, transfer
+    db = call.db
+    uses = {}
+    for use in (*dependencies(db, work), call.data.get('original_id', event)):
+        original = root(db, use)
+        if use != event and not reusable(db, use, call.now):
+            raise Problem(*UNAVAILABLE)
+        if not is_eternal(db, original):
+            uses.setdefault(original, use)
+    cost = len(uses)
+    if call.data.get('eternity_g', 0) != cost:
+        raise Problem('eternity_required', f'confirm eternity_g={cost} before deciding', 409)
+    source = call.data.get('source_id', call.actor)
+    if 'source_id' in call.data and not db.execute('SELECT 1 FROM custody WHERE id=? AND holder=?',
+                                                 (source, call.actor)).fetchone():
+        raise Problem('forbidden', 'use only a directly held fund', 403)
+    for use in uses.values():
+        transfer(db, event, 'eternity', use, source, USED, 1, actor=call.actor)
+    return {k: call.data[k] for k in ('eternity_g', 'source_id') if k in call.data}
 
 
 def express(call, event, kind, destination, audience, proof=None):
@@ -55,7 +80,7 @@ def leave(call, event, destination, audience):
 def record(call, event, digest, receipt):
     """Finish the original in the same transaction as its event and receipt."""
     db = call.db
-    if receipt.get('sealed'):
+    if receipt.get('sealed') or (receipt.get('object_ids') and 'message_id' not in receipt):
         return
     signed = ACTION[call.action] in SIGNED
     signature = None
@@ -70,10 +95,6 @@ def record(call, event, digest, receipt):
                 size, = db.execute('SELECT statement_bytes FROM promises WHERE promise_id=?', (event,)).fetchone()
             terms[field] = size
         signature = request_digest([event, digest.hex(), terms])
-    if receipt.get('object_ids'):
-        header, size = db.execute('SELECT header,body_bytes FROM deliveries WHERE message_id=?', (event,)).fetchone()
-        proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
-        db.execute('UPDATE deliveries SET parcel_proof=? WHERE message_id=?', (proof, event))
     if 'original_id' not in call.data and (signed or 'body' in call.data or 'definitions' in call.data and call.action == 'register-question'):
         db.execute('''INSERT INTO original_lives(root_id,born,size_bytes,release_at)
                       SELECT event_id,?,length(content),? FROM originals WHERE event_id=?''',
@@ -412,8 +433,8 @@ def is_eternal(db, event):
     """Internal fact for a root or use, never an access check. Recheck under the
     same BEGIN IMMEDIATE as reclamation, not when selecting candidates.
     """
-    return db.execute(f"SELECT 1 FROM events WHERE action={ACTION['make-eternal']} AND object_id=?",
-                      (root(db, event),)).fetchone() is not None
+    return db.execute('''SELECT 1 FROM expressions x JOIN transfers t ON t.reference=x.event_id
+                         WHERE x.root_id=? AND t.kind=25''', (root(db, event),)).fetchone() is not None
 
 
 def complete(db, original, size):

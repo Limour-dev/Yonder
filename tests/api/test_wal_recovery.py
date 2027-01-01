@@ -75,7 +75,7 @@ class WalRecovery(GuildTest):
 
     def backing(self):
         work = self.call(self.b, 'make-promise', dict(statement='research'))['promise_id']
-        return dict(work_id=work, recipient_id=self.read(self.b, 'me')['member_id'], statement='funding',
+        return dict(eternity_g=2, work_id=work, recipient_id=self.read(self.b, 'me')['member_id'], statement='funding',
                     reviewer_ids=[self.read(self.a, 'me')['member_id']], amount_g=100, duration_seconds=60)
     def recover(self, committed, first, second=None):
         main = self.path / store.DB_NAME
@@ -114,11 +114,11 @@ class WalRecovery(GuildTest):
                 (int(r['event_id'], 16), int(r['promise_id'], 16), 100) for r in receipts])
         wallet = self.call(self.a, 'wallet')
         escrow = len(receipts) * 100
-        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (1000 - escrow, escrow))
+        self.assertEqual((wallet['available_g'], wallet['escrow_g']), (999 - len(receipts) - escrow, escrow))
 
     def check_posts(self, committed):
         terms = self.backing()
-        retry = (self.a, 'back-promise', terms, 'retry')
+        retry = (self.a, 'back-promise', dict(terms, eternity_g=1), 'retry')
         _, first, event, attempted = self.recover(committed, (self.a, 'back-promise', terms, 'first'), retry)
         self.assertEqual(event, int(attempted['event_id'], 16))
         if committed:
@@ -143,7 +143,7 @@ class WalRecovery(GuildTest):
         self.assertEqual(result['outcome'], 'refunded')
         if committed:
             self.assertEqual(int(result['completion_id'], 16), event)
-        self.assert_assets(self.a, 1000, remainder=6_000_000)
+        self.assert_assets(self.a, 998, remainder=6_000_000)
         self.assert_ledger(12000)
 
     def test_exit_before_post_commit(self):

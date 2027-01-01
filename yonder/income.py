@@ -1,11 +1,11 @@
-"""Only joining and claiming affect the unclaimed reservoir. Never round between claims."""
+"""Personal time begins at birth, independent of when a credential is bound."""
 from .common import DAY_MS
 from .store import CREATE_G, TIME, Problem, invite_fee, transfer, wallet
 
 
 def status(db, actor, now):
     policy = dict(db.execute('SELECT daily_g,unclaimed_cap_g,created_at effective_at FROM world').fetchone())
-    previous, = db.execute('SELECT joined_at FROM members WHERE id=?', (actor,)).fetchone()
+    previous, = db.execute('SELECT created_at FROM events WHERE id=?', (actor,)).fetchone()
     ceiling = policy['unclaimed_cap_g'] * DAY_MS
     daily = policy['daily_g']
     policy.update(invite_g=invite_fee(daily), create_g=CREATE_G)
@@ -14,7 +14,7 @@ def status(db, actor, now):
     if last:
         previous, units = last[0], int(last[1])
     if now < previous:
-        raise Problem('clock_error', 'server time precedes joining or last claim', 409)
+        raise Problem('clock_error', 'server time precedes birth or last claim', 409)
     units = min(ceiling, units + (now - previous) * daily)
     whole, remainder = divmod(units, DAY_MS)
     funds = wallet(db, actor)

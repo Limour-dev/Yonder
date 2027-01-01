@@ -5,6 +5,7 @@ from .queries import ask
 
 
 class Discussion(GuildTest):
+    personal = 10
     def setUp(self):
         super().setUp()
         self.scope = dict(space_id=self.call(self.a, 'create-space', dict(title='Garden'))['space_id'])
@@ -74,22 +75,16 @@ class Discussion(GuildTest):
         self.assertEqual(len(hits), 5)
         self.assert_ledger(1000)
 
-    def test_mode_change_and_joint_consent(self):
+    def test_visit_and_joint_consent(self):
         stay = self.invite(self.b)
-        arrive = self.call(self.b, 'enter-space', dict(self.scope, reside=True), 'reside')
-        self.assertEqual(arrive['membership_id'], stay)
-        self.assertTrue(self.read(self.b, 'space', **self.scope)['residential'])
-        self.assertEqual(self.call(self.b, 'enter-space', self.scope, 'visit')['membership_id'], stay)
-        self.assertFalse(self.read(self.b, 'space', **self.scope)['residential'])
-        self.reject('containment_cycle', self.a, 'enter-space', dict(self.scope, reside=True))
+        self.assertEqual(self.read(self.b, 'space', **self.scope)['membership_id'], stay)
+        self.reject('already_inside', self.b, 'enter-space', self.scope, 'visit')
         self.call(self.a, 'transfer-grant', dict(self.scope, shared=True))
         since = self.read(self.b, 'space', **self.scope)['shared_since']
         decision = dict(self.scope, shared_since=since)
         proposal = dict(decision, member_id=self.read(self.b, 'me')['member_id'])
         self.assertFalse(self.call(self.a, 'transfer-grant', proposal, 'sign')['transferred'])
-        self.call(self.a, 'transfer-grant', decision, 'withdraw')
-        self.assertFalse(self.call(self.b, 'transfer-grant', proposal)['transferred'])
-        self.assertTrue(self.call(self.a, 'transfer-grant', proposal, 'sign-again')['transferred'])
+        self.assertTrue(self.call(self.b, 'transfer-grant', proposal)['transferred'])
         self.assertFalse(self.read(self.a, 'space', **self.scope)['can_grant'])
         self.assert_ledger(1000)
 

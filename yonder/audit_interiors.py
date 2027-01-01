@@ -14,10 +14,10 @@ from .custody import At, Move
 from .kernel import Call
 from .transaction import Transaction
 
-PUBLICATIONS = ('set-inlet', 'withdraw-reader', 'article-access', 'write-draft', 'draft-access')
+PUBLICATIONS = ('set-inlet', 'article-access', 'write-draft', 'draft-access')
 ACTIONS = PUBLICATIONS + ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant',
                           'create-space', 'enter-space', 'leave-space', 'fix-object', 'unfix-object', 'offer-key',
-                          'withdraw-key', 'give-object', 'place-object', 'take-object', 'refuse-object')
+                          'give-object', 'take-object', 'refuse-object')
 
 
 class Interiors:
@@ -34,7 +34,7 @@ class Interiors:
         world = ledger.db.execute('SELECT * FROM world').fetchone()
         self.db.execute('INSERT INTO world VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', world)
         self.arrivals, self.drafts = {}, {}
-        self.live, self.ended = {}, set()
+        self.live = {}
 
     def remember(self):
         row = self.ledger.db.execute('SELECT * FROM events WHERE id=?', (self.ledger.event,)).fetchone()
@@ -42,63 +42,71 @@ class Interiors:
 
     def enroll(self, actor):
         self.remember()
-        self.db.execute('INSERT INTO identities(id,admitted) VALUES (?,?)', (actor, self.ledger.event))
+        if actor == self.ledger.host:
+            self.db.execute('INSERT INTO identities(id,admitted) VALUES (?,?)', (actor, self.ledger.event))
+            self.db.execute("INSERT INTO spaces VALUES (?,'',?,0,?)", (actor, actor, actor))
+            from . import rights
+            rights.issue(self.db, actor, actor, actor, 'display', actor, via=True)
+        else:
+            self.db.execute('UPDATE identities SET admitted=? WHERE id=?', (self.ledger.event, actor))
 
     def inside(self, actor, space):
         interiors.inside(self.db, actor, space)
 
-    def send(self, room, sender, recipient, items):
-        event = self.ledger.event
+    def send(self, delivery, items):
+        event, sender = self.ledger.event, delivery['sender']
         self.remember()
-        self.db.execute("INSERT INTO audiences VALUES (?,'fixed',NULL,?,?) ON CONFLICT(id) DO NOTHING",
-                        (room, *sorted((sender, recipient))))
-        delivery = self.ledger.db.execute('''SELECT message_id,stream,seq,recipient,sender,body_bytes,sent_at
-            FROM deliveries WHERE message_id=?''', (event,)).fetchone()
-        require(delivery and delivery['recipient'] == recipient, 'mail recipient')
-        self.db.execute('''INSERT INTO deliveries(message_id,stream,seq,recipient,sender,body_bytes,sent_at)
-            VALUES (?,?,?,?,?,?,?)''', delivery)
+        self.db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?)', delivery)
         for item in items:
             Move(item, At(holder=sender), At(letter=event)).apply(self.db, event)
 
     @property
     def entry(self):
-        return self.db.execute('SELECT entry_s FROM setting').fetchone()[0]
+        return self.ledger.host
 
     def invite(self, actor, invitation, data, request):
+        self.db.execute('INSERT INTO identities(id) VALUES (?)', (self.ledger.event,))
+        self.db.execute("INSERT INTO spaces VALUES (?,'',?,0,?)", (self.ledger.event,)*3)
+        from . import rights
+        rights.issue(self.db, self.entry, self.entry, self.ledger.event, 'enter', self.ledger.event)
         request.update({k: data[k] for k in ('outside', 'space_id', 'ticket') if k in data})
-        if not data.get('outside'):
+        if not data.get('outside') and data.get('space_id', self.entry):
             ref, ticket = data.get('space_id', self.entry), data.get('ticket', False)
-            interiors.check_arrival(self.db, ref, actor, data['object_id'], ticket)
-            self.arrivals[invitation] = ref, actor, ticket
+            if ref != self.entry:
+                interiors.check_arrival(self.db, ref, actor, data.get('object_id'), ticket)
+                if not ticket:
+                    interiors.acquire(self.db, self.ledger.event, ref, data.get('object_id'), self.ledger.event, actor)
+            self.arrivals[invitation] = ref, ticket
 
     def join(self, actor, invitation, data, at):
         destination = self.arrivals.get(invitation)
         result = {}
         if destination:
-            call = Call(self.db, actor, 0, False, {}, at, 'join', {}, '')
-            result = interiors.enter_invitation(call, self.ledger.event, data['object_id'], *destination)
+            call = Call(self.db, actor, 0, False, {'host_u': self.entry}, at, 'join', {}, '')
+            result = interiors.enter_invitation(call, self.ledger.event, *destination)
         require(result == {k: data[k] for k in ('space_id', 'ticket') if k in data}, 'arrival destination')
 
     def mint(self, call, event):
         # The independent posting replay consumes exactly one creation cost.
-        obj = event + 1 if call.action == 'open-interior' else event
-        return self.ledger.mint(call.actor, obj)
+        return self.ledger.mint(call.actor, event)
 
     def apply(self, action, actor, obj, data, at, fingerprint):
         if action in PUBLICATIONS:
             return self.publish(action, actor, data)
         require(actor in self.ledger.members, 'resident')
         event, roles = self.ledger.event, data.copy()
-        if action == 'create-space':
-            title, = self.ledger.db.execute('SELECT title FROM spaces WHERE space_id=?', (event,)).fetchone()
+        if action in ('create-space', 'open-interior'):
+            title, = self.ledger.db.execute('SELECT title FROM spaces WHERE space_id=?', (obj,)).fetchone()
             if title:
                 roles['title'] = title
         elif action == 'leave-space':
             roles['membership_id'] = spaces.current(self.db, actor, obj)['membership_id']
         request = domains.recover_input(action, roles, fingerprint)
-        call = Call(self.db, actor, 0, False, {'entry_s': self.entry}, at, action, request, '')
-        if action == 'open-interior':
-            outcome = objects.open_interior(call, event, self.mint)
+        call = Call(self.db, actor, 0, False, {'host_u': self.entry}, at, action, request, '')
+        if action in ('create-space', 'open-interior'):
+            def spend(db, event, kind, ref, source, destination, amount, *, actor):
+                self.ledger.move(kind, ref, source, destination, amount)
+            outcome = objects.open_interior(call, event, self.mint, spend)
         elif action in ('fix-object', 'unfix-object'):
             outcome = objects.fastening(call, event, self.mint)
         elif action in ('place-reference', 'take-reference'):
@@ -115,25 +123,16 @@ class Interiors:
         # without copying drafts, audiences or articles into the physical world.
         event = self.ledger.event
 
-        def set_right(subject, resource, role, enabled, *, replace=False):
-            key = subject, resource, role
-            if key in self.live and (replace or not enabled):
-                grant = self.live.pop(key)
-                require(grant[0] == actor, 'reader authority')
-                self.ended.add((*grant, event))
-            if enabled and key not in self.live:
-                self.live[key] = actor, resource, subject, role, event, 0
+        def set_right(subject, resource, role):
+            self.live.setdefault((subject, resource, role), (actor, resource, subject, role, event, 0, 0))
 
         if action == 'set-inlet':
             for member in data.get('member_ids', ()):
                 require((member, event, 'read') not in self.live, 'duplicate reader')
-                set_right(member, event, 'read', True)
-        elif action == 'withdraw-reader':
-            key = data['member_id'], data['room_id'], 'read'
-            require(key in self.live, 'missing reader')
-            set_right(*key, False)
+                set_right(member, event, 'read')
         elif action == 'article-access':
-            set_right(None, data['article_id'], 'guest', data['guest_readable'], replace=True)
+            require(data['guest_readable'], 'guest access')
+            set_right(None, data['article_id'], 'guest')
         else:
             if action == 'write-draft':
                 space, draft = data.get('space_id'), event
@@ -156,8 +155,8 @@ class Interiors:
             for subject, wanted in changes.items():
                 roles = {'read', 'continue', 'cite'}
                 require(set(wanted) <= roles, 'draft permissions')
-                for role in roles:
-                    set_right(subject, draft, role, role in wanted)
+                for role in wanted:
+                    set_right(subject, draft, role)
 
     def check(self):
         db = self.ledger.db
@@ -167,8 +166,8 @@ class Interiors:
             require(all(a == b for a, b in zip_longest(db.execute(sql), self.db.execute(sql))), table.replace('_', ' '))
         actual = db.execute('SELECT id,destination_s FROM invitations WHERE destination_s IS NOT NULL')
         require(dict(actual) == {i: v[0] for i, v in self.arrivals.items()}, 'destinations')
-        grants = 'SELECT issuer_u,resource,subject,permission,granted_event,acquire,revoked_event FROM grants'
-        expected = self.ended | {(*grant, None) for grant in self.live.values()} | set(map(tuple, self.db.execute(grants)))
+        grants = 'SELECT issuer_u,resource,subject,permission,granted_event,acquire,via,redeemed_event FROM grants'
+        expected = {(*grant, None) for grant in self.live.values()} | set(map(tuple, self.db.execute(grants)))
         for row in db.execute(grants):
             require(tuple(row) in expected, 'passages and grant history')
             expected.remove(tuple(row))

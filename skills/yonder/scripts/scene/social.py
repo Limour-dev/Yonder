@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from ..client import mail
-from .letters import body, envelope, letter, message_ref
+from .letters import body, letter, message_ref
 from .records import HEADINGS, entries, passage, person, quote, when
 
 
@@ -26,7 +26,6 @@ def messages(items, label='留言', *, headers_only=False, focus=None):
             line += f'　{label} {message_ref(item)}'
         seen.add(sender)
         yield ('→ ' if focus and item.get('message_id') == focus else '  ') + line
-        yield from envelope(item)
         if headers_only:
             continue
         if 'preview' in item:
@@ -184,7 +183,6 @@ def correspondence(r):
         else:
             address = f"{sender} → 群聊 {item['room_id']}"
         yield f"{item['message_id']}　{when(item['sent_at'])}　{address}" + (' · 未读' if item['unread'] else '')
-        yield from envelope(item)
         if item.get('locked'):
             yield '  无法解密，请核对本公会的钥匙。'
         elif not r.get('headers_only') and 'body_preview' in item:
@@ -272,17 +270,13 @@ def chat_receipt(action, r):
     if action in ('dm', 'send'):
         if r.get('sealed'):
             yield f"已加密寄给自己　{r['message_id']}"
-            yield from envelope(r)
             return
         code = r['room_id']
         yield f"已发送 {r['message_id']} → {code}"
         if until := r.get('respond_until'):
             yield f"{when(until)} 披露 · 受众与回应 yonder {r['event_id']}"
-        if r.get('object_ids'):
-            yield '  已放入信中，只有收信人可取，不能撤回：' + '、'.join(r['object_ids'])
         if 'remaining_seconds' in r:
             yield f"宿主剩余等待预算：{r['remaining_seconds']} 秒"
-        yield from envelope(r)
         if 'read_seq' in r:
             yield '指定来信已标读。'
         if r.get('resolution_id'):

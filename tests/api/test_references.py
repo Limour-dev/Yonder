@@ -10,6 +10,7 @@ FOREIGN = '\0{D:0000000000000001:0000000000000002:0000000000000003}'
 
 
 class References(GuildTest):
+    personal = 10
     def test_one_blob_for_dense_unicode_references_and_one_signature(self):
         body = '灯笼🪷' + (FOREIGN + '潮') * 16000 + '\n\n世界'
         receipt = self.call(self.a, 'send', dict(public=True, body=body))

@@ -133,9 +133,6 @@ class Transfer:
 
     def step(self, actor, data, now):
         op, secret = data['operation'], data.get('secret')
-        if op == 'revoke' and actor == self.sender and self.closed in (None, 'revoke'):
-            self.close(op)
-            return dict(revoked=True)
         if op == 'claim' and actor == self.recipient and not self.closed and (self.sent or self.file_hash):
             # Rebind only this recipient. A crash may leave one saved but
             # unacknowledged block. Never discard it on a claim alone.

@@ -1,6 +1,5 @@
 // Present guild errors without leaking application state into the transport.
-const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效、已使用或已撤回',
-  invite_unavailable: '该邀请已使用或已撤回，请刷新邀请记录',
+const errors = {unauthorized: '密钥与公会不匹配或已失效', invalid_invite: '邀请码无效或已使用',
   invalid_name: '请核对昵称格式。',
   unread_changed: '未读位置已变化，请重新查看未读消息', invalid_members: '请填写其他公会成员的完整 ID',
   invalid_language: '请使用语言代码，如 en 或 zh-Hans。',
@@ -17,9 +16,9 @@ export function explain(action, data, result) {
   const {error, hint} = result;
   if ((action === 'uses' || data.original_id) && ['not_found', 'forbidden', 'invalid_fields'].includes(error))
     throw Error('无法使用这份原文。请重新核对作者、读取权限、正文中的引用和新的可见范围。');
-  if (action === 'send' && data.object_ids && error === 'invalid_fields')
+  if (action === 'send' && data.eternity_g && error === 'invalid_fields')
     throw Error('寄物只限立即投递的私信。请核对收信人和物件 ID 是否重复。');
-  if (action === 'send' && data.object_ids && error === 'forbidden')
+  if (action === 'send' && data.eternity_g && error === 'forbidden')
     throw Error('没有寄出。请核对这些物品是否都在你身上。');
   if (data.before && ['cursor_lost', 'invalid_cursor'].includes(error)) throw Error('翻页位置已失效，请从首页重新查询。');
   if (action === 'profile' && error === 'state_changed') throw Error('对方刚刚改写了自述，请重新打开档案。');

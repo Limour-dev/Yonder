@@ -1,4 +1,4 @@
-"""Separate opt-in, revocation and anonymous projections."""
+"""Separate opt-in and anonymous projections."""
 
 from .guild import GuildTest
 from .queries import ask
@@ -8,7 +8,6 @@ from yonder.common import hex_id
 
 ARTICLE = dict(title='UTC', body='文字 %_clock', share_with_guild=True)
 OPEN = dict(share_with_guests=True)
-CLOSE = dict(guild_only=True)
 
 
 class GuestAccess(GuildTest):
@@ -19,27 +18,19 @@ class GuestAccess(GuildTest):
         self.ref = dict(article_id=self.article)
         self.grant = self.b, 'article-access', self.ref | OPEN, 'grant'
 
-    def test_download_handle_does_not_survive_revocation(self):
-        self.call(*self.grant)
-        stream = guest.article(self.path, self.article)
-        self.call(self.b, 'article-access', self.ref | CLOSE, 'remove')
-        with self.assertRaises(store.Problem):
-            next(stream.chunks(self.path))
 
     def test_only_author_explicit_scope_and_social_restrictions(self):
         self.reject('invalid_fields', self.a, 'publish-article', ARTICLE | OPEN)
         self.reject('unauthorized', self.c, 'article-access', self.ref | OPEN)
         self.reject('unknown_action', self.b, 'guest-article', self.ref)
-        for invalid in ({}, OPEN | CLOSE, dict(share_with_guests=1), dict(guild_only=False), dict(share_with_guild=True)):
+        for invalid in ({}, dict(share_with_guests=1), dict(share_with_guild=True)):
             self.reject('invalid_fields', self.b, 'article-access', self.ref | invalid)
-        for scope in (OPEN, CLOSE):
-            self.reject('forbidden', self.a, 'article-access', self.ref | scope)
+        self.reject('forbidden', self.a, 'article-access', self.ref | OPEN)
         self.assertIsNone(guest.article(self.path, self.article))
         self.call(*self.grant)
         self.limit_activity(self.b)
-        self.call(self.b, 'article-access', self.ref | CLOSE)
         self.reject('restricted', self.b, 'article-access', self.ref | OPEN, 'again')
-        self.assertIsNone(guest.article(self.path, self.article))
+        self.assertIsNotNone(guest.article(self.path, self.article))
 
     def test_minimal_fields_revision_retry_and_guest_access(self):
         self.call(self.a, 'send', dict(public=True, body='private discussion'))
@@ -47,7 +38,6 @@ class GuestAccess(GuildTest):
         receipt, replay = self.race(self.grant, self.grant)
         self.assertEqual(receipt, replay)
         self.assertTrue(receipt['guest_readable'])
-        self.reject('idempotency_conflict', self.b, 'article-access', self.ref | CLOSE, 'grant')
         links = [dict(source_article_id=self.article, relation='revision')]
         revision = self.call(self.b, 'publish-article', ARTICLE | dict(relations=links), 'rev')
         self.assertFalse(self.read(self.a, 'article', article_id=revision['article_id'])['guest_readable'])
@@ -60,19 +50,6 @@ class GuestAccess(GuildTest):
             self.assertEqual(guest.catalogue(self.path, query), dict(items=[], next_before=None))
         for ref in (self.source, revision['article_id'], hex_id(1), 'invalid'):
             self.assertIsNone(guest.article(self.path, ref))
-        self.call(self.b, 'article-access', self.ref | CLOSE)
-        self.assertEqual(self.call(*self.grant), receipt)
-        self.assertFalse(self.read(self.b, 'article', **self.ref)['guest_readable'])
-        self.assertIsNone(guest.article(self.path, self.article))
-        self.assertFalse(guest.catalogue(self.path)['items'])
-        self.call(self.b, 'article-access', self.ref | OPEN, 'reopen')
-        self.assertIsNotNone(guest.article(self.path, self.article))
-        self.call(self.b, 'article-access', self.ref | CLOSE, 'again')
-        self.assertTrue(self.read(self.a, 'article', **self.ref)['body'])
-        self.assertIsNone(guest.article(self.path, self.article))
-        self.assertFalse(guest.catalogue(self.path)['items'])
-        with store.connect(self.path, readonly=True) as db:
-            self.assertFalse(db.execute('SELECT * FROM guest_shelf').fetchall())
         self.assert_ledger(1000)
 
 

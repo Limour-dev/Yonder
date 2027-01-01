@@ -64,20 +64,9 @@ function renderAccount(me, funds) {
 }
 
 function invitation({invite_id, state, created_at}, reload) {
-  const label = {unused: '未使用', used: '已使用', revoked: '已撤回'}[state];
+  const label = {unused: '未使用', used: '已使用', revoked: '已谢绝'}[state];
   const node = text('div', '', 'panel entry');
   node.append(text('strong', `${label} · ${new Date(created_at).toLocaleString()} 签发`),
     text('small', `邀请 ID ${invite_id}`));
-  if (state === 'unused') {
-    const revoke = text('button', '撤回邀请', 'quiet');
-    revoke.onclick = () => {
-      if (!confirm(`确认撤回邀请 ${invite_id}？该码将永久失效。`)) return;
-      run(() => write('revoke-invite', {invite_id}, async receipt => {
-        await reload();
-        return `邀请已撤回 · 收据 ${receipt.event_id}`;
-      }, invite_id));
-    };
-    node.append(revoke);
-  }
   return node;
 }

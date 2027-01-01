@@ -124,22 +124,16 @@ def query(call):
 
 def mutate(call, event):
     db, actor, data = call.db, call.actor, call.data
-    published = 'describe' in data
-    subject = data['describe'] if published else data.get('object_id', 'self')
+    subject = data['describe']
     if subject == 'self':
         subject, field = actor, 'member_id'
     else:
         interiors.require_held(db, actor, subject)
         field = 'object_id'
-    result = {field: subject, 'published': published}
+    result = {field: subject, 'published': True, 'keep_public': True}
     previous = db.execute(f'''SELECT c.event_id,e.actor,{ARCHIVED} keep_public
                               FROM current_selection d JOIN selections c ON c.event_id=d.bio_id
                               JOIN events e ON e.id=d.bio_id WHERE d.subject_id=?''', (subject,)).fetchone()
-    if not published:
-        if previous:
-            db.execute('INSERT INTO selections VALUES (?,?,NULL,0)', (event, subject))
-        return subject, result
-    result['keep_public'] = data.get('keep_public', False)
     if (previous and previous['actor'] == actor and previous['keep_public'] == result['keep_public']
             and originals.same_words(db, previous['event_id'], data['body'])):
         # Unchanged presentation is not shared identity. Only explicit reuse can

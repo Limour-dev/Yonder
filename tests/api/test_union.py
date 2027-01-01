@@ -11,6 +11,7 @@ from .test_relations import pairs
 
 
 class Union(GuildTest):
+    personal = 10
     def setUp(self):
         super().setUp()
         self.me = self.read(self.a, 'me')
@@ -130,7 +131,7 @@ class Union(GuildTest):
         self.combine(a, b)
         saved = self.call(self.a, 'register-question', dict(definitions=self.definitions))
         key = dict(question_id=saved['question_id'])
-        for change, visible in [(None, False), (dict(subject='guild', permissions=['read']), True), (dict(subject='guild', permissions=[]), False)]:
+        for change, visible in [(None, False), (dict(subject='guild', permissions=['read']), True)]:
             if change:
                 self.call(self.a, 'draft-access', dict(change, draft_id=draft['draft_id']), str(visible))
             expected = [("'雨'",)] if visible else []

@@ -120,7 +120,7 @@ test('Following a live thread crosses a burst and keeps receiving after a hundre
     };`);
   await click('#talk');
   await until(async () => (await evaluate(`q('messages').lastElementChild.querySelector('p')?.textContent === 'msg 141'`)).value);
-  await check(`!q('older').hidden && !q('liveChat').textContent.includes('暂停')`);
+  await until(async () => (await evaluate(`!q('older').hidden && !q('liveChat').textContent.includes('暂停')`)).value);
 });
 
 test('Names may coincide; independent responses remain signed by member ID', async t => {
@@ -149,7 +149,7 @@ test('Names may coincide; independent responses remain signed by member ID', asy
 test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offline', async t => {
   const {root, guild, cli, skillClient, resident, login, click, evaluate, check, stop, start} = await trial(t);
   const {member_id} = cli(['join', 'Publisher', `${guild}/root.invite`]);
-  cli(['claim-ubi', '--amount', '31']);
+  cli(['claim-ubi', '--amount', '30']);
   cli(['invite', `${root}/worker.invite`]);
   cli(['join', 'Worker', `${root}/worker.invite`], '', 'C');
   const skill = skillClient('C');

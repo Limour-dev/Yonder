@@ -52,11 +52,7 @@ class Web(SerialClientCase):
         for secret in ('internal-', source, author):
             self.assertNotIn(secret.encode(), body)
         self.assertNotIn(book.encode(), self.guest('catalogue', q='internal')[2])
-        self.cli('A', 'article-access', book, '--guild-only', '--retry', 'close')
         self.assertEqual(request(self.port, member, 'download-article', download, ''), (200, second.encode()))
-        self.assertEqual(self.guest('article', article_id=book)[::2], (404, missing))
-        self.assertNotIn(book.encode(), self.guest('catalogue')[2])
-        self.cli('A', 'article-access', book, '--share-with-guests', '--retry', 'again')
         self.assertEqual(self.guest('article', article_id=book)[0], 200)
         self.assertEqual(self.http('/v1/withdraw-article', method='POST')[0], 404)
 

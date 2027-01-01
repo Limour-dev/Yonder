@@ -28,12 +28,13 @@ class Correspondence(Schedule):
     roles: list[dict] | None = None
     enclose: list[str] | None = None
     message_ids: tuple[str, ...] = ()
-    object_ids: tuple[str, ...] = ()
+    eternity_g: int | None = None
+    source_id: str | None = None
     resolve_through_id: str | None = None
 
     def fields(self):
-        data = {k: v for k, v in vars(self).items() if v is not None and k not in ('message_ids', 'object_ids')}
-        for name in ('message_ids', 'object_ids'):
+        data = {k: v for k, v in vars(self).items() if v is not None and k not in ('message_ids',)}
+        for name in ('message_ids',):
             if values := getattr(self, name):
                 data[name] = list(values)
         return data
@@ -71,6 +72,8 @@ class ToInlet(Schedule):
 @dataclass(frozen=True)
 class ToSpace(Schedule):
     space_id: str
+    eternity_g: int | None = None
+    source_id: str | None = None
     roles: list[dict] | None = None
     enclose: list[str] | None = None
     invite_responses_seconds: int | None = None
@@ -80,13 +83,21 @@ class ToSpace(Schedule):
 
 
 @dataclass(frozen=True)
+class ToObject(Schedule):
+    object_id: str
+    eternity_g: int | None = None
+    source_id: str | None = None
+    action = 'send-object'
+    recipient = 'object_id'
+
+@dataclass(frozen=True)
 class ToGuild(Schedule):
     roles: list[dict] | None = None
     action = 'chat'
 
 
 
-AUDIENCES = {kind.action: kind for kind in (ToMember, ToRoom, ToSpace, ToGuild)}
+AUDIENCES = {kind.action: kind for kind in (ToMember, ToRoom, ToSpace, ToObject, ToGuild)}
 
 
 @dataclass(frozen=True)
@@ -109,7 +120,7 @@ class Letter:
                     raise InvalidRequest('invalid_fields', '密封自寄信不能另附明文。')
                 if self.original_id:
                     raise InvalidRequest('invalid_fields', '自寄信须在本地加密，不能直接复用原文。')
-                if self.to.object_ids:
+                if self.to.eternity_g:
                     raise InvalidRequest('invalid_fields', '自寄信不能寄物。')
                 if isinstance(self.source, cli_writes.Original):
                     raise WrongOrigin  # A first reply to a visitor cannot be a note to self.
@@ -124,9 +135,7 @@ class Letter:
     def original(self):
         if isinstance(self.source, cli_writes.Original):
             return nullcontext(self.source)  # Validated before making first contact.
-        parcels = set()
-        if self.origin and isinstance(self.to, Correspondence):
-            parcels = {Address(*self.origin, 'O', int(obj, 16)) for obj in self.to.object_ids}
+        parcels = isinstance(self.to, (ToMember, ToSpace, ToObject)) or bool(getattr(self.to, 'eternity_g', None))
         return cli_writes.prepare(self.to.action, self.source, literal=self.literal, parcels=parcels)
 
 
@@ -158,7 +167,7 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
     fields.update(recipient)
     if 'enclose' in fields:
         fields['enclose'] = [cli_writes.enclosure(code) for code in fields['enclose']]
-    for name in ('message_ids', 'object_ids'):
+    for name in ('message_ids',):
         if name in fields:
             fields[name] = tuple(fields[name])
     if isinstance(body, str):

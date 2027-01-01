@@ -21,6 +21,8 @@ def addressed(data):
         data = dict(data, action='publish-profile')
         if (subject := data.pop('describe')) != 'self':
             data['object_id'] = subject
+    elif 'object_id' in data:
+        data = dict(data, action='send-object')
     elif 'space_id' in data:
         data = dict(data, action='send-space')
     elif 'member_id' in data:
@@ -35,10 +37,6 @@ def addressed(data):
 def retry_key(action, data, key):
     if action == 'forget-memory':
         key = 'forget:' + data['memory_id']
-    if action == 'revoke-invite':
-        key = data['invite_id']
-        if not valid_id(key):
-            raise InvalidRequest('invalid_text', 'use the reference from invites, not the secret invitation')
     if action in COMMAND_WRITES - {'join', 'invite', 'rotate'} and not REQUEST_KEY.fullmatch(key):
         raise InvalidRequest('invalid_key', 'use 1..96 characters from A-Z a-z 0-9 _ . : -')
     return key

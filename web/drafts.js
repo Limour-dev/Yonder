@@ -222,8 +222,7 @@ async function permissions(draft_id) {
   async function refresh() {
     const page = await relatedPage(list, 'draft-grants', {draft_id}, g => {
       const row = text('div', '', 'trails');
-      row.append(text('small', `${g.member_id} · ${describe(g.permissions)}`),
-        socialButton('撤销个人授权', () => change({subject: g.member_id, permissions: []}, `撤销 ${g.member_id} 的个人授权`)));
+      row.append(text('small', `${g.member_id} · ${describe(g.permissions)}`));
       return row;
     }, '暂无单独授权。');
     status.textContent = `空间：${page.space_access ? describe(page.space_access) : '无'} · 公会：${describe(page.guild_access)}`;
@@ -244,7 +243,8 @@ async function permissions(draft_id) {
   });
   function apply(subject, label) {
     const permissions = options.filter(box => box.checked).map(box => box.value);
-    return change({subject, permissions}, `将${label}的授权替换为：${describe(permissions)}`);
+    if (!permissions.length) return;
+    return change({subject, permissions}, `为${label}增加权限：${describe(permissions)}`);
   }
   for (const [subject, name] of [['space', '空间'], ['guild', '公会']])
     scope.append(socialButton('应用到' + name, () => apply(subject, name + '现在和未来成员')));

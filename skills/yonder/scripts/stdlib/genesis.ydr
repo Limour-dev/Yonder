@@ -1,11 +1,17 @@
-C 开信箱 = use("courtyard", 厅名=parameter("厅名", "大厅"));
+# 世界自己的内部就是共同的地方。创始人的三件礼物直接交给刚诞生的 U。
+C 世界 = then(enter-space(空间=interior), set-inlet(名称=parameter("厅名", "公会"), 寄件="resident", 历史="public", 通知="none"));
 Q 公屏 = use("public-letters");
-C 展示 = then(register-question(公会=guild, 源码=source(公屏)), place-reference(目标=公屏));
-C 来信 = then(开信箱, role(展示, 地点="2.空间"), 地点="门");
-C 书架 = then(来信, use("shelf"), 地点="门");
+C 展示 = then(register-question(公会=guild, 源码=source(公屏)), place-reference(空间=interior, 目标=公屏));
+C 来信 = then(世界, 展示);
 C 设施 = use("facility");
-C 告示板 = then(书架, 设施(名称="告示板"), 地点="门");
+C 图书馆 = result(设施(地点=interior, 名称="图书馆"), 馆钥="4.钥匙");
+C 告示栏 = result(设施(地点=interior, 名称="告示栏"), 栏钥="4.钥匙");
+C 建馆 = then(来信, 图书馆);
+C 入馆 = then(建馆, enter-space(), 空间="内部");
+C 书架 = then(入馆, use("shelf"), 地点="内部");
+C 布置 = then(书架, 告示栏);
 C 公印 = then(create-object(公会=guild), deposit-g(金额=parameter("储备", 10)), 物品="物品");
-C 储备 = then(公印, place-object(), 物品="2.物品");
-C 安放 = then(告示板, role(储备, 地点="3.空间"), 地点="门");
-return then(安放, use("admission"), 去处="门");
+C 创始人 = result(then(公印, invite(空间=interior), 物品="2.物品"), 新人="3.居民");
+C 相遇 = then(布置, 创始人);
+C 赠馆钥 = then(相遇, give-object(), 物品="馆钥", 接收人="新人");
+return then(赠馆钥, give-object(), 物品="栏钥", 接收人="新人");
