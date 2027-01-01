@@ -39,11 +39,15 @@ PUBLIC = '大厅公屏（全公会可见）'
 
 
 def address(room):
+    if room.get('left'):
+        return '退出前的交谈 ' + room['room_id']
     label = '私信' if room['kind'] == 'dm' else '群聊 ' + quote(room['title'])
-    return f"{label} {room['room_id']}"
+    return f"{label}{'（静音）' if room.get('muted') else ''} {room['room_id']}"
 
 
 def room(item):
+    if item.get('left'):
+        return address(item)
     members = '　'.join(map(person, item['members']))
     return f"{address(item)}　未读 {item['unread']}\n  {members}"
 
@@ -70,6 +74,8 @@ def inbox(r):
 
 def surroundings(item):
     place, code = mail.place(item)
+    if place == 'standalone':
+        return '单封原文', None
     if place == 'sealed':
         return '自己 → 自己 · 本地解密', None
     if place == 'space':
@@ -204,6 +210,10 @@ def conversation(r):
     if after:
         yield f'私信 · 收到 {after} 后的来信，不一定与本轮有关。'
     headers = r.get('headers_only')
+    if r.get('space_id'):
+        yield f"空间 {r['space_id']} · 留存的讨论"
+        yield from messages(r['items'], headers_only=headers)
+        return
     if not place:
         yield '你们还没有私信往来。想写第一封信，用 yonder help send 看用法。'
         return
@@ -237,6 +247,8 @@ def conversation(r):
         yield '  按各条提示用 read 读全文，节选不能标读。'
     if public:
         yield f"\n向全公会发言 send {r['guild_id']} --public"
+        return
+    if place.get('left'):
         return
     code = place['room_id']
     if place['unread']:

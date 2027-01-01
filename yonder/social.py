@@ -27,18 +27,18 @@ def query(call):
         return message_context(call)
     if call.data.get('mailbox') or call.data.get('member_id') == call.actor:
         return post.page(call)
-    if call.data.get('unread_only'):
-        raise Problem('invalid_fields', 'choose mailbox')
+    if call.data.get('unread_only') and not call.data.keys() & {'room_id', 'member_id', 'space_id'}:
+        return post.page(call)
     return history(call)
 
 
 def incoming_after(db, actor, anchor):
-    """Both the anchor and every result must be incoming mail in the same DM."""
+    """Either side of the exchange can anchor a search for new incoming mail."""
     original = db.execute('''SELECT m.room_id,m.seq,m.sender FROM letters m JOIN streams r ON r.id=m.room_id
                              JOIN readers p ON p.room_id=m.room_id AND p.member_id=?
                              WHERE m.message_id=? AND r.kind=1''', (actor, anchor)).fetchone()
-    if not original or original['sender'] == actor:
-        raise Problem('not_found', 'check the ID of a DM you received', 404)
+    if not original:
+        raise Problem('not_found', 'check the ID of a visible DM', 404)
     return original['room_id'], ' AND m.seq>? AND m.sender!=?', (original['seq'], actor)
 
 
@@ -49,6 +49,8 @@ def read_message(call):
     if after := data.get('after_message_id'):
         room_id, where, args = incoming_after(db, actor, after)
         scope['after_message_id'] = after
+        if data.get('room_id', room_id) != room_id:
+            raise Problem('not_found', 'different conversation', 404)
     elif 'room_id' in data:
         room_id = data['room_id']
     else:
@@ -57,6 +59,14 @@ def read_message(call):
             return item
         if item := spaces.message(db, actor, data):
             return item
+        if not db.execute('''SELECT 1 FROM letters JOIN readers USING(room_id)
+                           WHERE message_id=? AND member_id=?''', (mid, actor)).fetchone():
+            # The writer's copy and a departed reader's archive are not room passes.
+            row = db.execute('''SELECT message_id,sender,sent_at,body_bytes FROM deliveries WHERE message_id=?1
+                AND (sender=?2 OR EXISTS(SELECT 1 FROM readable_letters WHERE message_id=?1 AND reader=?2))''',
+                             (mid, actor)).fetchone()
+            if row:
+                return originals.message_detail(db, dict(row), data)
         room_id = message_room(db, actor, mid)
     place = conversation(db, actor, room_id)
     item = find_message(db, room_id, mid, where=where, args=args)
@@ -86,41 +96,44 @@ def message_context(call):
     return place | originals.message_window(db, anchor, direction, adjacent)
 
 
-def replies(call, target):
-    if call.data.keys() & {'member_id', 'room_id', 'keyword', 'after_message_id', 'mailbox'}:
-        raise Problem('invalid_fields', 'a reply follows the original conversation or space')
-    node, guild = call.guild['node_id'], call.guild['guild_id']
-    data = dict(call.data, keyword=f'\0{{M:{node:016x}:{guild:016x}:{target:016x}}}')
-    if row := spaces.message_row(call.db, call.actor, target):
-        return dict(data, space_id=row['space_id'])
-    room_id = message_room(call.db, call.actor, target)
-    if room_id == public_stream(call.db):
-        raise Problem('invalid_fields', 'choose a private conversation')
-    return dict(data, room_id=room_id)
-
-
 def history(call):
     db, actor, data = call.db, call.actor, call.data
-    if target := data.get('replies_to'):
-        data = replies(call, target)
-        if 'space_id' in data:
-            return dict(room=None, filtered=True, headers_only=data.get('headers_only', False)) | spaces.history(call, data['space_id'], data)
     scope = {key: data[key] for key in ('after_message_id', 'headers_only') if key in data}
-    if 'keyword' in data or 'sender_id' in data:
+    if data.keys() & {'keyword', 'sender_id', 'replies_to', 'since_ms', 'until_ms', 'unread_only'}:
         scope['filtered'] = True
-    where, args = '', ()
-    if after := data.get('after_message_id'):
-        room_id, where, args = incoming_after(db, actor, after)
-        scope['headers_only'] = True
-    elif 'member_id' in data:
-        _, room_id = find_dm(db, actor, data['member_id'])
-        if room_id is None:
-            # No public fallback, membership probe or room creation on a history lookup.
-            return scope | {'room': None, 'items': [], 'next_before': None}
-    else:
-        room_id = data.get('room_id', public_stream(db))
+    empty = scope | {'room': None, 'items': [], 'next_before': None}
+    space, room_id = data.get('space_id'), data.get('room_id')
+    if 'member_id' in data:
+        _, dm = find_dm(db, actor, data['member_id'])
+        if not dm or room_id and room_id != dm:
+            return empty
+        room_id = dm
+    if not space and not room_id:
+        if target := data.get('after_message_id') or data.get('replies_to'):
+            if row := spaces.message_row(db, actor, target):
+                space = row['space_id']
+            else:
+                room_id = message_room(db, actor, target)
+        else:
+            room_id = public_stream(db)
+    if space:
+        if room_id or data.get('unread_only'):
+            return empty
+        return scope | dict(room=None) | spaces.history(call, space, data)
+    left = db.execute("SELECT position FROM reading WHERE reader_u=? AND stream=? AND state='left'",
+                      (actor, room_id)).fetchone()
+    where, args = mailbox.filters(call, 'm')
+    if left:
+        where += ' AND m.message_id<?'
+        args.append(left[0])
+    if data.get('unread_only'):
+        where += ' AND EXISTS(SELECT 1 FROM unread_mail u WHERE u.member_id=? AND u.message_id=m.message_id)'
+        args.append(actor)
+    if 'after_message_id' in data:
+        where += ' AND m.sender<>?'
+        args.append(actor)
 
-    room = history_room(db, actor, room_id)
+    room = dict(room_id=room_id, kind='group', left=True) if left else history_room(db, actor, room_id)
     headers = scope.get('headers_only')
     preview = data.get('preview') and not headers
     sql, params = (HEADERS if headers else MESSAGES), [room_id]
@@ -200,11 +213,23 @@ def check_pending(call):
     if (peer := data.get('member_id')) == actor:
         post.frame(data['body'])
         return
+    if 'space_id' in data:
+        place = spaces.enter(call, 'S', data['space_id'])
+        return references.check(call, data['body'], space=place)
+    if 'inlet_id' in data:
+        room = inlets.accept(call)
+        return references.check(call, data['body'], room['room_id'] if room['can_read'] else None)
     if peer is not None:
         _, room_id = find_dm(db, actor, peer)
     else:
         room, peer = audience(db, actor, data, call.now)
         room_id = room['room_id']
+    if 'object_ids' in data:
+        if peer is None:
+            raise Problem('invalid_fields', 'objects require a direct message')
+        for obj in data['object_ids']:
+            if not db.execute('SELECT 1 FROM custody WHERE id=? AND holder=?', (obj, actor)).fetchone():
+                raise Problem('forbidden', 'only attach objects you hold', 403)
     check_letter(call, room_id, peer)
 
 
@@ -326,6 +351,22 @@ def send(call, event, *, scheduled=False):
 
 def mutate(call, event):
     db, actor, action, data = call.db, call.actor, call.action, call.data
+    if action == 'participation':
+        ref, choice = data['room_id'], data['choice']
+        room = membership(db, actor, ref)
+        if room['kind'] != 'group' or room['history_policy'] == 'public':
+            raise Problem('invalid_fields', 'choose a group')
+        if choice == 'leave':
+            if room['history_policy'] != 'fixed':
+                raise Problem('invalid_fields', 'only fixed groups have permanent membership')
+            db.execute("INSERT INTO reading(reader_u,stream,state,position) VALUES (?,?,'left',?)", (actor, ref, event))
+        elif choice == 'mute':
+            db.execute("INSERT OR IGNORE INTO reading(reader_u,stream,state) VALUES (?,?,'muted')", (actor, ref))
+        else:
+            db.execute("DELETE FROM reading WHERE reader_u=? AND stream=? AND state='muted'", (actor, ref))
+        db.changed(Source.ROOM, ref)
+        db.changed(Source.UNREAD, actor)
+        return ref, data
     if action == 'read-chat':
         return read_chat(call)
     if action == 'resolve-chat':

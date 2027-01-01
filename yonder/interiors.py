@@ -135,10 +135,8 @@ def display(call, event, space):
     origin = call.guild['node_id'], call.guild['guild_id']
     if not rights.visible(db, call.actor, ref, origin):
         raise Problem(*references.INVALID)
-    if ref.kind in 'MV' and ref.locator is not None:
-        raise Problem(*references.INVALID)
     if call.action == 'place-reference':
-        if ref.kind in 'ZUDQ':
+        if ref.kind in 'ZUDQFMV':
             references.check(call, frame)
         if not db.execute('''INSERT INTO placements VALUES (?,?,?) ON CONFLICT(space_id,reference) DO NOTHING''',
                           (event, space, frame)).rowcount:

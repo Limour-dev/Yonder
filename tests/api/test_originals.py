@@ -44,12 +44,12 @@ class Originals(GuildTest):
         self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
         self.assertEqual(self.call(self.a, 'fulfil-promise', submit), delivery)
         for event in (signature, done):
-            self.reject('not_found', self.a, 'uses', dict(event_id=event), '')
-            self.reject('not_found', self.a, 'make-promise', dict(original_id=event), 'hidden')
+            self.assertEqual(self.read(self.a, 'uses', event_id=event)['items'], history)
+            self.assertEqual(self.read(self.a, 'original', event_id=event)['body']['size'], len(text.encode()))
         page = self.read(self.a, 'uses', event_id=last, page_size=2)
-        self.assertEqual([x['event_id'] for x in page['items']], [last, article])
+        self.assertEqual([x['event_id'] for x in page['items']], [last, done])
         page = self.read(self.a, 'uses', event_id=article, before=page['next_before'])
-        self.assertEqual([x['event_id'] for x in page['items']], [letter])
+        self.assertEqual([x['event_id'] for x in page['items']], [signature, article, letter])
         self.assertIsNone(page['next_before'])
         self.assert_ledger(1000)
         with store.connect(self.path) as db:
@@ -75,8 +75,9 @@ class Originals(GuildTest):
                          [first, reason, message, letter])
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=second)['items']], [second])
         self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
-        self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=first)['items']], [first, letter])
-        self.reject('not_found', self.a, 'make-promise', dict(original_id=reason))
+        self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=first)['items']], [first, reason, message, letter])
+        self.assertEqual(self.read(self.a, 'receipt', event_id=reason)['body'], '同意')
+        self.call(self.a, 'make-promise', dict(original_id=reason))
 
     def test_one_text_distinct_audiences_and_stable_editions(self):
         peer = self.read(self.b, 'me')['member_id']
@@ -85,7 +86,7 @@ class Originals(GuildTest):
         letter = self.call(self.a, 'send', dict(member_id=peer, body=text))
         mid = letter['message_id']
         scope = dict(space_id=self.call(self.a, 'create-space', dict(title='room'))['space_id'])
-        draft = self.call(self.a, 'write-draft', dict(scope, original_id=mid, share_with_future=True))
+        draft = self.call(self.a, 'write-draft', dict(scope, original_id=mid, space_access=['read']))
         signature = dict(scope, original_id=draft['draft_id'])
         signed = self.call(self.a, 'make-promise', signature)
         promise = dict(promise_id=signed['promise_id'])
@@ -133,7 +134,7 @@ class Originals(GuildTest):
                                ('fulfil-promise', dict(promise_id=work['promise_id'])),
                                ('send', dict(public=True))]:
             self.reject('not_found', self.b, action, source | fields, 'other')
-            self.reject('invalid_reference', self.a, action, source | fields, 'wider')
+            self.call(self.a, action, source | fields, 'wider:' + action)
         again = self.call(self.a, 'send', source | dest, 'same')
         self.assertEqual(self.read(self.b, 'message', message_id=again['message_id'])['body'], private)
         self.reject('invalid_fields', self.a, 'make-promise', dict(source, statement='another'))

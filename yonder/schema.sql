@@ -101,6 +101,13 @@ CREATE TABLE outbox (
 CREATE INDEX due_mail ON outbox(due) WHERE due IS NOT NULL;
 CREATE INDEX awaiting_sender ON outbox(actor,sender) WHERE sender IS NOT NULL;
 CREATE INDEX awaiting_revision ON outbox(article) WHERE article IS NOT NULL;
+CREATE INDEX awaiting_veto ON outbox(actor,cancel) WHERE cancel IS NOT NULL;
+CREATE INDEX pending_sends ON outbox(actor,id) WHERE payload IS NOT NULL;
+CREATE TRIGGER invalidate_sends AFTER UPDATE OF revoked_at ON credentials WHEN NEW.revoked_at IS NOT NULL BEGIN
+    UPDATE outbox SET due=NULL,sender=NULL,article=NULL,cancel=NULL,payload=NULL,body=NULL,
+        result=json_set(json_remove(result,'$.queued'),'$.undelivered','cancelled')
+        WHERE credential=NEW.id AND payload IS NOT NULL;
+END;
 CREATE TABLE events (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     id INTEGER NOT NULL UNIQUE REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
@@ -110,7 +117,7 @@ CREATE TABLE events (
         action IN (19,20,31,41,42,47,49,52,54,62,64,65,69,70,71,72,83,88,89,
                    91,92,93,94,95,100,109,110,111,114,115,116,
                    120,121,122,123,124,126,127,128,130,131,132,133,134,135,136,137,138,
-                   139,141,142,143,144,146,147,148,151,150,152,153)
+                   139,141,142,143,144,146,147,148,151,150,152,153,154,155)
     ),
     receipt_id INTEGER,
     step INTEGER CHECK(step>=0),
@@ -198,15 +205,14 @@ CREATE TABLE grants (
     issuer_u INTEGER NOT NULL REFERENCES identities(id),
     subject INTEGER REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     resource INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
-    permission TEXT NOT NULL CHECK(permission IN ('enter','display','invite','read','continue','guest')),
+    permission TEXT NOT NULL CHECK(permission IN ('enter','display','invite','read','continue','cite','guest')),
     acquire INTEGER NOT NULL DEFAULT 0 CHECK(acquire IN (0,1) AND (acquire=0 OR permission='enter')),
     granted_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     revoked_event INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(revoked_event>granted_event),
     -- An unqualified grant has an explicit audience, never an implicit space.
-    CHECK(CASE WHEN subject IS NULL THEN permission IN ('guest','continue') ELSE permission<>'guest' END)
+    CHECK(CASE WHEN subject IS NULL THEN permission IN ('guest','read','continue','cite') ELSE permission<>'guest' END)
 ) STRICT;
-CREATE UNIQUE INDEX live_right ON grants(resource,ifnull(subject,0),
-    CASE WHEN permission='continue' THEN 'read' ELSE permission END) WHERE revoked_event IS NULL;
+CREATE UNIQUE INDEX live_right ON grants(resource,ifnull(subject,0),permission) WHERE revoked_event IS NULL;
 CREATE INDEX rights_by_subject ON grants(subject,resource) WHERE revoked_event IS NULL;
 CREATE VIEW live_grants AS SELECT * FROM grants WHERE revoked_event IS NULL;
 -- Optional shorthand only. A space owner can withdraw this invitation right.
@@ -373,7 +379,7 @@ CREATE TABLE reading (
     stream INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     position INTEGER NOT NULL DEFAULT 0,
     expression INTEGER NOT NULL DEFAULT 0,
-    state TEXT NOT NULL CHECK(state IN ('cursor','seen','closed','blocked')),
+    state TEXT NOT NULL CHECK(state IN ('cursor','seen','closed','blocked','muted','left')),
     boundary INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(reader_u,stream,state,expression)
 ) STRICT, WITHOUT ROWID;

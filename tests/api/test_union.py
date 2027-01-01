@@ -124,15 +124,15 @@ class Union(GuildTest):
                          roles=[dict(name='天气', kind='text')]))
         table = address('D', work, 'article_id')
         space = self.call(self.a, 'create-space', dict(title='station'))['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, body=table + "（天气：'雨'）", share_with_future=True))
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body=table + "（天气：'雨'）", space_access=['read']))
         a = self.define('ask', sql=f'SELECT * FROM {table}')
         b = self.define('ask', sql=f"SELECT * FROM {table} WHERE 天气='雨'")
         self.combine(a, b)
         saved = self.call(self.a, 'register-question', dict(definitions=self.definitions))
         key = dict(question_id=saved['question_id'])
-        for change, visible in [(None, False), (dict(share_with_guild=True), True), (dict(space_only=True), False)]:
+        for change, visible in [(None, False), (dict(subject='guild', permissions=['read']), True), (dict(subject='guild', permissions=[]), False)]:
             if change:
-                self.call(self.a, 'draft-access', dict(change, draft_id=draft['draft_id']), next(iter(change)))
+                self.call(self.a, 'draft-access', dict(change, draft_id=draft['draft_id']), str(visible))
             expected = [("'雨'",)] if visible else []
             self.assertEqual(rows(self.read(self.b, 'answers', **key)), expected)
             self.assertEqual(rows(self.read(self.b, 'answers', evidence=True, **key)), expected * 2)

@@ -7,7 +7,7 @@ import {pickMember, relatedPage} from './related.js';
 import {sheet} from './sheet.js';
 
 const labels = {message: '信与留言', draft: '手稿', article: '文献', signature: '签署',
-  description: '说明', profile: '自述', delivery: '交付'};
+  description: '说明', profile: '自述', response: '回应', delivery: '交付'};
 const editions = {
   message: ['sender', 'message_id', 'sent_at'], draft: ['author_id', 'draft_id', 'written_at'],
   article: ['author', 'article_id', 'published_at'],
@@ -63,6 +63,22 @@ export function offerOriginal(parent, kind, item) {
   button.classList.add('originalLink');
   parent.append(button);
 }
+
+document.getElementById('myOriginals').onclick = () => run(async () => {
+  const here = readingHere();
+  const list = text('div', '', 'stack');
+  const dialog = sheet('我的原文');
+  dialog.append(list);
+  await relatedPage(list, 'originals', {}, ({kind, at, event_id}) => {
+    const label = `${date(at)} · ${labels[kind]} · ${event_id}`;
+    return socialButton(label, async () => {
+      const {body} = await full('original', {event_id});
+      if (!here() || !dialog.open) return;
+      if (body.faded) return '原文已消逝。';
+      compose({event_id, body, label, dialog: sheet('我的原文'), here});
+    });
+  }, '没有原文。');
+});
 
 async function uses(panel, event_id) {
   const page = await relatedPage(panel, 'uses', {event_id}, item => {

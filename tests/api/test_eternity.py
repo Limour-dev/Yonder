@@ -158,9 +158,9 @@ class Eternity(GuildTest):
         self.unavailable(self.b, first)
         self.assertFalse(self.life(self.b, later)['eternal'])
         space = self.call(self.a, 'create-space')['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, share_with_future=True, body='豆包'))['draft_id']
-        grant = dict(draft_id=draft, read_member_id=self.bean)
-        revoke = dict(draft_id=draft, revoke_member_id=self.bean)
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='豆包'))['draft_id']
+        grant = dict(draft_id=draft, subject=self.bean, permissions=['read'])
+        revoke = dict(grant, permissions=[])
         self.call(self.a, 'draft-access', grant)
         self.assertFalse(self.life(self.b, draft)['eternal'])
         self.call(self.a, 'draft-access', revoke, 'stop')

@@ -25,6 +25,11 @@ class Inlets(GuildTest):
         self.assertNotIn('seq', receipt)
         mid = receipt['message_id']
         self.assertEqual(self.read(self.a, 'message', message_id=mid)['body'], 'secret')
+        sent = self.read(self.b, 'message', message_id=mid)
+        self.assertEqual(sent['body'], 'secret')
+        self.assertFalse({'seq', 'room_id', 'members'} & sent.keys())
+        self.reject('not_found', self.b, 'message-context', dict(message_id=mid))
+        self.call(self.b, 'write-draft', dict(original_id=mid))
         self.call(self.a, 'set-inlet', dict(self.public, inlet_id=ref, version=1), 'open')
         self.reject('audience_changed', self.b, 'send', dict(old, body='secret'), 'late')
         second = self.call(self.b, 'set-inlet', dict(self.public, sender_policy='owner'))['inlet_id']

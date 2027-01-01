@@ -168,9 +168,12 @@ def _member_request(form):
     elif operation in ('deliver', 'solicit'):
         request['action'] = 'send'
     elif operation in ('grant-read', 'grant-continuation', 'revoke-read'):
-        request['action'] = 'draft-access'
+        permissions = {'grant-read': ['read'], 'grant-continuation': ['read', 'continue', 'cite'], 'revoke-read': []}
+        request.update(action='draft-access', permissions=permissions[operation])
     elif operation in ('write-draft', 'continue-draft', 'inscribe'):
-        request.update(action='write-draft', share_with_future=True)
+        request.update(action='write-draft')
+        if 'space_access' in request:
+            request['space_access'] = [r for r in request['space_access'].split() if r != 'none']
     elif operation == 'reside':
         request.update(action='enter-space', reside=True)
     elif operation == 'invite-through':

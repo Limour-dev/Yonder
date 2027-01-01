@@ -177,6 +177,8 @@ def notice(call, source):
     else:
         room = source['room_id']
         member = rooms.membership(db, actor, room)
+        if member['muted']:
+            return None
         if kind == 'unread':
             position = room_watermark(db, room, after)
             return inbox.notice(db, actor, member, position)

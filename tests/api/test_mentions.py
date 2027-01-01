@@ -154,7 +154,8 @@ class Mentions(GuildTest):
         letter = self.call(self.a, 'send', dict(member_id=peer, body='private'))
         reply = self.call(self.a, 'send', dict(member_id=peer, body=address('M', letter, 'message_id')), 'reply')
         for target in ('self', self.seed):
-            self.reject('invalid_reference', self.a, 'send', dict(describe=target, original_id=reply['message_id']), 'bio')
+            self.call(self.a, 'send', dict(describe=target, original_id=reply['message_id']), 'bio:' + target)
+        self.reject('not_found', self.host, 'message', dict(message_id=letter['message_id']))
 
     def test_walk_both_ends_of_a_reference(self):
         book = self.call(self.a, 'publish-article', dict(body='一\n\n二', share_with_guild=True))
@@ -246,7 +247,7 @@ class Mentions(GuildTest):
         promise = self.call(self.a, 'make-promise', dict(scope, statement=REMOTE))
         target = address('V', promise, 'promise_id')
         self.call(self.a, 'send', dict(scope, body=target + REMOTE))
-        self.call(self.a, 'write-draft', dict(scope, body=REMOTE, share_with_future=True, space_access='none'))
+        self.call(self.a, 'write-draft', dict(scope, body=REMOTE))
         q = dict(targets=[REMOTE], scope=scope)
         self.assertFalse(self.read(self.a, 'mentions', targets=[REMOTE], scope='guild')['items'])
         self.assertEqual([i['kind'] for i in self.read(self.a, 'mentions', **q)['items']], ['draft', 'message', 'promise'])

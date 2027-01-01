@@ -98,8 +98,13 @@ PLACES = {
         'citations': '查引用这版手稿的可读版本。可加空间短码限定范围。找在架后作用 list articles ⟬F3⟭。',
         'draft-grants': '查我这版的组内权限、个人授权和公会公开状态。退组后也能核对，不含原文。',
         'draft': '读指定稿。加 --compare-with ⟬F4⟭ 查共同底稿，在本机比较全文或同一段号。',
-        'write-draft': '从标准输入读全文，署名为你的公会身份。默认现在和后来入组的人都能续写。不继承底稿权限。',
-        'draft-access': '只改自己的一版。组内权限、个人授权和公会公开分别生效。退组后仍可收回授权，但无法收回读者已有的副本。',
+        'write-draft': '从标准输入读全文。可省略空间独立写作。默认仅自己可读；不继承底稿权限。',
+        'draft-access': '分别替换空间、公会或一位成员在本版的权限。离开空间也能管理。不能收回读者已有的副本。',
+        'originals': '查我写的原文，包含已离开空间里的本人手稿、留言、回应、承诺和寄件。',
+        'original': '按事件读取自己的原文，不打开原来的环境。',
+        'outbox': '查看我的待投安排。按事件检查时返回原文地址或分块的信封。',
+        'cancel-send': '取消尚未投递的安排。不能撤回已经交付的信件。',
+        'participation': 'mute 静音，notify 恢复通知，leave 退出固定群的后续交谈。私聊不受影响。',
     }),
     'names': ('名册与昵称', Trail('成员 找人 资料 自述', '昵称可以相同，以居民短码为准。', ('找人', 'people', 'profile')), {
         'people': '按昵称或自述关键词（--keyword 星星）找人，先读 ⟬U1⟭ 核对身份。',
@@ -292,7 +297,7 @@ OBJECT_PATHS = {
           ('我能读的手稿', 'list drafts {ref}'),
           ENTRANCE,
           ('等新留言，或给空间留言', 'wait {ref}', 'send {ref}'),
-          ('新稿默认给全组续写。正文从标准输入读。', 'create draft {ref}'),
+          ('新稿默认仅自己可读。正文从标准输入读。', 'create draft {ref}'),
           ('邀请、交接和退出', 'help team')),
     'V': ('承诺',
           ('签署引用它的声明，可见范围与原件相同', "sign '自己的声明' {ref}"),
@@ -309,7 +314,7 @@ OBJECT_PATHS = {
     'Z': ('标记', ('自由标记没有所属公会，不可撤销。离线新建一枚：mark', "{ref} --in ⟬G1⟭ '?'"),
           ('若是物件的标记，可核对说明，也能直接用于物件操作。', 'read object {ref}', "{ref} '?'")),
     'F': ('手稿',
-          ('获准续写后，自选空间交新稿，默认给全组续写。不要擅自公开底稿。', 'create draft ⟬S2⟭ --from {ref}'),
+          ('获准续写后，自选空间交新稿，默认仅自己可读。不要擅自公开底稿。', 'create draft ⟬S2⟭ --from {ref}'),
           ('如果是你写的，核对或更改这一版的授权', 'list grants {ref}', 'help access')),
     'B': ('文件', ('先查看收发人和截止时间。只能领取一次。', '{ref}', 'help relay')),
     'D': ('文献',
@@ -355,7 +360,7 @@ NOTES = {
     '--to': '只交给这位居民，连同附带的能力。', '--by': '由这位居民在物品所在处实施交付。',
     '--using': '与 --to 同用，凭这次同意交付，不取得钥匙。',
     '--acquire-only': '用 --object 指定一次性邀请，只取得个人资格，不进入也不改变当前到访。',
-    '--member': {'grant-entry': '赋予这位居民进入资格。', 'transfer-grant': '交给这位居民，由其决定以后邀请谁。'},
+    '--member': {'draft-access': '只设置这位成员的权限。', 'grant-entry': '赋予这位居民进入资格。', 'transfer-grant': '交给这位居民，由其决定以后邀请谁。'},
     '--acquire': '凭物取得一次个人资格，使用后物件不再具有此次效力。',
     '--object': {
         'passages': '只看这件随身物上的进入资格。', 'authorities': '只看这件随身物上的邀请能力。',
@@ -388,9 +393,13 @@ NOTES = {
               **dict.fromkeys(('dm', 'send'), '寄信同时标读列出的来信，其他信保持未读。')},
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
     '--after': {'unread': '从这封信之后续看，不改变已读状态。',
-                **dict.fromkeys(('send', 'dm'), '多久后投递；用 s、m、h、d，如 5h。')},
+                **dict.fromkeys(('send', 'dm', 'chat', 'send-space'), '多久后投递；用 s、m、h、d，如 5h。')},
     '--on-mail': '收到指定成员下一封私信时投递。可与时间或修订条件任选先到者。',
-    '--unless-mail': '与 --after 合用，若此前收到指定成员的私信就取消。',
+    '--unless-mail': '在满足投递条件之前收到指定成员私信就取消。',
+    '--match': 'any 任一条件先到即投；all 等所有正向条件满足。',
+    '--inspect': '检查一项待投安排，指定排期收据上的事件。', '--offset': '从此字节开始检查。',
+    '--since-ms': '从此时起（毫秒时间戳）。', '--until-ms': '只查此时之前（毫秒时间戳）。',
+    '--author': '指定作者。',
     '--on-revision': '文章出现修订时投递。',
     '--mailbox': '按时间看往来信件，含密封信；也可用 list mail ⟬G1⟭。',
     '--self': '只看寄给自己的信。',
@@ -417,6 +426,7 @@ NOTES = {
     '--reset': '放弃所选来源旧位置，从现在重新等。确认重查原件后才用。',
     '--lock': '由本人交互设置口令，保护新建的凭据文件。',
     '--keyword': {
+        'originals': '查本人原文中的文字。',
         'space-messages': '在空间的留存留言中查连续原话或引用。',
         'people': '查昵称和自述。', 'search': '查书名和正文。',
         'objects': '在指定范围的当前说明里找连续原话或引用，关键词交给公会。',
@@ -431,7 +441,7 @@ NOTES = {
         'write-draft': '从这版接着写。可跨空间，底稿须允许续写。',
     },
     '--replies-to': '查同一会话或空间中明确提到这封信的回复。',
-    '--after-incoming': '选自己收到的私信。查同一私聊里排在它之后的来信，含已读。list messages 只列目录，read 单查一条。不能与其他会话筛选同用。',
+    '--after-incoming': '查这封信之后的来信，起点可以是自己寄出的私信。',
     '--headers-only': '只显示信封。信箱加 --keyword 时仍需在本机读取正文来筛选。',
     '--next': '原查询加 --next 看下一页。',
     '--all': '一次看完问题的全部答案或整列，可能很长。',
@@ -456,19 +466,14 @@ NOTES = {
     '--compare-with': '沿可读的续写关系找共同底稿，逐行比较对照稿与这份稿。',
     '--text': '只输出原文，供存入新文件编辑。可能含控制字符，不直接送到终端。',
     '--fingerprint': '用另行核实的公钥 SHA-256 指纹。',
-    '--source-draft': '指定允许续写的手稿段落，可重复。读者须另有权限才能看见出处。',
+    '--source-draft': '指定允许署明出处的手稿段落，可重复。读者须另有权限才能看见出处。',
     '--from-draft': {
-        'publish-article': '指定允许续写的版本或其中一段，如 ⟬F3⟭ 或 ⟬F3:2⟭。只留出处，不公开底稿；新作须另有公开授权。',
+        'publish-article': '指定允许署明出处的版本或其中一段，如 ⟬F3⟭ 或 ⟬F3:2⟭。只留出处，不公开底稿；新作须另有公开授权。',
     },
-    '--guild': {'write-draft': '向全公会公开这版全文和署名，不给游客看。先确认转述权限。',
-                'draft-access': '改为全公会可读，不给游客看。',
-                'dm': '寄给自己时使用 send me ⟬G1⟭ 指定公会。'},
-    '--space-only': '停止公会公开，收回全部个人授权，保留组内设置。',
-    '--space-access': '其他组员凭入组能做什么：none 不开放，read 只读，continue 可续写和引用。不影响个人授权和公会公开。',
-    '--read': {
-        'draft-access': '给这位公会成员试读全文和署名，不开放空间。也能把续写改为只读。',
-    },
-    '--continue': '给这位成员读全文，也允许在自己的空间续写和引用。',
+    '--guild': {'draft-access': '选择全公会。', 'dm': '寄给自己时使用 send me ⟬G1⟭ 指定公会。'},
+    '--guild-access': '设置全公会的权限。read 阅读，cite 署明出处，continue 续写。',
+    '--space-access': '设置空间现在及未来成员的权限。可组合 read、cite、continue。',
+    '--set': '列出保留的权限 read、cite、continue。留空只撤销所选对象的授权。',
     '--reside': '开始居住而非临时到访；不能形成物理包含循环。',
     '--via-space': '按这个空间的当前在场授予。',
     '--right': 'enter 是进入资格，display 是陈列权。',
@@ -538,7 +543,7 @@ def result_has(args, *keys):
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space
     publish-article enroll-recovery ubi claim-ubi accusations objects passages
-    authorities key-offers create-object pending-mail spaces people
+    authorities key-offers create-object pending-mail spaces people originals outbox
     revision-updates article-watches invites memory-keygen'''.split())
 
 

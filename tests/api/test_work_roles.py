@@ -44,8 +44,9 @@ class WorkRoles(GuildTest):
         with self.assertRaisesRegex(store.Problem, 'not_found'):
             self.ask(self.c, f'SELECT * FROM {head}')
         self.reject('private_question', self.a, 'register-question', dict(definitions=[search('ask', sql=f'SELECT * FROM {head}', scope=scope)]))
-        self.reject('invalid_reference', self.a, 'publish-article', dict(body=head, share_with_guild=True))
-        self.reject('invalid_reference', self.b, 'publish-article', dict(original_id=reply['message_id'], share_with_guild=True))
+        self.call(self.a, 'publish-article', dict(body=head, share_with_guild=True), 'address')
+        self.call(self.b, 'publish-article', dict(original_id=reply['message_id'], share_with_guild=True))
+        self.assertFalse(self.ask(self.c, "SELECT 关系 FROM roles WHERE 角色='谁留的'"))
         # Choosing to print one's own text is not choosing to define a public relation.
         plain = self.call(self.a, 'publish-article', dict(original_id=letter['message_id'], share_with_guild=True))
         self.assertNotIn('roles', self.read(self.c, 'article', article_id=plain['article_id']))

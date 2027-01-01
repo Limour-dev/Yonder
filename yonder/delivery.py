@@ -1,4 +1,5 @@
 """A pending send reserves its key, not a place in the recipient's history."""
+from base64 import b64encode
 from functools import partial
 from io import BytesIO
 import json
@@ -22,9 +23,9 @@ def scheduled(call):
     if own and data.keys() & {'enclosures', 'roles'}:
         raise Problem('invalid_fields', 'self letters are sealed')
     later = bool(CONDITIONS & data.keys())
-    if 'object_ids' in data and (own or later):
-        raise Problem('invalid_fields', 'objects require immediate delivery to another resident')
-    if (own or later) and data.keys() & {'message_ids', 'resolve_through_id'}:
+    if 'object_ids' in data and own:
+        raise Problem('invalid_fields', 'objects require another resident')
+    if own and data.keys() & {'message_ids', 'resolve_through_id'}:
         raise Problem('invalid_fields', 'acknowledge separately')
     return later
 
@@ -33,8 +34,8 @@ def conditions(call):
     db, actor, data = call.db, call.actor, call.data
     seconds = data.get('after_seconds')
     sender, unless, article = (data.get(k) for k in ('on_sender_id', 'unless_sender_id', 'on_article_id'))
-    if unless and (not seconds or sender or article):
-        raise Problem('invalid_fields', 'use unless with a delay only')
+    if not (seconds or sender or article):
+        raise Problem('invalid_fields', 'choose a delivery trigger')
     if actor in (sender, unless):
         raise Problem('invalid_fields', 'choose another member for incoming DM conditions')
     social.check_pending(questions.prepare_letter(call))
@@ -44,7 +45,7 @@ def conditions(call):
     if article and not db.execute('SELECT 1 FROM published WHERE article_id=?', (article,)).fetchone():
         raise Problem('not_found', 'choose a published article', 404)
     due = call.now + seconds * 1000 if seconds else None
-    return due, sender or unless, bool(unless), article
+    return due, sender, unless, article
 
 
 def defer(call, event, digest):
@@ -54,7 +55,7 @@ def defer(call, event, digest):
     triggers = conditions(call)
     # Keep the wire bytes unexpressed until dispatch, separate from envelope JSON.
     # Reuse queues only the address, never a copy or an irrevocable read grant.
-    payload = {k: v for k, v in call.data.items() if k not in CONDITIONS and k != 'body'}
+    payload = {k: v for k, v in call.data.items() if k != 'body'}
     size = 0
     if 'original_id' not in payload:
         body = call.data['body']
@@ -75,8 +76,6 @@ def defer(call, event, digest):
 
 def deliver(db, row, now, call_type, resolve_text):
     """Replace the queued receipt under its original key and digest, with a fresh event."""
-    if row['cancel'] and row['due'] == 0:
-        raise Problem('cancelled', 'mail arrived')
     credential = row['credential']
     if not db.execute('SELECT 1 FROM credentials WHERE id=? AND revoked_at IS NULL', (credential,)).fetchone():
         raise Problem('cancelled', 'credential revoked')
@@ -101,22 +100,55 @@ def deliver(db, row, now, call_type, resolve_text):
 
 
 def pump(connection, now, on_commit, limit, call_type, resolve_text):
-    ids = connection.execute('SELECT id FROM outbox WHERE due<=? ORDER BY due,id LIMIT ?',
+    ready = "due<=? AND ((payload->>'match') IS NOT 'all' OR (sender IS NULL AND article IS NULL))"
+    ids = connection.execute(f'SELECT id FROM outbox WHERE {ready} ORDER BY due,id LIMIT ?',
                              (now, limit + 1)).fetchall()
     for ident, in ids[:limit]:
         db = Transaction(connection, on_commit)
-        row = db.execute('''SELECT id,actor,credential,request_key,request_hash,payload,due,cancel
-                            FROM outbox WHERE id=?''', (ident,)).fetchone()
-        try:
-            deliver(db, row, now, call_type, resolve_text)
-        except Problem as exc:
-            connection.rollback()
-            if exc.status >= 500:
-                raise
-            # Final refusal or cancellation: a replay must not re-arm the condition.
-            db = Transaction(connection, on_commit)
-            db.execute('''UPDATE outbox SET due=NULL,sender=NULL,article=NULL,cancel=NULL,payload=NULL,body=NULL,
-                          result=json_set(json_remove(result,'$.queued'),'$.undelivered',?) WHERE id=?''',
-                       (exc.code, ident))
+        row = db.execute(f'''SELECT id,actor,credential,request_key,request_hash,payload FROM outbox
+                             WHERE id=? AND {ready}''', (ident, now)).fetchone()
+        if row:
+            db.execute('SAVEPOINT dispatch')
+            try:
+                deliver(db, row, now, call_type, resolve_text)
+            except Problem as exc:
+                if exc.status >= 500:
+                    raise
+                db.execute('ROLLBACK TO dispatch')
+                discard(db, row['actor'], ident, exc.code)
         db.commit()
     return len(ids) > limit
+
+
+def discard(db, actor, ident, reason):
+    if not db.execute('''UPDATE outbox SET due=NULL,sender=NULL,article=NULL,cancel=NULL,payload=NULL,body=NULL,
+                         result=json_set(json_remove(result,'$.queued'),'$.undelivered',?)
+                         WHERE actor=? AND id=? AND payload IS NOT NULL''', (reason, actor, ident)).rowcount:
+        raise Problem('not_found', 'choose a pending arrangement', 404)
+
+
+def mutate(call, event):
+    ident = call.data['arrangement_id']
+    discard(call.db, call.actor, ident, 'cancelled')
+    return ident, dict(arrangement_id=ident)
+
+
+def query(call):
+    data = call.data
+    ident = data.get('arrangement_id')
+    sql = '''SELECT id arrangement_id,due,length(body) size,payload FROM outbox
+             WHERE actor=? AND payload IS NOT NULL AND id<?'''
+    params = [call.actor, data['before'] or (1 << 63) - 1]
+    if ident:
+        sql += ' AND id=?'
+        params.append(ident)
+    result = call.page(call.db, sql + ' ORDER BY id DESC LIMIT ?', params, cursor='arrangement_id')
+    for item in result['items']:
+        payload = json.loads(item.pop('payload'))
+        item.update(payload if ident else {k: v for k, v in payload.items() if k.endswith('_id') or k in CONDITIONS or k in ('match', 'public')})
+        if ident and item['size']:
+            with call.db.blobopen('outbox', 'body', ident, readonly=True) as body:
+                body.seek(min(data.get('offset', 0), len(body)))
+                item['block'] = b64encode(body.read(STREAM_CHUNK_BYTES)).decode()
+                item['next_offset'] = body.tell() if body.tell() < len(body) else None
+    return result

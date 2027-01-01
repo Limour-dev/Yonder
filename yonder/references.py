@@ -16,16 +16,15 @@ MARK = '\ufffc'.encode()
 NUMBER = rb'(?:[1-9][0-9]{0,14}|1000000000000000)'
 LOCATOR = rb'[^{}\x00:]+'
 ADDRESS = rb'\x00\{([%s]):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15}):([0-7][0-9a-f]{15})(?::(' + LOCATOR + rb'))?\}'
-PROSE_KINDS = b'UDVMQCZzE'
+PROSE_KINDS = b'UDVMFQCZzE'
 POSITION = re.compile(NUMBER + rb'|I' + NUMBER + rb'|L' + NUMBER + rb'(?:-' + NUMBER + rb')?')
 # A claim begins at the defining work’s frame in compact UTF-8, not in expanded wire text.
 # Include the visible edition: one V or profile can have several originals.
 CLAIM = re.compile(rb'@[0-7][0-9a-f]{15}\.[0-7][0-9a-f]{15}')
 CLAIM_SOURCES = frozenset('DMFEUzV')
 FRAME = re.compile(ADDRESS % PROSE_KINDS)
-PLACEMENT = re.compile(ADDRESS % b'UZzOSMDVQC')
-# A manuscript can be the source of a mention, never an attachment in prose.
-SOURCE_FRAME = re.compile(ADDRESS % (PROSE_KINDS + b'F'))
+PLACEMENT = re.compile(ADDRESS % b'UZzOSMFDVQC')
+SOURCE_FRAME = FRAME
 WIDTH = 55
 MAX_WIDTH = WIDTH + len(':L1000000000000000-1000000000000000')
 INVALID = ('invalid_reference', 'check the object address and audience')
@@ -187,7 +186,7 @@ def check_position(db, ref):
     # validate a guessed event in isolation, or a private index becomes an oracle.
     event, offset = ref.position
     kind, _, _, target = ref.address
-    if kind not in 'DM':  # These addresses already fix the event in from_frame.
+    if kind not in 'DMF':  # These addresses already fix the event in from_frame.
         sql = {
             'U': 'SELECT 1 FROM profiles WHERE member_id=? AND bio_id=?',
             'z': 'SELECT 1 FROM current_selection JOIN custody ON id=subject_id WHERE subject_id=? AND bio_id=?',
@@ -245,21 +244,14 @@ def check(call, body, room=None, *, space=None):
                     if not row or ref.locator not in json.loads(row[0]):
                         raise Problem(*INVALID)
                 groups.setdefault(kind, set()).add(target)
-            elif kind not in PUBLIC:
+            elif kind not in PUBLIC and kind not in 'MF':
                 raise Problem(*INVALID)
         for kind, targets in groups.items():
             ids = json.dumps(list(targets))
-            if kind == 'M' and room is not None:
-                count, = db.execute('''SELECT count(*) FROM letters WHERE room_id=? AND
-                    message_id IN (SELECT value FROM json_each(?))''', (room, ids)).fetchone()
-            elif kind == 'M' and space is not None:
-                count, = db.execute('''SELECT count(*) FROM json_each(?) AS target WHERE EXISTS (
-                    SELECT 1 FROM space_letters WHERE message_id=target.value AND space_id=?)''',
-                                    (ids, space.space_id)).fetchone()
-            elif kind == 'V' and space is not None:
-                count, = db.execute('''SELECT count(*) FROM promises WHERE (space_id IS NULL OR space_id=?)
-                    AND promise_id IN (SELECT value FROM json_each(?))''', (space.space_id, ids)).fetchone()
-            elif kind == 'C':  # Only locally published forms. A foreign C cannot be verified here.
+            if kind in 'MFV':
+                from .rights import visible
+                count = sum(bool(visible(db, call.actor, Reference((kind, *origin, key), None), origin)) for key in targets)
+            elif kind == 'C':
                 count, = db.execute('''SELECT count(*) FROM json_each(?) t JOIN questions q ON q.question_id=t.value
                                        WHERE json_extract(q.definition,'$[0]')='command' ''', (ids,)).fetchone()
             elif kind in PUBLIC:

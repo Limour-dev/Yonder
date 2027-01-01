@@ -6,6 +6,7 @@ from .store import Problem, uid
 MESSAGE_FIELDS = 'SELECT m.seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.body_bytes'
 MESSAGES = MESSAGE_FIELDS + ' FROM letters m JOIN identities n ON n.id=m.sender WHERE m.room_id=?'
 ROOM_FIELDS = '''p.seq,p.room_id,iif(r.kind=1,'dm','group') kind,r.title,p.read_seq,
+    EXISTS(SELECT 1 FROM reading WHERE state='muted' AND reader_u=p.member_id AND stream=p.room_id) muted,
     i.id inlet_id,i.owner_u owner_id,i.version,i.sender_policy,i.notification_policy,a.history_policy'''
 ROOM_FROM = '''FROM reader_progress p JOIN streams r ON r.id=p.room_id JOIN audiences a ON a.id=r.id
                LEFT JOIN inlets i ON i.audience_id=p.room_id WHERE p.member_id=?1'''
@@ -77,4 +78,4 @@ def membership(db, actor, room, *, count_unread=False):
     row = db.execute(sql + ' AND p.room_id=?', (actor, room)).fetchone()
     if not row:
         raise Problem('not_found', 'check room ID in your inbox', 404)
-    return dict(row)
+    return dict(row, muted=bool(row['muted']))

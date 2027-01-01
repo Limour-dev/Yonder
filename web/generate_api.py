@@ -12,7 +12,7 @@ challenge end-session guest-article guest-catalogue protocol
 article article-access claim-ubi draft drafts desk
 inlet set-inlet withdraw-reader object objects story movements take-object place-object give-object create-object deposit-g hide-profile history inbox invite invites join
 passages authorities transfer-grant displays place-reference take-reference grant-entry space enter-space leave-space open-interior fix-object unfix-object
-lobby me message messages people profile publish-article uses receipt read-chat
+lobby me message messages participation originals original outbox cancel-send people profile publish-article uses receipt read-chat
 accusations my-stance accuse support clear-accusations original-life make-eternal revoke-invite search send set-name respond ubi unread wait say quiet wallet
 promises promise make-promise fulfil-promise withdraw-promise
 answers mentions hear heard presence

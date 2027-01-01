@@ -16,7 +16,9 @@ def history(call, ref, data):
     from .parameters import page_size
     db = call.db
     current(db, call.actor, ref)
-    sql, params = HISTORY, (ref,)
+    from .mailbox import filters
+    where, args = filters(call, 'space_letters')
+    sql, params = HISTORY + where, (ref, *args)
     if before := data.get('before'):
         locate(db, ref, before)
         sql += ' AND message_id<?'

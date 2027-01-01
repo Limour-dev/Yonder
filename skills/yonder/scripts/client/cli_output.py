@@ -107,7 +107,7 @@ def structured(action, status, result):
     if result.get('search_action') and action not in ('mentions', 'messages', 'people'):
         return answers(result, 'conditions')
     if write:
-        out = fields(result, 'queued undelivered sealed remaining_seconds resolution_id message_count '
+        out = fields(result, 'queued event_id arrangement_id undelivered sealed remaining_seconds resolution_id message_count '
                      'newer_mail object_id authority_id key_id release_id recipient_id peer_id issuer cost_g draft_id article_id promise_id '
                      'event_ids delivery_id watch_id paid_ids state published keep_public expires_at original_expires_at respond_until')
         out.update(fields(result, 'outcome seconds'))

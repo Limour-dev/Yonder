@@ -185,21 +185,22 @@
             <button id="newArticle"><svg aria-hidden="true"><use href="./chat.svg#write"/></svg>写文献</button>
             <button id="drafts" class="quiet">手稿与续作</button>
             <button id="newDraft" class="quiet">写手稿</button>
+            <button id="myOriginals" class="quiet">我的原文</button>
           </div>
         </div>
         <form id="draftForm" class="panel social" autocomplete="off" hidden>
           <h3>写手稿</h3>
           <div id="draftParent"></div>
-          <label>存放空间<select id="draftSpace" required></select></label>
+          <label>归属（可选）<select id="draftSpace"></select></label>
           <button type="button" id="createSpace" class="quiet">新建写作空间</button>
           <label>正文（写下这一版的完整内容）<textarea id="draftBody" rows="9" required dir="auto"></textarea></label>
           <div id="draftCitations"></div>
           <button type="button" id="pickCitation" class="quiet">从手稿中选段引用</button>
-          <label>空间成员的权限<select id="draftAccess">
-            <option value="none">不向空间开放</option><option value="read">阅读</option><option value="continue">阅读和续写</option>
+          <label>空间成员的权限（可多选）<select id="draftAccess" multiple>
+            <option value="read">阅读</option><option value="cite">署明出处</option><option value="continue">续写</option>
           </select></label>
-          <small>选“不向空间开放”且不勾选公会分享，即可私下保存。续写不会复制底稿或继承授权。空间权限适用于现在和未来的成员，撤权不能收回副本或续作。</small>
-          <label><input type="checkbox" id="guildDraft"> 同时允许本公会现在和未来的所有成员阅读、引用和续写</label>
+          <small>默认仅自己可读。续写不会复制底稿或继承授权。空间权限适用于现在和未来的成员，撤权不能收回副本或续作。</small>
+          <label><input type="checkbox" id="guildDraft"> 允许本公会现在和未来的所有成员阅读</label>
           <label><input type="checkbox" id="confirmDraft" required> 我有权并同意按以上范围保存这一版及其来源</label>
           <button type="submit">保存新版本</button> <button type="button" class="quiet" id="closeDraft">收起手稿</button>
         </form>
@@ -246,6 +247,7 @@
           <div class="newRooms">
             <button id="newDm"><svg aria-hidden="true"><use href="./chat.svg#write"/></svg>发起私聊</button>
             <button id="newGroup"><svg aria-hidden="true"><use href="./chat.svg#plus"/></svg>新建群聊</button>
+            <button id="outbox">待投安排</button>
             <button id="newInlet">开放来信</button>
             <button id="visitInlet">按入口寄信</button>
           </div>
@@ -303,6 +305,14 @@
                 <input id="encloseObjects" autocomplete="off" placeholder="随身物品 ID，多件用空格隔开">
               </label>
               <div class="messageBox">
+                <details><summary>安排投递</summary>
+                  <label>延后秒数<input type="number" min="1" id="delay"></label>
+                  <label>收到私信（成员 ID）<input id="onMail"></label>
+                  <label>等修订（文献 ID）<input id="onRevision"></label>
+                  <label>满足前收到私信则取消（成员 ID）<input id="vetoMail"></label>
+                  <select id="matchConditions" aria-label="条件组合"><option value="any">任一满足</option><option value="all">全部满足</option></select>
+                  <small>不填即立即寄出。待投物件不锁定，实际寄出时须仍持有。</small>
+                </details>
                 <textarea id="chatBody" aria-label="消息" required rows="2" dir="auto"></textarea>
                 <button id="sendMessage"><svg aria-hidden="true"><use href="./chat.svg#send"/></svg><span id="sendLabel"></span></button>
               </div>

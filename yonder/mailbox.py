@@ -7,13 +7,22 @@ from .transaction import Source
 
 def arrived(db, recipient, sender, now):
     db.changed(Source.UNREAD, recipient)
-    # Zero claims the condition. An already due timer wins the race.
-    db.execute('''UPDATE outbox SET due=0,sender=NULL,article=NULL
-                  WHERE actor=? AND sender=? AND (due IS NULL OR due>?)''', (recipient, sender, now))
+    # A satisfied trigger wins even if the worker has not run. A veto wins a tie
+    # with an incoming trigger in the same transaction, not with a due timer.
+    db.execute('''UPDATE outbox SET due=NULL,sender=NULL,article=NULL,cancel=NULL,payload=NULL,body=NULL,
+                      result=json_set(json_remove(result,'$.queued'),'$.undelivered','cancelled')
+                  WHERE actor=? AND cancel=? AND (due IS NULL OR due>? OR
+                      (payload->>'match'='all' AND (sender IS NOT NULL OR article IS NOT NULL)))''', (recipient, sender, now))
+    db.execute('''UPDATE outbox SET sender=NULL,
+                      due=iif(payload->>'match'='all',coalesce(due,0),0),
+                      article=iif(payload->>'match'='all',article,NULL)
+                  WHERE actor=? AND sender=?''', (recipient, sender))
 
 
 def revised(db, event):
-    db.execute('''UPDATE outbox SET due=0,sender=NULL,article=NULL
+    db.execute('''UPDATE outbox SET article=NULL,
+                      due=iif(payload->>'match'='all',coalesce(due,0),0),
+                      sender=iif(payload->>'match'='all',sender,NULL)
                   WHERE article IN (SELECT target FROM expression_links WHERE predicate='修订' AND expression=?)''', (event,))
 
 
@@ -34,6 +43,30 @@ def enclose(db, event, actor, data):
         raise Problem('forbidden', 'only attach objects you hold', 403)
     db.execute('UPDATE deliveries SET header=? WHERE message_id=?', (header, event))
 
+
+def filters(call, alias):
+    """Intersect visible results with visible anchors. A reply is an indexed address, not a substring."""
+    from .rights import visible
+    from .references import Reference
+    data = call.data
+    where, args = '', []
+    for key, op in [('since_ms', '>='), ('until_ms', '<')]:
+        if key in data:
+            where += f' AND {alias}.sent_at{op}?'
+            args.append(data[key])
+    origin = call.guild['node_id'], call.guild['guild_id']
+    for key in ('after_message_id', 'replies_to'):
+        if target := data.get(key):
+            if not visible(call.db, call.actor, Reference(('M', *origin, target), None), origin):
+                raise Problem('not_found', 'choose a visible anchor', 404)
+            if key == 'after_message_id':
+                where += f' AND {alias}.message_id>?'
+                args.append(target)
+            else:
+                where += f''' AND EXISTS(SELECT 1 FROM mentions WHERE event_id={alias}.message_id
+                    AND kind='M' AND node_id=? AND guild_id=? AND object_id=?)'''
+                args.extend((*origin, target))
+    return where, args
 
 def describe(db, item):
     """The signed envelope fixes what was sent; only current custody determines what remains."""

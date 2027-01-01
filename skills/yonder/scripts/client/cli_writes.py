@@ -124,6 +124,8 @@ def expand_fields(action, data, target):
     """Resolve attachments and prose after freezing the destination."""
     for link in data.get('relations', ()):
         target.expand(link, action)
+    if action == 'draft-access' and 'member_id' in data:
+        data['subject'] = data.pop('member_id')
     if drafts := data.pop('draft_sources', None):
         refs = [text_refs.parse_location(code) for code in drafts]
         ids = dict(draft_ids=[base for base, _ in refs])
@@ -133,8 +135,6 @@ def expand_fields(action, data, target):
             source = dict(draft_id=draft)
             if suffix:
                 source['paragraph'] = int(suffix[1:])
-            elif action == 'write-draft':
-                raise cli_request.InvalidRequest('invalid_reference', '请用 ⟬F3:2⟭ 这样的短码指明手稿出处的段落。')
             data.setdefault(field, []).append(source)
     if action in ('place-reference', 'take-reference'):
         data['reference'] = text_refs.expand(data.pop('display_ref'), references_only=True, placement=True)

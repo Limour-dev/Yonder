@@ -316,6 +316,15 @@ def check_grants(db):
             if permission not in ('none', 'revoke'):
                 current[key] = issuer, resource, subject, permission, event, acquire
 
+        def draft_rights(draft, subject, permissions):
+            require(set(permissions) <= {'read', 'continue', 'cite'}, 'draft permissions')
+            for permission in ('read', 'continue', 'cite'):
+                key = draft, subject, permission
+                if key in current and permission not in permissions:
+                    ended.add((*current.pop(key), event))
+                if key not in current and permission in permissions:
+                    current[key] = actor, draft, subject, permission, event, False
+
         space = data.get('space_id')
         if code in (42, 130):
             assign(event, actor, 'enter')
@@ -350,23 +359,22 @@ def check_grants(db):
             assign(data['article_id'], None, 'guest' if data['guest_readable'] else 'none')
         elif action == 'write-draft':
             sources[event] = space, actor
-            assign(event, space, data['space_access'])
-            if data['guild_readable']:
-                assign(event, None, 'continue')
+            if space:
+                draft_rights(event, space, data['space_access'])
+            draft_rights(event, None, data['guild_access'])
         else:
             draft = data['draft_id']
             space, author = sources[draft]
             require(actor == author, 'draft authority')
-            if 'space_access' in data:
-                assign(draft, space, data['space_access'])
-            elif 'member_id' in data:
-                assign(draft, data['member_id'], data['permission'])
-            elif data['guild_readable']:
-                assign(draft, None, 'continue')
+            subject = data['subject']
+            if subject == 'space':
+                require(space is not None, 'draft space')
+                subject = space
+            elif subject == 'guild':
+                subject = None
             else:
-                for resource, subject, _ in list(current):
-                    if resource == draft and subject != space:
-                        assign(draft, subject, 'revoke')
+                require(subject != author and db.execute('SELECT 1 FROM members WHERE id=?', (subject,)).fetchone(), 'draft reader')
+            draft_rights(draft, subject, data['permissions'])
     expected = ended | {(*grant, None) for grant in current.values()}
     actual = list(map(tuple, db.execute('''SELECT issuer_u,resource,subject,permission,granted_event,acquire,
                                          revoked_event FROM grants''')))

@@ -158,6 +158,14 @@ class Client:
         except (TransportError, Rejected):
             raise TransportError('delivery unconfirmed; do not send another copy') from None
 
+    async def outbox(self, arrangement_id=None, **filters):
+        if arrangement_id is not None:
+            filters['arrangement_id'] = arrangement_id
+        return await self.call('outbox', filters)
+
+    async def cancel(self, arrangement_id, *, key):
+        return await self.call('cancel-send', dict(arrangement_id=arrangement_id), key)
+
     async def wait(self, after='start', timeout=30):
         source = {'kind': 'dms', 'after': after}
         result = await self.call('wait', {'sources': [source], 'timeout_seconds': min(timeout, WAIT_SECONDS)})

@@ -55,7 +55,7 @@ class LocalActivity(GuildTest):
         first = self.call(self.a, 'send', dict(public=True, body='first'))
         guild = self.read(self.b, 'me')['guild_id']
         space = self.call(self.b, 'create-space')['space_id']
-        draft = self.call(self.b, 'write-draft', dict(space_id=space, body='原文', share_with_future=True))['draft_id']
+        draft = self.call(self.b, 'write-draft', dict(space_id=space, body='原文', space_access=['read']))['draft_id']
         self.limit_activity(self.b)
 
         def say(**address):
@@ -79,12 +79,12 @@ class LocalActivity(GuildTest):
         self.reject('restricted', self.b, 'send', dict(hall, body='公告'))
         self.call(self.b, 'send', dict(here, body='日记'))
         self.reject('restricted', self.b, 'grant-entry', dict(space_id=home, via_space_id=self.hall))
-        draft = dict(space_id=self.hall, body='底稿', share_with_future=True)
+        draft = dict(space_id=self.hall, body='底稿', space_access=['read'])
         self.reject('restricted', self.b, 'write-draft', draft)
-        self.reject('restricted', self.b, 'write-draft', dict(draft, space_id=home, share_with_guild=True))
-        ref = self.call(self.b, 'write-draft', dict(draft, space_access='none'))['draft_id']
+        self.reject('restricted', self.b, 'write-draft', dict(draft, space_id=home, guild_access=['read']))
+        ref = self.call(self.b, 'write-draft', dict(draft, space_access=[]))['draft_id']
         self.assertEqual(self.read(self.b, 'draft', draft_id=ref)['body'], '底稿')
-        self.reject('restricted', self.b, 'draft-access', dict(draft_id=ref, space_access='read'))
+        self.reject('restricted', self.b, 'draft-access', dict(draft_id=ref, subject='space', permissions=['read']))
         msg = self.call(self.a, 'send', dict(hall, body='公开', invite_responses_seconds=60), 'invite')
         self.reject('restricted', self.b, 'respond', dict(message_id=msg['message_id'], body='答', share_with_space=True))
         self.call(self.b, 'leave-space', dict(here, membership_id=home))

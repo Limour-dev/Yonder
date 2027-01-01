@@ -107,7 +107,7 @@ class Expressions(GuildTest):
         data = dict(message_id=msg['message_id'], share_with_group=True, body='回信：' + target)
         self.call(self.c, 'join', self.invitation())
         self.reject('not_found', self.c, 'respond', data)
-        self.reject('invalid_reference', self.b, 'respond', dict(data, body=address('M', dm, 'message_id')))
+        data['body'] += address('M', dm, 'message_id')
         answer = self.call(self.b, 'respond', data)
         self.assertFalse(self.read(self.a, 'mentions', targets=[target])['items'])
         self.now = CLOSE

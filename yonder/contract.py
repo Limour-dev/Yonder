@@ -50,7 +50,8 @@ or describe ("self" or a directly held object ID). Retry uncertain submissions w
 input and the same idempotency key.
 For self-addressed mail supply your member_id, a client-generated memory_id and a sealed body
 in the envelope format below. Immediate self mail is quiet. after_seconds, on_sender_id (next DM)
-and on_article_id (next revision) race; unless_sender_id instead cancels a timer on incoming DM.
+and on_article_id (next revision) race by default; match=all waits for every positive condition.
+unless_sender_id cancels on a DM before readiness. Use outbox and cancel-send with the queued event_id as arrangement_id.
 A queued receipt is not a letter. The node stores the envelope and conditions across restarts.
 At dispatch it rechecks access. Only a delivered letter gets a message_id. Replay the same request
 and key to check for delivery or a final undelivered reason. Subscribe to self for unread conditional deliveries.
@@ -63,7 +64,8 @@ if the source has faded or access was lost, it will not be sent. New prose is bo
 An independent response remains readable in that capacity until 30 days after disclosure, without
 extending ordinary access to any other edition.
 The envelope still identifies the act. Signed terms and delivery evidence remain with their own audience.
-Only immediate DMs between residents accept object_ids. The objects stay in the letter
+Only DMs between residents accept object_ids. No reservation: you keep custody until actual dispatch.
+Missing custody fails the entire send. On dispatch the objects stay in the letter
 until the recipient calls take-object with both message_id and object_id. Marks in prose never transfer
 custody. For read-chat supply message_ids from one conversation, or one
 self-delivery. A supplied room_id restricts the operation to that conversation.
@@ -227,9 +229,6 @@ class DraftSource(Empty):
     paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
 
 
-class DraftCitation(Empty):
-    draft_id: WireID
-    paragraph: Annotated[Positive, Field(le=MAX_G)]
 
 
 
@@ -310,16 +309,16 @@ Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
     '{kind:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
-    'kind is U,D,E,V,Q (question),Z (mark), C (command) or M. M requires a visible original in the same conversation or space. '
+    'kind is U,D,E,V,Q (question),Z (mark), C (command), M or F. Local M and F must be visible to the writer. '
     'E cites an event_id without verifying its existence. Use receipt at its origin to check it with your own access. '
     'Z has no target, suffix or issuing authority. Generate its three IDs independently at random offline. '
     'Together they are one permanent opaque name, not a node, guild, credential or proof of authorship. '
     'Lowercase z is also a Z mark, but its three IDs identify a unique object. It never moves the object. '
     'Q accepts :role (a Unicode identifier); this cites the question, never its current answers. '
-    'D and M accept a paragraph suffix :N. M also accepts :L3, :L3-8 (inclusive LF lines) or :I3 (item). '
+    'D, F and M accept a paragraph suffix :N. M also accepts :L3, :L3-8 (inclusive LF lines) or :I3 (item). '
     'Each number is decimal 1..1000000000000000 without leading zeros. Unprefixed braces and U+FFFC are literal.'))]
 Original = Annotated[Prose, Field(description='Complete UTF-8 prose with explicit object frames. Use multipart upload for large originals.')]
-SpaceAccess = Literal['none', 'read', 'continue']
+DraftRights = list[Literal['read', 'continue', 'cite']]
 
 
 def distinct_ids(values):
@@ -390,7 +389,7 @@ class Body(Empty, total=False):
 
 
 
-RoleKind = Literal['U', 'D', 'E', 'V', 'M', 'Q', 'Z', '*', 'text', 'number', 'time']
+RoleKind = Literal['U', 'D', 'E', 'V', 'M', 'F', 'Q', 'Z', '*', 'text', 'number', 'time']
 
 
 class Role(Empty):
@@ -415,18 +414,22 @@ class Work(Body):
     roles: NotRequired[Roles]
 
 
-class PublicLetter(Work):
+class Scheduled(Work, total=False):
+    after_seconds: Annotated[Positive, Field(le=315537897599)]
+    on_sender_id: Identifier
+    unless_sender_id: Identifier
+    on_article_id: Identifier
+    match: Literal['any', 'all']
+
+
+class PublicLetter(Scheduled):
     public: Flag
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', LETTER_ONLY))
-class Send(Work):
-    object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any G, in an immediate DM. No recall.')]]
+class Send(Scheduled):
+    object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any G, in a DM at dispatch. No recall.')]]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms shared only with this letter, in dependency order. No publication or answers.')]]
-    after_seconds: NotRequired[Annotated[Positive, Field(le=315537897599)]]
-    on_sender_id: NotRequired[Identifier]
-    unless_sender_id: NotRequired[Identifier]
-    on_article_id: NotRequired[Identifier]
     message_ids: NotRequired[Identifiers]
     resolve_through_id: NotRequired[Annotated[Identifier, Field(description=(
         'DM only: last reviewed message in this room. '
@@ -468,7 +471,7 @@ class WithdrawReader(Inlet):
     version: Version
 
 
-class ToInlet(Work, Inlet):
+class ToInlet(Scheduled, Inlet):
     owner_id: Identifier
     audience_id: Identifier
     version: Version
@@ -496,29 +499,10 @@ class DraftAccess(Empty):
     draft_id: Identifier
 
 
-class SpaceOnly(DraftAccess):
-    """Remove guild and individual grants without changing space access."""
-    space_only: Flag
-
-
-class ShareDraft(DraftAccess):
-    share_with_guild: Flag
-
-
-class SetSpaceAccess(DraftAccess):
-    space_access: SpaceAccess
-
-
-class GrantRead(DraftAccess):
-    read_member_id: Identifier
-
-
-class GrantContinuation(DraftAccess):
-    continue_member_id: Identifier
-
-
-class RevokeAccess(DraftAccess):
-    revoke_member_id: Identifier
+class SetDraftRights(DraftAccess):
+    """Replace just this subject's set. Empty removes it. Readable addresses need no formal citation right."""
+    subject: Literal['guild', 'space'] | Identifier
+    permissions: DraftRights
 
 
 class GroupResponse(Body):
@@ -842,7 +826,7 @@ class Search(Page, total=False):
     keyword: Prose
     mine: Flag
     draft_id: Identifier
-    method_inputs: Annotated[list[RoleKind | Literal['F', 'O']], Field(min_length=1, max_length=2,
+    method_inputs: Annotated[list[RoleKind | Literal['O']], Field(min_length=1, max_length=2,
         description='Find articles citing distinct open roles of one public question compatible with these types. No values or answers are needed.')]
 
 
@@ -887,6 +871,9 @@ class PairPage(ReadOptions):
         return self
 
 
+class Writings(Page, total=False):
+    keyword: Prose
+
 class Mentions(PairPage):
     targets: Annotated[list[Prose], Field(min_length=1, description='One explicit reference frame per target. All must occur in the same original.')]
     scope: NotRequired[Literal['guild'] | RoomAnchor | SpaceAnchor | ArticleQuery]
@@ -913,23 +900,16 @@ def exclusive(fields, *, conflicts=()):
     return {'not': {'anyOf': [{'required': list(pair)} for pair in pairs]}}
 
 
-MESSAGE_SCOPES = ('room_id', 'after_message_id')
-PAGE_SCOPES = (*MESSAGE_SCOPES, 'member_id')
 
 
 class MessageScope(ReadOptions, total=False):
     room_id: Identifier
     after_message_id: Identifier
 
-    @model_validator(mode='after')
-    def single_scope(self):
-        if len(self.keys() & PAGE_SCOPES) > 1:
-            raise ValueError('choose one scope')
-        return self
-
-
-@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(PAGE_SCOPES))
 class Messages(MessageScope, Page, total=False):
+    space_id: Identifier
+    since_ms: Positive
+    until_ms: Positive
     member_id: Identifier
     mailbox: Flag
     unread_only: Flag
@@ -952,10 +932,21 @@ class MessageContext(MessageId):
     direction: NotRequired[Direction]
 
 
-@with_config(strict=True, extra='forbid', json_schema_extra=exclusive(MESSAGE_SCOPES))
 class Message(MessageId, MessageScope):
     paragraph: NotRequired[Version]
 
+
+class Participation(RoomAnchor):
+    choice: Literal['mute', 'notify', 'leave']
+
+
+class Arrangement(Empty):
+    arrangement_id: Identifier
+
+
+class Outbox(Page, total=False):
+    arrangement_id: Identifier
+    offset: Annotated[int, Field(ge=0)]
 
 class Conversation(RoomAnchor, ReadOptions):
     after_id: NotRequired[Annotated[Identifier, Field(description='Exclusive incoming message watermark; remains valid after removal.')]]
@@ -1004,6 +995,10 @@ class SpacePage(SpaceAnchor, Page):
 
 
 class SpaceMessages(SpacePage):
+    replies_to: NotRequired[Identifier]
+    after_message_id: NotRequired[Identifier]
+    since_ms: NotRequired[Positive]
+    until_ms: NotRequired[Positive]
     preview: NotRequired[Preview]
     keyword: NotRequired[Prose]
     sender_id: NotRequired[Identifier]
@@ -1017,21 +1012,22 @@ class LeaveSpace(SpaceAnchor):
     membership_id: Identifier
 
 
-class SendSpace(SpaceAnchor, Work):
+class SendSpace(SpaceAnchor, Scheduled):
     invite_responses_seconds: NotRequired[ResponseWindow]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
 
 
 
-class WriteDraft(SpaceAnchor, Body):
-    share_with_future: Flag
-    parent_draft_id: NotRequired[Identifier]
-    share_with_guild: NotRequired[Flag]
-    citations: NotRequired[Annotated[list[DraftCitation], Field(min_length=1)]]
-    space_access: NotRequired[SpaceAccess]
+class WriteDraft(Body, total=False):
+    space_id: Identifier
+    parent_draft_id: Identifier
+    guild_access: DraftRights
+    citations: Annotated[list[DraftSource], Field(min_length=1)]
+    space_access: DraftRights
 
 
 class Drafts(Page, total=False):
+    author_id: Identifier
     space_id: Identifier
     parent_draft_id: Identifier
     cited_draft_id: Identifier

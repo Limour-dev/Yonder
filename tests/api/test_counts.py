@@ -92,12 +92,12 @@ class Counts(GuildTest):
         self.reject('private_question', self.a, 'register-question', dict(definitions=[private]))
         space = self.call(self.a, 'create-space', dict(title='station'))['space_id']
         draft = self.call(self.a, 'write-draft', dict(space_id=space, body=table + "（天气：'雪'）",
-                                                      share_with_future=True))
+                                                      space_access=['read']))
         saved = self.call(self.a, 'register-question', dict(definitions=[search('ask', sql=groups)]), 'public')
         key = dict(question_id=saved['question_id'], page_size=1, evidence=True)
-        for change, expected in [(None, []), (dict(share_with_guild=True), [("'雪'", '1')]), (dict(space_only=True), [])]:
+        for change, expected in [(None, []), (dict(subject='guild', permissions=['read']), [("'雪'", '1')]), (dict(subject='guild', permissions=[]), [])]:
             if change:
-                self.call(self.a, 'draft-access', dict(change, draft_id=draft['draft_id']), next(iter(change)))
+                self.call(self.a, 'draft-access', dict(change, draft_id=draft['draft_id']), str(bool(expected)))
             page = self.read(self.b, 'answers', **key)
             self.assertEqual((rows(page), page['next_before']), (expected, None))
             result = self.ask(total, evidence=True)

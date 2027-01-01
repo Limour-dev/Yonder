@@ -103,7 +103,7 @@ def lines(action, r):
         else:
             yield '这份原文已永恒。'
     if r.get('queued'):
-        yield '已交邮局等候条件，尚未送达。投递时会重新核对资格。'
+        yield f"待投安排 {r['event_id']} · 尚未送达。投递时重新核对资格。取消：cancel send {r['event_id']}"
         return
     if r.get('undelivered'):
         yield '未投递：' + r['undelivered']
@@ -158,6 +158,20 @@ def lines(action, r):
             yield f"查看消除做法：yonder {r['revision_id']} '?'"
     elif action == 'my-stance':
         yield f"对 {r['member_id']} 的本轮净投入：{r['my_net_g']} G（正为指控，负为声援）。"
+    elif action == 'original':
+        yield f"我的原文 · {r['event_id']} · {when(r['at'])}"
+        yield passage(r, 'body')
+    elif action == 'originals':
+        for item in r['items']:
+            yield f"{when(item['at'])} · {item['kind']} · read original {item['event_id']}"
+        if not r['items']:
+            yield '没有找到原文。'
+    elif action == 'outbox':
+        for item in r['items']:
+            yield f"待投 · {item['arrangement_id']} · cancel send {item['arrangement_id']}"
+            yield from entries(item)
+        if not r['items']:
+            yield '没有待投安排。'
     elif action == 'original-life':
         yield f"原文 · 此处凭据 {r['use_id']} · 诞生 {r['born_at']}"
         if r['eternal']:

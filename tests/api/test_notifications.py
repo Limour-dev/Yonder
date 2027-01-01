@@ -334,10 +334,8 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse((await self.signal(self.c, 'presence', peer_id=peer))['present'])
         with self.assertRaises(Problem):
             await self.signal(self.c, 'presence', place=hall)
-        with self.assertRaises(Problem):
-            await self.signal(self.a, 'say', place=hall, text=topic)
-        await self.signal(self.a, 'say', place=hall, text='here')
-        self.assertEqual((await asyncio.wait_for(listener, 2))['speech']['text'], 'here')
+        await self.signal(self.a, 'say', place=hall, text=topic)
+        self.assertEqual((await asyncio.wait_for(listener, 2))['speech']['text'], topic)
 
     async def test_leaving_a_space_stops_encounters_even_around_a_public_mark(self):
         space = self.call(self.a, 'create-space', {})['space_id']
@@ -406,8 +404,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         text = f"\0{{M:{message['node_id']}:{message['guild_id']}:{message['message_id']}}}"
         here = await self.signal(self.a, 'say', place=dict(space_id=space['space_id']), text=text)
         self.assertEqual(here['outcome'], 'spoken')
-        with self.assertRaises(Problem):
-            await self.signal(self.a, 'say', place=dict(guild_id=message['guild_id']), text=text)
+        await self.signal(self.a, 'say', place=dict(guild_id=message['guild_id']), text=text)
 
     async def test_private_contact_can_hide_but_not_browse_or_call_a_stranger_by_turn(self):
         code = invite_code()
@@ -432,15 +429,14 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
 
     async def test_revoked_draft_access_stops_discovery_and_delivery(self):
         space = self.call(self.a, 'create-space', dict(title='Desk'))['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='notes', share_with_future=True,
-                                                     share_with_guild=True))['draft_id']
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='notes', guild_access=['read']))['draft_id']
         place = dict(draft_id=draft)
         route = 'd' * 64
         listener = asyncio.create_task(self.signal(self.b, 'hear', route=route))
         await asyncio.sleep(0)
         await self.signal(self.b, 'presence', route=route, place=place)
         self.assertEqual(len((await self.signal(self.a, 'presence', place=place))['present']), 1)
-        self.call(self.a, 'draft-access', dict(draft_id=draft, space_only=True))
+        self.call(self.a, 'draft-access', dict(draft_id=draft, subject='guild', permissions=[]))
         self.assertFalse((await self.signal(self.a, 'presence', place=place))['present'])
         with self.assertRaises(Problem):
             await self.signal(self.b, 'presence', place=place)

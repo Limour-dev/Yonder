@@ -44,6 +44,7 @@ def pages(commands, *, skill=False):
                               ('pending-mail', 'only conversations with unread mail, without rosters'),
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-messages', 'retained space history, newest first'),
+                              ('originals', 'my own expressions'), ('outbox', 'my pending arrangements'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('citations', 'readable drafts citing a particular version'),
                               ('draft-grants', 'check space, guild and personal access on one version I wrote'),
@@ -129,13 +130,22 @@ def pages(commands, *, skill=False):
             page.add_argument('--shared', action='store_true', default=argparse.SUPPRESS,
                               help='only versions their authors shared with me individually')
             if action == 'drafts':
+                page.add_argument('--author', dest='author_id', default=argparse.SUPPRESS)
                 page.add_argument('--citing', dest='cited_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                                   help='only drafts citing a paragraph of this version')
         if action in ('displays', 'space-messages'):
             page.add_argument('space_id')
+        if action == 'outbox':
+            page.add_argument('--inspect', dest='arrangement_id', default=argparse.SUPPRESS)
+            page.add_argument('--offset', type=int, default=argparse.SUPPRESS)
+        if action in ('messages', 'space-messages'):
+            page.add_argument('--since-ms', type=int, default=argparse.SUPPRESS)
+            page.add_argument('--until-ms', type=int, default=argparse.SUPPRESS)
+            page.add_argument('--replies-to', default=argparse.SUPPRESS)
+            incoming(page)
         if action == 'space-messages':
             page.add_argument('--from', dest='sender_id', default=argparse.SUPPRESS, help='only this sender')
-        if action in ('messages', 'space-messages', 'drafts', 'citations'):
+        if action in ('messages', 'space-messages', 'drafts', 'citations', 'originals'):
             page.add_argument('--keyword', default=argparse.SUPPRESS,
                               help='literal body substring, ASCII case-insensitive')
         if action == 'messages':
@@ -155,10 +165,9 @@ def pages(commands, *, skill=False):
                 target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
                 target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
                                     help='my existing DM with this member ID; does not mark read')
-            target.add_argument('--replies-to', default=argparse.SUPPRESS, help='mentions of a message in its room or space')
-            incoming(target)
+            page.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)
             if skill:
-                page.scope_fields = ('guild_id', 'room_id', 'member_id', 'after_message_id', 'replies_to')
+                page.scope_fields = ('guild_id', 'room_id', 'space_id', 'member_id', 'after_message_id', 'replies_to')
                 page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。'
         if action == 'search':
             if skill:

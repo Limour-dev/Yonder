@@ -191,6 +191,10 @@ class Use(r.Projection):
     record_id: r.ID
 
 
+class Writing(r.Read, Use):
+    body: r.Text
+
+
 def read(call, reader, action, **filters):
     """Reapply the original reader's policy and projection in this same snapshot."""
     original = replace(call, action=action, data={'before': 0, **filters})
@@ -256,6 +260,9 @@ VISIBLE_RESPONSES = '''SELECT b.event_id,b.member_id,b.message_id,b.body_bytes,
 
 def response(call, event):
     row = call.db.execute(VISIBLE_RESPONSES + ' AND b.event_id=?', (call.actor, call.now, event)).fetchone()
+    if not row:
+        row = call.db.execute('''SELECT event_id,member_id,message_id,body_bytes,created_at at
+            FROM answers_given JOIN events ON id=event_id WHERE event_id=? AND member_id=?''', (event, call.actor)).fetchone()
     if not row:
         raise Problem(*MISSING)
     return originals.detail(call.db, dict(row), ref='event_id')

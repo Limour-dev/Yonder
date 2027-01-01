@@ -88,9 +88,9 @@ def mutate(call, event):
     if (named != ('member_ids' in rule) or (policy == 'dynamic') != ('space_id' in rule)
             or bool(ref) != ('version' in rule)):
         raise Problem('invalid_fields', 'choose exactly the inputs for this history policy')
-    if named and (len(rule['member_ids']) > 64 or any(not db.execute('SELECT 1 FROM members WHERE id=?', (u,)).fetchone()
-                                                      for u in rule['member_ids'])):
-        raise Problem('invalid_members', 'choose up to 64 residents')
+    if named and any(not db.execute('SELECT 1 FROM members WHERE id=?', (u,)).fetchone()
+                     for u in rule['member_ids']):
+        raise Problem('invalid_members', 'choose residents of this guild')
     if space := rule.get('space_id'):
         from .spaces import current
         current(db, actor, space)

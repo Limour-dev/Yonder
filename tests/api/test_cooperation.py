@@ -44,7 +44,7 @@ class Cooperation(GuildTest):
         self.assertEqual(self.read(self.a, 'message', message_id=reply['message_id'])['body'], body)
         self.assertEqual(self.read(self.b, 'message', message_id=mid, paragraph=2)['body'], 'two')
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 2)
-        self.reject('invalid_reference', self.b, 'send', dict(public=True, body=body), 'private')
+        self.call(self.b, 'send', dict(public=True, body=body), 'private')
         self.reject('invalid_fields', self.b, 'send', dict(reply_to_id=mid, body='no audience'), 'old')
 
     def test_untitled_publication_and_revision_watch(self):
@@ -142,7 +142,8 @@ class Cooperation(GuildTest):
         scope = dict(after_message_id=reply['message_id'])
         item, = self.read(self.a, 'messages', **scope)['items']
         self.assertEqual(item['message_id'], later['message_id'])
-        self.assertNotIn('body', item)
+        self.assertEqual(item['body'], 'more')
+        self.assertEqual(len(self.read(self.a, 'messages', after_message_id=start['message_id'], member_id=bob)['items']), 2)
         args = dict(scope, message_id=item['message_id'])
         self.assertEqual(self.read(self.a, 'message', **args)['after_message_id'], reply['message_id'])
         self.reject('not_found', self.b, 'message', args)
@@ -187,7 +188,7 @@ class Cooperation(GuildTest):
         room = dict(room_id=first['room_id'])
         mid = first['message_id']
         ref = '\0{M:%s:%s:%s}' % (first['node_id'], first['guild_id'], mid)
-        self.reject('invalid_reference', a, 'send', dict(member_id=carol, body=ref), 'cross')
+        self.call(a, 'send', dict(member_id=carol, body=ref), 'cross')
         self.reject('not_found', c, 'resolve-chat', dict(**room, message_id=mid))
         for field in (dict(reply_to_id=mid), dict(reply_lines=[dict(first=1, last=1)]), dict(references=[dict(message_id=mid)])):
             self.reject('invalid_fields', b, 'send', dict(**room, body='no', **field))

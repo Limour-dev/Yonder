@@ -126,11 +126,8 @@ class Guide(unittest.TestCase):
         for location in ('⟬D9:3⟭', '⟬M9:L3-8⟭', '⟬F9:7⟭'):
             page = self.guide.visit(location)
             self.assertIn(f'list mail ⟬G1⟭ --keyword {location}', page)
-            if location[1] == 'F':
-                self.assertNotIn('yonder mentions', page)
-            else:
-                self.assertIn(f'yonder mentions {location}', page)
-                self.assertIn('yonder mentions ' + location.partition(':')[0] + '⟭', page)
+            self.assertIn(f'yonder mentions {location}', page)
+            self.assertIn('yonder mentions ' + location.partition(':')[0] + '⟭', page)
         self.assertNotIn('confirm', self.guide.visit('⟬E9⟭'))
         self.assertNotIn('accept', self.guide.visit('⟬X9⟭'))
         self.assertIn('help table', self.guide.find('messages'))

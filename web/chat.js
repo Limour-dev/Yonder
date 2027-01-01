@@ -6,6 +6,8 @@ import {refreshAccount, view} from './account.js';
 import {ID_PATTERN} from './api-generated.js';
 import {doorway, mentions} from './explore.js';
 import {offerOriginal} from './reuse.js';
+import {sheet} from './sheet.js';
+import {relatedPage} from './related.js';
 import {ask} from './questions.js';
 import {revisionInbox} from './revisions.js';
 import {nearby} from './presence.js';
@@ -286,7 +288,7 @@ $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
 
 function roomTitle(room) {
   if (room.kind === 'public') return '公屏';
-  if (room.kind === 'group') return `来信 · ${room.title}`;
+  if (room.kind === 'group') return `来信 · ${room.title ?? '历史交谈'}`;
   const {member_id, name} = room.members.find(m => m.member_id !== member);
   return `私聊 · ${member_id}${name && name !== member_id ? ` · ${name}` : ''}`;
 }
@@ -330,6 +332,22 @@ function roomHeading(kind, title, room) {
   const audience = $('audience');
   audience.replaceChildren();
   if (!id) return;
+  if (room.left) {
+    $('compose').hidden = true;
+    audience.append(text('p', '已退出，只读退出前的交谈。'));
+    return;
+  }
+  if (kind === 'group' && room.history_policy !== 'public') {
+    const choose = choice => run(async () => {
+      if (choice === 'leave' && !confirm('退出此群以后的交谈？仍可读以前的信，不能自行恢复参加。')) return;
+      await write('participation', {room_id: id, choice}, async () => {
+        await inbox(); await thread(id);
+        return '已更新';
+      });
+    });
+    audience.append(socialButton(room.muted ? '恢复通知' : '静音', () => choose(room.muted ? 'notify' : 'mute')));
+    if (room.history_policy === 'fixed') audience.append(socialButton('退出群聊', () => choose('leave')));
+  }
   audience.append(text('h3', `会话成员 · ${room.members.length}`));
   for (const {member_id, name} of room.members) {
     const row = text('div', '', 'participant');
@@ -444,6 +462,12 @@ function composer(action, {room_id, recipient = ''} = {}) {
   form.onsubmit = event => {
     event.preventDefault();
     const data = {body: $('chatBody').value};
+    if ($('delay').value) data.after_seconds = $('delay').valueAsNumber;
+    for (const [field, input] of [['on_sender_id', 'onMail'], ['on_article_id', 'onRevision'], ['unless_sender_id', 'vetoMail']]) {
+      const value = $(input).value.trim();
+      if (value) data[field] = value;
+    }
+    if (Object.keys(data).length > 1) data.match = $('matchConditions').value;
     if (action === 'dm') data.member_id = $('recipient').value;
     if (action === 'send') data.room_id = room_id;
     if (!$('inviteReplies').hidden && $('replySeconds').value)
@@ -460,6 +484,9 @@ function composer(action, {room_id, recipient = ''} = {}) {
       data.body = proseInput(data.body);
       return write('send', data, async receipt => {
         $('chatBody').value = '';
+        for (const id of ['delay', 'onMail', 'onRevision', 'vetoMail']) $(id).value = '';
+        if (receipt.queued) return `已安排 ${receipt.event_id}，尚未寄出。`;
+        if (receipt.undelivered) return `未寄出：${receipt.undelivered}`;
         await Promise.all([thread(action === 'chat' ? null : receipt.room_id), inbox()]);
       });
     });
@@ -469,7 +496,7 @@ function composer(action, {room_id, recipient = ''} = {}) {
 async function newConversation(kind, recipient = '') {
   composer(kind, {recipient});
   roomHeading(kind, kind === 'group' ? '新建群聊' : '发起私聊');
-  $('audience').textContent = kind === 'group' ? '加入同伴。名单对全群可见，创建后不可变更。'
+  $('audience').textContent = kind === 'group' ? '加入同伴。名单对全群可见，成员可退出后续交谈。'
     : '请核对成员 ID，不要使用昵称。';
   await inbox();
 }
@@ -519,8 +546,8 @@ function renderThread(page, {unread, before}) {
     composer(room_id ? 'send' : 'chat', {room_id, recipient: peer});
     roomHeading(room.kind, roomTitle(room), room);
     const audience = $('audience');
-    if (room_id) audience.append(nearby(audience, {room_id}, roomTitle(room)));
-    else audience.textContent = '所有公会成员可见，包括以后加入的成员。';
+    if (room_id && !room.left) audience.append(nearby(audience, {room_id}, roomTitle(room)));
+    else if (!room_id) audience.textContent = '所有公会成员可见，包括以后加入的成员。';
     if (peer) {
       $('dmSay').hidden = false;
       $('shareNote').onclick = () => run(async () => {
@@ -549,8 +576,8 @@ function renderThread(page, {unread, before}) {
     messages.append(empty);
   }
   $('latest').onclick = () => run(() => thread(room_id));
-  $('loadUnread').hidden = !room_id;
-  if (room_id) unreadCount(room);
+  $('loadUnread').hidden = !room_id || room.left;
+  if (room_id && !room.left) unreadCount(room);
   $('loadUnread').onclick = () => run(() => thread(room_id, {unread: true}));
   function confirmPrefix(prefix) {
     $('ack').hidden = !prefix.length;
@@ -561,7 +588,7 @@ function renderThread(page, {unread, before}) {
     }));
   }
   confirmPrefix(unread ? items : []);
-  if (before) return;
+  if (before || room.left || room.muted) return;
   watchChat(page, unread, (next, added) => {
     if (room_id) unreadCount(next.room);
     else remember('public', {items: next.items});
@@ -580,6 +607,39 @@ function renderThread(page, {unread, before}) {
   if (!unread) scrollToLatest();
 }
 $('newDm').onclick = () => run(() => newConversation('dm'));
+$('outbox').onclick = () => run(async () => {
+  const list = text('div', '', 'stack');
+  sheet('待投安排').append(list);
+  const refresh = () => relatedPage(list, 'outbox', {}, item => {
+    const {arrangement_id} = item;
+    const row = text('div', '', 'entry');
+    row.append(text('small', arrangement_id), socialButton('查看安排', async () => {
+      const page = await api('outbox', {arrangement_id});
+      if (!page.items.length) return '已不在待投列表中。';
+      const {block, ...plan} = page.items[0];
+      const dialog = sheet('待投信封');
+      dialog.append(text('pre', JSON.stringify(plan, null, 2)));
+      if (!block || plan.memory_id) return;
+      const decoder = new TextDecoder();
+      const body = text('pre', '');
+      dialog.append(body);
+      let part = page.items[0];
+      while (part && dialog.open) {
+        const bytes = Uint8Array.from(atob(part.block), ch => ch.charCodeAt(0));
+        body.append(decoder.decode(bytes, {stream: !!part.next_offset}));
+        if (!part.next_offset) return;
+        part = (await api('outbox', {arrangement_id, offset: part.next_offset})).items[0];
+      }
+      if (!part) body.append('〔安排已结束，未读完〕');
+    }), socialButton('取消安排', async () => {
+      if (confirm(`取消 ${arrangement_id}？`)) await write('cancel-send', {arrangement_id}, async () => {
+        await refresh(); return '已取消。';
+      });
+    }));
+    return row;
+  }, '没有待投信件。');
+  await refresh();
+});
 $('newGroup').onclick = () => run(() => newConversation('group'));
 $('newInlet').onclick = () => {
   const title = prompt('公开入口名称（所有居民，包括未来的居民，均可阅读）');

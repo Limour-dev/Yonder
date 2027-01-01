@@ -31,15 +31,14 @@ class Fading(GuildTest):
 
     def test_recheck_read_grant_between_download_blocks(self):
         space = self.call(self.a, 'create-space')['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='甲' * 100_000,
-                                                      space_access='none', share_with_future=True))['draft_id']
-        self.call(self.a, 'draft-access', dict(draft_id=draft, read_member_id=self.peer))
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='甲' * 100_000))['draft_id']
+        self.call(self.a, 'draft-access', dict(draft_id=draft, subject=self.peer, permissions=['read']))
         args = dict(draft_id=draft)
         handle = self.read(self.b, 'draft', **args)['body']['source']
         stream = service.invoke(self.path, self.b, 'draft', args, source=handle, clock=self.clock)
         chunks = stream.chunks(self.path)
         self.assertTrue(next(chunks))
-        self.call(self.a, 'draft-access', dict(draft_id=draft, revoke_member_id=self.peer), 'revoke')
+        self.call(self.a, 'draft-access', dict(draft_id=draft, subject=self.peer, permissions=[]), 'revoke')
         with self.assertRaises(store.Problem):
             next(chunks)
 
@@ -124,7 +123,7 @@ class Fading(GuildTest):
         self.now += 29 * DAY_MS
         self.assertEqual(self.read(self.b, 'message', message_id=mid, paragraph=1)['body'], '夏日' + REMOTE)
         space = self.call(self.a, 'create-space')['space_id']
-        draft = self.call(self.a, 'write-draft', dict(original_id=mid, space_id=space, share_with_future=True))['draft_id']
+        draft = self.call(self.a, 'write-draft', dict(original_id=mid, space_id=space))['draft_id']
         article = self.call(self.a, 'publish-article', dict(original_id=draft, share_with_guild=True))['article_id']
         self.call(self.a, 'send', dict(describe='self', original_id=article), 'profile')
         public = dict(scope='guild', targets=[REMOTE])

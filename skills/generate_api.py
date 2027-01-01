@@ -16,7 +16,7 @@ question register-question answers resolve-chat
 promises promise make-promise withdraw-promise fulfil-promise back-promise confirm-delivery together
 article-watches unwatch-article draft draft-grants drafts history receipt inbox invites invitation
 attention lobby me memory message message-context messages people profile
-read-memory accusations my-stance original-life revision-updates search space
+read-memory accusations my-stance original-life originals original outbox revision-updates search space
 space-message space-messages spaces ubi unread wait say presence quiet hear heard pending-mail wallet
 accuse support clear-accusations make-eternal article-access block claim-ubi take-object place-object create-space
 inlet set-inlet withdraw-reader wait-query draft-access enroll-recovery forget-memory give-object
@@ -24,7 +24,7 @@ hide-profile invite introduce meet decline-invite join leave-space mark-revision
 create-object deposit-g
 passages authorities transfer-grant open-interior fix-object unfix-object offer-key withdraw-key key-offers grant-entry enter-space
 displays place-reference take-reference
-publish-article read-chat recover relay
+publish-article read-chat participation cancel-send recover relay
 revoke-invite revoke-recovery rotate save-memory send set-name respond
 unblock watch-article write-draft
 '''.split())

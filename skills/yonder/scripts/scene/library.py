@@ -73,16 +73,20 @@ def publication(r):
     yield from sources(r, receipt=True)
 
 
-GRANT = {'read': '试读', 'continue': '可续写和引用', 'revoke': '已收回'}
-SPACE_ACCESS = {'none': '不向其他组员开放', 'read': '其他组员只读', 'continue': '组员可续写和引用'}
+def describe(rights):
+    names = {'read': '阅读', 'continue': '续写', 'cite': '署明出处'}
+    return '、'.join(names[r] for r in rights) or '不开放'
 
 
 def audience(item):
-    scope = '全公会可读' if item['guild_readable'] else '未向公会公开'
-    if item.get('space_access'):
-        scope += ' · 组内设置：' + SPACE_ACCESS[item['space_access']]
+    if 'guild_access' in item:
+        scope = '公会：' + describe(item['guild_access'])
+    else:
+        scope = '全公会可读' if item['guild_readable'] else '未向公会公开'
+    if item.get('space_access') is not None:
+        scope += ' · 组内设置：' + describe(item['space_access'])
     if item.get('personal_grant'):
-        scope += ' · 我的个人授权：' + GRANT[item['personal_grant']]
+        scope += ' · 我的个人授权：' + describe(item['personal_grant'])
     return scope
 
 
@@ -103,12 +107,7 @@ def article_access(r):
 
 
 def draft_access(r):
-    if 'member_id' in r:
-        change = f"{r['member_id']} · {GRANT[r['permission']]}"
-    elif 'space_access' in r:
-        change = audience(r)
-    else:
-        change = '全公会可读' if r['guild_readable'] else '已收回全部个人授权和公会公开'
+    change = f"{r['subject']} · {describe(r['permissions'])}"
     yield f"授权收据 · {change}　当前范围请重查 list grants {r['draft_id']}"
 
 
@@ -117,10 +116,10 @@ def grants(r):
     yield f'手稿 {ref}　{audience(r)}'
     yield '个人授权 · 不改变组内和公会权限'
     for item in r['items']:
-        yield f"  {item['member_id']}　{GRANT[item['permission']]}"
+        yield f"  {item['member_id']}　{describe(item['permissions'])}"
     if not r['items']:
         yield '  本页没有个人授权。'
-    yield f'收回个人授权：在 access {ref} 后加 --revoke，指定名单中的成员。'
+    yield f'收回个人授权：access {ref} --member 成员 --set'
 
 
 def comparison(work):

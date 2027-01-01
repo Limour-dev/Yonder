@@ -97,8 +97,7 @@ READABLE = manuscripts.FOR_READER + f''',
     stays AS (SELECT space_id FROM space_members WHERE member_id=?1),
     named AS (SELECT id,object_id,created_at,actor FROM events WHERE id=?2),
     prose(kind,record_id,size,writer) AS (
-        SELECT 'message',message_id,body_bytes,sender FROM letters WHERE message_id=?2
-            AND EXISTS (SELECT 1 FROM readers p WHERE p.room_id=letters.room_id AND member_id=?1)
+        SELECT 'message',message_id,body_bytes,sender FROM readable_letters WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'message',message_id,body_bytes,sender FROM readable_space_letters WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'article',article_id,body_bytes,author FROM published WHERE article_id=?2
         UNION ALL SELECT 'article',event_id,size_bytes,author FROM expressions JOIN original_lives USING(root_id)
@@ -113,11 +112,38 @@ READABLE = manuscripts.FOR_READER + f''',
         UNION ALL SELECT 'response',p.message_id,b.body_bytes,b.member_id
             {READABLE_RESPONSE.format(actor='?1', now='?3')} AND b.event_id=?2
     ) SELECT id event_id,created_at at,kind,record_id,size FROM named CROSS JOIN prose WHERE size IS NOT NULL'''
-AUTHORED = READABLE + ' AND actor=?1 AND writer=?1'
+
+# This projection contains no room, stay, roster, attachments or financial state.
+BY_AUTHOR = '''SELECT x.event_id,e.created_at at,CASE x.audience
+    WHEN 'channel' THEN 'message' WHEN 'response' THEN 'response' WHEN 'grant' THEN 'draft'
+    WHEN 'selected' THEN 'description' WHEN 'terms' THEN iif(x.destination=x.event_id,'signature','delivery')
+    ELSE 'article' END kind,
+    CASE WHEN x.audience IN ('terms','response') THEN x.destination ELSE x.event_id END record_id,
+    l.size_bytes size FROM expressions x JOIN original_lives l USING(root_id) JOIN events e ON e.id=x.event_id
+    WHERE x.author=?1'''
+AUTHORED = BY_AUTHOR + ' AND x.event_id=?2'
+
+
+def writings(call):
+    data = call.data
+    if ref := data.get('event_id'):
+        row = call.db.execute(AUTHORED, (call.actor, ref)).fetchone()
+        if not row:
+            raise Problem('not_found', 'choose one of your originals', 404)
+        item = dict(row)
+        item['body_bytes'] = item.pop('size')
+        return originals.detail(call.db, item, ref='event_id')
+    rows = call.db.execute(BY_AUTHOR + ' AND x.event_id<? ORDER BY x.event_id DESC',
+                           (call.actor, data['before'] or (1 << 63) - 1))
+
+    def match(row):
+        if not data.get('keyword') or originals.find(call.db, row['event_id'], data['keyword']) >= 0:
+            return {k: row[k] for k in row.keys() if k != 'size'}
+    return originals.matching_page(rows, match, 'event_id', limit=page_size(data))
 
 
 def authored(call, event_id, *, history=False):
-    row = call.db.execute(AUTHORED, (call.actor, event_id, call.now)).fetchone()
+    row = call.db.execute(AUTHORED, (call.actor, event_id)).fetchone()
     if not row or not history and not originals.reusable(call.db, event_id, call.now):
         raise Problem('not_found', 'choose your own readable original', 404)
     return references.Stored(event_id, row['size'], originals.root(call.db, event_id))
@@ -138,7 +164,7 @@ def uses(call):
                            (root, call.data['before'] or (1 << 63) - 1))
 
     def visible(row):
-        if item := call.db.execute(AUTHORED, (call.actor, row[0], call.now)).fetchone():
+        if item := call.db.execute(AUTHORED, (call.actor, row[0])).fetchone():
             return {key: item[key] for key in item.keys() if key != 'size'}
 
     return originals.matching_page(rows, visible, 'event_id', limit=page_size(call.data))
@@ -149,6 +175,8 @@ def lifetime(call):
     db, use = call.db, call.data['use_id']
     edition = db.execute(READABLE, (call.actor, use, call.now)).fetchone()
     missing = ('not_found', 'choose a readable original', 404)
+    if not edition:
+        edition = db.execute(AUTHORED, (call.actor, use)).fetchone()
     if not edition:
         raise Problem(*missing)
     root = originals.root(db, use)
@@ -320,10 +348,13 @@ OPERATIONS = {
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
                       'Only keep_public=true keeps this edition guild-readable after replacement or withdrawal.',
                       upload='body', check=resolve_text, defer=delivery.defer, receipt_view=social.receipt_view),
+    'participation': write(social, q.Participation, r.Participation, 'Mute or resume notifications, or leave a fixed audience for future letters.'),
+    'outbox': read(delivery, q.Outbox, r.Page[r.Arrangement], 'Pending sends only. Specify arrangement_id to inspect the envelope and base64 body in byte blocks.'),
+    'cancel-send': write(delivery, q.Arrangement, r.Cancellation, 'Cancel one pending send before dispatch.'),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
-    'messages': read(social, q.Messages, r.Messages, 'Choose one scope. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
+    'messages': read(social, q.Messages, r.Messages, 'Intersect visible message, reply, sender and time filters. after_message_id selects subsequent incoming mail. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
     'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space history while inside. An optional conversation scope restricts the read.', download=True),
     'message-context': read(social, q.MessageContext, r.MessageContext, 'Read excerpts in the same conversation or space. Default around includes the visible original and up to three each side. Earlier/later exclude it and return up to six. Never acknowledges.'),
     'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
@@ -350,7 +381,7 @@ OPERATIONS = {
     'drafts': read(manuscripts, q.Drafts, r.DraftPage, 'Find drafts visible to you.', check=references.check_keyword),
     'draft': read(manuscripts, q.DraftDetail, r.DraftResult, 'Read a draft. Compare visible ancestry with compare_draft_id.', download=True),
     'draft-grants': read(manuscripts, q.DraftGrants, r.DraftGrants, 'List individual grants for your draft.'),
-    'draft-access': write(manuscripts, q.SpaceOnly | q.ShareDraft | q.SetSpaceAccess | q.GrantRead | q.GrantContinuation | q.RevokeAccess, r.DraftReceipt, 'Change exactly one space, guild or individual permission.'),
+    'draft-access': write(manuscripts, q.SetDraftRights, r.DraftReceipt, 'Change exactly one space, guild or individual permission.'),
 
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
@@ -361,6 +392,8 @@ OPERATIONS = {
     'make-eternal': Operation(Access.WRITE, make_eternal, q.MakeEternal, r.EternalReceipt,
                               'Irreversibly spend 1 G from yourself or a held source_id for the original behind this exact readable use_id. '
                               'No publication, ownership or future reading rights. Already eternal: no charge.'),
+    'originals': Operation(Access.READ, writings, q.Writings, r.Page[witness.Use], 'Find your own expressions.', check=references.check_keyword),
+    'original': Operation(Access.READ, writings, witness.Event, witness.Writing, 'Read just your own expression.', download=True),
     'uses': Operation(Access.READ, uses, witness.Event, r.Page[witness.Use],
                       'List your still-readable uses of one original, newest first, including the named event_id. '
                       'Only the author may follow this history. Each use retains its own audience.'),

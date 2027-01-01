@@ -87,8 +87,8 @@ class Contract(unittest.TestCase):
             with self.subTest(action=action), self.assertRaises(ValidationError):
                 model.validate_python(query | invalid)
         write = request_model('write-draft')
-        data = dict(space_id=ref, body='text', share_with_future=True)
-        for citations in ([], [dict(draft_id=ref)]):
+        data = dict(space_id=ref, body='text')
+        for citations in ([], [dict(draft_id=ref, paragraph=0)]):
             with self.assertRaises(ValidationError):
                 write.validate_python(dict(data, citations=citations))
 
@@ -207,10 +207,10 @@ class Contract(unittest.TestCase):
             schema = request_schema(name)
             self.assertEqual(schema['required'], [required])
             self.assertEqual([choice['required'] for choice in schema['oneOf']], [['body'], ['original_id']])
-        for name, fields in [('history', {'payments', 'event_id'}), ('message', {'room_id', 'after_message_id'}),
-                             ('messages', {'room_id', 'member_id'})]:
-            forbidden = request_schema(name)['not']['anyOf']
-            self.assertIn(fields, [set(pair['required']) for pair in forbidden])
+        forbidden = request_schema('history')['not']['anyOf']
+        self.assertIn({'payments', 'event_id'}, [set(pair['required']) for pair in forbidden])
+        for name in ('message', 'messages'):
+            self.assertNotIn('not', request_schema(name))
 
     def test_routes(self):
         plain = create_app()

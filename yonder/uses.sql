@@ -87,7 +87,7 @@ CREATE VIEW profiles AS SELECT subject_id member_id,bio_id,size_bytes body_bytes
 CREATE VIEW published AS SELECT x.event_id article_id,e.sequence seq,x.author,e.created_at/1000 published_at,
     coalesce(x.title,'') title,l.size_bytes body_bytes,x.root_id FROM expressions x JOIN events e ON e.id=x.event_id
     JOIN original_lives l USING(root_id) WHERE x.audience='public' AND e.action=62;
-CREATE VIEW restricted AS SELECT x.event_id draft_id,x.destination space_id,l.size_bytes body_bytes,x.root_id,
+CREATE VIEW restricted AS SELECT x.event_id draft_id,nullif(x.destination,x.author) space_id,l.size_bytes body_bytes,x.root_id,
     (SELECT target FROM expression_links WHERE expression=x.event_id AND predicate='续写' AND position=0) parent_draft_id
     FROM expressions x JOIN original_lives l USING(root_id) WHERE audience='grant';
 CREATE VIEW guest_shelf AS SELECT resource article_id FROM live_grants JOIN published ON resource=article_id AND issuer_u=author
@@ -121,14 +121,19 @@ CREATE VIEW readers AS
     UNION ALL SELECT id,second_u FROM audiences WHERE second_u IS NOT NULL
     UNION ALL
     SELECT a.id room_id,m.u member_id FROM audiences a JOIN audience_members m ON m.audience_id=a.id
-    WHERE history_policy='fixed' OR (history_policy='granted' AND EXISTS(
-        SELECT 1 FROM live_grants WHERE resource=a.id AND subject=m.u AND permission='read'))
+    WHERE (history_policy='fixed' OR (history_policy='granted' AND EXISTS(
+        SELECT 1 FROM live_grants WHERE resource=a.id AND subject=m.u AND permission='read')))
+        AND NOT EXISTS(SELECT 1 FROM reading WHERE reader_u=m.u AND stream=a.id AND state='left')
     UNION ALL SELECT a.id,m.id FROM audiences a JOIN members m WHERE history_policy='public'
     UNION ALL SELECT a.id,s.member_id FROM audiences a JOIN space_members s ON a.scope=s.space_id;
 CREATE VIEW reader_progress AS SELECT p.*,p.room_id seq,coalesce(r.position,0) read_seq
     FROM readers p LEFT JOIN reading r ON r.stream=p.room_id AND r.reader_u=p.member_id AND r.state='cursor';
 CREATE VIEW letters AS SELECT stream room_id,seq,message_id,sender,body_bytes,sent_at
     FROM deliveries JOIN audiences ON id=stream;
+CREATE VIEW readable_letters AS
+    SELECT member_id reader,m.* FROM readers JOIN letters m USING(room_id)
+    UNION ALL SELECT reader_u,m.* FROM reading JOIN letters m ON stream=room_id
+        WHERE state='left' AND m.message_id<position;
 CREATE VIEW unread_mail AS SELECT p.member_id,m.* FROM reader_progress p JOIN letters m USING(room_id)
     LEFT JOIN inlets i ON i.audience_id=m.room_id
     JOIN audiences c ON c.id=m.room_id
@@ -138,6 +143,8 @@ CREATE VIEW unread_mail AS SELECT p.member_id,m.* FROM reader_progress p JOIN le
         SELECT 1 FROM reading a WHERE a.expression=m.message_id AND a.reader_u=p.member_id AND a.state='seen'
     ) AND (i.id IS NULL OR ((i.notification_policy='readers' OR (i.notification_policy='owner' AND i.owner_u=p.member_id))
         AND NOT EXISTS (SELECT 1 FROM blocked b WHERE b.member_id=p.member_id AND b.sender=m.sender)));
+CREATE VIEW notifications AS SELECT m.* FROM unread_mail m WHERE NOT EXISTS (
+    SELECT 1 FROM reading WHERE state='muted' AND reader_u=m.member_id AND stream=m.room_id);
 -- The address is the place. Only the reader's current access matters.
 CREATE VIEW space_letters AS SELECT space_id,message_id,sender,sent_at,body_bytes
     FROM deliveries JOIN spaces ON space_id=stream;
@@ -146,6 +153,7 @@ CREATE UNIQUE INDEX one_answer ON expressions(destination,author) WHERE audience
 CREATE VIEW answers_given AS SELECT destination message_id,author member_id,event_id,size_bytes body_bytes
     FROM expressions JOIN original_lives USING(root_id) WHERE audience='response';
 CREATE VIEW invited AS SELECT d.message_id,m.u member_id FROM deliveries d JOIN audience_members m ON d.stream=m.audience_id
+    WHERE NOT EXISTS(SELECT 1 FROM reading WHERE state='left' AND reader_u=m.u AND stream=d.stream AND position<d.message_id)
     UNION ALL SELECT d.message_id,s.member_id FROM deliveries d JOIN stays s ON d.stream=s.space_id
     WHERE s.membership_id<d.message_id AND (s.left_event IS NULL OR s.left_event>d.message_id);
 CREATE VIEW response_readers AS

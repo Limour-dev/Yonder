@@ -109,32 +109,32 @@ def conversations(commands, *, skill=False):
     view.add_argument('--compare-with', dest='compare_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                       help='trace the last common readable draft and show line changes locally')
     view.add_argument('--text', action='store_true', help='output just the original UTF-8 bytes for editing')
-    disclosure = ('Save a full draft from stdin. By default current and future space members can read it, '
-                  'see your ID, continue and cite it. No permissions inherited.')
+    disclosure = 'Write privately by default. Space and guild rights are independent.'
     write = commands.add_parser('write-draft', allow_abbrev=False, help=disclosure, description=disclosure)
-    write.set_defaults(share_with_future=True)
-    write.add_argument('space_id')
+    if skill:
+        write.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'space_id'), metavar='⟬G1⟭|⟬S2⟭',
+                           hint='指定公会独立写作，或指定当前空间。')
+    else:
+        write.add_argument('space_id', nargs='?', default=argparse.SUPPRESS)
     write.add_argument('--from', dest='parent_draft_id', default=argparse.SUPPRESS, metavar='DRAFT_ID',
                        help='continue a version open to continuation, even from another space; no text or permissions copied')
-    write.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
-                       help='share this version and your ID with the entire guild, not guests')
+    rights = ('read', 'cite', 'continue')
+    for option in ('--guild-access', '--space-access'):
+        write.add_argument(option, nargs='+', choices=rights, default=argparse.SUPPRESS)
     write.add_argument('--source-draft', dest='draft_sources', action='append', metavar='⟬F3:2⟭',
                        default=argparse.SUPPRESS, help='link to an exact paragraph; repeat for more sources')
     access = commands.add_parser('draft-access', allow_abbrev=False, help='change access to one version I wrote')
     access.add_argument('draft_id')
     scope = access.add_mutually_exclusive_group(required=True)
-    scope.add_argument('--guild', dest='share_with_guild', action='store_true', default=argparse.SUPPRESS,
-                       help='as a current space member, share this version and my ID with the guild')
-    scope.add_argument('--space-only', action='store_true', default=argparse.SUPPRESS,
-                       help='end guild-wide access and all personal grants; keep the current space setting')
-    for target in (write, scope):
-        target.add_argument('--space-access', choices=('none', 'read', 'continue'), default=argparse.SUPPRESS,
-                            help='what joining allows on this version; independent of personal and guild grants')
-    for flag, description in (('read', 'let one member read this version'),
-                              ('continue', 'also let them continue and cite it in their own spaces'),
-                              ('revoke', 'remove their personal grant; guild and space access are independent')):
-        scope.add_argument('--' + flag, dest=flag + '_member_id', default=argparse.SUPPRESS,
-                           metavar='MEMBER_ID', help=description)
+    for subject in ('guild', 'space'):
+        scope.add_argument('--' + subject, dest='subject', action='store_const', const=subject)
+    scope.add_argument('--member', dest='member_id', default=argparse.SUPPRESS)
+    access.add_argument('--set', dest='permissions', nargs='*', required=True, choices=rights, help='replace rights; empty revokes')
+    commands.add_parser('original', help='read only my own expression').add_argument('event_id')
+    commands.add_parser('cancel-send', help='cancel a pending arrangement').add_argument('arrangement_id')
+    participation = commands.add_parser('participation', help='choose group participation')
+    participation.add_argument('room_id')
+    participation.add_argument('choice', choices=('mute', 'notify', 'leave'))
     for command in (write, chat, dm, send):
         original_option(command)
     close = commands.add_parser('resolve-chat', help='end a DM round silently through the last observed message')
@@ -146,13 +146,15 @@ def conversations(commands, *, skill=False):
     for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
-    for command in (dm, send):
+    for command in ([dm, send, chat, space] if skill else [dm, send, chat]):
+        command.add_argument('--match', choices=('any', 'all'), default=argparse.SUPPRESS)
         command.add_argument('--after', dest='after_seconds', type=delay, default=argparse.SUPPRESS, metavar='5h')
         command.add_argument('--on-mail', dest='on_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--unless-mail', dest='unless_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--on-revision', dest='on_article_id', default=argparse.SUPPRESS, metavar='⟬D5⟭')
+    for command in (dm, send):
         command.add_argument('--object', dest='object_ids', action='append', default=argparse.SUPPRESS,
-                             help='deposit a held object including its G; immediate DM only, no recall')
+                             help='deposit a held object including its G; at DM dispatch only, no recall')
         command.add_argument('--ack' if skill else '--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='acknowledge only these reviewed incoming messages')
         command.add_argument('--resolve-through', dest='resolve_through_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,

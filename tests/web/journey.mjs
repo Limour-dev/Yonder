@@ -141,7 +141,6 @@ test('A private author can grant continuation without publishing or granting acc
   await a.click('#library');
   await a.click('#newDraft');
   await a.evaluate(`window.prompt=()=> '河岸';q('draftBody').value = '只给一人'`);
-  await a.click('#createSpace');
   await a.click('#confirmDraft');
   await a.click('#draftForm button[type=submit]');
   await a.check(`document.querySelector('dialog[open] pre')?.textContent.includes('只给一人')`);
@@ -150,7 +149,9 @@ test('A private author can grant continuation without publishing or granting acc
   await b.click('#drafts');
   await b.check(`!document.querySelector('.draftLink')`);
   await a.click('dialog[open] pre + div button:nth-child(3)');
-  await a.evaluate(`document.querySelector('dialog[open]:last-child input').value='${bob}'`);
+  await a.evaluate(`document.querySelector('dialog[open]:last-child input[required]').value='${bob}'`);
+  await a.click('dialog[open]:last-child input[value=read]');
+  await a.click('dialog[open]:last-child input[value=continue]');
   await a.click('dialog[open]:last-child input + div button:last-child');
   await a.check(`document.querySelector('dialog[open]:last-child .stack').textContent.includes('${bob}')`);
   await b.click('dialog[open] form + button');

@@ -253,7 +253,8 @@ class Source:
         if self.guest and not db.execute('SELECT 1 FROM guest_shelf WHERE article_id=?', (self.span.event,)).fetchone():
             raise Problem(*UNAVAILABLE)
         if self.visibility:
-            if db.execute('SELECT 1 FROM expressions WHERE event_id=?', (self.span.event,)).fetchone():
+            writer = db.execute('SELECT author FROM expressions WHERE event_id=?', (self.span.event,)).fetchone()
+            if writer and writer[0] != self.reader:
                 if not db.execute(self.visibility, (self.reader, self.span.event, epoch_ms(self.clock()))).fetchone():
                     raise Problem(*UNAVAILABLE)
 

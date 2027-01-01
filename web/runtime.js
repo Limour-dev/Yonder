@@ -30,14 +30,14 @@ export function readingHere() {
 }
 export let localOrigin;
 // Full IDs in the editor are local unless a copied reference carries its origin.
-const object = /⟬⟬|⟭⟭|⟬([DUVMQZz])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
+const object = /⟬⟬|⟭⟭|⟬([DUVMFQZz])(?::([0-7][0-9a-f]{15}:[0-7][0-9a-f]{15}):)?([0-7][0-9a-f]{15})(?::([LI]?[1-9][0-9]{0,15}(?:-[1-9][0-9]{0,15})?|[_\p{ID_Start}]\p{ID_Continue}*))?⟭|[⟬⟭\0]/gu;
 export function proseInput(value) {
   return value.replace(object, (raw, kind, origin, id, paragraph) => {
     if (raw.length === 2) return raw[0];
     if (['Z', 'z'].includes(kind) && !origin) throw Error('请粘贴标记的完整地址。');
     const located = kind === 'M' ? /^(?:I?[1-9]\d*|L[1-9]\d*(?:-[1-9]\d*)?)$/ : /^[1-9]\d*$/;
     const valid = kind === 'Q' ? /^[_\p{ID_Start}]\p{ID_Continue}*$/u.test(paragraph) :
-      ['D', 'M'].includes(kind) && located.test(paragraph);
+      ['D', 'M', 'F'].includes(kind) && located.test(paragraph);
     if (!kind || /^0{16}$/.test(id) || (paragraph && !valid)) {
       throw Error('请核对引用的完整编号和位置。原样写出括号请双写。');
     }

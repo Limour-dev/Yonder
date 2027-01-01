@@ -28,7 +28,7 @@ class Form:
 
 FORMS = {
     **{name: Form('list ' + name) for name in '''guilds objects story movements passages authorities history promises spaces
-        drafts citations people invites pins methods'''.split()},
+        drafts citations originals outbox people invites pins methods'''.split()},
     'inbox': Form('list chats'), 'pending-mail': Form('list chats', 'G', ('--unread',)),
     'messages': Form('list messages'), 'space-messages': Form('list messages', 'S'),
     'draft-grants': Form('list grants'),
@@ -36,6 +36,8 @@ FORMS = {
     'revision-updates': Form('list revisions', 'G', ('--unread',)),
     **{name: Form('read ' + name) for name in ('wallet', 'ubi', 'attention')},
     'accusations': Form('read accusations', 'G'), 'my-stance': Form('read stance', 'U'),
+    'original': Form('read original', 'E'), 'cancel-send': Form('cancel send', 'E'),
+    'participation': Form('participation', 'R'),
     'original-life': Form('read life', 'MFDVE'), 'make-eternal': Form('make eternal', 'MFDVE'),
     'clear-accusations': Form('clear accusations', 'E'),
     **{name: Form('read', kind) for kind, (name, _) in READERS.items() if kind not in 'REXQBCZO'},

@@ -148,7 +148,11 @@ class Methods(GuildTest):
         for value in (private, self.role, self.command):
             form = search('command', type='send', values={'正文': value})
             packet = dict(body=self.frame('C', form), enclosures=[form])
-            self.reject('invalid_reference', self.a, 'send', self.other | packet, 'private')
+            if value == private:
+                self.call(self.a, 'send', self.other | packet, 'address')
+                self.reject('not_found', self.c, 'message', dict(message_id=first['message_id']))
+            else:
+                self.reject('invalid_reference', self.a, 'send', self.other | packet, 'private')
         new = search('command', type='send', values={'正文': '橙皮可以改写'})
         self.call(self.b, 'send', self.other | dict(body=self.frame('C', new), enclosures=[new]))
         self.assertEqual(self.read(self.c, 'question', question_id=key(new))['definition'], new)

@@ -172,8 +172,7 @@ class Delivery(GuildTest, unittest.IsolatedAsyncioTestCase):
         group = self.circle(self.a, 'fieldwork', self.peer)
         sent = await self.write(self.a, 'send', room_id=group['room_id'], body='group only')
         ref = '\0{M:%s:%s:%s}' % (sent['node_id'], sent['guild_id'], sent['message_id'])
-        with self.assertRaisesRegex(Problem, 'invalid_reference'):
-            await self.write(self.a, 'send', 'wrong', member_id=self.peer, body=ref, after_seconds=60)
+        await self.write(self.a, 'send', 'reference', member_id=self.peer, body=ref, after_seconds=60)
         await self.write(self.a, 'send', 'right', member_id=self.peer, body='later', after_seconds=60)
         self.assertEqual([r['room_id'] for r in self.read(self.b, 'inbox')['items']], [group['room_id']])
         with self.assertRaisesRegex(Problem, 'not_found'):

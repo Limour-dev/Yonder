@@ -48,8 +48,8 @@ class CommandForms(unittest.TestCase):
             cli_forms.fill(poem, ['λόγος=  '])
         with self.assertRaises(InvalidRequest):
             cli_forms.write(cli_forms.reuse_text(dm), '{谁}')
-        with self.assertRaises(InvalidRequest):
-            cli_forms.write(dm, cli_forms.intern(Address(1, 2, 'M', 10)) + ' {谁}').enclosed_questions()
+        for kind in 'MF':
+            cli_forms.write(dm, cli_forms.intern(Address(1, 2, kind, 10)) + ' {谁}').enclosed_questions()
 
     def test_another_notebook_can_rewrite_without_retargeting_a_citation(self):
         dm = cli_forms.CommandForm(self.reader.origin, 'dm', {})
@@ -270,12 +270,12 @@ class CommandForms(unittest.TestCase):
         with self.assertRaises(WrongOrigin):
             decisions.Delegation(recipe, {}, draft=True)
 
-    def test_an_enclosed_command_cannot_hide_a_second_effect_or_private_references(self):
+    def test_an_enclosed_command_cannot_hide_a_second_effect_or_private_definitions(self):
         for values in ({'动作': 'dm', '方式': '准备', '便': '留给我'}, {'方式': '便'}, {'已填收件人': self.peer.frame()},
                        {'动作': 'arrange', '方式': '便'}, {'动作': 'deposit-g', '方式': '便', '已填确认': '出资'},
                        {'动作': 'dm', '方式': '准备', '已填正文': Address(1, 2, 'Q', 5).frame()},
                        {'动作': 'dm', '方式': '准备', '已填正文': Address(1, 3, 'D', 5).frame()},
-                       {'便': Address(1, 2, 'C', 5).frame()}, {'便': '⟬C01⟭'}, {'当': Address(1, 2, 'M', 5).frame()}):
+                       {'便': Address(1, 2, 'C', 5).frame()}, {'便': '⟬C01⟭'}):
             with self.subTest(values=values), self.assertRaises(InvalidRequest):
                 cli_forms.Recipe.unpack(self.reader.origin, values)
         self.reader.notes.store.assert_not_called()

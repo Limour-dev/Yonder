@@ -75,7 +75,7 @@ def public_place(call, place):
             (space_id=? AND EXISTS (SELECT 1 FROM space_members WHERE member_id=? AND space_id=promises.space_id)))''',
             (place['promise_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
     if 'draft_id' in place:
-        return call.db.execute('''SELECT 1 FROM live_grants WHERE resource=?1 AND permission IN ('read','continue')
+        return call.db.execute('''SELECT 1 FROM live_grants WHERE resource=?1 AND permission='read'
             AND (subject IS NULL OR (subject=?2 AND EXISTS
             (SELECT 1 FROM space_members WHERE space_id=?2 AND member_id=?3)))''',
                                (place['draft_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
@@ -97,12 +97,14 @@ def paused(call):
     if action == 'article-access':
         return 'share_with_guests' in data
     if action == 'write-draft':
-        return 'share_with_guild' in data or (data['space_id'] == call.guild['entry_s'] and data.get('space_access') != 'none')
+        return bool(data.get('guild_access') or (data.get('space_id', 0) == call.guild['entry_s'] and data.get('space_access')))
     if action == 'draft-access':
-        if data.get('space_access') in ('read', 'continue'):
+        if not data['permissions']:
+            return False
+        if data['subject'] == 'space':
             return call.db.execute('''SELECT 1 FROM restricted d JOIN events e ON e.id=d.draft_id
                 WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
-        return 'share_with_guild' in data
+        return data['subject'] == 'guild'
     if action == 'grant-entry':
         return not data.get('revoke') and data.get('via_space_id', 0) == call.guild['entry_s']
     if action == 'respond':

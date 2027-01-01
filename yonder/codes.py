@@ -25,6 +25,7 @@ ACTIONS = {
     146: 'set-name', 147: 'respond',
     148: 'create-subject', 150: 'open-stream', 151: 'deposit-g',
     152: 'set-inlet', 153: 'withdraw-reader',
+    154: 'participation', 155: 'cancel-send',
 }
 ACTION = {name: code for code, name in ACTIONS.items()}
 TRANSFER = {7: 'ubi', 26: 'deposit', 17: 'reserve', 18: 'honour', 19: 'release',

@@ -65,7 +65,7 @@ class Relations(GuildTest):
         private, = self.read(self.b, 'answers', **ask(self.sql, scope=room))['items']
         self.assertEqual(private['source'], address('M', letter, 'message_id', ':1'))
         quoted = private['claims'][0]['at']
-        self.reject('invalid_reference', self.b, 'publish-article', dict(body=quoted, share_with_guild=True), 'private')
+        self.call(self.b, 'publish-article', dict(body=quoted, share_with_guild=True), 'private')
         self.call(self.b, 'send', dict(**room, body=quoted))
         self.assertEqual(len(self.read(self.a, 'mentions', targets=[quoted])['items']), 1)
         self.call(self.c, 'join', self.invitation())
@@ -139,7 +139,7 @@ class Relations(GuildTest):
         msg = self.call(self.a, 'send', dict(room_id=room, body=self.doc, invite_responses_seconds=30))
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
         draft = self.call(self.a, 'write-draft', dict(space_id=space, body='ice\n\n' + self.doc,
-                                                   share_with_future=True, space_access='none'))
+                                                   space_access=[]))
         self.call(self.c, 'join', self.invitation())
         for source, scope in [(address('M', msg, 'message_id', ':1'), dict(room_id=room)),
                               (address('F', draft, 'draft_id', ':2'), dict(draft_id=draft['draft_id']))]:
@@ -147,15 +147,15 @@ class Relations(GuildTest):
             hit, = self.read(self.a, 'answers', **query)['items']
             self.assertEqual(hit['source'], source)
             self.reject('not_found', self.c, 'answers', query, '')
-        self.reject('invalid_reference', self.a, 'mentions', dict(targets=[source]), '')
+        self.assertEqual(self.read(self.a, 'mentions', targets=[source])['items'], [])
 
     def test_granted_draft_is_readable_by_address_but_not_listed_in_the_guild(self):
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
-        draft = self.call(self.a, 'write-draft', dict(space_id=space, body=self.form, share_with_future=True))
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body=self.form, space_access=['read']))
         source = address('F', draft, 'draft_id')
         peer = self.read(self.b, 'me')['member_id']
         key = dict(draft_id=draft['draft_id'])
-        self.call(self.a, 'draft-access', dict(key, read_member_id=peer))
+        self.call(self.a, 'draft-access', dict(key, subject=peer, permissions=['read']))
         bindings = pairs(出处=source, 目标=self.doc)
         query = ask('SELECT * FROM 提及', scope=key, bindings=bindings)
         hit, = self.read(self.b, 'answers', **query)['items']
@@ -165,8 +165,8 @@ class Relations(GuildTest):
         direct = ask(self.sql, scope=key)
         claim, = self.read(self.b, 'answers', **direct)['items'][0]['claims']
         self.assertTrue(claim['at'].startswith(source[:-1] + ':@'))
-        self.reject('invalid_reference', self.b, 'publish-article', dict(body=claim['at'], share_with_guild=True))
-        self.call(self.a, 'draft-access', dict(key, revoke_member_id=peer), 'revoke')
+        self.call(self.b, 'publish-article', dict(body=claim['at'], share_with_guild=True))
+        self.call(self.a, 'draft-access', dict(key, subject=peer, permissions=[]), 'revoke')
         self.reject('not_found', self.b, 'draft', key, '')
         self.reject('not_found', self.b, 'answers', query, '')
         self.reject('not_found', self.b, 'answers', direct, '')
@@ -176,7 +176,7 @@ class Relations(GuildTest):
         peer = self.read(self.b, 'me')['member_id']
         self.call(self.a, 'grant-entry', dict(space, member_id=peer))
         self.call(self.b, 'enter-space', space)
-        draft = self.call(self.a, 'write-draft', dict(space, body=self.form, space_access='none', share_with_future=True))
+        draft = self.call(self.a, 'write-draft', dict(space, body=self.form, space_access=[]))
         key = dict(draft_id=draft['draft_id'])
 
         def listed(scope, expected):
@@ -185,14 +185,14 @@ class Relations(GuildTest):
                 sources = [address('F', draft, 'draft_id', suffix)] if expected else []
                 self.assertEqual([hit['source'] for hit in hits], sources)
 
-        self.call(self.a, 'draft-access', dict(key, read_member_id=peer))
+        self.call(self.a, 'draft-access', dict(key, subject=peer, permissions=['read']))
         listed(space, True)
         listed('guild', False)
-        self.call(self.a, 'draft-access', dict(key, share_with_guild=True), 'publish')
+        self.call(self.a, 'draft-access', dict(key, subject='guild', permissions=['read']), 'publish')
         listed(space, True)
         listed('guild', True)
-        self.call(self.a, 'draft-access', dict(key, space_only=True), 'withdraw')
-        listed(space, False)
+        self.call(self.a, 'draft-access', dict(key, subject='guild', permissions=[]), 'withdraw')
+        listed(space, True)
         listed('guild', False)
 
     def test_native_relations(self):

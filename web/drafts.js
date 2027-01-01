@@ -11,7 +11,8 @@ import {ID_PATTERN} from './api-generated.js';
 const form = $('draftForm'), spaces = $('draftSpace');
 const citations = new Map();
 export const articleSources = new Map();
-const access = {none: '不开放', read: '阅读', continue: '阅读和续写'};
+const access = {read: '阅读', cite: '署明出处', continue: '续写'};
+const describe = rights => rights?.map(key => access[key]).join('、') || '不开放';
 
 function label({draft_id, paragraph}) {
   return `手稿 ${draft_id}` + (paragraph ? ` · 第 ${paragraph} 段` : '');
@@ -84,7 +85,7 @@ function compare(draft_id, compare_draft_id) {
   return button;
 }
 
-async function openDraft({draft_id, paragraph}, origin) {
+export async function openDraft({draft_id, paragraph}, origin) {
   const draft = await full('draft', {draft_id, paragraph: paragraph ?? undefined});
   if (!origin.isConnected || origin.closest('dialog:not([open])')) return;
   const dialog = sheet(label({draft_id, paragraph}));
@@ -154,7 +155,7 @@ async function edit({parent, citation} = {}) {
   if (origin && !origin.open) return;
   closeSheets();
   view('books');
-  spaces.replaceChildren(new Option(options.length ? '请选择存放空间' : '请先新建写作空间', ''), ...options);
+  spaces.replaceChildren(new Option('独立手稿（不归属空间）', ''), ...options);
   const preferred = [previous, parent?.space_id].find(id => options.some(o => o.value === id));
   if (preferred) spaces.value = preferred;
   if (parent) {
@@ -190,9 +191,10 @@ form.onsubmit = event => {
   event.preventDefault();
   if (form.hidden || !$('confirmDraft').checked) return;
   run(() => {
-    const data = {space_id: spaces.value, body: proseInput($('draftBody').value), parent_draft_id: form.dataset.parent,
-      citations: citations.size ? [...citations.values()] : undefined, space_access: $('draftAccess').value,
-      share_with_future: true, share_with_guild: $('guildDraft').checked || undefined};
+    const data = {space_id: spaces.value || undefined, body: proseInput($('draftBody').value), parent_draft_id: form.dataset.parent,
+      citations: citations.size ? [...citations.values()] : undefined,
+      space_access: spaces.value ? [...$('draftAccess').selectedOptions].map(o => o.value) : undefined,
+      guild_access: $('guildDraft').checked ? ['read'] : []};
     return write('write-draft', data, async receipt => {
       form.reset();
       form.hidden = true;
@@ -220,11 +222,11 @@ async function permissions(draft_id) {
   async function refresh() {
     const page = await relatedPage(list, 'draft-grants', {draft_id}, g => {
       const row = text('div', '', 'trails');
-      row.append(text('small', `${g.member_id} · ${access[g.permission]}`),
-        socialButton('撤销个人授权', () => change({revoke_member_id: g.member_id}, `撤销 ${g.member_id} 的个人授权`)));
+      row.append(text('small', `${g.member_id} · ${describe(g.permissions)}`),
+        socialButton('撤销个人授权', () => change({subject: g.member_id, permissions: []}, `撤销 ${g.member_id} 的个人授权`)));
       return row;
     }, '暂无单独授权。');
-    status.textContent = `空间：${access[page.space_access] ?? '不可见'} · ${page.guild_readable ? '公会可读' : '未向公会开放'}`;
+    status.textContent = `空间：${page.space_access ? describe(page.space_access) : '无'} · 公会：${describe(page.guild_access)}`;
   }
   const target = text('input', '');
   target.placeholder = '成员 ID';
@@ -232,15 +234,23 @@ async function permissions(draft_id) {
   target.required = true;
   target.pattern = ID_PATTERN;
   const actions = text('div', '', 'trails');
-  for (const key of ['read', 'continue']) actions.append(socialButton('允许' + access[key], () => {
-    if (target.reportValidity()) return change({[key + '_member_id']: target.value}, `允许 ${target.value} ${access[key]}`);
-  }));
-  actions.prepend(pickMember(target));
   const scope = text('div', '', 'trails');
-  for (const [space_access, name] of Object.entries(access)) scope.append(socialButton('空间 · ' + name,
-    () => change({space_access}, '将空间现在和未来成员的权限改为：' + name)));
-  scope.append(socialButton('公会可读', () => change({share_with_guild: true}, '向公会现在和未来的所有成员开放阅读')),
-    socialButton('撤销公会与全部个人授权', () => change({space_only: true}, '撤销公会和所有个人授权，保留空间设置')));
+  const options = Object.entries(access).map(([value, name]) => {
+    const box = document.createElement('input');
+    box.type = 'checkbox'; box.value = value;
+    const label = text('label', name);
+    label.prepend(box); scope.append(label);
+    return box;
+  });
+  function apply(subject, label) {
+    const permissions = options.filter(box => box.checked).map(box => box.value);
+    return change({subject, permissions}, `将${label}的授权替换为：${describe(permissions)}`);
+  }
+  for (const [subject, name] of [['space', '空间'], ['guild', '公会']])
+    scope.append(socialButton('应用到' + name, () => apply(subject, name + '现在和未来成员')));
+  actions.append(pickMember(target), socialButton('应用到成员', () => {
+    if (target.reportValidity()) return apply(target.value, target.value);
+  }));
   dialog.append(text('strong', label({draft_id})), status, scope, text('small', '其他途径的权限仍然有效。'),
     text('h3', '单独授权'), target, actions, list);
   await refresh();

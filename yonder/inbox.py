@@ -13,13 +13,13 @@ DM_UNREAD_WINDOW = 20
 
 PENDING = '''SELECT m.room_id, iif(r.kind=1,'dm','group') kind, count(*) unread,
                     min(m.message_id) first_message_id, max(m.message_id) last_unread_id
-             FROM unread_mail m JOIN streams r ON r.id=m.room_id WHERE m.member_id=?'''
+             FROM notifications m JOIN streams r ON r.id=m.room_id WHERE m.member_id=?'''
 
 
 def deliveries(db, actor, after, exclude, limit):
     # Page by oldest unseen delivery. Collapse rooms only within this window.
     rows = db.execute('''WITH pending AS (
-                          SELECT m.room_id,m.message_id FROM unread_mail m JOIN streams r ON r.id=m.room_id
+                          SELECT m.room_id,m.message_id FROM notifications m JOIN streams r ON r.id=m.room_id
                           WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
                             AND m.room_id NOT IN (SELECT value FROM json_each(?))
                          ), boundary AS (
@@ -109,7 +109,7 @@ def library_unread(db, actor):
 def notice(db, actor, room, after):
     """Observe the same delivery suffix as window(), without loading or consuming it."""
     room_id = room['room_id']
-    where = ' FROM unread_mail WHERE room_id=? AND member_id=? AND message_id>?'
+    where = ' FROM notifications WHERE room_id=? AND member_id=? AND message_id>?'
     params = (room_id, actor, after)
     row = db.execute('SELECT message_id,seq,sent_at' + where + ' ORDER BY seq DESC LIMIT 1', params).fetchone()
     if row:
@@ -177,8 +177,9 @@ def query(call):
         params = (actor, before) if before else (actor,)
         result = page(db, ROOMS + boundary + ' ORDER BY p.seq DESC LIMIT ?', params)
         for room in result['items']:
+            room['muted'] = bool(room['muted'])
             room['members'] = roster(db, room['room_id'])
-        result['total_unread'] = db.execute('SELECT count(*) FROM unread_mail WHERE member_id=?', (actor,)).fetchone()[0]
+        result['total_unread'] = db.execute('SELECT count(*) FROM notifications WHERE member_id=?', (actor,)).fetchone()[0]
         result.update(library_unread(db, actor))
         return result
 

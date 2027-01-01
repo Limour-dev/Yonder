@@ -74,7 +74,7 @@ PORTS = {
                      'spaces': 'current locate Correspondent Stay'},
     'spaces': {'rooms': 'membership', 'interiors': 'describe'},
     'promises': {'spaces': 'board'},
-    'social': {'spaces': 'message message_context message_row history send'},
+    'social': {'spaces': 'message message_context message_row history send enter'},
     'inlets': {'spaces': 'current', 'economy': 'restricted_by_accusations'},
     'profiles': {'interiors': 'require_held'},
     'members': {'objects': 'deposit collect', 'interiors': 'admit'},

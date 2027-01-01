@@ -30,6 +30,24 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_write_read_share_and_cancel_by_address(self):
+        guild = self.guild_code
+        draft = self.view('create', 'draft', guild, body=b'private writing')
+        code = re.search(r'⟬F\d+⟭', draft)[0]
+        self.assertIn('private writing', self.view('read', code))
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        self.view('access', code, '--member', bob, '--set', 'read', 'cite')
+        self.view('access', code, '--guild', '--set', 'read')
+        self.view('access', code, '--guild', '--set')
+        event = re.search(r'⟬E\d+⟭', self.view('list', 'originals', guild, '--keyword', 'writing'))[0]
+        self.assertIn('private writing', self.view('read', 'original', event))
+        self.assertIn('署明出处', self.view('list', 'grants', code))
+        queued = self.view('send', guild, '--public', '--after', '5h', body=code.encode())
+        ref = re.search(r'⟬E\d+⟭', queued)[0]
+        self.assertIn(ref, self.view('list', 'outbox', guild))
+        self.view('cancel', 'send', ref)
+        self.assertNotIn(ref, self.view('list', 'outbox', guild))
+
     def test_inlet_work_and_query_wait(self):
         guild = self.guild_code
         work = 'return set-inlet(名称="来信", 寄件="resident", 历史="public", 通知="owner");'

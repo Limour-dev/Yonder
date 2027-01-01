@@ -40,6 +40,8 @@ def place(item):
         return 'sealed', True
     if space := item.get('space_id'):
         return 'space', space
+    if not item.get('room_id') and not item.get('public') and item.get('room_kind') != 'public':
+        return 'standalone', True
     return 'room', 'public' if item.get('public') or item.get('room_kind') == 'public' else item['room_id']
 
 

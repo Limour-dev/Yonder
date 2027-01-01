@@ -24,8 +24,8 @@ def pending(db, actor):
 
 def page(call):
     db, data = call.db, call.data
-    if data.keys() & {'room_id', 'after_message_id', 'keyword', 'preview'}:
-        raise Problem('invalid_fields', 'search mailbox bodies locally')
+    if 'space_id' in data:
+        return dict(room=None, items=[], next_before=None)
     sql = f'''SELECT * FROM (
         SELECT message_id,sender,sent_at,memory_id,unread,size_bytes body_bytes,NULL room_id,sender peer_id
         FROM ({ARCHIVE})
@@ -35,21 +35,34 @@ def page(call):
             CASE WHEN r.kind=1 THEN iif(r.dm_low_id=?1,r.dm_high_id,r.dm_low_id) END
         FROM reader_progress p JOIN streams r ON p.room_id=r.id JOIN letters m ON m.room_id=r.id
         WHERE p.member_id=?1 AND (r.kind=1 OR EXISTS (SELECT 1 FROM inlets i WHERE i.audience_id=m.room_id
-            AND (i.owner_u=?1 OR i.notification_policy='readers')))) WHERE 1'''
-    params = [call.actor]
+            AND (i.owner_u=?1 OR i.notification_policy='readers')))) mail WHERE 1'''
+    where, args = mailbox.filters(call, 'mail')
+    sql += where
+    params = [call.actor, *args]
+    if 'room_id' in data:
+        sql += ' AND room_id=?'
+        params.append(data['room_id'])
     for key, clause in [('before', 'message_id<?'), ('member_id', 'peer_id=?'), ('sender_id', 'sender=?')]:
         if data.get(key):
             sql += ' AND ' + clause
             params.append(data[key])
     if data.get('unread_only'):
         sql += ' AND unread'
-    result = call.page(db, sql + ' ORDER BY message_id DESC LIMIT ?', params, cursor='message_id')
+    if keyword := data.get('keyword'):
+        from .parameters import page_size
+        def match(row):
+            if not row['memory_id'] and originals.find(db, row['message_id'], keyword) >= 0:
+                return dict(row)
+        result = originals.matching_page(db.execute(sql + ' ORDER BY message_id DESC', params), match,
+                                         'message_id', limit=page_size(data))
+    else:
+        result = call.page(db, sql + ' ORDER BY message_id DESC LIMIT ?', params, cursor='message_id')
     for item in result['items']:
-        prepare(db, item, data.get('headers_only'))
+        prepare(db, item, data.get('headers_only'), data.get('preview'))
     return result | dict(room=None, mailbox=True, member_id=call.actor)
 
 
-def prepare(db, item, headers=False):
+def prepare(db, item, headers=False, preview=False):
     mailbox.describe(db, item)
     item['unread'] = bool(item['unread'])
     for field in ('room_id', 'peer_id', 'memory_id'):
@@ -60,7 +73,7 @@ def prepare(db, item, headers=False):
     else:
         if 'memory_id' in item:
             item['body_bytes'] = memory.envelope_bytes(item['body_bytes'])
-        originals.fill(db, [item])
+        originals.fill(db, [item], preview=preview and not item.get('memory_id'))
     return item
 
 

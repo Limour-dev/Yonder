@@ -12,14 +12,21 @@ from .cli_request import InvalidRequest
 
 
 @dataclass(frozen=True, kw_only=True)
-class Correspondence:
-    """Only a private conversation can carry a reply, a read mark or a delivery condition."""
-    roles: list[dict] | None = None
-    enclose: list[str] | None = None
+class Schedule:
     after_seconds: int | None = None
     on_sender_id: str | None = None
     unless_sender_id: str | None = None
     on_article_id: str | None = None
+    match: str | None = None
+
+    def fields(self):
+        return {k: v for k, v in vars(self).items() if v is not None}
+
+
+@dataclass(frozen=True, kw_only=True)
+class Correspondence(Schedule):
+    roles: list[dict] | None = None
+    enclose: list[str] | None = None
     message_ids: tuple[str, ...] = ()
     object_ids: tuple[str, ...] = ()
     resolve_through_id: str | None = None
@@ -48,7 +55,7 @@ class ToRoom(Correspondence):
 
 
 @dataclass(frozen=True)
-class ToInlet:
+class ToInlet(Schedule):
     inlet_id: str
     owner_id: str
     audience_id: str
@@ -60,11 +67,9 @@ class ToInlet:
     action = 'send'
     recipient = 'inlet_id'
 
-    def fields(self):
-        return {k: v for k, v in vars(self).items() if v is not None}
 
 @dataclass(frozen=True)
-class ToSpace:
+class ToSpace(Schedule):
     space_id: str
     roles: list[dict] | None = None
     enclose: list[str] | None = None
@@ -72,24 +77,13 @@ class ToSpace:
     action = 'send-space'
     recipient = 'space_id'
 
-    def fields(self):
-        data = dict(space_id=self.space_id)
-        if self.enclose:
-            data['enclose'] = self.enclose
-        if self.roles:
-            data['roles'] = self.roles
-        if self.invite_responses_seconds is not None:
-            data['invite_responses_seconds'] = self.invite_responses_seconds
-        return data
 
 
 @dataclass(frozen=True)
-class ToGuild:
+class ToGuild(Schedule):
     roles: list[dict] | None = None
     action = 'chat'
 
-    def fields(self):
-        return dict(roles=self.roles) if self.roles else {}
 
 
 AUDIENCES = {kind.action: kind for kind in (ToMember, ToRoom, ToSpace, ToGuild)}

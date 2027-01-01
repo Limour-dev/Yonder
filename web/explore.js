@@ -3,7 +3,7 @@ import {$, editable, objects, position, text} from './ui.js';
 import {api, full, proseInput, run, socialButton} from './runtime.js';
 import {carry, passagePicker, related} from './related.js';
 import {ask, showQuestion} from './questions.js';
-import {draftLink} from './drafts.js';
+import {draftLink, openDraft} from './drafts.js';
 import {nearby} from './presence.js';
 import {sheet} from './sheet.js';
 import {watch} from './revisions.js';
@@ -126,6 +126,7 @@ function timelines(dialog, object_id) {
 }
 
 export async function inspect(kind, id, badge, part) {
+  if (kind === 'F') return openDraft({draft_id: id, paragraph: part ? Number(part) : undefined}, badge);
   const [action, field] = reads[kind];
   const query = {[field + '_id']: id};
   const selection = kind === 'M' && part && /^[LI]/.test(part);

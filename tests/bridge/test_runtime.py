@@ -83,6 +83,21 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(first['headers']['Idempotency-Key'], retry['headers']['Idempotency-Key'])
                 self.assertNotEqual(first['headers']['Idempotency-Key'], new['headers']['Idempotency-Key'])
 
+    async def test_pending_envelope_is_not_a_delivery(self):
+        with TemporaryDirectory() as root:
+            async with Client.create_or_open(Path(root), 'https://station.test') as client:
+                ref = '1' * 16
+                challenge = httpx.Response(200, json={'challenge': 'a' * 64})
+                results = [dict(event_id=ref, queued=True), dict(items=[dict(arrangement_id=ref)]),
+                           dict(event_id='3' * 16, arrangement_id=ref)]
+                replies = [response for result in results for response in (challenge, httpx.Response(200, json=result))]
+                with patch.object(client._http, 'post', side_effect=replies) as post, patch.object(client._http, 'put', post):
+                    pending = await client.dm('2' * 16, 'later', key='schedule', after_seconds=30)
+                    self.assertNotIn('message_id', pending)
+                    self.assertEqual((await client.outbox())['items'][0]['arrangement_id'], ref)
+                    await client.cancel(ref, key='cancel')
+                self.assertEqual(post.await_args_list[-1].kwargs['headers']['Idempotency-Key'], 'cancel')
+
     async def test_malformed_write_receipt_never_confirms_a_letter(self):
         with TemporaryDirectory() as root:
             async with Client.create_or_open(Path(root), 'https://station.test') as client:

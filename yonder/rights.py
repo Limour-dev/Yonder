@@ -12,22 +12,26 @@ KNOWN = f'''SELECT space_id FROM ({MANAGED}) UNION SELECT resource FROM ({EFFECT
 def visible(db, actor, ref, origin):
     kind, node, guild, key = ref.address
     if (node, guild) != origin:
-        return kind in 'ZzUDVQ'
+        return kind in 'ZzUDVQMF'
     if kind == 'S':
         return db.execute(f'SELECT 1 FROM ({KNOWN}) WHERE space_id=?2', (actor, key)).fetchone()
     if kind == 'M':
-        return db.execute('''SELECT 1 FROM readable_space_letters WHERE reader=?1 AND message_id=?2
-            UNION ALL SELECT 1 FROM letters WHERE message_id=?2 AND room_id IN
-            (SELECT room_id FROM readers WHERE member_id=?1)''', (actor, key)).fetchone()
+        return db.execute('''SELECT 1 FROM deliveries WHERE message_id=?2 AND sender=?1
+            UNION ALL SELECT 1 FROM readable_space_letters WHERE reader=?1 AND message_id=?2
+            UNION ALL SELECT 1 FROM readable_letters WHERE reader=?1 AND message_id=?2''', (actor, key)).fetchone()
+    if kind == 'F':
+        return db.execute('''SELECT 1 FROM restricted d JOIN events e ON e.id=d.draft_id
+            LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id=?1
+            WHERE d.draft_id=?2 AND (e.actor=?1 OR EXISTS(SELECT 1 FROM live_grants WHERE resource=?2
+                AND permission='read' AND (subject IS NULL OR subject IN (?1,m.space_id))))''', (actor, key)).fetchone()
     if kind == 'V':
-        return db.execute('''SELECT 1 FROM promises WHERE promise_id=?2 AND (space_id IS NULL OR space_id IN
+        return db.execute('''SELECT 1 FROM promises WHERE promise_id=?2 AND (issuer=?1 OR space_id IS NULL OR space_id IN
             (SELECT space_id FROM space_members WHERE member_id=?1))''', (actor, key)).fetchone()
     if kind == 'O':
         return db.execute('SELECT 1 FROM custody WHERE id=?', (key,)).fetchone()
     if kind == 'C':
         return db.execute("SELECT 1 FROM questions WHERE question_id=? AND definition->>0='command'", (key,)).fetchone()
     return kind in 'ZzUDQ'
-
 
 def issue(db, actor, resource, subject, permission, event, acquire=False):
     if not db.execute('''INSERT INTO grants(issuer_u,resource,subject,permission,granted_event,acquire)
@@ -37,9 +41,9 @@ def issue(db, actor, resource, subject, permission, event, acquire=False):
 
 
 def change(db, actor, resource, subject, permission, event):
-    # One edition, one reader, one current level. Revocation preserves the proof.
+    # Guest access and inlet readership have just one right per resource.
     db.execute('''UPDATE grants SET revoked_event=? WHERE resource=? AND subject IS ?
-                  AND revoked_event IS NULL AND permission IN ('read','continue','guest')''',
+                  AND revoked_event IS NULL AND permission IN ('read','guest')''',
                (event, resource, subject))
     if permission not in ('none', 'revoke'):
         issue(db, actor, resource, subject, permission, event)

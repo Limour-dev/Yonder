@@ -376,6 +376,8 @@ class RoomMember(Projection):
 
 
 class Room(Projection, total=False):
+    muted: bool
+    left: bool
     inlet_id: ID | None
     owner_id: ID | None
     version: int | None
@@ -496,6 +498,45 @@ class Sent(RoundView):
 
 Dispatch = TypeAliasType('Dispatch', Sent | SelfPublication | ObjectPublication)
 
+
+class Participation(Receipt):
+    room_id: ID
+    choice: Literal['mute', 'notify', 'leave']
+
+
+class Cancellation(Receipt):
+    arrangement_id: ID
+
+
+class Arrangement(Projection, total=False):
+    arrangement_id: ID
+    due: Time | None
+    match: Literal['any', 'all']
+    after_seconds: int
+    on_sender_id: ID
+    unless_sender_id: ID
+    on_article_id: ID
+    member_id: ID
+    memory_id: ID
+    room_id: ID
+    space_id: ID
+    public: bool
+    inlet_id: ID
+    version: int
+    owner_id: ID
+    audience_id: ID
+    accept_history: str
+    member_ids: list[ID]
+    object_ids: list[ID]
+    message_ids: list[ID]
+    resolve_through_id: ID
+    original_id: ID
+    enclosures: list[str]
+    roles: contract.Roles
+    invite_responses_seconds: int
+    size: int
+    block: str
+    next_offset: int | None
 
 class RoomReceipt(RoundView):
     room_id: NotRequired[ID]
@@ -762,8 +803,10 @@ class Draft(Projection, total=False):
     parent_draft_id: ID | None
     author_id: ID
     written_at: Time
-    space_access: str | None
-    personal_grant: str | None
+    space_access: contract.DraftRights | None
+    guild_access: contract.DraftRights
+    personal_grant: contract.DraftRights
+    can_cite: bool
     guild_readable: bool
     can_continue: bool
     continued: bool
@@ -794,13 +837,13 @@ class DraftResult(Read, Draft):
 
 class Grant(Projection, total=False):
     member_id: ID
-    permission: str
+    permissions: contract.DraftRights
+    subject: Literal['space', 'guild'] | ID
 
 
 class DraftGrants(Read, Draft):
     items: list[Grant]
     next_before: contract.Continuation | None
-    in_space: bool
 
 
 class DraftReceipt(Receipt, Draft, Grant):

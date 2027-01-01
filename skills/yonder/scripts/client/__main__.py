@@ -143,7 +143,7 @@ def request(data, output):
         if action == 'set-name':
             data.pop('clear', None)
         if action == 'publish-profile' and data.keys() & {
-                'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id',
+                'match', 'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id',
                 'object_ids', 'message_ids', 'resolve_through_id', 'version'}:
             raise cli_request.InvalidRequest('invalid_fields', '公开说明不接受投递条件、附件或入口版本。')
         root = data.pop('resident', None)

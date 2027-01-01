@@ -18,6 +18,8 @@ WARNING = 'address book unavailable; using full IDs'
 
 def kind_of(key, action=None):
     """Expected kind for a command argument, before its destination is known."""
+    if key == 'subject' and action == 'draft-access':
+        return 'U'
     if key == 'revision_id' and action == 'clear-accusations':
         return 'E'
     return TYPE.get(key)
@@ -46,6 +48,8 @@ class Target:
 
     def expand(self, data, action=None):
         fields = [(k, v) for k, v in data.items() if id_field(k)]
+        if action == 'draft-access' and data.get('subject') in ('space', 'guild'):
+            fields = [(k, v) for k, v in fields if k != 'subject']
         codes = set()
         for _, arg in fields:
             for value in arg if isinstance(arg, list) else [arg]:

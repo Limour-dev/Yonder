@@ -565,8 +565,16 @@ def check_births(db):
         OR (i.version=1 AND i.id<>i.audience_id) OR (i.version>1 AND NOT EXISTS (
             SELECT 1 FROM inlets p WHERE p.id=i.id AND p.version=i.version-1 AND p.owner_u=i.owner_u)) LIMIT 1''').fetchone(),
             'inlet authority')
+    require(not db.execute('''SELECT 1 FROM outbox o LEFT JOIN receipts r
+        ON o.actor=r.actor AND o.request_key=r.request_key JOIN credentials c ON c.id=o.credential
+        WHERE r.id IS NOT NULL OR EXISTS(SELECT 1 FROM events WHERE id=o.id) OR o.result->>'event_id' IS NOT o.id OR (o.payload IS NULL)<>(o.body IS NULL)
+        OR CASE WHEN payload IS NULL THEN o.result->>'undelivered' IS NULL OR due IS NOT NULL
+            OR sender IS NOT NULL OR article IS NOT NULL OR cancel IS NOT NULL
+        ELSE c.revoked_at IS NOT NULL OR o.result->>'queued' IS NOT 1 OR NOT json_valid(payload)
+            OR (due IS NULL AND sender IS NULL AND article IS NULL) OR json_type(payload,'$.body') IS NOT NULL
+            OR (length(body)=0)<>(json_type(payload,'$.original_id') IS NOT NULL) END LIMIT 1''').fetchone(), 'pending delivery')
     require(not db.execute('''SELECT 1 FROM grants g LEFT JOIN expressions x ON x.event_id=g.resource
-        WHERE g.permission IN ('guest','read','continue') AND NOT EXISTS (
+        WHERE g.permission IN ('guest','read','continue','cite') AND NOT EXISTS (
             SELECT 1 FROM inlets i JOIN audience_members m USING(audience_id) JOIN audiences a ON a.id=i.audience_id
             WHERE i.owner_u=g.issuer_u AND i.audience_id=g.resource AND m.u=g.subject AND a.history_policy='granted'
             AND g.permission='read' AND i.created_event=g.granted_event) AND (g.issuer_u IS NOT x.author OR
