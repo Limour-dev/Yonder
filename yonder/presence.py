@@ -91,6 +91,16 @@ ORIGINALS = {'F': 'draft_id', 'V': 'promise_id', 'D': 'article_id'}
 def require_original(call, field, ref):
     db, actor = call.db, call.actor
     member = spaces.enter(call, 'G', call.guild['guild_id'])
+    if field == 'message_id':
+        from .rights import visible
+        origin = call.guild['node_id'], call.guild['guild_id']
+        if not visible(db, actor, references.Reference(('M', *origin, ref), None), origin):
+            raise Problem('not_found', 'choose a readable message', 404)
+        return member
+    if field == 'event_id':
+        from . import witness
+        witness.query(replace(call, data={'event_id': ref}))
+        return member
     if field == 'object_id':
         if not db.execute('SELECT 1 FROM custody WHERE id=?', (ref,)).fetchone():
             raise Problem('not_found', 'choose an object', 404)

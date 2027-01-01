@@ -68,8 +68,8 @@ FORMS = {
     'leave-space': Form('leave', 'S'),
     'make-promise': Form('sign'), 'fulfil-promise': Form('fulfil', 'V'),
     'back-promise': Form('back', 'V'), 'confirm-delivery': Form('confirm', 'E'),
-    'say': Form('say', 'URYDFSGV'),
-    'presence': Form('presence', 'URYDFSGV'),
+    'say': Form('say', 'URYDFSGVOME'),
+    'presence': Form('presence', 'URYDFSGVOME'),
     'resolve-chat': Form('close round', 'M'),
     'enroll-recovery': Form('create recovery'), 'claim-ubi': Form('claim ubi'),
     'memory-keygen': Form('create memory-key'), 'keygen': Form('create member-key'),
@@ -236,6 +236,8 @@ def route(parser, argv):
     prefix = args[:args.index('--')] if '--' in args else args
     flags = {s.partition('=')[0] for s in prefix if s.startswith('--')}
     kind = kind_of_ref(args[0]) if args else ''
+    if head in ('grant entry', 'enter') and '--resource' in flags:
+        return ['grant-entry' if head == 'grant entry' else 'enter-space', *args]
     if head == 'list' and args[:1] == ['mail']:
         return ['messages', *args[1:], '--mailbox']
     if head == 'send' and args[:1] == ['me']:

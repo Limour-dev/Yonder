@@ -120,24 +120,30 @@ def economy(commands, *, skill=False):
         location.add_argument('--space', dest='space_id', default=argparse.SUPPRESS, help='default: hall')
         if command is take:
             location.add_argument('--from', dest='message_id', default=argparse.SUPPRESS, help='take from a received letter')
-    enter = commands.add_parser('enter-space', help='visit using a personal passage or a held object')
+    enter = commands.add_parser('enter-space', help='check a route or redeem a one-use capability')
     enter.add_argument('--acquire-only', action='store_true', default=argparse.SUPPRESS,
                        help='redeem a one-use passage on --object without visiting')
     grant = commands.add_parser('grant-entry', help='grant entry to a member or held object')
-    grant.add_argument('--right', choices=('enter', 'display', 'invite', 'grant'), default=argparse.SUPPRESS)
+    for command in (grant, enter):
+        command.add_argument('--right', choices=('enter', 'display', 'invite', 'grant', 'spend', 'unfix'), default=argparse.SUPPRESS)
     transfer = commands.add_parser('transfer-grant', help='move the ability to grant entry, not entry itself')
     for command in (grant, transfer, enter):
-        command.add_argument('space_id')
+        resource = command.add_mutually_exclusive_group(required=True)
+        resource.add_argument('space_id', nargs='?', default=argparse.SUPPRESS)
+        if command is not transfer:
+            resource.add_argument('--resource', dest='resource_id', default=argparse.SUPPRESS)
         target = command if command is enter else command.add_mutually_exclusive_group(required=command is grant)
         target.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
         if command is not enter:
             target.add_argument('--member', dest='member_id', default=argparse.SUPPRESS)
-        if command is grant:
             target.add_argument('--via-space', dest='via_space_id', default=argparse.SUPPRESS)
+        if command is grant:
+            target.add_argument('--public', action='store_true', default=argparse.SUPPRESS, help='permanent guild-wide entry')
         if command is transfer:
-            target.add_argument('--shared', action='store_true', default=argparse.SUPPRESS, help='share with space members')
-            transfer.add_argument('--shared-since', default=argparse.SUPPRESS,
-                                  help='approve --member under this shared mandate')
+            target.add_argument('--shared', action='store_true', default=argparse.SUPPRESS, help='place authority in this space')
+            source = transfer.add_mutually_exclusive_group()
+            source.add_argument('--from-object', dest='from_object_id', default=argparse.SUPPRESS)
+            source.add_argument('--from-space', dest='from_space_id', default=argparse.SUPPRESS)
     grant.add_argument('--acquire', action='store_true', default=argparse.SUPPRESS, help='one-use personal invitation')
     commands.add_parser('ubi', help='show time accrued since joining and the unclaimed cap')
     income = commands.add_parser('claim-ubi', help='issue accrued basic income to my wallet')

@@ -141,7 +141,7 @@ class Operations(GuildTest):
         with connect(self.path) as db:
             self.assertEqual(db.execute('SELECT host_u FROM world').fetchone()[0], int(me['member_id'], 16))
             self.assertEqual(db.execute('SELECT count(*) FROM spaces').fetchone()[0], 1)
-            for name in ('custody', 'audiences', 'space_members', 'invitations', 'receipts'):
+            for name in ('custody', 'audiences', 'invitations', 'receipts'):
                 self.assertFalse(db.execute(f'SELECT 1 FROM {name}').fetchone())
         self.assert_ledger(0)
         self.reject('insufficient_funds', host, 'create-object', {})

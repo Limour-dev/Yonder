@@ -26,7 +26,7 @@ class Objects(SkillCase):
         book = self.cli('A', '--brief', 'create-object')['object_id']
         peer = self.cli('B', '--brief', 'me')['member_id']
         guild = self.cli('A', 'guilds')['guilds'][0]
-        space = self.cli('A', '--brief', 'spaces')['items'][0]['space_id']
+        space = self.cli('A', '--brief', 'spaces')['items'][-1]['space_id']
         self.cli('A', 'send', '--space', space, body=book.encode())
         key = re.search(r'钥匙 (⟬O\d+⟭)', skill('A', 'fix', 'object', book))[1]
         terms = ('offer', 'key', key, book, '--by', peer, '--to', peer)

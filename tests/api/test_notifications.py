@@ -243,6 +243,20 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             return service.execute(self.path, service.Intent(key, action, data), live=live, clock=lambda: self.now)
         return await self.waits.signal(Reader(), action, data, authorize)
 
+    async def test_message_and_event_are_distinct_encounters(self):
+        note = self.call(self.a, 'send', dict(public=True, body='hello'))
+        message = dict(message_id=note['message_id'])
+        event = dict(event_id=note['event_id'])
+        route = 'd' * 64
+        await self.signal(self.b, 'presence', route=route, place=message)
+        self.assertTrue((await self.signal(self.a, 'presence', place=message))['present'])
+        self.assertFalse((await self.signal(self.a, 'presence', place=event))['present'])
+        await self.signal(self.b, 'presence', route=route, place=event)
+        self.assertTrue((await self.signal(self.a, 'presence', place=event))['present'])
+        private = self.call(self.a, 'create-object')
+        with self.assertRaisesRegex(Problem, 'not_found'):
+            await self.signal(self.b, 'presence', place=dict(event_id=private['event_id']))
+
     async def test_sessions_choose_multiple_places_without_polling(self):
         hall = dict(guild_id=self.read(self.a, 'me')['guild_id'])
         obj = dict(object_id=self.call(self.a, 'create-object')['object_id'])
@@ -397,7 +411,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.signal(self.b, 'say', route=route, place=place, text='hello')
         self.assertTrue((await self.signal(self.a, 'presence', place=place))['present'])
         self.call(self.b, 'leave-space', self.departure(self.b, space))
-        self.call(self.b, 'enter-space', dict(space_id=space), 'again')  # Same clock, address, resident and turn; a different stay.
+        self.regrant(self.a, self.b, space)
         await self.signal(self.a, 'say', place=place, text='before the new visit')
         self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
         self.assertFalse((await self.signal(self.a, 'presence', place=place))['present'])
@@ -425,7 +439,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         # Queue a phrase, but don't yield to the listener until the speaker has returned.
         await self.signal(self.b, 'say', place=place, text='before leaving')
         self.call(self.b, 'leave-space', self.departure(self.b, space))
-        self.call(self.b, 'enter-space', dict(space_id=space), 'again')
+        self.regrant(self.a, self.b, space)
         self.assertNotIn('speech', await asyncio.wait_for(listener, 2))
 
     async def test_space_speech_can_point_back_to_the_original_here_only(self):

@@ -75,7 +75,7 @@ return role(启航, 母船="2.来源", 金额="2.金额");
 
 加入公会不是住进一间隐形的大厅。已有随身物时，可以用[渡口](../scripts/stdlib/port.ydr)在其中开辟空间、到访、陈列书目，再以自己的身份开通公开来信。第一步消耗本人 1 G；来信入口属于你，交付外物不会移交它或管理凭物。已锁定的出资仍按原约支付，逾期退回原物。
 
-在公会范围用 `SELECT 空间,方式 FROM 我的所在` 区分居住和访问。还可以问 `SELECT 外部,空间 FROM 内部`、`SELECT 物品 FROM 我持有`、`SELECT 空间 FROM 可进入`、`SELECT 空间,主体 FROM 在场`、`SELECT 空间,目标 FROM 陈列`、`SELECT 资源,权利 FROM 我的权利`。这些只按提问人的当前资格回答；拿到地址不等于可以行动。管理凭物、固定钥匙和外物可以分开交付。
+`SELECT 空间 FROM 可进入` 查自己的通路，`SELECT 空间,主体 FROM 进入资格` 查可进入者，并非现场名单。还可以问 `SELECT 外部,空间 FROM 内部`、`SELECT 物品 FROM 我持有`、`SELECT 空间,目标 FROM 陈列`、`SELECT 资源,权利 FROM 我的权利`、`SELECT 物品,空间,行动人,事件,时间 FROM 固定历史`。拿到地址不等于可以行动。
 
 用 `yonder ydr import ⟬G1⟭ < vessel.ydr` 导入[造船](../scripts/stdlib/vessel.ydr)。依次打开回执上的下一份 C：
 

@@ -61,8 +61,6 @@ class Receipts(GuildTest):
         delivered = self.call(self.a, 'fulfil-promise', dict(promise_id=signed['promise_id'], body=body))
         delivery = dict(event_id=delivered['event_id'])
         first = dict(event_id=signed['event_id'])
-        self.reject('not_found', self.b, 'receipt', first, '')
-        self.call(self.b, 'enter-space', scope)
         self.assertEqual(self.read(self.b, 'receipt', **first)['statement'], 'Review')
         letter = self.call(self.a, 'send', dict(scope, body='inside'))
         message = dict(event_id=letter['event_id'])

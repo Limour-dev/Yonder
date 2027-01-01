@@ -159,9 +159,12 @@ class GuildTest(unittest.TestCase):
     def read(self, actor, action, **data):
         return invoke(self.path, actor, action, data, clock=lambda: self.now, connection=self.checkout(readonly=True))
 
+    def regrant(self, issuer, actor, space_id):
+        member = self.read(actor, 'me')['member_id']
+        self.call(issuer, 'grant-entry', dict(space_id=space_id, member_id=member), 'regrant:' + member)
     def departure(self, actor, space_id):
         stay = self.read(actor, 'space', space_id=space_id)
-        return dict(space_id=space_id, membership_id=stay['membership_id'])
+        return dict(space_id=space_id, grant_id=stay['grant_id'])
 
     def invitation(self):
         code = invite_code()

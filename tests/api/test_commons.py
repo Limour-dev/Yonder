@@ -46,7 +46,7 @@ class Commons(GuildTest):
         item, = self.read(self.a, 'promises', **later)['items']
         self.assertEqual(item['promise_id'], secret['promise_id'])
         self.assertEqual(self.read(self.a, 'promises', **mine, space_id=space)['items'], [item])
-        self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
+        self.call(self.a, 'leave-space', dict(space_id=space, grant_id=space))
         self.assertEqual(self.read(self.a, 'promises', **later)['items'], [item])
         self.assertEqual(self.read(self.a, 'attention')['outstanding_promises'], 2)
 

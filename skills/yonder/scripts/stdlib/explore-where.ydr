@@ -1,2 +1,2 @@
-# 我在哪里
-return ask("SELECT 空间, 方式 FROM 我的所在");
+# 我能去哪里
+return ask("SELECT 空间 FROM 可进入");

@@ -5,22 +5,18 @@ from .store import Problem
 
 MISSING = ('not_found', 'choose a readable draft', 404)
 
-# Scope is a property of the reader's current stay, never of authorship.
 VISIBLE = '''WITH readable_drafts AS NOT MATERIALIZED (
     SELECT d.draft_id,m.space_id,
            CASE WHEN m.member_id IS NOT NULL THEN (SELECT json_group_array(permission) FROM live_grants
-                WHERE resource=d.draft_id AND subject=m.space_id) END space_access,
+                WHERE resource=d.draft_id AND subject=m.space_id AND via) END space_access,
            EXISTS(SELECT 1 FROM live_grants WHERE resource=d.draft_id AND subject IS NULL AND permission='read') guild_readable,
-           (SELECT json_group_array(permission) FROM live_grants WHERE resource=d.draft_id AND subject={actor}) personal_grant,
-           (e.actor={actor} OR EXISTS(SELECT 1 FROM live_grants WHERE resource=d.draft_id AND permission='continue'
-                AND (subject IS NULL OR subject IN ({actor},m.space_id)))) can_continue,
-           (e.actor={actor} OR EXISTS(SELECT 1 FROM live_grants WHERE resource=d.draft_id AND permission='cite'
-                AND (subject IS NULL OR subject IN ({actor},m.space_id)))) can_cite,
+           (SELECT json_group_array(permission) FROM live_grants WHERE resource=d.draft_id AND subject={actor} AND NOT via) personal_grant,
+           (e.actor={actor} OR EXISTS(SELECT 1 FROM effective_rights WHERE resource=d.draft_id AND permission='continue' AND member_id={actor})) can_continue,
+           (e.actor={actor} OR EXISTS(SELECT 1 FROM effective_rights WHERE resource=d.draft_id AND permission='cite' AND member_id={actor})) can_cite,
            d.body_bytes,e.actor author_id,e.created_at written_at
     FROM restricted d JOIN events e ON e.id=d.draft_id
-    LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id={actor}
-    WHERE e.actor={actor} OR EXISTS(SELECT 1 FROM live_grants WHERE resource=d.draft_id AND permission='read'
-                AND (subject IS NULL OR subject IN ({actor},m.space_id)))
+    LEFT JOIN accessible m ON m.space_id=d.space_id AND m.member_id={actor}
+    WHERE e.actor={actor} OR EXISTS(SELECT 1 FROM effective_rights WHERE resource=d.draft_id AND permission='read' AND member_id={actor})
 ), listed_drafts AS NOT MATERIALIZED (
     -- A personal grant does not list a draft in the guild (NULL scope).
     SELECT draft_id,author_id,written_at,NULL scope FROM readable_drafts WHERE guild_readable
@@ -73,12 +69,12 @@ def authored(db, actor, ref):
     return row[0]
 
 
-def set_rights(db, actor, ref, subject, permissions, event):
-    granted = {p for p, in db.execute('SELECT permission FROM live_grants WHERE resource=? AND subject IS ?',
-                                       (ref, subject))}
+def set_rights(db, actor, ref, subject, permissions, event, *, via=False):
+    granted = {p for p, in db.execute('SELECT permission FROM live_grants WHERE resource=? AND subject IS ? AND via=?',
+                                       (ref, subject, via))}
     wanted = set(permissions)
     for permission in sorted(wanted - granted):
-        rights.issue(db, actor, ref, subject, permission, event)
+        rights.issue(db, actor, ref, subject, permission, event, via=via)
 
 
 def change_access(db, actor, data, event):
@@ -92,16 +88,18 @@ def change_access(db, actor, data, event):
     elif subject == 'guild':
         subject = None
     elif subject == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (subject,)).fetchone():
-        raise Problem('invalid_members', 'choose another guild member')
-    set_rights(db, actor, ref, subject, data['permissions'], event)
+        from .interiors import require_held
+        require_held(db, actor, subject)
+    set_rights(db, actor, ref, subject, data['permissions'], event, via=data['subject'] == 'space')
     return ref, data
 
 
 def grants(db, actor, data, page):
     ref = data['draft_id']
     row = authored(db, actor, ref)
-    sql = '''SELECT subject member_id,json_group_array(permission) permissions FROM live_grants
-             JOIN identities ON id=subject WHERE resource=?'''
+    sql = '''SELECT subject member_id,subject IN (SELECT id FROM custody) portable,
+             json_group_array(permission) permissions FROM live_grants
+             WHERE resource=? AND NOT via AND subject IS NOT NULL'''
     params = [ref]
     if before := data['before']:
         sql += ' AND member_id<?'
@@ -109,8 +107,11 @@ def grants(db, actor, data, page):
     result = page(db, sql + ' GROUP BY subject ORDER BY subject DESC LIMIT ?', params, cursor='member_id')
     for item in result['items']:
         item['permissions'] = json.loads(item['permissions'])
+        if item.pop('portable'):
+            item['object_id'] = item.pop('member_id')
     def permissions(subject):
-        return [p for p, in db.execute('SELECT permission FROM live_grants WHERE resource=? AND subject IS ?', (ref, subject))]
+        return [p for p, in db.execute('SELECT permission FROM live_grants WHERE resource=? AND subject IS ? AND via=?',
+                                      (ref, subject, subject is not None))]
     return dict(draft_id=ref, guild_access=permissions(None), space_access=permissions(row) if row else None) | result
 
 def source_rows(db, actor, event, items):
@@ -157,7 +158,7 @@ def mutate(call, event):
     local = data.get('space_access', [])
     guild = data.get('guild_access', [])
     if space:
-        set_rights(db, actor, event, space, local, event)
+        set_rights(db, actor, event, space, local, event, via=True)
     set_rights(db, actor, event, None, guild, event)
     db.executemany("INSERT INTO expression_links VALUES (?,'引用',?,?,?)", links)
     return space or actor, dict(space_id=space, draft_id=event, parent_draft_id=parent,
@@ -175,7 +176,7 @@ def drafts(db, actor, data, page):
     else:
         sql, params, order = DRAFT + ' WHERE 1', [actor], 'd.draft_id'
     if data.get('shared'):
-        sql += " AND EXISTS(SELECT 1 FROM live_grants WHERE resource=d.draft_id AND subject=?1 AND permission='read')"
+        sql += " AND EXISTS(SELECT 1 FROM effective_rights WHERE resource=d.draft_id AND NOT via AND subject IS NOT NULL AND member_id=?1 AND permission='read')"
     if author := data.get('author_id'):
         sql += ' AND d.author_id=?'
         params.append(author)

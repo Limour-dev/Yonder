@@ -11,11 +11,11 @@ def space_name(title):
 def spaces(action, r):
     if action == 'spaces':
         yield f"共同的空间　公会 {r['guild_id']}　　固定受众的交谈　list chats {r['guild_id']}"
-        yield '我加入的空间'
+        yield '我可进入的空间'
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:
-            yield space_name(item['title']) + f"  查看 read {item['space_id']}　加入于 {when(item['joined_at'])}"
+            yield space_name(item['title']) + f"  查看 read {item['space_id']}"
     elif action == 'space':
         yield f"公会 {r['guild_id']} · {space_name(r['title'])} {r['space_id']}"
         if 'object_id' in r:
@@ -23,11 +23,9 @@ def spaces(action, r):
         yield f"  这里的展示 list displays {r['space_id']}　物件 list objects {r['guild_id']} --space {r['space_id']}"
         if r['can_grant']:
             yield f"  给予永久通行权：grant entry {r['space_id']} --member 成员短码"
-        yield '  在组成员 ' + '、'.join(r['member_ids'])
+        yield '  可进入者 ' + '、'.join(r['member_ids'])
         ref = r['space_id']
         yield f"  当前访问　留存的讨论 list messages {ref}"
-        if 'shared_since' in r:
-            yield f"  共同管理：transfer grant {ref} --shared-since {r['shared_since']} --member 成员短码"
         yield f'  现在和以后加入的成员可见　承诺 list promises {ref}'
         yield f'  可读手稿 list drafts {ref}'
         yield f"  这里提到过什么、可以做什么　yonder {ref} '?'"
@@ -45,7 +43,7 @@ def spaces(action, r):
         if action == 'send-space':
             yield f"  已发言，查看 yonder {r['message_id']}"
         elif action == 'leave-space':
-            yield '  已退出空间，通行权和授予权另计。'
+            yield '  已放弃个人通行权。其他通路与授权能力不变。'
         else:
             yield f"已建立空间 {r['space_id']}，初始成员只有你。"
     if action == 'spaces':

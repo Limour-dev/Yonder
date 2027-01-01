@@ -69,16 +69,25 @@ class Obligations(GuildTest):
         parcel = dict(message_id=mail['message_id'], **self.object)
         self.reject('forbidden', self.a, 'refuse-object', parcel)
         self.reject('forbidden', self.c, 'refuse-object', parcel)
+        self.reject('forbidden', self.b, 'together', dict(steps=[
+            dict(parcel, action='refuse-object'), dict(parcel, action='take-object')]))
         reply = self.call(self.b, 'refuse-object', parcel)
         self.assertEqual(reply, self.call(self.b, 'refuse-object', parcel))
         self.reject('forbidden', self.b, 'take-object', parcel)
         self.reject('forbidden', self.b, 'refuse-object', parcel, 'again')
+        self.assertTrue(reply['pending_return'])
+        self.assertNotIn('held', self.read(self.a, 'object', **self.object))
+        self.call(self.a, 'take-object', parcel, 'returned')
+        self.reject('forbidden', self.a, 'take-object', parcel, 'duplicate')
         self.assertEqual(self.read(self.a, 'object', **self.object)['held']['available_g'], old)
+        returned = self.read(self.a, 'messages', space_id=self.alice)['items']
+        self.assertIn(mail['message_id'], [m['message_id'] for m in returned])
         rest = dict(parcel, object_id=other)
         results = self.race((self.b, 'refuse-object', rest, 'refuse'), (self.b, 'take-object', rest, 'accept'))
         self.assertEqual(results.count('forbidden'), 1)
         letter = self.read(self.b, 'message', message_id=mail['message_id'])
-        self.assertEqual(letter['body'].count('\0{z:'), 2)
+        # A refused attachment is still in M; only a collected one becomes a mark.
+        self.assertEqual(letter['body'].count('\0{z:'), 1 + ('held' in self.read(self.b, 'object', object_id=other)))
         self.assert_ledger(12000)
 
 

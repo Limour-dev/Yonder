@@ -36,7 +36,7 @@ class Works(GuildTest):
 
     def test_two_collections(self):
         a, b = self.a, self.b
-        room = self.read(a, 'spaces')['items'][0]['space_id']
+        room = self.read(self.host, 'me')['member_id']
         place = self.ref('S', room)
         draft = self.play(a, f'C 写 = use("private"); return 写(空间={place}, 正文="手记");')['draft_id']
         grant = f'手稿={self.ref("F", draft)}, 读者={self.ref("U", self.bob)}'

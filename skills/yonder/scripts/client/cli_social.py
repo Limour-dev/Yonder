@@ -50,8 +50,8 @@ def conversations(commands, *, skill=False):
     group.add_argument('member_ids', nargs='+')
     create = commands.add_parser('create-space', help='start a private space; only you join')
     create.add_argument('title', nargs='?', default=argparse.SUPPRESS, help='optional plaintext title visible to invitees')
-    commands.add_parser('space', help='current roster, stay and authorized links').add_argument('space_id')
-    leave = commands.add_parser('leave-space', help='end this stay, not the space or your passages')
+    commands.add_parser('space', help='current access, personal grant and authorized links').add_argument('space_id')
+    leave = commands.add_parser('leave-space', help='permanently surrender a personal enter grant')
     if not skill:
         space_message = commands.add_parser('space-message', help='require a message to belong to this space')
         space_message.add_argument('space_id')
@@ -101,7 +101,7 @@ def conversations(commands, *, skill=False):
     choice.add_argument('--name', default=argparse.SUPPRESS)
     choice.add_argument('--clear', action='store_true', default=argparse.SUPPRESS)
     leave.add_argument('space_id')
-    leave.add_argument('--membership-id', help='stay being ended, from space')
+    leave.add_argument('--grant-id', help='personal entry grant being surrendered, from space')
     draft = commands.add_parser('draft', help='read one exact manuscript version')
     draft.add_argument('draft_id')
     draft.add_argument('--paragraph', type=int, default=argparse.SUPPRESS, help='read this paragraph only, from 1')
@@ -129,6 +129,7 @@ def conversations(commands, *, skill=False):
     for subject in ('guild', 'space'):
         scope.add_argument('--' + subject, dest='subject', action='store_const', const=subject)
     scope.add_argument('--member', dest='member_id', default=argparse.SUPPRESS)
+    scope.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
     access.add_argument('--set', dest='permissions', nargs='+', required=True, choices=rights, help='add rights')
     commands.add_parser('original', help='read only my own expression').add_argument('event_id')
     participation = commands.add_parser('participation', help='choose group participation')

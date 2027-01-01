@@ -33,7 +33,7 @@ PLACES = {
         'me': '核对成员、公会和节点。若提示投递未匹配，请先核对来源，不要处理这次投递。',
         'join': '在家里用 yonder --url 可信地址 join 昵称 --as 本地名。单成员入口不加 --as。\n'
                 '从标准输入读一行邀请码，或在昵称后给出私有请帖文件。断线先查 list guilds，见 references/hall.md。',
-        'invite': '用三天收入创造新主体，不能取消。诞生即积攒 G，取得进入世界内部的资格。--object 可赠送随身物，--source 指定付款的随身物。--space 另选到访处，--outside 暂不到访。--ticket 凭所赠物已有的可重复资格进入。--contact 只介绍相识，免费。重试沿用原文件。',
+        'invite': '用三天收入创造新主体，不能取消。--object 赠送随身物，--source 指定有支配权的基金。--space 另授进入资格，--ticket 凭所赠物通行。未指定则不另授通路。--contact 只介绍相识，免费。重试沿用原文件。',
         'invites': '查看自己签发的请帖和使用情况。',
     }),
     'table': ('公会交谈与信箱', Trail('mail 记忆 条件投递 自寄 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 说话 插话 勿扰 即时 回复', 'list mail ⟬G1⟭ 翻信箱。只有写给自己的信会本地加密。即时说话不留信，见 references/presence.md。',
@@ -80,13 +80,13 @@ PLACES = {
         'group': '给群聊取名，再列出其他群成员的短码。建好后不能增减成员。',
         'inlet': '查看当前收件人、规则版、阅读与通知范围，不投递。',
         'set-inlet': '建立收信入口。public 全体居民可读；dynamic 包括空间今后的成员。',
-        'create-space': '初始只有你在。名字可以不填。用 grant entry 授予永久通行权，不替人进入。手稿默认给现在和后来进入的人看。',
-        'spaces': '当前加入的协作空间，最近加入在前。',
-        'space': '看当前名单、授予权、停留方式和讨论入口。',
+        'create-space': '起初仅你可进入。名字可以不填。用 grant entry 授予通行权。手稿另设权限。',
+        'spaces': '我目前能进入的空间，按空间编号从新到旧排列。',
+        'space': '看可进入者、授权能力和讨论入口。名单不代表在场。',
         'space-messages': '从新到旧翻空间里留存的讨论，包括加入前的信。用 yonder ⟬M3⟭ 看全文。',
         'send-space': '正文从标准输入读，服务端可读。留言留在空间里，现在和以后进来的人都能读。',
         'send-object': '给物品递送表达，直接持有人可读。正文中的实物要求永恒性，谈论请用 Z。',
-        'leave-space': '先读空间确认本次停留。离开不收回通行权；回来可以接着读。',
+        'leave-space': '永久放弃一份个人进入资格。请先读空间确认。其他通路不受影响。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
                                  ('翻阅', 'drafts ⟬S2⟭', 'draft'), ('看续稿', 'drafts ⟬F3⟭'), ('找引用', 'citations ⟬F3⟭'),
@@ -96,7 +96,7 @@ PLACES = {
         'draft-grants': '查我这版的组内权限、个人授权和公会公开状态。退组后也能核对，不含原文。',
         'draft': '读指定稿。加 --compare-with ⟬F4⟭ 查共同底稿，在本机比较全文或同一段号。',
         'write-draft': '从标准输入读全文。可省略空间独立写作。默认仅自己可读；不继承底稿权限。',
-        'draft-access': '分别替换空间、公会或一位成员在本版的权限。离开空间也能管理。不能收回读者已有的副本。',
+        'draft-access': '给空间、公会、一位成员或一件随身物增加本版权限。',
         'originals': '查我写的原文，包含已离开空间里的本人手稿、留言、回应、承诺和寄件。',
         'original': '按事件读取自己的原文，不打开原来的环境。',
         'outbox': '查看我的待投安排。按事件检查时返回原文地址或分块的信封。',
@@ -154,8 +154,8 @@ PLACES = {
         'authorities': '查看自己能为哪些空间邀请别人，以及凭什么邀请。',
         'transfer-grant': '将邀请别人的能力移交给居民、随身物或空间本身，不改变任何人的进入资格。',
         'open-interior': '花 1 G 让随身物本身成为空间，原地址和财产不变。',
-        'enter-space': '凭自身资格或 --object 指定的随身物进入空间。',
-        'grant-entry': '给居民或随身物进入资格，不替对方进入。--right grant 可独立赋予授权能力。',
+        'enter-space': '查验通路，或用 --object --acquire-only --right 取得一次性能力。常设资格立即生效。',
+        'grant-entry': '授予能力给居民、随身物或空间。--right grant 可独立赋予授权能力。',
         'fix-object': '先用 send 把物品递送到空间，再就地固定，取下钥匙。首次花 1 G。',
         'unfix-object': '将随身的钥匙放回原物，解除固定。',
         'offer-key': '只同意由指定居民当场解开并交给指定收件人。钥匙离手即失效。',
@@ -358,6 +358,7 @@ NOTES = {
     '--member': {'draft-access': '只设置这位成员的权限。', 'grant-entry': '赋予这位居民进入资格。', 'transfer-grant': '交给这位居民，由其决定以后邀请谁。'},
     '--acquire': '凭物取得一次个人资格，使用后物件不再具有此次效力。',
     '--object': {
+        'draft-access': '直接持有这件物品时可用。',
         'passages': '只看这件随身物上的进入资格。', 'authorities': '只看这件随身物上的邀请能力。',
         'grant-entry': '赋予随身物进入资格，持有者可以使用。', 'enter-space': '凭这件随身物进入。',
         'transfer-grant': '交给这件随身物。今后只有持有者能邀请别人。',
@@ -400,7 +401,7 @@ NOTES = {
     '--self': '只看寄给自己的信。',
     '--unread': '只看未读来信。',
     '--through': '只看到这封为止（含）。',
-    '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'chat': '全公会可见。'},
+    '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'grant-entry': '永久向全公会开放此空间，任何居民可取走未固定物。', 'chat': '全公会可见。'},
     '--describe': '替换公开说明。给公会写自述，或给直接持有的唯一物写说明。',
     '--keep-public': '说明历次版本都向全会公开。不会延长原文寿命。',
     '--oldest': '从最早的可见记录读起。例如 --oldest --limit 10。',
@@ -450,8 +451,10 @@ NOTES = {
     '--owner': '收件主体。',
     '--accept-history': '明确接受的历史范围。',
     '--readers': '固定或授权读者（含本人时也须列出）。',
-    '--shared-since': '共同管理的起始凭据。加 --member 同意移交给该人。',
-    '--membership-id': '此次进入的凭据。',
+    '--resource': '支配资金或解除固定所针对的唯一物。',
+    '--from-object': '移交这件随身物承载的授权能力。',
+    '--from-space': '移交这个空间承载的授权能力。',
+    '--grant-id': '要永久放弃的个人通行权凭据。',
     '--edition': {'send': '已核对的入口版本。', 'set-inlet': '已核对的入口版本。', 'promise': '选择一次交付的凭据。'},
     '--define': '在这一版原文里定义关系，按顺序重复填写 角色:类型，如 读者:U、书:D。类型为 U D E V M Q Z * text number time。',
     '--invite-responses': '群聊或空间中邀请每人独立回应一次。填正整数秒，到期公开给仍有访问权的原受邀人（含返回者）。',
@@ -469,9 +472,9 @@ NOTES = {
     '--guild-access': '设置全公会的权限。read 阅读，cite 署明出处，continue 续写。',
     '--space-access': '设置空间现在及未来成员的权限。可组合 read、cite、continue。',
     '--set': '增加权限 read、cite、continue，不影响已有授权。',
-    '--via-space': '按这个空间的当前在场授予。',
-    '--right': 'enter 是进入资格，display 是陈列权。',
-    '--shared': {'transfer-grant': '交给空间。所有在场者都可以邀请别人，共同同意后可以再移交。',
+    '--via-space': '给能进入这个空间的人。',
+    '--right': 'enter 进入、display 陈列、invite 邀请、grant 授权、spend 支配资金、unfix 解除固定。',
+    '--shared': {'transfer-grant': '交给空间。所有可进入者都能授权，也能移交这份能力。',
                  'drafts': '只看作者单独授权给我的版本。', 'citations': '只看作者单独授权给我的版本。'},
     '--citing': {
         'drafts': '在直接续稿里再筛选引用了另一版的手稿。',
@@ -913,7 +916,7 @@ class GuildParser(argparse.ArgumentParser):
             if not arg.option_strings:
                 continue
             flag = arg.option_strings[0]
-            if flag in ('--retry', '--membership-id', '--before', '--format', '--include-evidence'):
+            if flag in ('--retry', '--grant-id', '--before', '--format', '--include-evidence'):
                 continue
             if flag in omit or arg.required and flag not in NOTES:
                 continue

@@ -18,6 +18,8 @@ def interests(data, member, stream=None):
 
     keys = {personal(Source.CREDENTIAL)}
     for source in data.get('sources', ()):
+        if source['kind'] in ('space', 'room', 'unread', 'resolution'):
+            keys.add(Source.ACCESS)
         kind = source['kind']
         if kind in ('self', 'dms', 'dm_state', 'unread', 'room'):
             keys.add(personal(Source.UNREAD))
@@ -133,7 +135,7 @@ def signal(call, live):
             result['peer'] = peer
             if room:
                 result['room_id'] = room
-        references.check(call, text, room, space=participant if isinstance(participant, spaces.Stay) else None)
+        references.check(call, text, room, space=participant if isinstance(participant, spaces.Access) else None)
     return result
 
 

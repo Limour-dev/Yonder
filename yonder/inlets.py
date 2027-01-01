@@ -36,8 +36,8 @@ def preview(db, actor, ref, *, edition=False):
 def public_audience(call, stream):
     if stream is None:
         return False
-    return call.db.execute('''SELECT 1 FROM audiences WHERE id=? AND (history_policy='public' OR scope=?)''',
-                           (stream, call.guild['host_u'])).fetchone() is not None
+    return call.db.execute('''SELECT 1 FROM audiences WHERE id=? AND (history_policy='public' OR scope IN public_spaces)''',
+                           (stream,)).fetchone() is not None
 
 
 def query(call):

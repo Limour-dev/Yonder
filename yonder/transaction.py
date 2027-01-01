@@ -6,6 +6,7 @@ from enum import Enum, auto
 class Source(Enum):
     ROOM = auto()
     SPACE = auto()
+    ACCESS = auto()
     CREDENTIAL = auto()
     BLOCKS = auto()
     UNREAD = auto()

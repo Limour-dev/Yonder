@@ -94,7 +94,7 @@ class Invocation:
 # Point checks on the named edition, never on its potentially inaccessible root.
 # The public room has no participant rows. Sealed notes are not reusable.
 READABLE = manuscripts.FOR_READER + f''',
-    stays AS (SELECT space_id FROM space_members WHERE member_id=?1),
+    reachable AS (SELECT space_id FROM accessible WHERE member_id=?1),
     named AS (SELECT id,object_id,created_at,actor FROM events WHERE id=?2),
     prose(kind,record_id,size,writer) AS (
         SELECT 'message',message_id,body_bytes,sender FROM readable_letters WHERE message_id=?2 AND reader=?1
@@ -107,9 +107,9 @@ READABLE = manuscripts.FOR_READER + f''',
             {VISIBLE_DESCRIPTION.format(actor='?1')} AND c.event_id=?2
         UNION ALL SELECT 'draft',draft_id,body_bytes,author_id FROM readable_drafts WHERE draft_id=?2
         UNION ALL SELECT 'signature',promise_id,statement_bytes,issuer FROM promises WHERE promise_id=?2
-            AND (space_id IS NULL OR space_id IN stays OR EXISTS (SELECT 1 FROM parties WHERE promise_id=?2 AND member_id=?1))
+            AND (space_id IS NULL OR space_id IN reachable OR EXISTS (SELECT 1 FROM parties WHERE promise_id=?2 AND member_id=?1))
         UNION ALL SELECT 'delivery',p.promise_id,delivery_bytes,issuer FROM promises p JOIN submissions USING(promise_id)
-            WHERE delivery_id=?2 AND (space_id IS NULL OR space_id IN stays OR EXISTS
+            WHERE delivery_id=?2 AND (space_id IS NULL OR space_id IN reachable OR EXISTS
                 (SELECT 1 FROM parties WHERE promise_id=p.promise_id AND member_id=?1))
         UNION ALL SELECT 'response',p.message_id,b.body_bytes,b.member_id
             {READABLE_RESPONSE.format(actor='?1', now='?3')} AND b.event_id=?2
@@ -259,7 +259,7 @@ def recover_input(action, roles, fingerprint):
         if form.__required_keys__ <= roles.keys():
             fields = {k: roles[k] for k in form.__annotations__ if k in roles}
             if request_digest(fields) == fingerprint:
-                wire = {k: hex_id(v) if k.endswith('_id') or k == 'shared_since' else v for k, v in fields.items()}
+                wire = {k: hex_id(v) if k.endswith('_id') else v for k, v in fields.items()}
                 adapter = q.adapter(form)
                 return adapter.dump_python(adapter.validate_python(wire))
     raise ValueError('no signed input')
@@ -360,7 +360,7 @@ OPERATIONS = {
     'lobby': read(dashboard, q.Lobby, r.Lobby,
                   'Explore chat alongside your queues. Set chat_limit to zero to omit the preview.'),
     'join': authenticated(q.Join, r.Join, 'Register the signing key using an invitation. Keep the same key across retries.'),
-    'invite': authenticated(q.Invitation, r.Invite, 'Spend three days of income to create an unbound subject. Irreversible. Optional source_id pays from a held fund; object_id gifts a possession now. Every subject can enter the world. Choose an additional space_id or outside=true to defer visiting. Submit the SHA256 digest of a secret code.'),
+    'invite': authenticated(q.Invitation, r.Invite, 'Spend three days of income to create an unbound subject. Irreversible. Optional source_id pays from an authorized fund; object_id gifts a possession now. Optional space_id grants access. Submit the SHA256 digest of a secret code.'),
     'introduce': authenticated(q.Introduction, r.Invite, 'Offer correspondence without granting admission.'),
     'meet': authenticated(q.Meet, r.MemberReceipt, 'Establish a private contact without joining.'),
     'decline-invite': authenticated(q.Meet, r.Invite, 'Decline an introduction only; keep existing correspondence.'),
@@ -436,15 +436,15 @@ OPERATIONS = {
                      'Respond once before respond_until. Confirm named disclosure at that instant to the opening '
                      'audience with current access, including returning invitees. No authority follows.',
                      upload='body', check=lambda call: resolve_text(call, 'body')),
-    'create-space': write(objects, q.NewSpace, r.CreatedSpace, 'Spend 2 personal G to create a unique object, give it an interior and visit it.'),
-    'leave-space': write(spaces, q.LeaveSpace, r.SpaceReceipt, 'End just this membership_id. On return, all surviving space letters are readable again.'),
+    'create-space': write(objects, q.NewSpace, r.CreatedSpace, 'Spend 2 personal G to create a unique object with an accessible interior.'),
+    'leave-space': write(spaces, q.LeaveSpace, r.Relinquished, 'Surrender this personal enter grant permanently. Other routes are unaffected.'),
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the current roster and whether you can grant entry.'),
-    'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your current stays. See passages for places you can enter.'),
+    'spaces': read(spaces, q.Page, r.Page[r.Space], 'List accessible spaces, independent of session presence.'),
     'write-draft': prose(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.'),
     'drafts': read(manuscripts, q.Drafts, r.DraftPage, 'Find drafts visible to you.', check=references.check_keyword),
     'draft': read(manuscripts, q.DraftDetail, r.DraftResult, 'Read a draft. Compare visible ancestry with compare_draft_id.', download=True),
     'draft-grants': read(manuscripts, q.DraftGrants, r.DraftGrants, 'List individual grants for your draft.'),
-    'draft-access': write(manuscripts, q.SetDraftRights, r.DraftReceipt, 'Add space, guild or individual permissions to one edition.'),
+    'draft-access': write(manuscripts, q.SetDraftRights, r.DraftReceipt, 'Add permissions for the guild, space, a member or a directly held object on one edition.'),
 
 
     'wallet': read(economy, q.ReadOptions, r.Balance, 'Read available and escrow balances in whole G.'),
@@ -487,22 +487,22 @@ OPERATIONS = {
     'place-reference': write(interiors, q.Display, r.DisplayReceipt, 'Display a reference here. No transfer of custody or reading rights.'),
     'take-reference': write(interiors, q.Display, r.DisplayReceipt, 'Remove one display here and keep the reference.'),
     'open-interior': write(objects, q.Interior, r.ObjectReceipt, 'Spend 1 personal G. The same object becomes a space. You receive entry and grant authority.'),
-    'grant-entry': write(interiors, q.NamedRight | q.ObjectEntry | q.SpaceEntry, r.EntryReceipt,
-                         'Grant entry, invitation, display or independent grant rights to a U, direct holder of an O, or current occupants of an S. Only entry may be redeemable (acquire). Visitors to a U can take unfixed possessions.'),
-    'transfer-grant': write(interiors, q.PersonalEntry | q.GrantObject | q.SharedGrant | q.SharedDecision, r.EntryReceipt,
-                            'Move authority to a resident, held object or the space. For shared authority, cite shared_since and name a resident. Transfer requires matching consent from every current holder.'),
+    'grant-entry': write(interiors, q.NamedRight | q.ObjectEntry | q.SpaceEntry | q.PublicEntry | q.AssetEntry, r.EntryReceipt,
+                         'Grant a space right or spend/unfix over resource_id to U, held O or reachable S. acquire makes O redeemable. public grants guild-wide entry, including taking unfixed property.'),
+    'transfer-grant': write(interiors, q.Transfer, r.EntryReceipt,
+                            'Transfer one effective grant mandate to U, held O or reachable S. Name from_object_id or from_space_id to disambiguate.'),
     'authorities': read(interiors, q.BearerPage, r.Page[r.Authority], 'List spaces you can grant entry to. Optionally filter by a held object.'),
     'passages': read(interiors, q.BearerPage, r.Page[r.Passage], 'List personal, carried and current space passages. Optionally filter by a held object.'),
-    'enter-space': write(interiors, q.Enter | q.AcquireOnly, r.EntryReceipt,
-                         'Visit an interior using a personal passage or one through a current stay, or name a held object. With acquire_only=true, redeem a held one-use invitation without a visit.'),
+    'enter-space': write(interiors, q.Enter | q.AcquireOnly | q.AcquireAsset, r.EntryReceipt,
+                         'Check a route or redeem a one-use right on a held object. Standing rights work immediately without a visit.'),
     'fix-object': write(objects, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. Use send before fastening.'),
     'offer-key': write(objects, q.OfferKey, r.ObjectReceipt, 'Offer your held key for one exact delivery by a named resident. No transfer yet. Moving the key ends all its offers.'),
     'key-offers': read(objects, q.Page, r.Page[r.KeyOffer], 'Your live offers and those addressed to you, without revealing the location.'),
     'unfix-object': write(objects, q.Unfix | q.Deliver, r.ObjectReceipt, 'Use your key or an exact delivery authorization, even remotely. An optional space_id constrains the location.'),
     'create-object': write(objects, q.Empty, r.ObjectReceipt, 'Consume 1 of your own G to create a unique object.'),
-    'deposit-g': write(objects, q.Deposit, r.ObjectReceipt, 'Deposit into a held object from yourself or another held source_id. No direct withdrawal.'),
-    'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default: world) or a readable message.'),
-    'refuse-object': write(objects, q.TakeLetter, r.ObjectReceipt, 'Return one uncollected object intact.'),
+    'deposit-g': write(objects, q.Deposit, r.ObjectReceipt, 'Deposit into a held object from yourself or an authorized source_id. No direct withdrawal.'),
+    'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from an accessible space (default: first public hall) or collect from a message.'),
+    'refuse-object': write(objects, q.TakeLetter, r.ObjectReceipt, 'Return the original message to the sender for collection of this attachment.'),
 
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,
                           'Visit a place for 30 minutes. Supply hidden with route to hide the session, or also place to hide just that visit. A bare mark is a Z frame.'),

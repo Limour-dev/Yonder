@@ -76,6 +76,8 @@ class Transport(unittest.IsolatedAsyncioTestCase):
         cls.token = invoke(cls.directory, host, 'create-object', {}, 'token')['object_id']
         invoke(cls.directory, host, 'deposit-g', dict(object_id=cls.token, amount_g=30), 'load')
         invoke(cls.directory, host, 'send', dict(object_id=cls.token, member_id=resident['member_id']), 'give')
+        cls.temporary = invoke(cls.directory, host, 'create-space', {}, 'room')['space_id']
+        invoke(cls.directory, host, 'grant-entry', dict(space_id=cls.temporary, member_id=resident['member_id']), 'temporary')
 
     async def test_page_budget_preserves_cross_page_quotes(self):
         _, first = await self.post('send', dict(public=True, body='source'), 'quote-original')
@@ -278,9 +280,8 @@ class Transport(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((status, error['hint']), (429, 'wait before retrying with the same key and input'))
 
     async def test_wait_rechecks_membership_after_exit(self):
-        _, me = await self.post('me', {})
-        ref = me['member_id']
-        status, space = await self.post('enter-space', dict(space_id=ref), 'temporary')
+        ref = self.temporary
+        status, space = await self.post('space', dict(space_id=ref))
         self.assertEqual(status, 200)
         data = dict(timeout_seconds=60, sources=[dict(kind='space', space_id=ref, after='start')])
         async with asyncio.timeout(5):
@@ -289,7 +290,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
                 if waiting.done():
                     self.fail(await waiting)
                 await asyncio.sleep(0.01)
-            status, _ = await self.post('leave-space', dict(space_id=ref, membership_id=space['membership_id']), 'leave')
+            status, _ = await self.post('leave-space', dict(space_id=ref, grant_id=space['grant_id']), 'leave')
             self.assertEqual(status, 200)
             status, result = await waiting
             self.assertEqual(status, 404)

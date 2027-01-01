@@ -67,7 +67,7 @@ function objectWrite(action, data, message) {
   if (data.member_id !== undefined && !new RegExp(`^${ID_PATTERN}$`).test(data.member_id))
     return notice('请填写完整成员 ID，不要使用昵称。');
   if (confirm(message)) run(() => write(action, data, async receipt => {
-    await loadIncome(action === 'enter-space' ? data.space_id : undefined);
+    await loadIncome(['enter-space', 'open-interior'].includes(action) ? receipt.space_id : undefined);
     if (action === 'take-reference') return `已取下 ${editable(receipt.reference)} · 收据 ${receipt.event_id}`;
     const label = receipt.object_id ? `唯一物 ${receipt.object_id}` : `空间 ${receipt.space_id}`;
     return `${label} · 收据 ${receipt.event_id}`;
@@ -108,24 +108,25 @@ async function loadObjects(preferred) {
   do {
     const page = await api('spaces', {before});
     for (const place of page.items) {
-      if (place.maintainer_id == null) select.add(new Option(`${place.title || '无名空间'} · ${place.space_id}`, place.space_id));
+      const name = place.space_id === page.member_id ? '我的内部' : place.title || '无名空间';
+      select.add(new Option(`${name} · ${place.space_id}`, place.space_id));
     }
     before = page.next_before;
   } while (before);
   const inside = new Set(Array.from(select.options, option => option.value));
   if (inside.has(previous)) select.value = previous;
   select.disabled = !inside.size;
-  if (!inside.size) select.add(new Option('尚未进入任何地方', ''));
+  if (!inside.size) select.add(new Option('暂无可进入的空间', ''));
   select.onchange = () => run(showObjects);
-  await appendPage(passages, 'passages', {}, ({space_id, title, object_id, acquire}) => {
-    const via = object_id ? `凭物 ${object_id}` : '本人';
+  await appendPage(passages, 'passages', {}, ({space_id, title, object_id, via_space_id, acquire}) => {
+    const via = object_id ? `凭物 ${object_id}` : via_space_id ? `经由 ${via_space_id}` : '直接通行';
     const label = `${title || '无名空间'} · ${space_id}`;
     const line = text('p', `${label} · ${via}${acquire ? '（使用后取得个人资格）' : ''}`);
     line.dataset.space = space_id;
-    if (!inside.has(space_id)) {
-      const enter = text('button', '进入');
-      enter.onclick = () => objectWrite('enter-space', {space_id, object_id: object_id || undefined},
-        `进入 ${label}？在场者可看到你的成员编号。${acquire ? '这次邀请会被使用。' : ''}`);
+    if (acquire) {
+      const enter = text('button', '取得资格');
+      enter.onclick = () => objectWrite('enter-space', {space_id, object_id, acquire_only: true},
+        `取得 ${label} 的个人通行权？会消耗这次邀请，但不会消耗物品。`);
       line.append(enter);
     }
     return line;
@@ -133,11 +134,11 @@ async function loadObjects(preferred) {
   if (!passages.childElementCount) passages.append(text('p', '还没有进入资格。可以给随身物开辟空间。'));
   const authorities = $('authorities');
   authorities.replaceChildren();
-  await appendPage(authorities, 'authorities', {}, ({space_id, title, object_id, shared}) => {
-    const via = shared ? '在场者共享' : object_id ? `凭物 ${object_id}` : '本人';
+  await appendPage(authorities, 'authorities', {}, ({space_id, title, object_id, via_space_id}) => {
+    const via = via_space_id ? `可进入者共享 · ${via_space_id}` : object_id ? `凭物 ${object_id}` : '本人';
     const line = text('p', `${title || '无名空间'} · ${space_id} · ${via}`);
     grantControls(line, space_id);
-    if (!shared) transferControls(line, space_id);
+    transferControls(line, space_id, object_id, via_space_id);
     return line;
   });
   if (!authorities.childElementCount) authorities.append(text('p', '目前没有能直接管理授权的空间。'));
@@ -160,15 +161,16 @@ function grantControls(node, space_id) {
   }
 }
 
-function transferControls(node, space_id) {
+function transferControls(node, space_id, from_object_id, from_space_id) {
   for (const [label, field] of [['移交给居民', 'member_id'], ['移到随身物', 'object_id'], ['留给空间', 'shared']]) {
     const button = text('button', label);
     button.onclick = () => {
       const shared = field === 'shared';
       const target = shared || prompt(field === 'member_id' ? '居民完整 ID' : '随身物完整 ID');
       if (!target) return;
-      const effect = shared ? '交给空间，在场者都能邀请别人；全体共同同意后可以再移交' : `移交给 ${target}，原凭据将失效`;
-      objectWrite('transfer-grant', {space_id, [field]: target}, `将 ${space_id} 的邀请能力${effect}？进入资格不变。`);
+      const effect = shared ? '交给空间，所有可进入者都可以授权和移交' : `移交给 ${target}，原凭据将失效`;
+      objectWrite('transfer-grant', {space_id, from_object_id: from_object_id || undefined, from_space_id, [field]: target},
+        `将 ${space_id} 的这份授权能力${effect}？进入资格不变。`);
     };
     node.append(button);
   }
@@ -180,7 +182,7 @@ async function showDisplays(space_id, place) {
   const add = text('button', '展示引用');
   add.onclick = () => {
     const value = prompt('粘贴一个完整引用，如带 ⟬ ⟭ 的标记或文献地址');
-    if (!value || !confirm(`在 ${place} 展示 ${value}？现在及以后在场者都可以看到或取下。不会交付实物。`)) return;
+    if (!value || !confirm(`在 ${place} 展示 ${value}？现在及以后可进入者都可以看到或取下。不会交付实物。`)) return;
     run(() => write('place-reference', {space_id, reference: proseInput(value.trim())}, async () => {
       await showDisplays(space_id, place);
       return '已展示引用。';
@@ -229,19 +231,11 @@ async function showObjects() {
   if (space_id) {
     const space = await api('space', {space_id});
     const exterior = text('section', `外面是唯一物 ${space.object_id} · 标记 ⟬${space.mark}⟭`);
-    const leave = text('button', '离开');
-    leave.onclick = () => objectWrite('leave-space', {space_id, membership_id: space.membership_id},
-      `离开 ${place}？再次进入仍需资格，回来可读全部留存的留言。`);
-    exterior.append(leave);
-    if (space.shared_since) {
-      const decision = {space_id, shared_since: space.shared_since};
-      const sign = text('button', '同意移交管理权');
-      sign.onclick = () => {
-        const member_id = prompt('接管居民完整 ID');
-        if (member_id) objectWrite('transfer-grant', {...decision, member_id},
-          `同意将 ${place} 的管理权交给 ${member_id}？全体在场者同意时立即移交。`);
-      };
-      exterior.append(sign);
+    if (space.grant_id) {
+      const leave = text('button', '放弃个人通行权');
+      leave.onclick = () => objectWrite('leave-space', {space_id, grant_id: space.grant_id},
+        `永久放弃 ${place} 的这份个人通行权？没有其他通路就无法再读来信或拿取物品。`);
+      exterior.append(leave);
     }
     if (space.can_grant) grantControls(exterior, space_id);
     exterior.append(socialButton('在这里签署承诺', () => newPromise({space_id}, refreshAccount)));
@@ -297,7 +291,7 @@ async function showObjects() {
         });
       } else {
         if (!fixed) button('拿起', () => objectWrite('take-object', {object_id, space_id}, `拿起${label}？`));
-        if (fixed) button('解除固定', () => objectWrite('unfix-object', {object_id, space_id}, `把钥匙放回${label}，允许在场者拿走？`));
+        if (fixed) button('解除固定', () => objectWrite('unfix-object', {object_id, space_id}, `解除固定，允许可进入者拿走${label}？`));
         else button('固定', () => objectWrite('fix-object', {object_id, space_id},
           `在 ${place} 固定${label}？${key_id ? '取下钥匙，不收费。' : '从钱包消耗 1 G 创造钥匙。'}`));
       }

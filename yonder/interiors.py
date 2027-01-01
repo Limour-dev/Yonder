@@ -1,13 +1,19 @@
-"""Being able to carry a place, visit it and invite others are three independent facts."""
+"""Access follows rights, never visits. Grant authority and custody are independent."""
 from . import custody, references, rights
-from .codes import ACTION
 from .custody import At, Move
 from .store import FORBIDDEN, Problem, object_mark
-from .transaction import Source
 
+
+def destination(db, data):
+    if 'space_id' in data:
+        return data['space_id']
+    row = db.execute('SELECT space_id FROM hall').fetchone()
+    if not row:
+        raise Problem('not_found', 'no public hall; choose a space', 404)
+    return row[0]
 
 def inside(db, actor, space):
-    row = db.execute('''SELECT space_id FROM space_members
+    row = db.execute('''SELECT space_id FROM accessible
                         WHERE member_id=? AND space_id=?''', (actor, space)).fetchone()
     if not row:
         raise Problem(*FORBIDDEN)
@@ -28,25 +34,16 @@ def authorize(db, actor, space, permission=None):
 
 def describe(call, space):
     result = dict(can_grant=can_grant(call.db, call.actor, space))
-    if since := shared_since(call.db, space):
-        result['shared_since'] = since
     if obj := inside(call.db, call.actor, space):
         result.update(object_id=obj, mark=object_mark(call.guild['node_id'], call.guild['guild_id'], obj))
     return result
 
 
 def create(call, space, event):
-    call.db.execute('INSERT INTO spaces VALUES (?,?,?,0,?)',
-                    (space, call.data.get('title', ''), call.actor, call.actor))
-    rights.issue(call.db, call.actor, space, call.actor, 'enter', event)
+    call.db.execute('INSERT INTO spaces VALUES (?,?,?)', (space, call.data.get('title', ''), call.actor))
+    for permission in ('enter', 'grant'):
+        rights.issue(call.db, call.actor, space, call.actor, permission, event)
     rights.issue(call.db, call.actor, space, space, 'display', event, via=True)
-
-
-def arrive(call, space, event):
-    db, actor = call.db, call.actor
-    db.execute('INSERT INTO stays VALUES (?,?,?,?,NULL)', (space, actor, event, call.now))
-    db.changed(Source.SPACE, space)
-    return event
 
 
 def check_arrival(db, space, issuer, obj, ticket):
@@ -77,7 +74,6 @@ def admit(call, invitation, event):
 
 def enter_invitation(call, event, space, ticket):
     # Entry was granted at birth. Binding cannot depend on the issuer's later rights.
-    arrive(call, space, event)
     return dict(space_id=space, ticket=True) if ticket else dict(space_id=space)
 
 
@@ -130,82 +126,63 @@ def display(call, event, space, check=check_display):
     return space, call.data
 
 
-def shared_since(db, space):
-    row = db.execute('''SELECT id FROM events WHERE action=? AND object_id=? AND result->>'shared'
-                        AND EXISTS (SELECT 1 FROM spaces WHERE space_id=? AND shared)
-                        ORDER BY id DESC LIMIT 1''', (ACTION['transfer-grant'], space, space)).fetchone()
-    return row[0] if row else None
-
-
-def consent(call, space):
-    # Only the latest instruction of each present holder during this mandate counts.
-    # Leaving never triggers a transfer. The final signature does.
-    db, data = call.db, call.data
-    since = shared_since(db, space)
-    if not since or data['shared_since'] != since:
+def transfer(call, event, ref, bearer):
+    db, actor, data = call.db, call.actor, call.data
+    # Choose one of my mandates, not every mandate over this resource.
+    if 'from_object_id' in data and 'from_space_id' in data:
+        raise Problem('invalid_fields', 'choose one mandate')
+    rows = db.execute(f'''SELECT seq,subject,via FROM ({rights.MANAGED}) WHERE space_id=?2
+        AND (?3 IS NULL OR subject=?3 AND via=?4) ORDER BY subject=?1 AND NOT via DESC LIMIT 2''',
+        (actor, ref, data.get('from_object_id', data.get('from_space_id')), 'from_space_id' in data)).fetchall()
+    if not rows or (len(rows) > 1 and (rows[0]['via'] or rows[0]['subject'] != actor)):
         raise Problem(*FORBIDDEN)
-    nominee = target(db, call.actor, data)
-    pending = db.execute('''SELECT 1 FROM space_members s WHERE space_id=? AND member_id<>?
-        AND (SELECT e.result->>'member_id' FROM events e WHERE e.action=? AND e.object_id=s.space_id
-             AND e.actor=s.member_id AND e.id>max(?,s.membership_id) ORDER BY e.id DESC LIMIT 1) IS NOT ? LIMIT 1''',
-                         (space, call.actor, ACTION['transfer-grant'], since, nominee)).fetchone()
-    moved = not pending
-    if moved:
-        db.execute('UPDATE spaces SET shared=0,authority_id=? WHERE space_id=?', (nominee, space))
-    return space, data | dict(transferred=moved)
+    seq, source, via = rows[0]
+    indirect = 'via_space_id' in data or 'shared' in data
+    if (source, via) == (bearer, indirect):
+        raise Problem(*FORBIDDEN)
+    db.execute('UPDATE grants SET redeemed_event=? WHERE seq=?', (event, seq))
+    rights.issue(db, actor, ref, bearer, 'grant', event, via=indirect)
 
 
 def mutate(call, event):
     db, actor, data = call.db, call.actor, call.data
-    ref = data['space_id']
+    ref = data.get('space_id', data.get('resource_id'))
     if call.action in ('place-reference', 'take-reference'):
         return display(call, event, ref)
+    permission = data.get('right', 'enter')
     if call.action in ('grant-entry', 'transfer-grant'):
-        authorize(db, actor, ref)
-        # Independent grants never authorize seizing or transferring another mandate.
-        if call.action == 'transfer-grant' and (ref == actor or not db.execute(
-                f'SELECT 1 FROM ({rights.PRIMARY}) WHERE space_id=?2', (actor, ref)).fetchone()):
-            raise Problem(*FORBIDDEN)
-        if 'shared_since' in data:
-            return consent(call, ref)
-        bearer = target(db, actor, data)
-        if call.action == 'transfer-grant':
-            # A unilateral transfer needs exclusive authority.
-            moved = db.execute('''UPDATE spaces SET authority_id=?,shared=? WHERE space_id=?
-                                  AND NOT shared AND (authority_id<>? OR ?)''',
-                               (bearer, bool(data.get('shared')), ref, bearer, bool(data.get('shared'))))
-            if not moved.rowcount:
+        if permission == 'spend':
+            require_held(db, actor, ref)
+        elif permission == 'unfix':
+            if not db.execute("SELECT 1 FROM effective_rights WHERE resource=? AND member_id=? AND permission='unfix'",
+                              (ref, actor)).fetchone():
                 raise Problem(*FORBIDDEN)
         else:
-            permission = data.get('right', 'enter')
-            if data.get('acquire') and permission != 'enter':
-                raise Problem('invalid_fields', 'only entry grants can be redeemed')
+            authorize(db, actor, ref)
+        bearer = None if data.get('public') else target(db, actor, data)
+        if call.action == 'transfer-grant':
+            transfer(call, event, ref, bearer)
+        else:
             rights.issue(db, actor, ref, bearer, permission, event, data.get('acquire', False), via='via_space_id' in data)
         return ref, data
 
-    bearer = data.get('object_id', actor)
-    if 'object_id' in data:
+    bearer = data.get('object_id')
+    if bearer:
         require_held(db, actor, bearer)
-    acquiring = data.get('acquire_only', False)
-    if not acquiring and db.execute('SELECT 1 FROM space_members WHERE space_id=? AND member_id=?',
-                                    (ref, actor)).fetchone():
-        raise Problem('already_inside', 'already visiting', 409)
-    if ref == actor and bearer == actor and not acquiring:
-        return ref, data | dict(acquired=False, membership_id=arrive(call, ref, event))
-    # Prefer a personal grant, then the first uninterrupted stay. A portable
-    # mandate is never used implicitly, even if it is the only possible route.
-    passage = db.execute(f'''SELECT acquire,bearer FROM ({rights.ROUTES}) WHERE space_id=?2
-        AND (bearer=?3 OR (?3=?1 AND via_space_id IS NOT NULL))
-        ORDER BY bearer=?3 DESC,bearer LIMIT 1''', (actor, ref, bearer)).fetchone()
-    if not passage or (acquiring and not passage[0]):
+        issuer = rights.redeem(db, ref, bearer, event, permission)
+        if issuer:
+            rights.issue(db, issuer, ref, actor, permission, event)
+            return ref, data | dict(acquired=True)
+    if data.get('acquire_only'):
         raise Problem(*FORBIDDEN)
-    receipt = data | dict(acquired=bool(passage[0]))
-    if passage['bearer'] != bearer:
-        receipt['via_space_id'] = passage['bearer']
-    if not acquiring:
-        receipt['membership_id'] = arrive(call, ref, event)
-    if passage[0]:
-        acquire(db, actor, ref, bearer, event)
+    route = db.execute(f'''SELECT via_space_id FROM ({rights.ROUTES}) WHERE space_id=?2 AND NOT acquire
+        AND (?3 IS NULL OR bearer=?3 AND via_space_id IS NULL)
+        ORDER BY bearer IS ?1 DESC,seq LIMIT 1''', (actor, ref, bearer)).fetchone()
+    if not route:
+        raise Problem(*FORBIDDEN)
+    receipt = data | dict(acquired=False)
+    if route[0]:
+        receipt['via_space_id'] = route[0]
     return ref, receipt
 
 
@@ -233,13 +210,15 @@ def query(call):
         require_held(call.db, call.actor, obj)
     args = call.actor, before, obj
     if call.action == 'authorities':
-        result = call.page(call.db, f'''SELECT a.space_id seq,a.space_id,a.title,
-            CASE WHEN NOT shared AND authority_id<>?1 THEN authority_id END object_id,
-            shared FROM ({rights.MANAGED}) a
-            WHERE (?2=0 OR a.space_id<?2) AND (?3 IS NULL OR authority_id=?3) GROUP BY a.space_id
-            ORDER BY a.space_id DESC LIMIT ?''', args)
+        result = call.page(call.db, f'''SELECT seq,space_id,title,
+            CASE WHEN NOT via THEN nullif(subject,?1) END object_id,via shared,
+            CASE WHEN via THEN subject END via_space_id FROM ({rights.MANAGED})
+            WHERE (?2=0 OR seq<?2) AND (?3 IS NULL OR (NOT via AND subject=?3))
+            ORDER BY seq DESC LIMIT ?''', args)
         for row in result['items']:
             row['shared'] = bool(row['shared'])
+            if not row['shared']:
+                del row['via_space_id']
         return result
     result = call.page(call.db, f'''SELECT seq,space_id,title,acquire,
         CASE WHEN via_space_id IS NULL THEN nullif(bearer,?1) END object_id,via_space_id FROM ({rights.ROUTES})
@@ -260,7 +239,7 @@ def move(call, event):
     elif letter is not None:
         change = custody.parcel(db, obj, letter, actor).collect(actor)
     else:
-        space = data.get('space_id', call.guild['host_u'])
+        space = destination(db, data)
         inside(db, actor, space)
         row = db.execute('''SELECT o.message_id FROM custody o JOIN floor f USING(id)
                             WHERE id=? AND f.space_id=?''', (obj, space)).fetchone()

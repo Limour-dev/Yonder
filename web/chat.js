@@ -63,11 +63,9 @@ function chatLine(item, room) {
     if (member === sender) continue;
     const refuse = text('button', '拒收', 'quiet');
     refuse.onclick = () => {
-      if (confirm(`将${label}连同余额退回寄件人？不影响信件和其他物品。`)) run(() =>
+      if (confirm(`拒收${label}？物品仍在原信中，只能由寄件人取回。其他物品不受影响。`)) run(() =>
         write('refuse-object', {object_id, message_id}, () => {
-          note.textContent = `已退回 · ⟬${mark}⟭`;
-          shown = shown.replace(raw, `\0{${mark}}`);
-          prose(content, shown);
+          note.textContent = `待寄件人取回 · ⟬${mark}⟭`;
           return `已拒收${label}`;
         }));
     };

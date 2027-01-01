@@ -49,13 +49,10 @@ def mutate_authenticated(call, event):
         obj = destination = None
         if action == 'invite':
             db.execute('INSERT INTO identities(id) VALUES (?)', (event,))
-            db.execute("INSERT INTO spaces VALUES (?,'',?,0,?)", (event, event, event))
             from . import rights
-            world = call.guild['host_u']
-            rights.issue(db, world, world, event, 'enter', event)
+            rights.personal(db, event)
             obj = data.get('object_id')
-            if not data.get('outside'):
-                destination = data.get('space_id', call.guild['host_u'])
+            destination = data.get('space_id')
         description = bytes.fromhex(data['description_hash']) if 'description_hash' in data else None
         if not db.execute('''INSERT INTO invitations(id,issuer,digest,description_hash,object_o,destination_s,issued_event)
                              VALUES (?,?,?,?,?,?,?) ON CONFLICT(digest) DO NOTHING''',

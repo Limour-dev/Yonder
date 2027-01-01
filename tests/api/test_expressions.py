@@ -38,7 +38,7 @@ class Expressions(GuildTest):
         self.assertIn(("'454'",), facts(self.a, 'SELECT 可用 FROM 随身余额'))
         self.assertEqual(facts(self.b, 'SELECT 可用 FROM 随身余额'), [("'0'",)])
         private = self.call(self.a, 'create-space', {})['space_id']
-        for sql in ('SELECT 空间,方式 FROM 我的所在', 'SELECT 空间 FROM 可进入', 'SELECT 空间,主体 FROM 在场',
+        for sql in ('SELECT 空间 FROM 可进入', 'SELECT 空间,主体 FROM 进入资格',
                     'SELECT 外部,空间 FROM 内部', 'SELECT 资源,权利 FROM 我的权利'):
             self.assertIn(private, str(facts(self.a, sql)))
             self.assertNotIn(private, str(facts(self.b, sql)))
@@ -147,7 +147,7 @@ class Expressions(GuildTest):
         third = self.read(self.c, 'me')['member_id']
         self.call(self.a, 'grant-entry', dict(self.scope, member_id=third), 'third')
         self.call(self.c, 'enter-space', self.scope)
-        self.call(self.b, 'enter-space', self.scope, 'again')
+        self.regrant(self.a, self.b, **self.scope)
         self.assertEqual(self.call(self.b, 'respond', data), answer)
         self.reject('already_responded', self.b, 'respond', data, 'answer-again')
         self.reject('not_found', self.c, 'respond', data, 'answer-again')

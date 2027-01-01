@@ -34,7 +34,8 @@ class TwoClients(SerialClientCase):
         receipt = self.cli('C', *accept)
         message = self.cli('C', 'send', '--space', ref, '--retry', 'note', body=b'notes')['message_id']
         self.cli('B', 'send', '--space', ref, '--retry', 'reply', body=b'thanks')
-        self.cli('C', 'leave-space', ref, '--membership-id', receipt['membership_id'], '--retry', 'out')
+        grant = self.cli('C', 'space', ref)['grant_id']
+        self.cli('C', 'leave-space', ref, '--grant-id', grant, '--retry', 'out')
         self.assertEqual(self.cli('C', *accept), receipt)
         self.assertNotIn(ref, [item['space_id'] for item in self.cli('C', 'spaces')['items']])
         self.cli('C', 'space', ref, error='not_found')

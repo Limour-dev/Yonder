@@ -43,7 +43,7 @@ TRAIL = f'''SELECT result->>'object_id' subject,id event FROM events WHERE actio
 MOVEMENTS = f'''SELECT o.id subject,e.id event_id,e.created_at at,e.action,e.actor actor_id,e.sequence,
     CASE WHEN physical THEN coalesce(e.result->>'space_id',m.space_id,
         CASE WHEN e.action IN ({ACTION['take-object']},{ACTION['fix-object']}) AND e.result->>'message_id' IS NULL
-        THEN (SELECT host_u FROM world) END) END space_id,
+        THEN (SELECT space_id FROM hall) END) END space_id,
     CASE WHEN physical THEN coalesce(e.result->>'recipient_id',e.result->>'member_id',
         (SELECT recipient FROM deliveries WHERE message_id=e.id AND stream IN (SELECT id FROM audiences))) END member_id,
     CASE WHEN physical THEN e.result->>'message_id' END message_id,

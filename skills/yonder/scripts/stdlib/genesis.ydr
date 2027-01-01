@@ -1,5 +1,5 @@
 # 世界自己的内部就是共同的地方。创始人的三件礼物直接交给刚诞生的 U。
-C 世界 = then(enter-space(空间=interior), set-inlet(名称=parameter("厅名", "公会"), 寄件="resident", 历史="public", 通知="none"));
+C 世界 = then(public-entry(空间=interior), set-inlet(名称=parameter("厅名", "公会"), 寄件="resident", 历史="public", 通知="none"));
 Q 公屏 = use("public-letters");
 C 展示 = then(register-question(公会=guild, 源码=source(公屏)), place-reference(空间=interior, 目标=公屏));
 C 来信 = then(世界, 展示);

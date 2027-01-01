@@ -55,9 +55,9 @@ def sustain(call, event, *, work=None):
     if call.data.get('eternity_g', 0) != cost:
         raise Problem('eternity_required', f'confirm eternity_g={cost} before deciding', 409)
     source = call.data.get('source_id', call.actor)
-    if 'source_id' in call.data and not db.execute('SELECT 1 FROM custody WHERE id=? AND holder=?',
-                                                 (source, call.actor)).fetchone():
-        raise Problem('forbidden', 'use only a directly held fund', 403)
+    if 'source_id' in call.data:
+        from .rights import require_payment
+        require_payment(db, call.actor, source)
     for use in uses.values():
         transfer(db, event, 'eternity', use, source, USED, 1, actor=call.actor)
     return {k: call.data[k] for k in ('eternity_g', 'source_id') if k in call.data}
@@ -162,6 +162,7 @@ def bind(db, clock, now):
     db.text_clock = clock
     check = lru_cache(maxsize=256)(lambda event: available(db, event, now, evidence=True))
     db.create_function('text_available', 1, check)
+    db.create_function('expanded_text', 2, lambda root, raw: references.expand(db, root, 0, raw).decode() if raw else '')
 
 
 def faded(db, event):

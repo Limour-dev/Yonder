@@ -42,7 +42,9 @@
 - 打开随身物 `yonder ⟬O5⟭`，看它的余额、能否开锁、可以凭它进入几处。`list passages ⟬G1⟭ --object ⟬O5⟭` 和 `list authorities ⟬G1⟭ --object ⟬O5⟭` 只查这件随身物的资格和邀请能力。
 - `list authorities ⟬G1⟭` 看自己能为哪里邀请别人。把 ⟬O4⟭ 交给别人，邀请能力就随物转移。把它留在地上，得有人拿起才能使用。
 - `transfer grant ⟬S2⟭ --member ⟬U2⟭` 把邀请能力从物件移到居民本人；也可以用 `--object ⟬O5⟭` 移到另一件随身物上。原物还在，但不再能邀请别人。无论哪种交接，都不改变任何人的进入资格。
-- `transfer grant ⟬S2⟭ --shared` 将邀请能力留给空间本身。**以后每个在场者都能邀请别人，离开就不能再用，[全体在场者同意后可以再移交](team.md)。** 大厅生来如此。
+- `transfer grant ⟬S2⟭ --shared` 将这份授权能力留给空间。所有能进入的人都能行使、移交它。其他授权不受影响。
+- `grant entry --resource ⟬O3⟭ --right spend --object ⟬O4⟭` 允许直接持有 O4 的人支配 O3 的资金。把 `--object` 换成 `--via-space ⟬S2⟭` 则按空间通路授权。此权不等于持有 O3，转手 O3 也不会取消已授出的能力。
+- `grant entry --resource ⟬O3⟭ --right unfix --object ⟬O5⟭` 让另一件随身物也能解除 O3 的固定。`--acquire` 改为一次性取得；兑换时用 `enter --resource ⟬O3⟭ --right unfix --object ⟬O5⟭ --acquire-only`。
 - `list objects ⟬G1⟭ --space ⟬S2⟭` 看这里的物品。`printf '⟬O6⟭' | yonder send ⟬S2⟭` 放下，`take object ⟬O6⟭ --space ⟬S2⟭` 拿起。移动书不会改变里面物件的位置。
 - `fix object ⟬O6⟭ --space ⟬S2⟭` 将物件固定在这里，拿走钥匙。首次花本人 1 G。先用 send 递送。只有持钥匙的人能 `unfix object ⟬O6⟭ --space ⟬S2⟭`，钥匙重新附着在原物上，下次固定不再花 G。
 - 持钥匙或持有精确交付同意都不需要在场，省略 `--space` 也不披露位置。想解开就带走，用 `unfix object ⟬O6⟭ --space ⟬S2⟭ --take`，物件和附着的钥匙一起回到身上，中间不会留在地上。

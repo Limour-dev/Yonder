@@ -67,13 +67,14 @@ PORTS = {
         'inbox': 'preview dm_context dm_summary',
     },
     'presence': {'rooms': 'membership reachable dm_peer', 'spaces': 'board enter PLACES Participation Correspondent', 'manuscripts': 'require',
-                 'mentions': 'parse native',
+                 'witness': 'query', 'mentions': 'parse native',
                  'promises': 'visible', 'correspondence': 'blocked', 'names': 'display'},
     'wait_sources': {'rooms': 'membership dm_peer reachable find_dm', 'inbox': 'deliveries dm_summary notice snapshot last_self',
                      'names': 'display', 'social': 'round_state', 'correspondence': 'blocked require_open',
-                     'spaces': 'current locate Correspondent Stay'},
+                     'spaces': 'current locate Correspondent Access'},
     'spaces': {'rooms': 'membership', 'interiors': 'describe require_held'},
     'promises': {'spaces': 'board'},
+    'manuscripts': {'interiors': 'require_held', 'spaces': 'current'},
     'social': {'spaces': 'message message_context message_row history send send_object enter'},
     'inlets': {'spaces': 'current', 'economy': 'restricted_by_accusations'},
     'profiles': {'interiors': 'require_held'},
@@ -83,9 +84,9 @@ PORTS = {
     'transitions': {'delivery': 'pump', 'domains': 'resolve_text', 'kernel': 'Call'},
     'delivery': {'social': 'check_pending send'},
     'post': {'memory': 'envelope_bytes framing'},
-    'audit': {'income': 'status'},
+    'audit': {'spaces': 'freeze', 'income': 'status'},
     'audit_interiors': {'domains': 'recover_input OPERATIONS', 'objects': 'open_interior fastening',
-                        'interiors': 'inside check_arrival acquire enter_invitation display', 'spaces': 'current', 'kernel': 'Call'},
+                        'interiors': 'inside check_arrival acquire enter_invitation display', 'kernel': 'Call'},
 }
 
 

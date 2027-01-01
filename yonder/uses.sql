@@ -125,7 +125,7 @@ CREATE VIEW readers AS
         SELECT 1 FROM live_grants WHERE resource=a.id AND subject=m.u AND permission='read')))
         AND NOT EXISTS(SELECT 1 FROM reading WHERE reader_u=m.u AND stream=a.id AND state='left')
     UNION ALL SELECT a.id,m.id FROM audiences a JOIN members m WHERE history_policy='public'
-    UNION ALL SELECT a.id,s.member_id FROM audiences a JOIN space_members s ON a.scope=s.space_id;
+    UNION ALL SELECT a.id,s.member_id FROM audiences a JOIN accessible s ON a.scope=s.space_id;
 CREATE VIEW reader_progress AS SELECT p.*,p.room_id seq,coalesce(r.position,0) read_seq
     FROM readers p LEFT JOIN reading r ON r.stream=p.room_id AND r.reader_u=p.member_id AND r.state='cursor';
 CREATE VIEW letters AS SELECT stream room_id,seq,message_id,sender,body_bytes,sent_at
@@ -137,9 +137,7 @@ CREATE VIEW readable_letters AS
 CREATE VIEW unread_mail AS SELECT p.member_id,m.* FROM reader_progress p JOIN letters m USING(room_id)
     LEFT JOIN inlets i ON i.audience_id=m.room_id
     JOIN audiences c ON c.id=m.room_id
-    WHERE (c.scope IS NULL OR EXISTS (SELECT 1 FROM stays s WHERE s.space_id=c.scope AND s.member_id=p.member_id
-         AND s.membership_id<m.message_id AND (s.left_event IS NULL OR s.left_event>m.message_id)))
-    AND m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
+    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
         SELECT 1 FROM reading a WHERE a.expression=m.message_id AND a.reader_u=p.member_id AND a.state='seen'
     ) AND (i.id IS NULL OR ((i.notification_policy='readers' OR (i.notification_policy='owner' AND i.owner_u=p.member_id))
         AND NOT EXISTS (SELECT 1 FROM blocked b WHERE b.member_id=p.member_id AND b.sender=m.sender)));
@@ -150,13 +148,18 @@ CREATE VIEW space_letters AS SELECT space_id,message_id,sender,sent_at,body_byte
     FROM deliveries JOIN spaces ON space_id=stream WHERE NOT object_mail;
 CREATE VIEW floor AS SELECT id,space_id FROM custody WHERE space_id IS NOT NULL
     UNION ALL SELECT id,holder FROM custody WHERE holder IS NOT NULL
-    UNION ALL SELECT o.id,m.space_id FROM custody o JOIN space_letters m USING(message_id);
-CREATE VIEW readable_space_letters AS SELECT member_id reader,m.* FROM space_letters m JOIN space_members USING(space_id);
+    UNION ALL SELECT o.id,m.space_id FROM custody o JOIN space_letters m USING(message_id) WHERE o.changed_event=o.message_id;
+CREATE VIEW readable_space_letters AS SELECT member_id reader,m.* FROM space_letters m JOIN accessible USING(space_id);
 -- One spatial history. An inlet lives in its declared S (otherwise the owner's
 -- interior), bilateral mail in the recipient's. An edition remains an audience
 -- restriction, never a second copy or a grant to visitors of the enclosing S.
 CREATE VIEW spatial_mail AS
     SELECT reader,space_id,NULL room_id,message_id,sender,sent_at,body_bytes FROM readable_space_letters
+    -- Refusal sends the original M back to the sender's own history, once even
+    -- for multiple attachments. Collection does not erase that delivery.
+    UNION ALL SELECT DISTINCT d.sender,d.sender,NULL,d.message_id,d.sender,d.sent_at,d.body_bytes
+        FROM events e JOIN deliveries d ON d.message_id=e.result->>'message_id'
+        WHERE e.action=129 AND NOT (d.stream=d.sender AND NOT object_mail)
     UNION ALL SELECT m.reader,coalesce(a.scope,d.recipient),m.room_id,m.message_id,m.sender,m.sent_at,m.body_bytes
         FROM readable_letters m JOIN audiences a ON a.id=m.room_id JOIN deliveries d USING(message_id);
 CREATE VIEW object_letters AS SELECT holder reader,stream object_id,d.message_id,sender,sent_at,body_bytes
@@ -166,8 +169,7 @@ CREATE VIEW answers_given AS SELECT destination message_id,author member_id,even
     FROM expressions JOIN original_lives USING(root_id) WHERE audience='response';
 CREATE VIEW invited AS SELECT d.message_id,m.u member_id FROM deliveries d JOIN audience_members m ON d.stream=m.audience_id
     WHERE NOT EXISTS(SELECT 1 FROM reading WHERE state='left' AND reader_u=m.u AND stream=d.stream AND position<d.message_id)
-    UNION ALL SELECT d.message_id,s.member_id FROM deliveries d JOIN stays s ON d.stream=s.space_id
-    WHERE s.membership_id<d.message_id AND (s.left_event IS NULL OR s.left_event>d.message_id);
+    UNION ALL SELECT message_id,member_id FROM opening_readers;
 CREATE VIEW response_readers AS
     SELECT m.message_id,m.member_id reader,m.room_id,NULL space_id,e.result->>'respond_until' respond_until
     FROM (SELECT * FROM readers JOIN letters USING(room_id)) m JOIN events e ON e.id=m.message_id WHERE respond_until IS NOT NULL

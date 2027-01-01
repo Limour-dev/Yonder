@@ -89,16 +89,15 @@ class Inlets(GuildTest):
         ref = self.call(self.a, 'set-inlet', data)['inlet_id']
         accepted = self.accepted(self.a, ref)
         mid = self.call(self.a, 'send', dict(accepted, body='first'))['message_id']
-        visit = self.call(self.b, 'enter-space', dict(space_id=space))
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], 'first')
-        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 0)
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
         self.call(self.a, 'send', dict(accepted, body='second'), 'again')
-        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
-        self.call(self.b, 'leave-space', dict(space_id=space, membership_id=visit['membership_id']))
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 2)
+        self.call(self.b, 'leave-space', self.departure(self.b, space))
         self.reject('not_found', self.b, 'message', dict(message_id=mid))
-        self.call(self.b, 'enter-space', dict(space_id=space), 'return')
+        self.regrant(self.a, self.b, space)
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], 'first')
-        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 2)
 
     def test_restriction_follows_audience(self):
         stream = self.circle(self.a, 'circle', self.bob)['room_id']

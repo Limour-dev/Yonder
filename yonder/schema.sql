@@ -177,17 +177,20 @@ CREATE TABLE custody (
 ) STRICT;
 CREATE INDEX possessions ON custody(holder,id);
 CREATE INDEX contents ON custody(space_id,id);
-CREATE TABLE fastenings (
+-- The original key is docked when released. Other keys are ordinary unfix grants.
+CREATE TABLE locks (
     object_id INTEGER PRIMARY KEY REFERENCES custody(id),
-    key_id INTEGER NOT NULL UNIQUE REFERENCES custody(id) CHECK(key_id<>object_id)
+    dock_key INTEGER NOT NULL UNIQUE REFERENCES custody(id) CHECK(dock_key<>object_id),
+    locked INTEGER NOT NULL CHECK(locked IN (0,1))
 ) STRICT;
-CREATE VIEW fixed AS SELECT f.object_id FROM fastenings f JOIN custody k ON k.id=f.key_id
-    WHERE k.attached_to IS NOT f.object_id;
+CREATE VIEW fastenings AS SELECT resource object_id,subject key_id FROM live_grants
+    WHERE permission='unfix' AND NOT via AND NOT acquire AND subject IN (SELECT id FROM custody);
+CREATE VIEW fixed AS SELECT object_id FROM locks WHERE locked;
 
 -- Only live offers. The key never leaves its holder until the agreed delivery.
 CREATE TABLE key_offers (
     release_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    key_id INTEGER NOT NULL REFERENCES fastenings(key_id),
+    key_id INTEGER NOT NULL REFERENCES custody(id),
     peer_id INTEGER NOT NULL REFERENCES identities(id),
     recipient_id INTEGER NOT NULL REFERENCES identities(id),
     UNIQUE(key_id,peer_id,recipient_id)
@@ -214,13 +217,12 @@ CREATE TABLE grants (
     issuer_u INTEGER NOT NULL REFERENCES identities(id),
     subject INTEGER REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     resource INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
-    permission TEXT NOT NULL CHECK(permission IN ('enter','grant','display','invite','read','continue','cite','guest')),
-    acquire INTEGER NOT NULL DEFAULT 0 CHECK(acquire IN (0,1) AND (acquire=0 OR permission='enter')),
+    permission TEXT NOT NULL CHECK(permission IN ('enter','grant','display','invite','read','continue','cite','guest','spend','unfix')),
+    acquire INTEGER NOT NULL DEFAULT 0 CHECK(acquire IN (0,1)),
     via INTEGER NOT NULL DEFAULT 0 CHECK(via IN (0,1) AND NOT (via AND acquire)),
     granted_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    redeemed_event INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(redeemed_event IS NULL OR (acquire AND redeemed_event>granted_event)),
-    -- An unqualified grant has an explicit audience, never an implicit space.
-    CHECK(CASE WHEN subject IS NULL THEN permission IN ('guest','read','continue','cite') ELSE permission<>'guest' END)
+    redeemed_event INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(redeemed_event IS NULL OR redeemed_event>granted_event),
+    CHECK(CASE WHEN subject IS NULL THEN permission IN ('enter','guest','read','continue','cite') ELSE permission<>'guest' END)
 ) STRICT;
 CREATE UNIQUE INDEX live_right ON grants(resource,ifnull(subject,0),permission,via) WHERE redeemed_event IS NULL;
 CREATE INDEX rights_by_subject ON grants(subject,resource) WHERE redeemed_event IS NULL;
@@ -234,6 +236,8 @@ CREATE TRIGGER grant_scope BEFORE INSERT ON grants BEGIN
         WHEN 'grant' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'display' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'invite' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
+        WHEN 'spend' THEN EXISTS(SELECT 1 FROM custody WHERE id=NEW.resource)
+        WHEN 'unfix' THEN EXISTS(SELECT 1 FROM locks WHERE object_id=NEW.resource)
         WHEN 'read' THEN EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant'
             UNION ALL SELECT 1 FROM inlets JOIN audience_members USING(audience_id) WHERE audience_id=NEW.resource AND owner_u=NEW.issuer_u AND u=NEW.subject)
         ELSE EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant') END
@@ -323,11 +327,8 @@ CREATE TABLE deliveries (
 CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     title TEXT NOT NULL,
-    created_by INTEGER NOT NULL REFERENCES identities(id),
-    shared INTEGER NOT NULL DEFAULT 0 CHECK(shared IN (0,1)),
-    authority_id INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED
+    created_by INTEGER NOT NULL REFERENCES identities(id)
 ) STRICT;
-CREATE INDEX grant_bearers ON spaces(authority_id,space_id);
 CREATE TRIGGER interior BEFORE INSERT ON spaces WHEN NOT EXISTS(SELECT 1 FROM custody WHERE id=NEW.space_id)
     AND NOT EXISTS(SELECT 1 FROM identities WHERE id=NEW.space_id AND id=NEW.created_by)
     BEGIN SELECT RAISE(ABORT,'not an object'); END;
@@ -337,21 +338,37 @@ CREATE TRIGGER retain_interior BEFORE UPDATE OF space_id,created_by ON spaces
 CREATE TRIGGER irreversible_birth BEFORE UPDATE OF revoked_event ON invitations
 WHEN NEW.revoked_event IS NOT NULL AND EXISTS(SELECT 1 FROM identities WHERE id=NEW.issued_event)
 BEGIN SELECT RAISE(ABORT,'irreversible birth'); END;
-CREATE TABLE stays (
-    space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    membership_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    joined_at INTEGER NOT NULL,
-    left_event INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(left_event>membership_id),
-    PRIMARY KEY(space_id,membership_id)
+-- Least fixed point: a cycle of doors cannot open itself. No visit is persisted.
+CREATE VIEW public_spaces AS WITH RECURSIVE reachable(space_id) AS (
+    SELECT resource FROM live_grants WHERE permission='enter' AND subject IS NULL
+    UNION SELECT resource FROM reachable r JOIN live_grants g ON g.subject=r.space_id
+          WHERE g.via AND permission='enter'
+) SELECT * FROM reachable;
+-- Optional shorthand for commands without a destination. Only explicit public grants qualify.
+CREATE VIEW hall AS SELECT resource space_id FROM live_grants
+    WHERE permission='enter' AND subject IS NULL ORDER BY granted_event LIMIT 1;
+CREATE VIEW accessible AS WITH RECURSIVE reachable(member_id,space_id) AS (
+    SELECT subject,resource FROM live_grants JOIN identities ON id=subject
+        WHERE NOT via AND NOT acquire AND permission='enter'
+    UNION SELECT holder,resource FROM live_grants JOIN custody ON id=subject
+        WHERE NOT via AND NOT acquire AND permission='enter' AND holder IS NOT NULL
+    UNION SELECT id,space_id FROM identities CROSS JOIN public_spaces
+    UNION SELECT r.member_id,g.resource FROM reachable r JOIN live_grants g ON g.subject=r.space_id
+        WHERE g.via AND permission='enter'
+) SELECT * FROM reachable;
+CREATE VIEW effective_rights AS
+    SELECT g.*,i.id member_id FROM live_grants g JOIN identities i ON i.id=g.subject OR g.subject IS NULL
+        WHERE NOT via AND NOT acquire
+    UNION ALL SELECT g.*,o.holder FROM live_grants g JOIN custody o ON o.id=g.subject
+        WHERE NOT via AND NOT acquire AND o.holder IS NOT NULL
+    UNION ALL SELECT g.*,a.member_id FROM live_grants g JOIN accessible a ON a.space_id=g.subject WHERE via;
+CREATE VIEW payers AS SELECT id resource,holder member_id FROM custody WHERE holder IS NOT NULL
+    UNION ALL SELECT resource,member_id FROM effective_rights WHERE permission='spend';
+-- Freeze only the audience of an actual invitation, never a resident's location.
+CREATE TABLE opening_readers (
+    message_id INTEGER NOT NULL REFERENCES deliveries(message_id),
+    member_id INTEGER NOT NULL REFERENCES identities(id), PRIMARY KEY(message_id,member_id)
 ) STRICT, WITHOUT ROWID;
-CREATE UNIQUE INDEX uninterrupted ON stays(space_id,member_id) WHERE left_event IS NULL;
-CREATE INDEX spaces_by_member ON stays(member_id,joined_at,membership_id) WHERE left_event IS NULL;
-CREATE VIEW space_members AS SELECT * FROM stays WHERE left_event IS NULL;
-CREATE TRIGGER retain_stay BEFORE UPDATE ON stays WHEN OLD.left_event IS NOT NULL
-    OR OLD.space_id<>NEW.space_id OR OLD.member_id<>NEW.member_id OR OLD.membership_id<>NEW.membership_id
-    OR OLD.joined_at<>NEW.joined_at
-    BEGIN SELECT RAISE(ABORT,'immutable stay'); END;
 
 
 

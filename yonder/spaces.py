@@ -53,9 +53,13 @@ def history(call, ref, data):
     return {target: ref} | result
 
 
+def personal_grant(db, actor, ref):
+    grant = db.execute("SELECT granted_event FROM live_grants WHERE resource=? AND subject=? AND NOT via AND permission='enter'", (ref, actor)).fetchone()
+    return grant[0] if grant else None
+
 def current(db, actor, ref):
-    row = db.execute('''SELECT m.membership_id,s.space_id,s.title
-                        FROM spaces s JOIN space_members m USING(space_id)
+    row = db.execute('''SELECT s.space_id,s.title
+                        FROM spaces s JOIN accessible m USING(space_id)
                         WHERE s.space_id=? AND m.member_id=?''', (ref, actor)).fetchone()
     if not row:
         raise Problem(*MISSING)
@@ -76,36 +80,26 @@ class Correspondent:
     member_id: int
     room_id: int
     kind: str
-    membership_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
-class Stay:
+class Access:
     member_id: int
     space_id: int
-    membership_id: int
+    grant_id: int | None
 
 
-type Participation = GuildMember | Correspondent | Stay
+type Participation = GuildMember | Correspondent | Access
 
 
 def enter(call, kind, ref) -> Participation:
-    """Identify this person's uninterrupted participation in the current snapshot.
-
-    Guild admission and fixed correspondence do not lapse. Only a stay can
-    start afresh. A change of neighbours does not end it.
-    This identity can be compared across snapshots, never used as a grant.
-    """
     db, actor = call.db, call.actor
     if kind == 'R':
         room = rooms.membership(db, actor, ref)
-        stay = None
-        if room['history_policy'] == 'dynamic':
-            stay, = db.execute('''SELECT membership_id FROM audiences JOIN space_members ON scope=space_id
-                                  WHERE id=? AND member_id=?''', (ref, actor)).fetchone()
-        return Correspondent(actor, ref, room['kind'], stay)
+        return Correspondent(actor, ref, room['kind'])
     if kind == 'S':
-        return Stay(actor, ref, current(db, actor, ref)['membership_id'])
+        current(db, actor, ref)
+        return Access(actor, ref, personal_grant(db, actor, ref))
     if kind == 'G' and ref == call.guild['guild_id']:
         if not db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
             raise Problem('forbidden', 'members only', 403)
@@ -123,7 +117,7 @@ def board(call, ref):
 
 
 def roster(db, ref):
-    return [row[0] for row in db.execute('SELECT member_id FROM space_members WHERE space_id=? ORDER BY member_id',
+    return [row[0] for row in db.execute('SELECT member_id FROM accessible WHERE space_id=? ORDER BY member_id',
                                          (ref,))]
 
 
@@ -139,6 +133,11 @@ def send_object(call, event):
                (event, obj, event, call.actor, call.actor, size, call.now))
     return obj, dict(object_id=obj, message_id=event)
 
+
+def freeze(db, event, ref):
+    db.execute('''INSERT INTO opening_readers SELECT ?,member_id FROM accessible JOIN members ON id=member_id
+                  WHERE space_id=?''', (event, ref))
+
 def send(call, event):
     from . import references
     space = enter(call, 'S', call.data['space_id'])
@@ -147,6 +146,8 @@ def send(call, event):
     size = originals.save(db, event, body)
     from . import mailbox
     mailbox.store(db, ref, event, event, call.actor, size, call.now, call.actor)
+    if 'invite_responses_seconds' in call.data:
+        freeze(db, event, ref)
     db.changed(Source.SPACE, ref)
     return ref, dict(space_id=ref, message_id=event)
 
@@ -178,15 +179,15 @@ def mutate(call, event):
     db, actor = call.db, call.actor
 
     ref = call.data['space_id']
-    if current(db, actor, ref)['membership_id'] != call.data['membership_id']:
-        raise Problem('stay_changed', 'review your current stay', 409)
-    db.execute('UPDATE stays SET left_event=? WHERE space_id=? AND member_id=? AND left_event IS NULL',
-               (event, ref, actor))
+    if ref == actor or not db.execute('''UPDATE grants SET redeemed_event=? WHERE resource=? AND subject=?
+            AND NOT via AND permission='enter' AND redeemed_event IS NULL AND granted_event=?''',
+            (event, ref, actor, call.data['grant_id'])).rowcount:
+        raise Problem(*MISSING)
     db.changed(Source.SPACE, ref)
     # A departure can also remove access to any space-backed inlet.
     db.changed(Source.UNREAD, actor)
-    return ref, dict(space_id=ref)
-
+    db.changed(Source.ACCESS, None)  # Every downstream space may lose this reader too.
+    return ref, call.data
 
 def locate(db, ref, message_id, *, missing=MISSING_MESSAGE):
     if not db.execute('SELECT 1 FROM space_letters WHERE space_id=? AND message_id=?', (ref, message_id)).fetchone():
@@ -224,16 +225,10 @@ def query(call):
     if action == 'space':
         ref = data['space_id']
         space = current(db, actor, ref)
+        if ref != actor and (grant := personal_grant(db, actor, ref)):
+            space['grant_id'] = grant
         return space | dict(member_ids=roster(db, ref), **interiors.describe(call, ref))
 
-    sql = '''SELECT space_id,title,membership_id,joined_at FROM space_members
-             JOIN spaces USING(space_id) WHERE member_id=?'''
-    params = (actor,)
-    if before := data['before']:
-        anchor = db.execute('SELECT joined_at FROM space_members WHERE member_id=? AND membership_id=?',
-                            (actor, before)).fetchone()
-        if not anchor:
-            raise Problem(*MISSING)
-        sql += ' AND (joined_at,membership_id)<(?,?)'
-        params += (anchor[0], before)
-    return page(db, sql + ' ORDER BY joined_at DESC,membership_id DESC LIMIT ?', params, cursor='membership_id')
+    return page(db, '''SELECT space_id,title FROM accessible JOIN spaces USING(space_id)
+        WHERE member_id=?1 AND (?2=0 OR space_id<?2) ORDER BY space_id DESC LIMIT ?''',
+        (actor, data['before']), cursor='space_id')

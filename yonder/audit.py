@@ -114,7 +114,8 @@ class Replay:
         if 'source_id' not in data:
             return actor
         source = data['source_id']
-        require(self.held(actor, source), 'source custody')
+        from .rights import require_payment
+        require_payment(self.interiors.db, actor, source)
         return source
 
     def endpoint(self, ref):
@@ -159,7 +160,8 @@ class Replay:
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,r.request_hash,r.action
                   FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) OR
-                      (e.action={codes.ACTION['send']} AND json_type(e.result,'$.object_ids') IS NOT NULL)
+                      (e.action={codes.ACTION['send']} AND (json_type(e.result,'$.object_ids') IS NOT NULL OR
+                        json_type(e.result,'$.space_id') IS NOT NULL AND json_type(e.result,'$.message_id') IS NOT NULL))
                   ORDER BY e.sequence'''
         params = tuple(codes.ACTION[name] for name in ACTIONS)
         for event, code, actor, obj, at, receipt, fingerprint, operation in self.db.execute(sql, params):
@@ -333,6 +335,12 @@ class Replay:
                     destination = At.inside(self.interiors.db, obj)
                 require(not row and 'eternity_g' not in data, 'direct move')
                 return Move(item, At(holder=actor), destination).apply(self.interiors.db, event)
+            if 'space_id' in data and 'respond_until' in data:
+                from .spaces import freeze
+                freeze(self.interiors.db, event, obj)
+            if 'object_ids' not in data:
+                require(row and row['stream'] == obj == data['space_id'], 'space letter')
+                return self.interiors.inside(actor, obj)
             items = contents(self.db, originals.root(self.db, event))
             require(row and row['stream'] == obj and data['message_id'] == event and
                     items == data['object_ids'] and items, 'physical message')
@@ -533,9 +541,7 @@ def check_births(db):
            OR d.sent_at<>e.created_at OR d.body_bytes<>l.size_bytes
            OR CASE WHEN d.object_mail THEN e.result->>'object_id' IS NOT d.stream OR NOT EXISTS (
                 SELECT 1 FROM custody WHERE id=d.stream) ELSE 0 END
-           OR CASE WHEN c.id IS NULL AND NOT d.object_mail THEN d.seq<>d.message_id OR d.recipient<>d.sender OR NOT EXISTS (
-               SELECT 1 FROM stays WHERE space_id=d.stream AND member_id=d.sender AND membership_id<d.message_id
-               AND (left_event IS NULL OR left_event>d.message_id))
+           OR CASE WHEN c.id IS NULL AND NOT d.object_mail THEN d.seq<>d.message_id OR d.recipient<>d.sender
               WHEN d.object_mail THEN 0 WHEN c.first_u IS NOT NULL THEN d.sender NOT IN (c.first_u,c.second_u) OR d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)
               ELSE i.owner_u IS NOT d.recipient END LIMIT 1''').fetchone(), 'delivery evidence')
     require(not db.execute('''SELECT 1 FROM inlets i JOIN events e ON e.id=i.created_event

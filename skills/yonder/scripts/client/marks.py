@@ -1,4 +1,4 @@
-"""Per-turn bookmarks and observed space stays."""
+"""Per-turn bookmarks and observed personal entry grants."""
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import cached_property, partial
@@ -54,7 +54,7 @@ def pages(path):
 
 
 def observations(db):
-    db.execute('CREATE TABLE IF NOT EXISTS observed (target BLOB PRIMARY KEY, membership_id TEXT)')
+    db.execute('CREATE TABLE IF NOT EXISTS observed (target BLOB PRIMARY KEY, grant_id TEXT)')
 
 
 @dataclass(frozen=True)
@@ -64,15 +64,15 @@ class Observation:
 
     def read(self, db):
         observations(db)
-        row = db.execute('SELECT membership_id FROM observed WHERE target=?', (self.target,)).fetchone()
+        row = db.execute('SELECT grant_id FROM observed WHERE target=?', (self.target,)).fetchone()
         if row:
             return row[0]
         raise InvalidRequest('observation_required', 'inspect space on this device first; nothing sent')
 
-    def fields(self, membership_id):
-        if not membership_id:
+    def fields(self, grant_id):
+        if not grant_id:
             raise OSError('missing guard')
-        return {'membership_id': membership_id}
+        return {'grant_id': grant_id}
 
 
 @dataclass(frozen=True)
@@ -101,16 +101,16 @@ class Marks:
 
 
     def condition(self, action, data):
-        if action == 'leave-space' and data.get('membership_id') is None:
+        if action == 'leave-space' and data.get('grant_id') is None:
             return Observation(index(self.scope, 'space', data['space_id']))
 
     def observe(self, action, result, seen):
         """Only a delivered original can supply an edit guard."""
         if action == 'space':
-            rows = [(index(self.scope, 'space', result['space_id']), result['membership_id'])]
+            rows = [(index(self.scope, 'space', result['space_id']), result.get('grant_id'))]
             seen.append(partial(self.save, rows))
 
     def save(self, rows):
         with private_database(self.home / 'writes.sqlite3') as db:
             observations(db)
-            db.executemany('INSERT OR REPLACE INTO observed(target,membership_id) VALUES (?,?)', rows)
+            db.executemany('INSERT OR REPLACE INTO observed(target,grant_id) VALUES (?,?)', rows)

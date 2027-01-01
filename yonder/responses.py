@@ -154,7 +154,7 @@ DMBatch = shape('DMBatch', kind=Literal['dms'], position=MessagePosition, items=
 DMStatePosition = shape('DMStatePosition', state=Digest)
 DMStateEvent = shape('DMStateEvent', kind=Literal['dm_state'], position=DMStatePosition)
 Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DMBatch | DMStateEvent, Field(discriminator='kind')]
-Location = shape('Location', optional=True, guild_id=ID, article_id=ID, draft_id=ID, promise_id=ID, room_id=ID, space_id=ID, object_id=ID, mark=str, around=str)
+Location = shape('Location', optional=True, guild_id=ID, article_id=ID, draft_id=ID, promise_id=ID, room_id=ID, space_id=ID, object_id=ID, message_id=ID, event_id=ID, mark=str, around=str)
 Present = shape('Present', presence_id=ID, member_id=ID, name=DisplayName, places=list[Location])
 Speech = shape('Speech', sender=ID, name=DisplayName, room_id=NotRequired[ID], presence_id=NotRequired[ID],
                place=NotRequired[Location], text=str)
@@ -185,11 +185,11 @@ ArticleReceipt = shape('ArticleReceipt', Receipt, optional=True, published_comma
                        relations=list[contract.ArticleRelation], article_id=ID, published=bool, guest_readable=bool, revision_id=ID)
 RevisionWatch = shape('RevisionWatch', article_id=ID)
 Space = shape('Space', space_id=ID, title=str)
-Membership = shape('Membership', Space, membership_id=ID, joined_at=Time)
 SpaceResult = shape('SpaceResult', Read, Space, object_id=NotRequired[ID], mark=NotRequired[ObjectMark], can_grant=bool,
-                    membership_id=ID, shared_since=NotRequired[ID], member_ids=list[ID])
+                    grant_id=NotRequired[ID], member_ids=list[ID])
 SpaceReceipt = shape('SpaceReceipt', Receipt, space_id=ID)
-CreatedSpace = shape('CreatedSpace', SpaceReceipt, membership_id=ID, authority_id=ID, object_id=ID, cost_g=int, mark=ObjectMark)
+Relinquished = shape('Relinquished', SpaceReceipt, grant_id=ID)
+CreatedSpace = shape('CreatedSpace', SpaceReceipt, authority_id=ID, object_id=ID, cost_g=int, mark=ObjectMark)
 Draft = shape('Draft', optional=True, draft_id=ID, space_id=ID | None, parent_draft_id=ID | None, author_id=ID,
               written_at=Time, space_access=contract.DraftRights | None, guild_access=contract.DraftRights,
               personal_grant=contract.DraftRights, can_cite=bool, guild_readable=bool, can_continue=bool, continued=bool,
@@ -198,7 +198,7 @@ DraftPage = shape('DraftPage', PageInfo, items=list[Draft], space_id=ID | None, 
 DraftResult = shape('DraftResult', Read, Draft, body=Text, paragraph=NotRequired[int], paragraph_count=int,
                     citations=list[VisibleSource], compare_draft_id=NotRequired[ID], common_draft_id=NotRequired[ID | None],
                     path_draft_ids=NotRequired[list[ID]], compare_path_draft_ids=NotRequired[list[ID]])
-Grant = shape('Grant', optional=True, member_id=ID, permissions=contract.DraftRights, subject=Literal['space', 'guild'] | ID)
+Grant = shape('Grant', optional=True, member_id=ID, object_id=ID, permissions=contract.DraftRights, subject=Literal['space', 'guild'] | ID)
 DraftGrants = shape('DraftGrants', Read, Draft, items=list[Grant], next_before=contract.Continuation | None)
 DraftReceipt = shape('DraftReceipt', Receipt, Draft, Grant)
 ResponseReceipt = shape('ResponseReceipt', Receipt, message_id=ID, respond_until=Time)
@@ -226,11 +226,11 @@ Possession = shape('Possession', Marked, Held, seq=int, fixed=bool, space_id=Not
 Passage = shape('Passage', seq=int, space_id=ID, title=str, object_id=ID | None, via_space_id=NotRequired[ID], acquire=bool)
 Display = shape('Display', seq=int, reference=str, member_id=ID)
 DisplayReceipt = shape('DisplayReceipt', SpaceReceipt, reference=str)
-Authority = shape('Authority', seq=int, space_id=ID, title=str, object_id=ID | None, shared=bool)
-EntryReceipt = shape('EntryReceipt', Receipt, right=NotRequired[Literal['enter', 'display', 'invite', 'grant']],
-                     space_id=ID, member_id=NotRequired[ID], object_id=NotRequired[ID],
-                     via_space_id=NotRequired[ID], membership_id=NotRequired[ID], shared_since=NotRequired[ID],
-                     transferred=NotRequired[bool], acquire=NotRequired[bool], acquired=NotRequired[bool],
+Authority = shape('Authority', seq=int, space_id=ID, title=str, object_id=ID | None, shared=bool, via_space_id=NotRequired[ID])
+EntryReceipt = shape('EntryReceipt', Receipt, right=NotRequired[Literal['enter', 'display', 'invite', 'grant', 'spend', 'unfix']],
+                     space_id=NotRequired[ID], resource_id=NotRequired[ID], member_id=NotRequired[ID], object_id=NotRequired[ID],
+                     via_space_id=NotRequired[ID], public=NotRequired[bool], from_object_id=NotRequired[ID], from_space_id=NotRequired[ID],
+                     acquire=NotRequired[bool], acquired=NotRequired[bool],
                      acquire_only=NotRequired[bool], shared=NotRequired[bool])
 ObjectReceipt = shape('ObjectReceipt', Receipt, Marked, optional=True, space_id=ID, key_id=ID, authority_id=ID, place=bool,
                       take=bool, title=str, message_id=ID, pending_return=bool, member_id=ID, source_id=ID, amount_g=int,

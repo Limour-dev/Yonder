@@ -6,6 +6,7 @@ again under the writer lock; never accept a preview as a command.
 from typing import NamedTuple
 
 from .store import FORBIDDEN, Problem
+from .transaction import Source
 
 
 class At(NamedTuple):
@@ -29,20 +30,20 @@ class Move(NamedTuple):
     # A refusal can spend a claim without changing the object's coordinates.
     claim_event: int | None = None
 
-    def apply(self, db, event, *, unlocking_by=None):
+    def apply(self, db, event):
         # Consume the exact old position. A locked object can only be lifted
         # together with the release by its current key holder.
         moved = db.execute('''UPDATE custody SET holder=?,space_id=?,attached_to=?,message_id=?,changed_event=?
             WHERE id=? AND holder IS ? AND space_id IS ? AND attached_to IS ? AND message_id IS ?
               AND (message_id IS NULL OR changed_event=?)
-              AND (CASE WHEN ? IS NULL
-                  THEN NOT EXISTS (SELECT 1 FROM fixed WHERE object_id=custody.id)
-                  ELSE EXISTS (SELECT 1 FROM fastenings f JOIN custody k ON k.id=f.key_id
-                               WHERE f.object_id=custody.id AND k.holder=?) END)''',
-            (*self.produce, event, self.obj, *self.consume, self.claim_event, unlocking_by, unlocking_by))
+              AND NOT EXISTS (SELECT 1 FROM fixed WHERE object_id=custody.id)''',
+            (*self.produce, event, self.obj, *self.consume, self.claim_event))
         if not moved.rowcount:
             raise Problem(*FORBIDDEN)
 
+        if (self.consume.holder != self.produce.holder and db.execute(
+                "SELECT 1 FROM passages WHERE bearer=? AND NOT acquire", (self.obj,)).fetchone()):
+            db.changed(Source.ACCESS, None)
 
 class Parcel(NamedTuple):
     obj: int
@@ -66,9 +67,10 @@ def parcel(db, obj, letter, actor):
     # The writer's copy is readable too. Check the current audience, not a
     # snapshot of who held the destination or visited it when the M arrived.
     row = db.execute('''SELECT d.sender,o.changed_event FROM custody o JOIN deliveries d USING(message_id)
-        WHERE o.id=?1 AND o.message_id=?2 AND (d.sender=?3 OR d.recipient=?3 OR
+        WHERE o.id=?1 AND o.message_id=?2 AND ((d.sender=?3 AND o.changed_event<>d.message_id) OR
+          (o.changed_event=d.message_id AND (d.recipient=?3 AND d.sender<>d.recipient OR
           EXISTS(SELECT 1 FROM readable_space_letters WHERE reader=?3 AND message_id=?2) OR
-          EXISTS(SELECT 1 FROM object_letters WHERE reader=?3 AND message_id=?2))''', (obj, letter, actor)).fetchone()
+          EXISTS(SELECT 1 FROM object_letters WHERE reader=?3 AND message_id=?2))))''', (obj, letter, actor)).fetchone()
     if not row:
         raise Problem(*FORBIDDEN)
     return Parcel(obj, letter, row[0], actor, row[1])
@@ -76,4 +78,5 @@ def parcel(db, obj, letter, actor):
 
 def refusal(db, obj, letter, actor):
     claim = parcel(db, obj, letter, actor).refuse(actor)
-    return claim.collect(claim.sender), dict(recipient_id=claim.sender)
+    at = At(letter=letter)
+    return Move(obj, at, at, claim.event), dict(recipient_id=claim.sender, pending_return=True)

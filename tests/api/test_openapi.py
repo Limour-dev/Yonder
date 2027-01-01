@@ -272,7 +272,7 @@ class Contract(unittest.TestCase):
             self.assertIn('message_id', schema['required'])
             self.assertEqual(set(schema['properties']) - set(schema['required']), {'body', 'original_id'})
             self.assertFalse(schema['additionalProperties'])
-        for action, required in [('space', {'membership_id', 'can_grant', 'member_ids'}),
+        for action, required in [('space', {'grant_id', 'can_grant', 'member_ids'}),
                                  ('respond', {'event_id', 'message_id', 'respond_until'}),
                                  ('draft', {'citations', 'common_draft_id', 'path_draft_ids'})]:
             op = api['paths']['/v1/' + action]['post']

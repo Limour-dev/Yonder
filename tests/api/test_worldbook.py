@@ -37,6 +37,77 @@ class Worldbook(GuildTest):
         for name in ('物品交接', '物品移动', '基金支持', '固定', '空间通路', '物品通行证', '个人通路'):
             rows(f'SELECT * FROM {name}')
 
+    def test_reachable_cycle_needs_a_live_entry(self):
+        first = self.call(self.a, 'create-space')['space_id']
+        second = self.call(self.a, 'create-space', {}, 'second')['space_id']
+        for place, via in ((first, second), (second, first)):
+            self.call(self.a, 'grant-entry', dict(space_id=place, via_space_id=via), place)
+        self.reject('not_found', self.b, 'space', dict(space_id=second), '')
+        self.call(self.a, 'grant-entry', dict(space_id=first, member_id=self.peer))
+        self.call(self.b, 'send', dict(space_id=second, body='through both doors'))
+        self.call(self.b, 'leave-space', self.departure(self.b, first))
+        self.reject('not_found', self.b, 'space', dict(space_id=second), '')
+        self.verify_world()
+
+    def test_private_reuse_belongs_to_the_author(self):
+        from .queries import ask
+        draft = self.call(self.a, 'write-draft', dict(body='private'))
+        self.call(self.a, 'write-draft', dict(original_id=draft['event_id']), 'reuse')
+        query = ask("SELECT 使用 FROM 原文复用 WHERE 用途='draft'")
+        self.assertEqual(len(self.read(self.a, 'answers', **query)['items']), 2)
+        self.assertFalse(self.read(self.b, 'answers', **query)['items'])
+
+    def test_portable_rights_and_replay(self):
+        scope = dict(space_id=self.call(self.a, 'create-space')['space_id'])
+        key = dict(object_id=self.call(self.a, 'create-object')['object_id'])
+        draft = self.call(self.a, 'write-draft', dict(body='第一页'))['draft_id']
+        self.call(self.a, 'draft-access', dict(draft_id=draft, subject=key['object_id'], permissions=['read', 'continue']))
+        for right in ('enter', 'display', 'invite', 'grant'):
+            self.call(self.a, 'grant-entry', dict(scope, **key, right=right, acquire=True), right)
+        fund = dict(resource_id=self.seed, right='spend')
+        self.call(self.a, 'grant-entry', fund | key, 'fund')
+        self.call(self.a, 'send', dict(member_id=self.peer, **key))
+        self.reject('not_found', self.b, 'space', scope, '')
+        self.assertTrue(self.read(self.b, 'draft', draft_id=draft)['can_continue'])
+        jar = self.call(self.b, 'create-object')['object_id']
+        payment = dict(source_id=self.seed, object_id=jar, amount_g=1)
+        self.call(self.b, 'deposit-g', payment)
+        for right in ('enter', 'display', 'invite', 'grant'):
+            self.call(self.b, 'enter-space', dict(scope, **key, right=right, acquire_only=True), right)
+        self.call(self.b, 'transfer-grant', dict(scope, **key))
+        self.assertTrue(self.read(self.a, 'space', **scope)['can_grant'])
+        self.call(self.b, 'send', dict(member_id=self.alice, **key))
+        self.assertFalse(self.read(self.b, 'space', **scope)['can_grant'])
+        self.reject('not_found', self.b, 'draft', dict(draft_id=draft), '')
+        self.reject('forbidden', self.b, 'deposit-g', payment, 'again')
+        self.call(self.a, 'grant-entry', dict(fund, via_space_id=scope['space_id']), 'via')
+        self.call(self.b, 'deposit-g', payment, 'via')
+        self.verify_world()
+
+    def test_second_key_and_history(self):
+        from .queries import ask
+        book = dict(object_id=self.call(self.a, 'create-object')['object_id'])
+        self.fasten(self.a, book)
+        key = dict(object_id=self.call(self.a, 'create-object', {}, 'another')['object_id'])
+        self.call(self.a, 'grant-entry', dict(key, resource_id=book['object_id'], right='unfix'))
+        self.call(self.a, 'send', dict(key, member_id=self.peer))
+        self.call(self.b, 'unfix-object', dict(book, take=True))
+        sql = f"SELECT 行动人 FROM 固定历史 WHERE 物品={self.frame(book['object_id'])}"
+        self.assertIn(self.alice, str(self.read(self.b, 'answers', **ask(sql))['items']))
+        self.verify_world()
+
+    def test_expanded_and_faded_description(self):
+        from .queries import ask
+        text = self.frame(self.peer, 'U')
+        self.call(self.a, 'send', dict(describe=self.seed, body=text))
+        sql = ask(f"SELECT 说明,状态 FROM 历史说明 WHERE 对象={self.frame(self.seed)}")
+        self.assertIn(self.peer, str(self.read(self.b, 'answers', **sql)['items']))
+        self.now = '2060-01-01T00:00:00.000+00:00'
+        self.call(self.a, 'scan')
+        rows = str(self.read(self.b, 'answers', **sql)['items'])
+        self.assertIn('消逝', rows)
+        self.assertNotIn(self.peer, rows)
+
     def test_one_life(self):
         obj = self.seed
         card = self.read(self.a, 'object', object_id=obj)

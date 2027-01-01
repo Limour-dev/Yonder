@@ -1,4 +1,4 @@
-"""Signatures outlive stays and originals. A submission is not an acceptance."""
+"""Signatures outlive access and originals. A submission is not an acceptance."""
 import json
 
 from . import originals, spaces
@@ -94,7 +94,7 @@ def query(call):
         space = visible(call, subject)['space_id']
         if data.get('space_id', space) != space:
             raise Problem(*MISSING)
-        sql += f'AND p.subject_promise_id=? AND (p.space_id IS NULL OR p.space_id IN (SELECT space_id FROM space_members WHERE member_id=?) OR {PARTY}) '
+        sql += f'AND p.subject_promise_id=? AND (p.space_id IS NULL OR p.space_id IN (SELECT space_id FROM accessible WHERE member_id=?) OR {PARTY}) '
         args += (subject, actor, actor)
     elif 'space_id' in data or not personal:
         space = data.get('space_id')

@@ -57,7 +57,7 @@ class Interiors(GuildTest):
         self.assert_ledger(900)
 
     def test_display_right_and_visibility_are_independent(self):
-        hall = self.read(self.a, 'spaces')['items'][0]['space_id']
+        hall = self.read(self.host, 'me')['member_id']
         space = self.call(self.a, 'create-space', {})['space_id']
         mark = self.read(self.a, 'space', space_id=space)['mark']
         frame = '\0{S:' + mark.split(':', 1)[1].rsplit(':', 1)[0] + ':' + space + '}'
@@ -90,7 +90,7 @@ class Interiors(GuildTest):
         self.assert_ledger(100)
 
     def test_founding_interior_is_an_ordinary_movable_place(self):
-        hall = self.read(self.b, 'spaces')['items'][0]['space_id']
+        hall = self.read(self.host, 'me')['member_id']
         floor = {o['object_id']: o for o in self.read(self.b, 'objects', hall=True)['items']}
         for actor in (self.a, self.b):
             passage, = [p for p in self.read(actor, 'passages')['items'] if p['title'] == '告示栏']
@@ -143,7 +143,7 @@ class Interiors(GuildTest):
         self.assertEqual(self.read(self.b, 'receipt', event_id=receipt['event_id'])['via_space_id'], source)
         self.call(self.a, 'enter-space', target)
         self.call(self.a, 'leave-space', self.departure(self.a, source))
-        self.call(self.a, 'leave-space', self.departure(self.a, **target), 'leave')
+        self.reject('not_found', self.a, 'space', target, '')
         self.reject('forbidden', self.a, 'enter-space', target, 'return')
         self.assertNotIn(target['space_id'], [p['space_id'] for p in self.read(self.a, 'passages')['items']])
         self.assert_ledger(900)
@@ -161,7 +161,7 @@ class Interiors(GuildTest):
         visit = self.call(self.b, 'enter-space', target, 'visit')
         self.assertEqual(visit['via_space_id'], source)
         self.assertFalse(visit['acquired'])
-        self.call(self.b, 'leave-space', self.departure(self.b, **target))
+        self.assertNotIn('grant_id', self.read(self.b, 'space', **target))
         self.call(self.b, 'enter-space', target | card | dict(acquire_only=True), 'redeem')
         self.assertFalse(self.read(self.b, 'passages', **card)['items'])
         self.assertNotIn('via_space_id', self.call(self.b, 'enter-space', target, 'personal'))
@@ -171,8 +171,7 @@ class Interiors(GuildTest):
         space = self.call(self.a, 'create-space')
         self.assertEqual(space['authority_id'], self.read(self.a, 'me')['member_id'])
         with store.connect(self.path) as db:
-            with self.assertRaises(sqlite3.IntegrityError):
-                db.execute('UPDATE spaces SET authority_id=NULL WHERE space_id=?', (int(space['space_id'], 16),))
+            self.assertNotIn('authority_id', {r[1] for r in db.execute('PRAGMA table_info(spaces)')})
 
     def test_an_empty_library_keeps_its_books_not_an_audience(self):
         possessions = self.read(self.a, 'objects')
@@ -183,7 +182,7 @@ class Interiors(GuildTest):
         self.assertEqual(created['object_id'], created['space_id'])
         self.call(self.a, 'grant-entry', dict(ref, member_id=self.bob))
         self.assertEqual(self.read(self.b, 'passages')['items'][0]['space_id'], ref['space_id'])
-        self.reject('not_found', self.b, 'space', ref, '')
+        self.read(self.b, 'space', **ref)
         book = self.mint('book')
         inside = self.open(book)['space_id']
         self.fasten(self.a, dict(ref, object_id=book))
@@ -195,7 +194,7 @@ class Interiors(GuildTest):
         self.assertEqual(self.read(self.b, 'message', message_id=old['message_id'])['body'], '那年山中下了雪。')
         self.call(self.b, 'leave-space', self.departure(self.b, **ref))
         self.now = '2060-01-01T00:00:00.000+00:00'
-        self.call(self.b, 'enter-space', ref, 'many-years-later')
+        self.regrant(self.a, self.b, **ref)
         self.assertEqual(self.read(self.b, 'space', **ref)['member_ids'], [self.bob])
         self.assertEqual(self.read(self.b, 'message', message_id=old['message_id'])['body'], {'faded': True})
         item, = self.read(self.b, 'objects', **ref)['items']
@@ -249,7 +248,7 @@ class Interiors(GuildTest):
         self.assertTrue(self.read(self.b, 'movements', **trail)['items'])
 
     def test_displays_copy_references_not_things_or_reading_rights(self):
-        hall = self.read(self.a, 'spaces')['items'][0]['space_id']
+        hall = self.read(self.host, 'me')['member_id']
         ref = dict(space_id=self.open(self.mint('gallery'))['space_id'])
         self.call(self.a, 'enter-space', ref)
         star = self.mint('star')
@@ -284,7 +283,7 @@ class Interiors(GuildTest):
         self.call(self.b, 'grant-entry', dict(member_id=self.bob, **ref))
         self.call(self.b, 'enter-space', ref)
         self.call(self.b, 'transfer-grant', dict(shared=True, **ref), 'share')
-        self.reject('forbidden', self.b, 'transfer-grant', ref | card, 'reclaim')
+        self.reject('forbidden', self.b, 'transfer-grant', dict(ref, shared=True), 'reclaim')
         self.call(self.a, 'enter-space', ref)
         self.assertTrue(any(x['shared'] and x['space_id']==ref['space_id'] for x in self.read(self.a, 'authorities')['items']))
         guest = self.join(**ref)
@@ -335,7 +334,7 @@ class Interiors(GuildTest):
         alice = self.read(self.a, 'me')['member_id']
         reader = self.join(outside=True)['member_id']
         room = dict(space_id=self.open(self.mint('cabinet'))['space_id'])
-        visit = self.call(self.a, 'enter-space', room)
+        self.call(self.a, 'enter-space', room)
         book = dict(object_id=self.seed)
         fixed = self.fasten(self.a, book | room)
         key = fixed['key_id']
@@ -359,7 +358,7 @@ class Interiors(GuildTest):
         self.reject('forbidden', self.a, 'unfix-object', delivery | dict(recipient_id=alice))
         self.reject('invalid_fields', self.a, 'unfix-object', book | room | ref)
         self.reject('invalid_fields', self.a, 'unfix-object', delivery | dict(take=True))
-        self.call(self.a, 'leave-space', room | dict(membership_id=visit['membership_id']))
+        self.call(self.a, 'leave-space', self.departure(self.a, **room))
         self.assertEqual(self.read(self.a, 'key-offers')['items'], [visible])
         del delivery['space_id']
         self.call(self.b, 'offer-key', terms | dict(recipient_id=alice), 'alternative')
@@ -376,7 +375,7 @@ class Interiors(GuildTest):
             self.assertEqual(outcome, visible | dict(state='delivered'))
         self.reject('not_found', self.c, 'receipt', dict(event_id=offer['event_id']), '')
         self.assertEqual(self.read(self.c, 'object', **book)['held']['key_id'], key)
-        self.assertFalse(self.read(self.c, 'spaces')['items'])
+        self.reject('not_found', self.c, 'space', room, '')
         self.assertGreater(self.read(self.c, 'object', object_id=self.seed)['held']['available_g'], 0)
         self.assert_ledger(900)
 
@@ -467,12 +466,12 @@ class Interiors(GuildTest):
         result = self.call(self.b, 'enter-space', redeem | first)
         self.assertTrue(result['acquired'])
         self.assertNotIn('version', result)
-        self.reject('not_found', self.b, 'space', first, '')
+        self.read(self.b, 'space', **first)
         self.reject('forbidden', self.b, 'enter-space', redeem | first, 'again')
         self.assertEqual(self.read(self.b, 'object', **card)['held']['passage_count'], 1)
         self.call(self.b, 'send', dict(member_id=self.read(self.a, 'me')['member_id'], **card))
         self.assertEqual(result, self.call(self.b, 'enter-space', redeem | first))
-        self.assertIn('membership_id', self.call(self.b, 'enter-space', first, 'visit'))
+        self.assertIn('grant_id', self.read(self.b, 'space', **first))
         self.assert_ledger(900)
 
     def test_star_outside(self):
@@ -480,10 +479,8 @@ class Interiors(GuildTest):
         receipt = self.join(object_id=star, outside=True)
         self.assertNotIn('space_id', receipt)
         self.assertEqual(self.read(self.c, 'object', mark=receipt['mark'])['object_id'], star)
-        self.assertEqual(self.read(self.c, 'passages')['items'][0]['space_id'], self.read(self.host, 'me')['member_id'])
-        self.assertFalse(self.read(self.c, 'spaces')['items'])
-        with self.assertRaises(store.Problem):
-            self.read(self.c, 'objects', hall=True)
+        self.assertIn(receipt['member_id'], [s['space_id'] for s in self.read(self.c, 'spaces')['items']])
+        self.read(self.c, 'objects', hall=True)  # This layout explicitly opens the hall to everyone.
         self.reject('not_found', self.c, 'send', self.cargo(star, space_id=self.read(self.a, 'spaces')['items'][0]['space_id']))
         self.reject('insufficient_funds', self.c, 'open-interior', dict(object_id=star))
         self.now = '2030-01-03T03:04:05.000+00:00'
@@ -528,7 +525,7 @@ class Interiors(GuildTest):
         opened = self.open(self.mint('book'))
         ref = dict(space_id=opened['space_id'])
         guest = self.join(**ref)
-        self.assertEqual([r['space_id'] for r in self.read(self.c, 'spaces')['items']], [ref['space_id']])
+        self.assertIn(ref['space_id'], [r['space_id'] for r in self.read(self.c, 'spaces')['items']])
         target = dict(member_id=self.bob, **ref)
         self.reject('forbidden', self.c, 'grant-entry', target)
         self.call(self.a, 'transfer-grant', dict(member_id=guest['member_id'], space_id=opened['space_id']))
@@ -548,7 +545,7 @@ class Interiors(GuildTest):
         self.call(self.a, 'send', dict(member_id=self.bob, **card))
         entered = self.call(self.b, 'enter-space', ref | card)
         self.assertTrue(entered['acquired'])
-        self.call(self.b, 'leave-space', dict(membership_id=entered['membership_id'], **ref))
+        self.assertIn('grant_id', self.read(self.b, 'space', **ref))
         self.assertEqual(entered, self.call(self.b, 'enter-space', ref | card))
         self.reject('forbidden', self.b, 'enter-space', ref | card, 'again')
         self.call(self.b, 'enter-space', ref, 'personal')
@@ -563,7 +560,7 @@ class Interiors(GuildTest):
         self.assertFalse(visit['acquired'])
         guest = self.join(outside=True)
         self.call(self.b, 'send', dict(member_id=guest['member_id'], **card))
-        self.call(self.b, 'leave-space', dict(membership_id=visit['membership_id'], **ref))
+        self.reject('not_found', self.b, 'space', ref, '')
         self.reject('forbidden', self.b, 'enter-space', ref | card, 'again')
         self.call(self.c, 'enter-space', ref | card)
         self.assert_ledger(900)
@@ -601,13 +598,13 @@ class Interiors(GuildTest):
         visit = self.read(self.c, 'space', **ref)
         self.assertFalse(visit['can_grant'])
         self.call(self.c, 'send', dict(member_id=self.bob, **ticket))
-        self.call(self.c, 'leave-space', dict(membership_id=visit['membership_id'], **ref))
+        self.reject('not_found', self.c, 'space', ref, '')
         self.reject('forbidden', self.c, 'enter-space', ref)
         self.call(self.b, 'enter-space', ref | ticket)
         self.assert_ledger(900)
 
     def test_interiors_have_marks_but_marks_do_not_reveal_interiors(self):
-        hall = self.read(self.a, 'spaces')['items'][0]['space_id']
+        hall = self.read(self.host, 'me')['member_id']
         identity = self.read(self.a, 'object', space_id=hall)
         self.assertEqual(self.read(self.b, 'object', mark=identity['mark']), identity)
         self.call(self.a, 'send', dict(member_id=self.bob, body='大厅 \0{' + identity['mark'] + '}'))

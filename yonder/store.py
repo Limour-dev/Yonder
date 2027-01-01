@@ -32,8 +32,6 @@ def public_stream(db):
     return row[0] if row else 0
 
 
-def destination_at(db, event):
-    return db.execute('SELECT host_u FROM world').fetchone()[0]
 
 CREATE_G, INVITE_DAYS = 1, 3
 

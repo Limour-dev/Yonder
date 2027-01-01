@@ -44,7 +44,7 @@ class Originals(GuildTest):
                 self.assertEqual([x['event_id'] for x in self.read(actor, 'uses', event_id=event)['items']], [last, article])
             for event in (signature, letter, self.seed):
                 self.reject('not_found', actor, 'uses', dict(event_id=event), '')
-        self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
+        self.call(self.a, 'leave-space', dict(space_id=space, grant_id=space))
         self.assertEqual(self.call(self.a, 'fulfil-promise', submit), delivery)
         for event in (signature, done):
             self.assertEqual(self.read(self.a, 'uses', event_id=event)['items'], history)
@@ -77,7 +77,7 @@ class Originals(GuildTest):
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=reason)['items']],
                          [first, reason, message, letter])
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=second)['items']], [second])
-        self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
+        self.call(self.a, 'leave-space', dict(space_id=space, grant_id=space))
         self.assertEqual([x['event_id'] for x in self.read(self.a, 'uses', event_id=first)['items']], [first, reason, message, letter])
         self.assertEqual(self.read(self.a, 'receipt', event_id=reason)['body'], '同意')
         self.call(self.a, 'make-promise', dict(original_id=reason))

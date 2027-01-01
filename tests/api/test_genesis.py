@@ -103,7 +103,7 @@ class Opening(unittest.TestCase):
         file = self.root / 'work.ydr'
         for text, error in [('return !!!', ValueError), ('return use("../file");', ValueError),
                             ('return create-space(名称="甲");', ValueError),
-                            ('return then(create-space(名称="甲"), enter-space(), 空间="空间");', store.Problem)]:
+                            ('return then(create-space(名称="甲"), enter-space(), 空间="空间");', ValueError)]:
             file.write_text(text)
             with self.assertRaises(error):
                 initialize(self.path, genesis=file)

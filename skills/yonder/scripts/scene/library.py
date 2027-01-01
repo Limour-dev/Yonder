@@ -116,7 +116,7 @@ def grants(r):
     yield f'手稿 {ref}　{audience(r)}'
     yield '个人授权 · 不改变组内和公会权限'
     for item in r['items']:
-        yield f"  {item['member_id']}　{describe(item['permissions'])}"
+        yield f"  {item.get('member_id') or item['object_id']}　{describe(item['permissions'])}"
     if not r['items']:
         yield '  本页没有个人授权。'
     yield f'收回个人授权：access {ref} --member 成员 --set'

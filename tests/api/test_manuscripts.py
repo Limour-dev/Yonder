@@ -262,7 +262,7 @@ class Manuscripts(GuildTest):
         self.assertEqual([item['draft_id'] for item in visible['items']], [essay, right, base])
         for hidden in (self.first, self.second, left, 'private'):
             self.assertNotIn(hidden, str(visible))
-        self.call(self.c, 'enter-space', dict(space_id=self.first), 'again')
+        self.regrant(self.a, self.c, self.first)
         self.assertEqual(self.read(self.c, 'draft', draft_id=essay)['citations'], sources)
         for link in sources:
             self.assertEqual(self.read(self.c, 'draft', **link)['parent_draft_id'], base)

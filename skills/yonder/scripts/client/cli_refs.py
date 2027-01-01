@@ -38,7 +38,7 @@ def members(target, data):
 def meeting(target, action, data):
     """Only the place selects a credential. A focus never turns a room into a call."""
     places = ('guild_id', 'space_id', 'room_id')
-    field = next((k for k in (*places, 'article_id', 'draft_id', 'promise_id', 'object_id') if k in data), None)
+    field = next((k for k in (*places, 'article_id', 'draft_id', 'promise_id', 'object_id', 'message_id', 'event_id') if k in data), None)
     if 'meeting_mark' in data:
         obj, suffix = AddressBook().resolve(data.pop('meeting_mark'))
         if obj.kind != 'Z' or suffix or field not in (None, 'guild_id') or 'around' in data:

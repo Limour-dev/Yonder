@@ -12,7 +12,17 @@ class LocalActivity(GuildTest):
         super().setUp()
         self.alice = self.read(self.a, 'me')['member_id']
         self.bob = self.read(self.b, 'me')['member_id']
-        self.hall = self.read(self.a, 'spaces')['items'][0]['space_id']
+        self.hall = self.read(self.host, 'me')['member_id']
+
+    def test_another_hall_and_its_routes_are_public(self):
+        hall = self.call(self.a, 'create-space')['space_id']
+        room = self.call(self.a, 'create-space', {}, 'side')['space_id']
+        self.call(self.a, 'grant-entry', dict(space_id=room, via_space_id=hall))
+        self.call(self.a, 'grant-entry', dict(space_id=hall, public=True), 'public')
+        self.limit_activity(self.b)
+        for ref in (hall, room):
+            self.read(self.b, 'space', space_id=ref)
+            self.reject('restricted', self.b, 'send', dict(space_id=ref, body='public'), ref)
 
     def test_time_property_identity_and_refusal_are_not_publication(self):
         possessions = self.read(self.b, 'objects')['items']
@@ -87,8 +97,8 @@ class LocalActivity(GuildTest):
         self.reject('restricted', self.b, 'draft-access', dict(draft_id=ref, subject='space', permissions=['read']))
         msg = self.call(self.a, 'send', dict(hall, body='公开', invite_responses_seconds=60), 'invite')
         self.reject('restricted', self.b, 'respond', dict(message_id=msg['message_id'], body='答', share_with_space=True))
-        self.call(self.b, 'leave-space', dict(here, membership_id=home))
-        self.call(self.b, 'enter-space', dict(space_id=home))
+        self.call(self.b, 'leave-space', self.departure(self.b, **here))
+        self.reject('forbidden', self.b, 'enter-space', dict(space_id=home))
 
     def test_payer_does_not_change_creator_or_author(self):
         home = self.call(self.a, 'create-space')['space_id']

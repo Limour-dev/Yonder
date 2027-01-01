@@ -472,6 +472,8 @@ class Place(Empty):
     guild_id: NotRequired[Identifier]
     article_id: NotRequired[Identifier]
     draft_id: NotRequired[Identifier]
+    message_id: NotRequired[Identifier]
+    event_id: NotRequired[Identifier]
     promise_id: NotRequired[Identifier]
     room_id: NotRequired[Identifier]
     space_id: NotRequired[Identifier]
@@ -615,7 +617,7 @@ Describe = shape('Describe', Body, describe=Literal['self'] | Identifier, keep_p
 People = shape('People', Page, optional=True, keyword=Prose)
 SpaceQuery = shape('SpaceQuery', SpaceAnchor, ReadOptions)
 SpacePage = shape('SpacePage', SpaceAnchor, Page)
-LeaveSpace = shape('LeaveSpace', SpaceAnchor, membership_id=Identifier)
+LeaveSpace = shape('LeaveSpace', SpaceAnchor, grant_id=Identifier)
 SendObject = shape('SendObject', Scheduled, object_id=Identifier, eternity_g=NotRequired[Positive], source_id=NotRequired[Identifier])
 SendSpace = shape('SendSpace', SpaceAnchor, Scheduled, optional=True, invite_responses_seconds=ResponseWindow,
     eternity_g=Positive, source_id=Identifier,
@@ -711,9 +713,16 @@ SpaceRight = shape('SpaceRight', optional=True, right=Literal['enter', 'display'
 NamedRight = shape('NamedRight', PersonalEntry, SpaceRight)
 SpaceEntry = shape('SpaceEntry', SpaceAnchor, SpaceRight, via_space_id=Identifier)
 GrantObject = shape('GrantObject', ObjectId, SpaceAnchor)
-AcquireOnly = shape('AcquireOnly', GrantObject, acquire_only=Flag)
-SharedGrant = shape('SharedGrant', SpaceAnchor, shared=Flag)
-SharedDecision = shape('SharedDecision', SpaceAnchor, shared_since=Identifier, member_id=Identifier)
+AcquireOnly = shape('AcquireOnly', GrantObject, SpaceRight, acquire_only=Flag)
+PublicEntry = shape('PublicEntry', SpaceAnchor, public=Flag)
+Asset = shape('Asset', resource_id=Identifier, right=Literal['spend', 'unfix'])
+AssetEntry = (shape('AssetKey', Asset, ObjectId, acquire=NotRequired[Flag]) |
+              shape('AssetSpace', Asset, via_space_id=Identifier) | shape('AssetMember', Asset, MemberId))
+AcquireAsset = shape('AcquireAsset', Asset, ObjectId, acquire_only=Flag)
+TransferSource = shape('TransferSource', optional=True, from_object_id=Identifier, from_space_id=Identifier)
+Transfer = (shape('TransferPerson', PersonalEntry, TransferSource) | shape('TransferKey', GrantObject, TransferSource) |
+            shape('TransferSpace', SpaceAnchor, TransferSource, via_space_id=Identifier) |
+            shape('SharedGrant', SpaceAnchor, TransferSource, shared=Flag))
 ObjectEntry = shape('ObjectEntry', GrantObject, SpaceRight, acquire=NotRequired[Flag])
 Parcel = shape('Parcel', ObjectId, MemberId, doc='Send a held object directly, without a letter.')
 

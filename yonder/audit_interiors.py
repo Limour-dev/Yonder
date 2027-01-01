@@ -7,7 +7,7 @@ There is no writer, delivery pump, clock, or access to the original bodies.
 import sqlite3
 from itertools import zip_longest
 
-from . import domains, interiors, objects, physics, schema, spaces
+from . import domains, interiors, objects, physics, schema
 from .audit_checks import require
 from .common import encode
 from .custody import At, Move
@@ -44,9 +44,8 @@ class Interiors:
         self.remember()
         if actor == self.ledger.host:
             self.db.execute('INSERT INTO identities(id,admitted) VALUES (?,?)', (actor, self.ledger.event))
-            self.db.execute("INSERT INTO spaces VALUES (?,'',?,0,?)", (actor, actor, actor))
             from . import rights
-            rights.issue(self.db, actor, actor, actor, 'display', actor, via=True)
+            rights.personal(self.db, actor)
         else:
             self.db.execute('UPDATE identities SET admitted=? WHERE id=?', (self.ledger.event, actor))
 
@@ -60,29 +59,24 @@ class Interiors:
         for item in items:
             Move(item, At(holder=sender), At(letter=event)).apply(self.db, event)
 
-    @property
-    def entry(self):
-        return self.ledger.host
 
     def invite(self, actor, invitation, data, request):
         self.db.execute('INSERT INTO identities(id) VALUES (?)', (self.ledger.event,))
-        self.db.execute("INSERT INTO spaces VALUES (?,'',?,0,?)", (self.ledger.event,)*3)
         from . import rights
-        rights.issue(self.db, self.entry, self.entry, self.ledger.event, 'enter', self.ledger.event)
+        rights.personal(self.db, self.ledger.event)
         request.update({k: data[k] for k in ('outside', 'space_id', 'ticket') if k in data})
-        if not data.get('outside') and data.get('space_id', self.entry):
-            ref, ticket = data.get('space_id', self.entry), data.get('ticket', False)
-            if ref != self.entry:
-                interiors.check_arrival(self.db, ref, actor, data.get('object_id'), ticket)
-                if not ticket:
-                    interiors.acquire(self.db, self.ledger.event, ref, data.get('object_id'), self.ledger.event, actor)
+        if ref := data.get('space_id'):
+            ticket = data.get('ticket', False)
+            interiors.check_arrival(self.db, ref, actor, data.get('object_id'), ticket)
+            if not ticket:
+                interiors.acquire(self.db, self.ledger.event, ref, data.get('object_id'), self.ledger.event, actor)
             self.arrivals[invitation] = ref, ticket
 
     def join(self, actor, invitation, data, at):
         destination = self.arrivals.get(invitation)
         result = {}
         if destination:
-            call = Call(self.db, actor, 0, False, {'host_u': self.entry}, at, 'join', {}, '')
+            call = Call(self.db, actor, 0, False, {}, at, 'join', {}, '')
             result = interiors.enter_invitation(call, self.ledger.event, *destination)
         require(result == {k: data[k] for k in ('space_id', 'ticket') if k in data}, 'arrival destination')
 
@@ -99,10 +93,8 @@ class Interiors:
             title, = self.ledger.db.execute('SELECT title FROM spaces WHERE space_id=?', (obj,)).fetchone()
             if title:
                 roles['title'] = title
-        elif action == 'leave-space':
-            roles['membership_id'] = spaces.current(self.db, actor, obj)['membership_id']
         request = domains.recover_input(action, roles, fingerprint)
-        call = Call(self.db, actor, 0, False, {'host_u': self.entry}, at, action, request, '')
+        call = Call(self.db, actor, 0, False, {}, at, action, request, '')
         if action in ('create-space', 'open-interior'):
             def spend(db, event, kind, ref, source, destination, amount, *, actor):
                 self.ledger.move(kind, ref, source, destination, amount)
@@ -124,7 +116,9 @@ class Interiors:
         event = self.ledger.event
 
         def set_right(subject, resource, role):
-            self.live.setdefault((subject, resource, role), (actor, resource, subject, role, event, 0, 0))
+            via = action in ('write-draft', 'draft-access') and subject is not None and (
+                action == 'write-draft' or data['subject'] == 'space')
+            self.live.setdefault((subject, resource, role, via), (actor, resource, subject, role, event, 0, int(via)))
 
         if action == 'set-inlet':
             for member in data.get('member_ids', ()):
@@ -150,7 +144,7 @@ class Interiors:
                 elif subject == 'guild':
                     subject = None
                 else:
-                    require(subject != author and subject in self.ledger.members, 'draft reader')
+                    require(subject != author and (subject in self.ledger.members or self.ledger.held(actor, subject)), 'draft reader')
                 changes = {subject: data['permissions']}
             for subject, wanted in changes.items():
                 roles = {'read', 'continue', 'cite'}
@@ -161,7 +155,7 @@ class Interiors:
     def check(self):
         db = self.ledger.db
         require(physics.acyclic(self.db), 'containment cycle')
-        for table in ('custody', 'fastenings', 'key_offers', 'placements', 'spaces', 'stays'):
+        for table in ('custody', 'locks', 'key_offers', 'placements', 'spaces', 'opening_readers'):
             sql = f'SELECT * FROM {table} ORDER BY 1,2'
             require(all(a == b for a, b in zip_longest(db.execute(sql), self.db.execute(sql))), table.replace('_', ' '))
         actual = db.execute('SELECT id,destination_s FROM invitations WHERE destination_s IS NOT NULL')

@@ -124,8 +124,10 @@ def expand_fields(action, data, target):
     """Resolve inline content after freezing the destination."""
     for link in data.get('relations', ()):
         target.expand(link, action)
-    if action == 'draft-access' and 'member_id' in data:
-        data['subject'] = data.pop('member_id')
+    if action == 'draft-access':
+        for role in ('member_id', 'object_id'):
+            if role in data:
+                data['subject'] = data.pop(role)
     if drafts := data.pop('draft_sources', None):
         refs = [text_refs.parse_location(code) for code in drafts]
         ids = dict(draft_ids=[base for base, _ in refs])
@@ -175,13 +177,13 @@ def submit(session, action, data, key, receipts, original=None):
     if key is not None:
         # An explicit retry must carry the original condition, not a new observation.
         if condition is not None:
-            raise InvalidRequest('missing_stay', 'supply the original --membership-id with an explicit --retry')
+            raise InvalidRequest('missing_grant', 'supply the original --grant-id with an explicit --retry')
         return dispatch(session, action, data, key, original)
     try:
         with reservation(session) as db:
             pending = Pending.reserve(db, session, action, data, upload_size=size, condition=condition)
             if condition:
-                data = data | condition.fields(pending.membership_id)
+                data = data | condition.fields(pending.grant_id)
     except OSError:
         return 1, CACHE_ERROR.copy()
     return send_pending(session, action, data, pending, receipts, original)

@@ -159,7 +159,7 @@ class Waits:
         scopes = {kind for kind, _ in changed}
         for signal, keys in self.pending.items():
             if not keys.isdisjoint(changed) or not keys.isdisjoint(scopes):
-                if scopes.intersection((Source.CREDENTIAL, Source.SPACE, Source.BLOCKS, 'session')):
+                if scopes.intersection((Source.CREDENTIAL, Source.SPACE, Source.ACCESS, Source.BLOCKS, 'session')):
                     signal.recheck = True
                 signal.set()
 

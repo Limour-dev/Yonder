@@ -165,7 +165,7 @@ def json_fallback(action, status, result):
 def receipt_fallback(action, result):
     if action == 'batch' and 'items' in result:
         return b''.join(receipt_fallback(row['action'], row['result']) for row in result['items'])
-    fields = ('event_id', 'message_id', 'room_id', 'promise_id', 'version', 'membership_id', 'transferred', 'state', 'read_seq',
+    fields = ('event_id', 'message_id', 'room_id', 'promise_id', 'version', 'grant_id', 'transferred', 'state', 'read_seq',
               'space_id', 'article_id', 'paid_ids', 'amount_g', 'resumed', 'error')
     keys = ' '.join(f'{k}={repr(result[k])}' for k in fields if k in result and isinstance(result[k], (str, int)))
     hint = '请核对回执，不要重复提交。' if action in COMMAND_WRITES else '未完整展示，请勿据此操作。'

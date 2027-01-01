@@ -38,11 +38,11 @@ class KeyOffers(r.PageInfo):
 # Only completed changes with independent, durable evidence. In particular, a send
 # can be a description, a letter or a parcel. Never expose general send metadata.
 PASSAGES = {
-    'grant-entry': ('member_id', 'object_id', 'via_space_id', 'acquire', 'right'),
-    'transfer-grant': ('member_id', 'object_id', 'shared', 'shared_since', 'transferred'),
-    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'membership_id'),
+    'grant-entry': ('member_id', 'object_id', 'via_space_id', 'acquire', 'right', 'public', 'resource_id'),
+    'transfer-grant': ('member_id', 'object_id', 'shared', 'via_space_id', 'from_object_id', 'from_space_id'),
+    'enter-space': ('object_id', 'via_space_id', 'acquired', 'acquire_only', 'resource_id', 'right'),
     'leave-space': (),
-    'create-space': ('membership_id', 'authority_id'),
+    'create-space': ('authority_id',),
 }
 MOVES = {
     'take-object': ('space_id', 'message_id'),
@@ -73,7 +73,7 @@ def evidence(label, view, actions, receipt, *bases, **fixed):
                  **fixed, **{role: types[role] for role in fields})
 
 
-Passage = evidence('Passage', 'passage', PASSAGES, r.EntryReceipt, space_id=Required[r.ID])
+Passage = evidence('Passage', 'passage', PASSAGES, r.EntryReceipt, space_id=NotRequired[r.ID])
 Movement = evidence('Movement', 'movement', MOVES, r.ObjectReceipt, r.Marked,
                     cost_g=NotRequired[int], source_id=NotRequired[r.ID])
 Parcel = shape('Parcel', Effect, view=Literal['parcel'], action=Literal['send'], message_id=NotRequired[r.ID], space_id=NotRequired[r.ID], member_id=NotRequired[r.ID], object_ids=list[r.ID],
@@ -151,8 +151,7 @@ def participant_act(call, ref, action):
             raise Problem(*MISSING)
         return dict(act, view='parcel', **{k: data[k] for k in ('message_id', 'space_id', 'member_id', 'object_ids') if k in data})
     if action in PASSAGES:
-        return dict(act, view='passage', space_id=data['space_id'],
-                    **{k: data[k] for k in PASSAGES[action] if k in data})
+        return dict(act, view='passage', **{k: data[k] for k in ('space_id', *PASSAGES[action]) if k in data})
     return movement(call, act, data)
 
 
@@ -163,10 +162,8 @@ def movement(call, act, data):
     mark = object_mark(call.guild['node_id'], call.guild['guild_id'], obj)
     item = dict(act, view='movement', object_id=obj, mark=mark)
     item.update({k: data[k] for k in MOVES[action] if k in data})
-    if action in ('take-object', 'fix-object', 'invite'):
-        if not item.keys() & {'message_id', 'space_id', 'outside'}:
-            from .store import destination_at
-            item['space_id'] = destination_at(call.db, act['event_id'])
+    if action in ('take-object', 'fix-object') and not item.keys() & {'message_id', 'space_id'}:
+        item['space_id'] = call.db.execute('SELECT space_id FROM hall').fetchone()[0]
     if act['actor_id'] == call.actor and action in ('create-object', 'open-interior', 'fix-object', 'invite'):
         costs = call.db.execute('SELECT source,amount_g FROM transfers WHERE event_id=?', (act['event_id'],))
         item['cost_g'] = 0

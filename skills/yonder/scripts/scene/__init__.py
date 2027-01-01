@@ -299,30 +299,23 @@ def lines(action, r):
             yield '还没有可以进入的地方。'
     elif action == 'authorities':
         for item in r['items']:
-            via = '在场者共享' if item['shared'] else item.get('object_id') or '本人'
+            via = item.get('via_space_id') or item.get('object_id') or '本人'
             yield f"{item['space_id']}　{inline(item['title'])}　{via}可邀请别人"
         if not r['items']:
             yield '目前没有能为之邀请别人的空间。'
     elif action == 'transfer-grant':
-        if r.get('transferred') is False:
-            yield '已记录同意，全体在场者同意时才会移交。'
-            return
-        target = '空间本身，今后在场者都能邀请别人' if r.get('shared') else r.get('member_id') or r['object_id']
-        yield f"已将 {r['space_id']} 的邀请能力交给{target}。进入资格不变。"
-    elif action == 'grant-entry':
-        if r.get('acquire'):
-            yield f"凭 {r['object_id']} 可取得 {r['space_id']} 的个人进入资格一次。"
+        target = '空间本身' if r.get('shared') else r.get('member_id') or r.get('via_space_id') or r['object_id']
+        yield f"已将 {r['space_id']} 的一份授权能力交给{target}。进入资格不变。"
+    elif action in ('grant-entry', 'enter-space'):
+        ref = r.get('space_id') or r.get('resource_id')
+        right = {'display': '陈列', 'invite': '邀请', 'enter': '进入', 'grant': '授权', 'spend': '支配资金', 'unfix': '解除固定'}[r.get('right', 'enter')]
+        if action == 'enter-space':
+            yield f"已取得 {ref} 的个人{right}资格。物件仍在身上。" if r['acquired'] else f"可进入 {ref}。"
+        elif r.get('acquire'):
+            yield f"凭 {r['object_id']} 可取得 {ref} 的个人{right}资格一次。"
         else:
-            who = r.get('member_id') or r.get('object_id') or r['via_space_id'] + ' 的在场者'
-            right = {'display': '陈列', 'invite': '邀请', 'enter': '进入', 'grant': '授权'}[r.get('right', 'enter')]
-            yield f"已赋予 {who} {right} {r['space_id']} 的资格。"
-    elif action == 'enter-space':
-        if r.get('acquire_only'):
-            yield f"已取得 {r['space_id']} 的进入资格，未改变到访状态。"
-        else:
-            yield f"正在访问 {r['space_id']}"
-        if r['acquired']:
-            yield '今后可凭本人进入，这次邀请已用过，物件仍在身上。'
+            who = '全公会' if r.get('public') else r.get('member_id') or r.get('object_id') or r['via_space_id'] + ' 的可进入者'
+            yield f"已赋予 {who} {right} {ref} 的资格。"
     elif action == 'refuse-object':
         state = '待寄件人取回' if r.get('pending_return') else '已退回'
         yield f"已拒收 {r['object_id']} · {state} · 凭据 {r['event_id']}"
@@ -334,7 +327,7 @@ def lines(action, r):
         elif action == 'fix-object':
             yield f"已固定，钥匙 {r['key_id']} 在你身上。"
         elif action == 'unfix-object':
-            yield f"已解除固定，钥匙 {r['key_id']} 附着于原物。"
+            yield '已解除固定。'
             if r.get('take'):
                 yield '原物已一起取回。'
             elif 'recipient_id' in r:

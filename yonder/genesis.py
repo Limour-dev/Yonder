@@ -121,9 +121,8 @@ def initialize(directory: Path, *, clock=utc_now, history_days=None, daily_g=DAI
                        (node, guild, store.INCOME_POLICY, store.CONTRACT_RULES, now, *amounts, start))
             host, _ = store.register(db, bytes.fromhex(host_key_hash), start)
             db.execute('UPDATE identities SET admitted=id WHERE id=?', (host,))
-            db.execute("INSERT INTO spaces VALUES (?,'',?,0,?)", (host, host, host))
             from . import rights
-            rights.issue(db, host, host, host, 'display', host, via=True)
+            rights.personal(db, host)
             db.commit()
         with store.connect(stage) as db:
             if starter:

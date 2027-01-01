@@ -47,7 +47,7 @@ CREATE TABLE balances (
 CREATE TRIGGER posting BEFORE INSERT ON transfers BEGIN
     SELECT RAISE(ABORT,'closed event') WHERE EXISTS (SELECT 1 FROM events WHERE id=NEW.event_id);
     SELECT RAISE(ABORT,'unauthorized source') WHERE NEW.source_kind='O' AND NOT EXISTS
-        (SELECT 1 FROM custody WHERE id=NEW.source AND holder=NEW.actor_u);
+        (SELECT 1 FROM payers WHERE resource=NEW.source AND member_id=NEW.actor_u);
     SELECT RAISE(ABORT,'unauthorized destination') WHERE NEW.kind=26 AND NOT EXISTS
         (SELECT 1 FROM custody WHERE id=NEW.destination AND holder=NEW.actor_u);
     SELECT RAISE(ABORT,'settlement mismatch') WHERE NEW.source_kind='V' AND NOT EXISTS

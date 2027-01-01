@@ -37,7 +37,7 @@ class Eternity(GuildTest):
         self.call(self.b, 'leave-space', self.departure(self.b, **scope))
         self.reject('not_found', self.b, 'message', dict(message_id=kept), '')
         self.now = iso_time(START + 60 * DAY_MS)
-        self.call(self.b, 'enter-space', scope, 'return')
+        self.regrant(self.a, self.b, **scope)
         self.assertEqual(self.read(self.b, 'message', message_id=kept)['body'], 'keep')
         self.assertEqual(self.read(self.b, 'message', message_id=fleeting)['body'], {'faded': True})
 

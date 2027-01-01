@@ -45,18 +45,16 @@ IDENTITY = {
 PLACES = {
     '空间来信': View({'空间': 'S', '寄件人': 'U', '信件': 'M'}, '''SELECT message_id,space_id,sender,message_id
         FROM spatial_mail WHERE reader=:actor AND (space_id=:actor OR space_id IN
-        (SELECT space_id FROM space_members WHERE member_id=:actor))'''),
+        (SELECT space_id FROM accessible WHERE member_id=:actor))'''),
     '可读来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
         FROM deliveries d JOIN readers r ON d.stream=r.room_id WHERE r.member_id=:actor'''),
     '未读来信': View({'寄件人': 'U', '信件': 'M'}, '''SELECT message_id,sender,message_id FROM unread_mail
         WHERE member_id=:actor'''),
     '公开来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
         FROM deliveries d JOIN audiences a ON a.id=d.stream WHERE a.history_policy='public' '''),
-    '我的所在': View({'空间': 'S', '方式': 'text'}, '''SELECT space_id,space_id,
-        '访问' FROM stays WHERE member_id=:actor AND left_event IS NULL'''),
     '我持有': View({'物品': 'O'}, 'SELECT id,id FROM custody WHERE holder=:actor'),
-    '在场': View({'空间': 'S', '主体': 'U'}, '''SELECT space_id,space_id,member_id FROM space_members WHERE space_id IN
-        (SELECT space_id FROM space_members WHERE member_id=:actor)'''),
+    '进入资格': View({'空间': 'S', '主体': 'U'}, '''SELECT space_id,space_id,member_id FROM accessible WHERE space_id IN
+        (SELECT space_id FROM accessible WHERE member_id=:actor)'''),
     '内部': View({'外部': '*', '空间': 'S'}, f'''SELECT space_id,kind,space_id,space_id FROM spaces JOIN entities ON id=space_id
         WHERE space_id IN ({rights.KNOWN})'''.replace('?1', ':actor')),
     '可进入': View({'空间': 'S'}, f'''SELECT DISTINCT resource,resource FROM ({rights.EFFECTIVE})
@@ -65,7 +63,7 @@ PLACES = {
         FROM ({rights.EFFECTIVE}) JOIN entities ON id=resource
         UNION SELECT space_id,'S',space_id,'manage' FROM ({rights.MANAGED})'''.replace('?1', ':actor')),
     '陈列': View({'空间': 'S', '目标': '*'}, '''SELECT seq,space_id,reference FROM placements
-        WHERE space_id IN (SELECT space_id FROM space_members WHERE member_id=:actor)'''),
+        WHERE space_id IN (SELECT space_id FROM accessible WHERE member_id=:actor)'''),
 }
 # Event, writer, then one value per role. Optional edges are separate relations:
 # an unknown place or recipient must never turn into a made-up address.
@@ -81,31 +79,43 @@ EXPERIENCES = {
     '物品交接': View({'物品': 'O', '事件': 'E', '行动人': 'U', '接收人': 'U', '时间': 'time'},
         f'''SELECT event_id,actor_id,subject,event_id,actor_id,member_id,at FROM ({experience.MOVEMENTS})
             WHERE member_id IS NOT NULL AND actor_id IS NOT NULL AND action IN ({ACTION['send']},{ACTION['invite']},
-            {ACTION['refuse-object']},{ACTION['unfix-object']}) AND key_id IS NOT subject'''),
-    '历史说明': View({'对象': '*', '署名': 'U', '版本': 'E', '时间': 'time', '说明': 'text'},
-        '''SELECT c.event_id,e.actor,t.kind,c.subject_id,e.actor,c.event_id,e.created_at,cast(o.content AS TEXT)
+            {ACTION['unfix-object']}) AND key_id IS NOT subject'''),
+    '历史说明': View({'对象': '*', '署名': 'U', '版本': 'E', '时间': 'time', '说明': 'text', '状态': 'text'},
+        '''SELECT c.event_id,e.actor,t.kind,c.subject_id,e.actor,c.event_id,e.created_at,
+           CASE WHEN text_available(c.event_id) THEN expanded_text(x.root_id,o.content) ELSE '' END,
+           CASE WHEN c.expression IS NULL THEN '撤下' WHEN text_available(c.event_id) THEN '可读' ELSE '消逝' END
            FROM selections c JOIN events e ON e.id=c.event_id JOIN entities t ON t.id=c.subject_id
-           JOIN expressions x ON x.event_id=c.expression JOIN originals o ON o.event_id=x.root_id
-           WHERE text_available(c.event_id)'''),
+           LEFT JOIN expressions x ON x.event_id=c.expression LEFT JOIN originals o ON o.event_id=x.root_id'''),
+    '固定历史': View({'物品': 'O', '空间': 'S', '行动人': 'U', '事件': 'E', '时间': 'time', '行动': 'text'},
+        f'''SELECT e.id,e.actor,e.object_id,coalesce(f.result->>'space_id',(SELECT space_id FROM hall)),
+                   e.actor,e.id,e.created_at,e.action FROM events e JOIN events f ON f.id=(
+                SELECT id FROM events WHERE action={ACTION['fix-object']} AND object_id=e.object_id
+                AND sequence<=e.sequence ORDER BY sequence DESC LIMIT 1)
+            WHERE e.action IN ({ACTION['fix-object']},{ACTION['unfix-object']})'''),
     '基金收支': View({'基金': 'O', '事件': 'E', '时间': 'time', '用途': 'text', '金额': 'number', '来源': '*', '去向': 'value'},
         f'''SELECT event_id,actor_u,fund,event_id,created_at,kind,amount_g,source_kind,source,destination_kind,destination
             FROM ({experience.LEDGER})'''),
     '基金支持': View({'基金': 'O', '资金承诺': 'V', '工作承诺': 'V', '金额': 'number', '时间': 'time'},
         f'''SELECT t.event_id,t.actor_u,t.fund,t.reference,p.subject_promise_id,t.amount_g,t.created_at
             FROM ({experience.LEDGER}) t JOIN promises p ON p.promise_id=t.reference
-            WHERE t.kind=17 AND (p.space_id IS NULL OR p.space_id IN ({rights.VISITED}) OR EXISTS
+            WHERE t.kind=17 AND (p.space_id IS NULL OR p.space_id IN ({rights.ACCESSIBLE}) OR EXISTS
             (SELECT 1 FROM parties WHERE promise_id=p.promise_id AND member_id=?1))'''.replace('?1', ':actor')),
     '固定': View({'物品': 'O', '钥匙': 'O', '状态': 'text'}, '''SELECT k.id,e.actor,f.object_id,k.id,
-        iif(k.attached_to IS f.object_id,'解开','固定') FROM fastenings f JOIN custody k ON k.id=f.key_id
+        iif(f.object_id IN (SELECT object_id FROM fixed),'固定','解开') FROM fastenings f JOIN custody k ON k.id=f.key_id
         JOIN events e ON e.id=k.id WHERE k.holder=:actor OR f.object_id IN (SELECT id FROM custody WHERE holder=:actor
-        UNION SELECT id FROM floor JOIN space_members USING(space_id) WHERE member_id=:actor)'''),
+        UNION SELECT id FROM floor JOIN accessible USING(space_id) WHERE member_id=:actor)'''),
     '空间通路': View({'经由': 'S', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND g.via'),
     '物品通行证': View({'物品': 'O', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND NOT g.via AND g.subject IN (SELECT id FROM custody)'),
     '个人通路': View({'主体': 'U', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND NOT g.via AND g.subject IN (SELECT id FROM identities)'),
     '文献版本': View({'文献': 'D', '版本': 'E'}, '''SELECT article_id,author,article_id,article_id FROM published
         WHERE text_available(article_id)'''),
     '原文复用': View({'使用': 'E', '另一次使用': 'E', '用途': 'text', '另一用途': 'text'},
-        f'''WITH uses AS ({experience.PUBLIC_USES}) SELECT a.event_id,a.author,a.event_id,b.event_id,a.kind,b.kind
+        f'''WITH uses AS ({experience.PUBLIC_USES} UNION SELECT x.root_id,x.event_id,x.author,e.created_at,
+            CASE x.audience WHEN 'channel' THEN 'message' WHEN 'response' THEN 'response' WHEN 'grant' THEN 'draft'
+            WHEN 'selected' THEN 'description' WHEN 'terms' THEN iif(x.destination=x.event_id,'signature','delivery') ELSE 'article' END,
+            iif(x.audience IN ('terms','response'),x.destination,x.event_id)
+            FROM expressions x JOIN events e ON e.id=x.event_id WHERE x.author=:actor)
+            SELECT a.event_id,a.author,a.event_id,b.event_id,a.kind,b.kind
             FROM uses a JOIN uses b ON a.root_id=b.root_id AND a.event_id<>b.event_id'''),
 }
 VIEWS = {

@@ -32,6 +32,9 @@ test('A resident can claim income and put a funded object in the hall', async t 
   await evaluate(`q('possessions').querySelector('textarea').value = '渡船'`);
   await click('#possessions textarea + button');
   await check(`q('message').textContent.includes('说明已公开')`);
+  const hall = cli(['spaces'], '', 'A').items.at(-1).space_id;
+  await evaluate(`q('objectSpace').value='${hall}'; q('objectSpace').dispatchEvent(new Event('change'))`);
+  await until(async () => (await evaluate(`q('possessions').lastChild?.textContent.includes('${hall}')`)).value);
   await click('#possessions p button:nth-of-type(2)');
   await check(`q('possessions').lastChild.textContent.includes('拿起')`);
   if (!cli(['objects', '--hall'], '', 'A').items.some(obj => obj.object_id === parcel.object_id)) throw Error('no parcel in hall');
@@ -54,11 +57,9 @@ test('A resident outside the hall can enter the star and fix an object there', a
   cli(['claim-ubi', '--amount', '3'], '', 'B');
   await login('B');
   await click('#income');
-  await check(`q('objectSpace').disabled && !q('possessions').textContent.includes('放下')`);
+  await check(`!q('objectSpace').disabled && q('possessions').textContent.includes('递送到这里')`);
   await evaluate(`window.prompt = () => '原野'`);
   await click('#possessions p button:last-child');
-  await click('#benefits details summary');
-  await click('#passages button');
   await check(`q('objectSpace').selectedOptions[0].text.includes('原野')`);
   await click('#mint');
   await click('#possessions div p:nth-of-type(1) button:nth-of-type(2)');
@@ -88,8 +89,8 @@ test('A loose reference, a fixed star and shared grant authority stay distinct',
   await click('#possessions div:last-child p button:last-child');
   await check(`q('possessions').lastChild.textContent.includes('已固定')`);
   await evaluate(`q('authorities').parentElement.open = true`);
-  await click('#authorities p:not(:first-child) button:last-child');
-  await check(`q('authorities').textContent.includes('在场者共享')`);
+  await click('#authorities p:first-child button:last-child');
+  await check(`q('authorities').textContent.includes('可进入者共享')`);
 });
 
 test('A ticket at the door lets a guest visit without a permanent grant', async t => {
@@ -104,7 +105,7 @@ test('A ticket at the door lets a guest visit without a permanent grant', async 
   await click('#possessions section button:nth-of-type(3)');
   await check(`q('passages').textContent.includes('凭物 ${object_id}')`);
   await click('#possessions section button:first-of-type');
-  await check(`q('objectSpace').value !== '${space_id}' && q('passages').textContent.includes('进入')`);
+  await check(`q('objectSpace').value === '${space_id}' && q('passages').textContent.includes('凭物 ${object_id}')`);
   cli(['invite', '--space', space_id, '--ticket', '--object', object_id, `${root}/ticket`], '', 'A');
   const guest = cli(['join', 'B', `${root}/ticket`]);
   const entry = cli(['passages']).items.find(item => item.space_id === space_id);
@@ -117,7 +118,7 @@ test('Personal views retain private work after departure without publishing it',
   cli(['claim-ubi', '--amount', '2'], '', 'A');
   const space = cli(['create-space', 'Studio'], '', 'A').space_id;
   cli(['make-promise', 'Studio review', '--space-id', space], '', 'A');
-  cli(['leave-space', space, '--membership-id', space], '', 'A');
+  cli(['leave-space', space, '--grant-id', space], '', 'A');
   await login('A');
   await click('#myJobs');
   await click('#promises');
@@ -157,6 +158,8 @@ test('A reader can take one inline object and send it back', async t => {
   if (!first.body.includes(`z:${node_id}:${guild_id}:${object_id}`) || !back.body.includes(`O:${node_id}:${guild_id}:${object_id}`))
     throw Error('the second deposit must not refill the original');
   skill(['refuse', 'object', star, '--from', `M:${node_id}:${guild_id}:${back.message_id}`]);
+  if (cli(['objects']).items.some(o => o.object_id === object_id)) throw Error('refusal must not collect');
+  cli(['take-object', object_id, '--from', back.message_id]);
   if (!cli(['objects']).items.some(o => o.object_id === object_id)) throw Error('the returned object must remain intact');
 });
 

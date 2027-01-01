@@ -99,7 +99,7 @@ class Questions(GuildTest):
         with self.assertRaisesRegex(store.Problem, 'not_found'):
             self.read(self.b, 'answers', **key)
 
-        self.call(self.b, 'enter-space', scope, 'again')
+        self.regrant(self.a, self.b, **scope)
         self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
         self.assertTrue(self.read(self.b, 'mentions', scope=scope, targets=[data['body']])['items'])
 

@@ -1,4 +1,4 @@
-"""Space history belongs to the place. Only presence and departure name a stay."""
+"""Space history follows current rights; presence remains session-local."""
 from .guild import GuildTest
 from .test_mentions import address
 from .queries import ask
@@ -13,7 +13,7 @@ class Discussion(GuildTest):
     def invite(self, actor):
         peer = self.read(actor, 'me')['member_id']
         self.call(self.a, 'grant-entry', dict(self.scope, member_id=peer), peer)
-        return self.call(actor, 'enter-space', self.scope)['membership_id']
+        return self.read(actor, 'space', **self.scope)['grant_id']
 
     def send(self, actor, body):
         return self.call(actor, 'send', dict(self.scope, body=body), 'cite' if '\0' in body else body)
@@ -41,7 +41,7 @@ class Discussion(GuildTest):
         stay = self.invite(self.b)
         start = self.position()
         self.assertEqual(start, dict(after=first))
-        leave = dict(self.scope, membership_id=stay)
+        leave = dict(self.scope, grant_id=stay)
         plan = dict(self.scope, body='mine')
         self.call(self.c, 'join', self.invitation())
         self.invite(self.c)
@@ -59,8 +59,8 @@ class Discussion(GuildTest):
         for op, data in [('message', dict(message_id=first)), ('message-context', dict(message_id=mid)),
                          ('messages', dict(self.scope, before=page['next_before'])), ('messages', dict(replies_to=mid))]:
             self.reject('not_found', self.b, op, data, '')
-        self.call(self.b, 'enter-space', self.scope, 'again')
-        self.reject('stay_changed', self.b, 'leave-space', leave, 'stale')
+        self.regrant(self.a, self.b, **self.scope)
+        self.reject('not_found', self.b, 'leave-space', leave, 'stale')
         self.assertEqual(self.wait(previous)[0]['message_id'], away)
         self.assertFalse(self.wait(self.position()))
         tail = self.read(self.b, 'messages', **self.scope, before=page['next_before'])
@@ -75,16 +75,11 @@ class Discussion(GuildTest):
         self.assertEqual(len(hits), 5)
         self.assert_ledger(1000)
 
-    def test_visit_and_joint_consent(self):
-        stay = self.invite(self.b)
-        self.assertEqual(self.read(self.b, 'space', **self.scope)['membership_id'], stay)
-        self.reject('already_inside', self.b, 'enter-space', self.scope, 'visit')
+    def test_transfer_shared_mandate(self):
+        self.invite(self.b)
         self.call(self.a, 'transfer-grant', dict(self.scope, shared=True))
-        since = self.read(self.b, 'space', **self.scope)['shared_since']
-        decision = dict(self.scope, shared_since=since)
-        proposal = dict(decision, member_id=self.read(self.b, 'me')['member_id'])
-        self.assertFalse(self.call(self.a, 'transfer-grant', proposal, 'sign')['transferred'])
-        self.assertTrue(self.call(self.b, 'transfer-grant', proposal)['transferred'])
+        self.assertTrue(self.read(self.b, 'space', **self.scope)['can_grant'])
+        self.call(self.b, 'transfer-grant', dict(self.scope, member_id=self.read(self.b, 'me')['member_id']))
         self.assertFalse(self.read(self.a, 'space', **self.scope)['can_grant'])
         self.assert_ledger(1000)
 
@@ -95,7 +90,7 @@ class Discussion(GuildTest):
         stay = self.invite(self.b)
         self.assertEqual(self.read(self.b, 'messages', **self.scope)['items'][0]['roles'], fields)
         self.send(self.b, address('M', note, 'message_id') + '（座位：4）')
-        self.call(self.b, 'leave-space', dict(self.scope, membership_id=stay))
+        self.call(self.b, 'leave-space', dict(self.scope, grant_id=stay))
         self.reject('not_found', self.b, 'answers', key, '')
-        self.call(self.b, 'enter-space', self.scope, 'again')
+        self.regrant(self.a, self.b, **self.scope)
         self.assertEqual(len(self.read(self.b, 'answers', **key)['items']), 1)

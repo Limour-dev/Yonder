@@ -187,6 +187,8 @@ def _member_request(form):
         request.update(action='grant-entry', right='invite')
     elif operation == 'register-question':
         request['definitions'] = [request.pop('definition')]
+    elif operation == 'public-entry':
+        request.update(action='grant-entry', public=True)
     elif operation == 'grant-through':
         request['action'] = 'grant-entry'
     elif operation == 'move-g':
