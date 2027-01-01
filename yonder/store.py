@@ -19,7 +19,13 @@ CONTRACT_RULES = 1
 
 
 TIME, USED = 'TIME', 'USED'
-PUBLIC_ROOM = 3
+
+
+def public_stream(db):
+    row = db.execute('''SELECT audience_id FROM inlets JOIN events ON events.id=created_event
+                        WHERE action=150''').fetchone()
+    return row[0] if row else 0
+
 CREATE_G, INVITE_DAYS = 1, 3
 
 
@@ -86,7 +92,7 @@ VISIBLE_DESCRIPTION = f'''FROM selection_history c JOIN events e ON e.id=c.event
     WHERE (e.actor={{actor}} OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
 
 # The same gate for exact reads, original lifetimes, mentions and relational evidence.
-READABLE_RESPONSE = ''' FROM response_readers p JOIN responses b USING(message_id)
+READABLE_RESPONSE = ''' FROM response_readers p JOIN answers_given b USING(message_id)
     WHERE p.reader={actor} AND (b.member_id=p.reader OR p.respond_until<={now})'''
 
 

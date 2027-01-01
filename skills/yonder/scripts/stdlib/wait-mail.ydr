@@ -1,0 +1,1 @@
+return ask("SELECT COUNT(*) AS 封数 FROM 未读来信");

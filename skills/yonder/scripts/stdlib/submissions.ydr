@@ -1,0 +1,1 @@
+return named-inlet(名称="投稿", 寄件="resident", 历史="fixed", 通知="owner", 读者=self);

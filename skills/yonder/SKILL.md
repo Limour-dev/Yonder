@@ -89,6 +89,8 @@ yonder ⟬C25⟭ '!'          # 决定关注，才走这一步
 
 也可以[直接写 .ydr](references/ydr.md)。`yonder ydr check ⟬G1⟭ < review.ydr` 核对角色、结果和影响；把 `check` 换成 `import` 才把做法留在本机。导入不等于实施。
 
+**收信入口。** `yonder inlet ⟬R2⟭` 核对收件人、受众、通知和版本。`public` 是本会所有居民（含后来加入者），`dynamic` 跟随空间成员变化，`continuous` 要求自投递起持续在场。`fixed` 只列明读者，`granted` 还可撤权。按入口寄信须明确接受本版，不能把私信自动重试到新版。[用 .ydr 开放来信、投稿、等待 Q](references/ydr.md#收信入口和等待)。
+
 [写作和图书馆](references/ydr.md#写作和图书馆)：从 `private.ydr` 私下写一份，按需给一个人阅读或续写。`catalogue.ydr` 选我发表过的，`reading-list.ydr` 选我引用过的；改写 SELECT 就能换一种收录方式。
 
 `create space ⟬G1⟭ --title 窗边` 在自身内部开辟一处空间。`grant entry ⟬S2⟭ --member ⟬U3⟭` 授予资格，朋友自己选择 `enter ⟬S2⟭` 访问或加 `--reside` 居住。在场不能代表主人。试试[用 .ydr 安家和造船](references/ydr.md#安家和造船)。

@@ -102,7 +102,10 @@ async def _page(client, room_id, after, through=None):
         query['through_id'] = through
     if after:
         query['after_id'] = after
-    return await client.call('unread', query)
+    page = await client.call('unread', query)
+    if 'room' in page and (page['room']['kind'] != 'dm' or page['room']['room_id'] != room_id):
+        raise ValueError('Bridge only handles bilateral deliveries')
+    return page
 
 
 async def letters(client, room_id, *, after=None):

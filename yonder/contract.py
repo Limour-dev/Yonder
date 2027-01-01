@@ -44,6 +44,8 @@ A key belongs to one subject across all write operations. Each committed decisio
 `together` has one key, an event_id naming the receipt itself, and ordered event_ids naming the actual facts. Only the actor can see the grouping.
 `hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
 For send, choose exactly one destination: public=true, member_id, room_id, space_id with version,
+inlet_id with owner_id, version, audience_id (the preview's room_id), accept_history and exact
+member_ids when present (use inlet to preview; dynamic includes future members),
 or describe ("self" or a directly held object ID). Only member and room addresses need mail_epoch
 from mail-window before first dispatch. Persist it with the key and keep both unchanged across
 retries. The epoch is a delivery fence, not a retention preference. A retained receipt wins even
@@ -440,6 +442,44 @@ ResponseWindow = Annotated[Duration, Field(description=(
     'Until respond_until only its author sees each response; then all uninterrupted readers may open it. '
     'Open the message event with receipt for the original audience and visible responses.'))]
 
+
+HistoryPolicy = Literal['fixed', 'public', 'granted', 'dynamic', 'continuous']
+SenderPolicy = Literal['resident', 'reader', 'owner']
+NotificationPolicy = Literal['none', 'owner', 'readers']
+
+
+class Inlet(Empty):
+    inlet_id: Identifier
+
+
+class InletRule(Empty):
+    title: Text
+    sender_policy: SenderPolicy
+    notification_policy: NotificationPolicy
+    history_policy: HistoryPolicy
+    member_ids: NotRequired[Identifiers]
+    space_id: NotRequired[Identifier]
+    membership_version: NotRequired[Version]
+    inlet_id: NotRequired[Identifier]
+    version: NotRequired[Version]
+
+
+class WithdrawReader(Inlet):
+    member_id: Identifier
+    version: Version
+
+
+class ToInlet(Work, Inlet):
+    owner_id: Identifier
+    audience_id: Identifier
+    version: Version
+    accept_history: HistoryPolicy
+    member_ids: NotRequired[Identifiers]
+    invite_responses_seconds: NotRequired[ResponseWindow]
+
+    @model_validator(mode='after')
+    def one_text(self):
+        return one_original(self, incompatible=LETTER_ONLY)
 
 class SendToRoom(Send):
     room_id: Identifier
@@ -869,8 +909,6 @@ class Title(Empty):
     title: Text
 
 
-class Group(Title):
-    member_ids: Identifiers
 
 
 def exclusive(fields, *, conflicts=()):

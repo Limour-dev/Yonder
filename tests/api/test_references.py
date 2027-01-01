@@ -47,7 +47,7 @@ class References(GuildTest):
 
     def test_message_locators_are_not_interchangeable_or_portable_between_rooms(self):
         peer = self.read(self.b, 'me')['member_id']
-        room = self.call(self.a, 'group', dict(member_ids=[peer], title='fieldwork'))['room_id']
+        room = self.circle(self.a, 'fieldwork', peer)['room_id']
         original = self.call(self.a, 'send', dict(room_id=room, body='first\n\n- last'))
         address = '\0{M:%s:%s:%s' % (original['node_id'], original['guild_id'], original['message_id'])
         line, item = address + ':L3}', address + ':I1}'

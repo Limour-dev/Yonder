@@ -37,6 +37,23 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_inlet_work_and_query_wait(self):
+        guild = self.guild_code
+        work = 'return set-inlet(名称="来信", 寄件="resident", 历史="public", 通知="owner");'
+        command = json.loads(self.view('ydr', 'import', guild, body=work.encode()))['export']['command_id']
+        receipt = self.view(command, '确认=开放', '!')
+        self.assertRegex(receipt, '⟬R[0-9]+⟭')
+        ref = re.search(r'⟬R[0-9]+⟭', receipt)[0]
+        preview = self.view('inlet', ref)
+        self.assertIn('尚未寄出', preview)
+        owner = re.search(r'⟬U[0-9]+⟭', preview)[0]
+        source = 'return ask("SELECT 信件 FROM 公开来信");'.encode()
+        baseline = json.loads(self.view('ydr', 'wait', guild, body=source))
+        self.assertEqual(baseline['count'], 0)
+        self.view('send', ref, '--owner', owner, '--audience', ref, '--edition', '1', '--accept-history', 'public', body=b'new')
+        changed = json.loads(self.view('ydr', 'wait', guild, '--state', baseline['state'], '--seconds', '0', body=source))
+        self.assertEqual((changed['count'], changed['status']), (1, 'changed'))
+
     def test_authorship_in_resident_edition_rule(self):
         from pathlib import Path
         library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'

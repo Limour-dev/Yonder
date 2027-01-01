@@ -15,7 +15,8 @@ class Source(TestCase):
     def test_interiors(self):
         from pathlib import Path
         library = Path(ydr.__file__).parent.parent / 'stdlib'
-        for name in ('home', 'neighbour', 'settle', 'commons', 'vessel', 'anchor'):
+        for name in ('home', 'neighbour', 'settle', 'commons', 'vessel', 'anchor', 'circle', 'personal-inlet', 'public-inlet',
+                     'submissions', 'letter', 'reply', 'classroom', 'poll', 'discuss'):
             with self.subTest(name=name):
                 work = self.load((library / f'{name}.ydr').read_text())
                 self.assertEqual(ydr.original(work.origin, work.text()), work)

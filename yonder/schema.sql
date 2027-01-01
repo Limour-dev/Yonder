@@ -94,10 +94,10 @@ CREATE TABLE events (
     actor INTEGER REFERENCES identities(id),
     credential_id INTEGER,
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
-        action IN (19,20,31,41,42,47,49,51,52,54,62,64,65,69,70,71,72,83,88,89,
+        action IN (19,20,31,41,42,47,49,52,54,62,64,65,69,70,71,72,83,88,89,
                    91,92,93,94,95,99,100,109,110,111,114,115,116,
                    120,121,122,123,124,126,127,128,129,130,131,132,133,134,135,136,137,138,
-                   139,141,142,143,144,145,146,147,148,151,150)
+                   139,141,142,143,144,145,146,147,148,151,150,152,153)
     ),
     receipt_id INTEGER,
     step INTEGER CHECK(step>=0),
@@ -116,12 +116,11 @@ CREATE TABLE events (
 CREATE TRIGGER primary_birth AFTER INSERT ON events WHEN NEW.action<>148 BEGIN
     INSERT INTO entities SELECT NEW.id,CASE
         WHEN NEW.action IN (42,129,130,145) THEN 'S'
-        WHEN NEW.action=150 THEN 'R'
+        WHEN NEW.action IN (150,152) THEN 'R'
         WHEN NEW.action=62 THEN 'D'
         WHEN NEW.action=93 THEN 'F'
         WHEN NEW.action IN (109,114) THEN 'V'
-        WHEN NEW.action=72 AND (EXISTS(SELECT 1 FROM messages WHERE message_id=NEW.id)
-            OR EXISTS(SELECT 1 FROM space_messages WHERE message_id=NEW.id)) THEN 'M'
+        WHEN NEW.action=72 AND EXISTS(SELECT 1 FROM deliveries WHERE message_id=NEW.id) THEN 'M'
         WHEN EXISTS(SELECT 1 FROM custody WHERE id=NEW.id) THEN 'O'
         ELSE 'E' END,NEW.id;
 END;
@@ -139,7 +138,7 @@ CREATE TABLE custody (
     changed_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     holder INTEGER REFERENCES identities(id),
     deposit INTEGER UNIQUE REFERENCES invitations(id),
-    message_id INTEGER REFERENCES messages(message_id),
+    message_id INTEGER REFERENCES deliveries(message_id),
     space_id INTEGER REFERENCES spaces(space_id),
     attached_to INTEGER UNIQUE REFERENCES custody(id) CHECK (attached_to<>id),
     CHECK ((holder IS NOT NULL)+(deposit IS NOT NULL)+(message_id IS NOT NULL)+
@@ -201,6 +200,8 @@ CREATE TRIGGER grant_scope BEFORE INSERT ON grants BEGIN
         WHEN 'guest' THEN EXISTS(SELECT 1 FROM published WHERE article_id=NEW.resource AND author=NEW.issuer_u)
         WHEN 'enter' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'display' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
+        WHEN 'read' THEN EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant'
+            UNION ALL SELECT 1 FROM inlets JOIN audience_members USING(audience_id) WHERE audience_id=NEW.resource AND owner_u=NEW.issuer_u AND u=NEW.subject)
         ELSE EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant') END
         OR (NEW.acquire AND NOT EXISTS(SELECT 1 FROM custody WHERE id=NEW.subject))
         OR (NEW.subject IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE id=NEW.subject
@@ -232,39 +233,53 @@ CREATE TRIGGER retain_definition BEFORE DELETE ON definitions WHEN NOT EXISTS(
     SELECT 1 FROM original_lives WHERE root_id=OLD.root_id AND state='clearing')
 BEGIN SELECT RAISE(ABORT,'immutable definition'); END;
 
-CREATE TABLE rooms (
+-- A stream is an immutable audience edition, never a mutable access list.
+CREATE TABLE audiences (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
-    kind INTEGER NOT NULL CHECK (kind BETWEEN 0 AND 2), -- public, dm, group
-    dm_low_id INTEGER REFERENCES identities(id),
-    dm_high_id INTEGER REFERENCES identities(id),
-    title TEXT,
-    round_floor INTEGER NOT NULL DEFAULT 0 CHECK (round_floor>=0),
-    CHECK ((kind=0) = (id=3)),
-    UNIQUE(dm_low_id,dm_high_id),
-    CHECK ((kind=1) = (dm_low_id IS NOT NULL)),
-    CHECK ((kind=1) = (dm_high_id IS NOT NULL)),
-    CHECK (dm_low_id < dm_high_id),
-    CHECK ((kind=2) = (title IS NOT NULL))
+    history_policy TEXT NOT NULL CHECK(history_policy IN ('fixed','public','dynamic','continuous','granted')),
+    scope INTEGER REFERENCES spaces(space_id),
+    membership_version INTEGER,
+    CHECK((scope IS NOT NULL)=(history_policy IN ('dynamic','continuous'))),
+    CHECK((membership_version IS NOT NULL)=(history_policy='continuous'))
 ) STRICT;
-CREATE TABLE participants (
-    room_id INTEGER NOT NULL REFERENCES rooms(id) CHECK (room_id!=3),
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    seq INTEGER NOT NULL,
-    read_seq INTEGER NOT NULL DEFAULT 0,
-    PRIMARY KEY (room_id,member_id),
-    UNIQUE (member_id,seq)
+CREATE TABLE audience_members (
+    audience_id INTEGER NOT NULL REFERENCES audiences,
+    u INTEGER NOT NULL REFERENCES identities,
+    PRIMARY KEY(audience_id,u)
 ) STRICT, WITHOUT ROWID;
-CREATE TABLE messages (
-    room_id INTEGER NOT NULL REFERENCES rooms(id),
-    seq INTEGER NOT NULL,
-    message_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    sender INTEGER NOT NULL REFERENCES identities(id),
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    sent_at INTEGER NOT NULL,
-    PRIMARY KEY (room_id,seq)
+CREATE INDEX seats ON audience_members(u,audience_id);
+CREATE TABLE inlets (
+    id INTEGER NOT NULL REFERENCES audiences,
+    version INTEGER NOT NULL CHECK(version>0),
+    owner_u INTEGER NOT NULL REFERENCES identities,
+    title TEXT NOT NULL,
+    sender_policy TEXT NOT NULL CHECK(sender_policy IN ('resident','reader','owner')),
+    audience_id INTEGER NOT NULL UNIQUE REFERENCES audiences,
+    notification_policy TEXT NOT NULL CHECK(notification_policy IN ('none','owner','readers')),
+    created_event INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    PRIMARY KEY(id,version)
+) STRICT, WITHOUT ROWID;
+CREATE INDEX owned_inlets ON inlets(owner_u,id);
+-- Bilateral stream for the two subjects' immutable personal defaults. The addressee
+-- is on each delivery; either direction can be acknowledged or close a round.
+CREATE TABLE correspondents (
+    stream INTEGER PRIMARY KEY REFERENCES audiences,
+    first_u INTEGER NOT NULL REFERENCES identities,
+    second_u INTEGER NOT NULL REFERENCES identities CHECK(first_u<second_u),
+    UNIQUE(first_u,second_u)
 ) STRICT;
-
--- Live space access is separate from fixed room participation. Events retain receipts only.
+CREATE TABLE deliveries (
+    message_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    stream INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
+    seq INTEGER NOT NULL,
+    recipient INTEGER NOT NULL REFERENCES identities,
+    membership_version INTEGER,
+    sender INTEGER NOT NULL REFERENCES identities,
+    body_bytes INTEGER NOT NULL CHECK(body_bytes>0),
+    sent_at INTEGER NOT NULL,
+    header TEXT CHECK(header IS NULL OR json_type(header,'$.parcel') IS 'object'),
+    UNIQUE(stream,seq)
+) STRICT;
 CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     title TEXT NOT NULL,
@@ -297,34 +312,6 @@ CREATE TRIGGER retain_stay BEFORE UPDATE ON stays WHEN OLD.left_event IS NOT NUL
     OR OLD.joined_version<>NEW.joined_version OR OLD.joined_at<>NEW.joined_at OR OLD.residential<>NEW.residential
     BEGIN SELECT RAISE(ABORT,'immutable stay'); END;
 
--- Roster versions, not wall time, bound each uninterrupted membership. Never expose seq.
-CREATE TABLE space_messages (
-    seq INTEGER PRIMARY KEY,
-    message_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    version INTEGER NOT NULL CHECK (version>0),
-    sender INTEGER NOT NULL REFERENCES identities(id),
-    sent_at INTEGER NOT NULL, -- seconds
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
-) STRICT;
-CREATE INDEX space_discussion ON space_messages(space_id,version);
-
-
--- The invitation is a letter. Its receipt fixes the deadline, not a second clock.
-CREATE TABLE response_audience (
-    message_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    PRIMARY KEY (message_id,member_id)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX invited_to_respond ON response_audience(member_id,message_id);
-CREATE TABLE responses (
-    message_id INTEGER NOT NULL,
-    member_id INTEGER NOT NULL,
-    event_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0),
-    PRIMARY KEY (message_id,member_id),
-    FOREIGN KEY (message_id,member_id) REFERENCES response_audience(message_id,member_id)
-) STRICT, WITHOUT ROWID;
 
 
 -- Only active ciphertext lives here. Receipts never retain the payload.
@@ -359,38 +346,19 @@ CREATE TABLE originals (
     PRIMARY KEY (event_id,offset)
 ) STRICT, WITHOUT ROWID;
 
-CREATE TABLE chat_blocks (
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    sender INTEGER NOT NULL REFERENCES identities(id),
-    PRIMARY KEY (member_id,sender)
+CREATE TABLE reading (
+    reader_u INTEGER NOT NULL REFERENCES identities,
+    stream INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
+    position INTEGER NOT NULL DEFAULT 0,
+    expression INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL CHECK(state IN ('cursor','seen','closed','floor','blocked')),
+    boundary INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY(reader_u,stream,state,expression)
 ) STRICT, WITHOUT ROWID;
--- Only read letters beyond a gap need a separate mark.
-CREATE TABLE read_marks (
-    message_id INTEGER NOT NULL REFERENCES messages(message_id) ON DELETE CASCADE,
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    PRIMARY KEY (message_id,member_id)
-) STRICT, WITHOUT ROWID;
-CREATE VIEW unread_mail AS
-    SELECT p.member_id,m.* FROM participants p JOIN letters m USING(room_id) JOIN rooms r ON r.id=p.room_id
-    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
-        SELECT 1 FROM read_marks a WHERE a.message_id=m.message_id AND a.member_id=p.member_id
-    ) AND (r.kind=1 OR NOT EXISTS (
-        SELECT 1 FROM chat_blocks b WHERE b.member_id=p.member_id AND b.sender=m.sender
-    ));
-
--- Signed custody envelope for objects sent in persistent letters.
-CREATE TABLE letter_details (
-    message_id INTEGER PRIMARY KEY REFERENCES messages(message_id),
-    header TEXT NOT NULL CHECK(json_type(header,'$.parcel') IS 'object')
-) STRICT;
-CREATE TABLE resolutions (
-    resolution_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    room_id INTEGER NOT NULL,
-    seq INTEGER NOT NULL,
-    after_seq INTEGER NOT NULL DEFAULT 0 CHECK (after_seq >= 0 AND after_seq < seq),
-    FOREIGN KEY(room_id,seq) REFERENCES messages(room_id,seq),
-    UNIQUE(room_id,seq)
-) STRICT;
+CREATE UNIQUE INDEX single_closure ON reading(stream,position) WHERE state='closed';
+CREATE VIEW blocked AS SELECT reader_u member_id,stream sender FROM reading WHERE state='blocked';
+CREATE VIEW closures AS SELECT expression resolution_id,stream room_id,position seq,boundary after_seq FROM reading WHERE state='closed';
+CREATE VIEW seen AS SELECT expression message_id,reader_u member_id FROM reading WHERE state='seen';
 
 -- Bind the request fingerprint to the non-prose conditions while the original
 -- exists. After reclamation, auditing a V requires no surviving letter.
@@ -443,18 +411,3 @@ CREATE TRIGGER immutable_signature BEFORE UPDATE OF promise_id,issuer,space_id,
 BEGIN SELECT RAISE(ABORT,'immutable signature'); END;
 CREATE TRIGGER retain_signature BEFORE DELETE ON promises
 BEGIN SELECT RAISE(ABORT,'immutable signature'); END;
-
--- A new stay starts a new history even if the wall clock hasn't advanced.
-CREATE VIEW discussion AS
-    SELECT s.membership_id,s.member_id reader,m.* FROM space_messages m
-    JOIN space_members s USING(space_id) WHERE m.version>=s.joined_version;
--- Only uninterrupted readers of the invitation keep their seat. Never filter
--- the authors of responses by current membership.
-CREATE VIEW response_readers AS
-    SELECT a.message_id,a.member_id reader,m.room_id,NULL space_id,e.result->>'respond_until' respond_until
-    FROM response_audience a JOIN messages m USING(message_id) JOIN events e ON e.id=a.message_id
-    JOIN participants p ON p.room_id=m.room_id AND p.member_id=a.member_id
-    UNION ALL
-    SELECT a.message_id,a.member_id,NULL,d.space_id,e.result->>'respond_until'
-    FROM response_audience a JOIN discussion d ON d.message_id=a.message_id AND d.reader=a.member_id
-    JOIN events e ON e.id=a.message_id;

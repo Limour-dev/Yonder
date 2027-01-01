@@ -176,9 +176,9 @@ class Stored(NamedTuple):
             return db.execute('SELECT 1 FROM main.letters WHERE message_id=? AND room_id=?',
                               (self.root, room)).fetchone()
         if space is not None:
-            return db.execute('''SELECT 1 FROM space_messages m WHERE message_id=? AND space_id=?
-                AND NOT EXISTS (SELECT 1 FROM space_members p WHERE p.space_id=m.space_id
-                                AND p.joined_version>m.version)''', (self.root, space.space_id)).fetchone()
+            return db.execute('''SELECT 1 FROM deliveries m WHERE message_id=? AND stream=?
+                AND NOT EXISTS (SELECT 1 FROM space_members p WHERE p.space_id=m.stream
+                                AND p.joined_version>m.membership_version)''', (self.root, space.space_id)).fetchone()
 
 
 def stored_addresses(db, event):
@@ -226,7 +226,7 @@ def check(call, body, room=None, *, space=None):
                 continue
             if (node, guild) == origin:
                 if visitor:
-                    if kind == 'U' and not ref.position and db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',
+                    if kind == 'U' and not ref.position and db.execute('SELECT 1 FROM readers WHERE room_id=? AND member_id=?',
                                                  (room, target)).fetchone():
                         continue
                     if kind == 'D' and db.execute('SELECT 1 FROM guest_shelf WHERE article_id=?', (target,)).fetchone():
@@ -259,7 +259,7 @@ def check(call, body, room=None, *, space=None):
             if kind == 'M' and room is not None:
                 count, = db.execute('''SELECT count(*) FROM letters WHERE room_id=? AND
                     message_id IN (SELECT value FROM json_each(?))''', (room, ids)).fetchone()
-                if db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE message_id IN
+                if db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE message_id IN
                         (SELECT value FROM json_each(?))''', (ids,)).fetchone():
                     temporary = True
             elif kind == 'M' and space is not None:

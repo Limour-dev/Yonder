@@ -1,0 +1,2 @@
+# 新加入的同学也能阅读往期问答。
+return scoped-inlet(名称="课堂答疑", 寄件="reader", 历史="dynamic", 通知="none");

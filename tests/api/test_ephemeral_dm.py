@@ -36,7 +36,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         with connect(self.path, readonly=True) as db:
             self.assertIsNone(db.execute('PRAGMA foreign_key_check').fetchone())
             return tuple(db.execute(f'SELECT count(*) FROM {table}').fetchone()[0]
-                         for table in ('messages', 'originals', 'letter_details', 'events'))
+                         for table in ('deliveries', 'originals', 'deliveries WHERE header IS NOT NULL', 'events'))
 
     async def expire_mail(self):
         self.now = '2030-01-03T03:04:05.000+00:00'
@@ -62,7 +62,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         body = '\0{' + mark + '}'
         data = dict(body=body, object_ids=[self.seed])
         direct = dict(member_id=self.peer, **data)
-        group = await self.write(self.a, 'group', title='group', member_ids=[self.peer])
+        group = self.circle(self.a, 'group', self.peer)
         for request in (direct | dict(temporary=True), direct | dict(after_seconds=60),
                         direct | dict(on_sender_id=self.peer), data | dict(room_id=group['room_id']),
                         data | dict(public=True), data | dict(member_id=self.read(self.a, 'me')['member_id'], memory_id=self.seed)):
@@ -261,7 +261,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         me = self.read(self.a, 'me')
         with self.assertRaisesRegex(Problem, 'invalid_fields'):
             await self.write(self.a, 'send', member_id=self.peer, body='never', on_sender_id=me['member_id'])
-        group = await self.write(self.a, 'group', member_ids=[self.peer], title='fieldwork')
+        group = self.circle(self.a, 'fieldwork', self.peer)
         sent = await self.write(self.a, 'send', room_id=group['room_id'], body='group only')
         ref = '\0{M:%s:%s:%s}' % (sent['node_id'], sent['guild_id'], sent['message_id'])
         with self.assertRaisesRegex(Problem, 'invalid_reference'):
@@ -491,7 +491,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
         mark = await self.write(self.b, 'read-chat', **room, message_ids=[first['message_id']])
         self.assertEqual(mark['read_seq'], second['seq'])
         with connect(self.path, readonly=True) as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM read_marks').fetchone()[0], 0)
+            self.assertEqual(db.execute('SELECT count(*) FROM reading WHERE state="seen"').fetchone()[0], 0)
 
     async def test_download_eviction_and_opt_out(self):
         # Enough for one body plus the schema and indexes, but not two bodies.
@@ -635,7 +635,7 @@ class TemporaryLetters(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_other_audiences_stay_permanent(self):
         await self.write(self.a, 'set-dm-retention', dm_retention='temporary')
         await self.write(self.a, 'send', 'private', member_id=self.peer, body='temporary')
-        group = await self.write(self.b, 'group', member_ids=[self.read(self.a, 'me')['member_id']], title='group')
+        group = self.circle(self.b, 'group', self.alice)
         await self.write(self.a, 'send', room_id=group['room_id'], body='group')
         first = self.live(self.b, 'pending-mail', page_size=1)
         second = self.live(self.b, 'pending-mail', before=first['next_before'])

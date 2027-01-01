@@ -1,0 +1,99 @@
+"""A delivery has one identity, one frozen edition and a reader-scoped Q boundary."""
+from yonder import service, store
+from .guild import GuildTest
+from .test_counts import query, rows
+from .test_mentions import address
+from .test_questions import search
+
+
+class Inlets(GuildTest):
+    def setUp(self):
+        super().setUp()
+        self.bob = self.read(self.b, 'me')['member_id']
+        self.public = dict(title='留言', history_policy='public', sender_policy='resident', notification_policy='owner')
+
+    def accepted(self, actor, ref):
+        view = self.read(actor, 'inlet', inlet_id=ref)
+        return dict(inlet_id=ref, audience_id=view['room_id'], version=view['version'], owner_id=view['owner_id'],
+                    accept_history=view['history_policy'], **({'member_ids': view['member_ids']} if 'member_ids' in view else {}))
+
+    def test_two_owners_and_sealed_submission(self):
+        private = dict(self.public, history_policy='fixed', member_ids=[self.alice])
+        ref = self.call(self.a, 'set-inlet', private)['inlet_id']
+        old = self.accepted(self.b, ref)
+        receipt = self.call(self.b, 'send', dict(old, body='secret'))
+        self.assertNotIn('seq', receipt)
+        mid = receipt['message_id']
+        self.assertEqual(self.read(self.a, 'message', message_id=mid)['body'], 'secret')
+        self.call(self.a, 'set-inlet', dict(self.public, inlet_id=ref, version=1), 'open')
+        self.reject('audience_changed', self.b, 'send', dict(old, body='secret'), 'late')
+        second = self.call(self.b, 'set-inlet', dict(self.public, sender_policy='owner'))['inlet_id']
+        self.reject('not_found', self.a, 'send', dict(self.accepted(self.a, second), body='no'))
+        for target in (ref, second):
+            intent = dict(self.accepted(self.b, target), body='hello')
+            sent = self.call(self.b, 'send', intent, target)
+            self.assertEqual(sent, self.call(self.b, 'send', intent, target))
+            self.assertEqual(self.read(self.a, 'message', message_id=sent['message_id'])['sender'], self.bob)
+        self.reject('not_found', self.host, 'message', dict(message_id=mid))
+        self.reject('not_found', self.host, 'messages', dict(room_id=ref, keyword='secret'))
+        self.reject('not_found', self.host, 'message-context', dict(message_id=mid))
+        self.reject('not_found', self.host, 'wait', dict(timeout_seconds=0, sources=[dict(kind='room', room_id=ref, after='start')]))
+        self.reject('invalid_reference', self.host, 'send', dict(public=True, body=address('M', receipt, 'message_id')))
+        joined = query(search('ask', sql='SELECT a.信件 FROM 可读来信 a JOIN 公开主体 b ON a.寄件人 = b.主体'))
+        self.assertNotIn((address('M', receipt, 'message_id'),), rows(self.read(self.host, 'answers', **joined)))
+        q = query(search('ask', sql='SELECT COUNT(*) AS 数 FROM 可读来信'))
+        self.assertEqual(rows(self.read(self.host, 'answers', **q)), [('2',)])
+        self.assertEqual(rows(self.read(self.a, 'answers', **q)), [('3',)])
+        self.assertEqual(self.read(self.a, 'inbox')['total_unread'], 2)
+        self.assertEqual(self.read(self.host, 'inbox')['total_unread'], 0)
+
+    def test_wait_and_grant_revocation(self):
+        rule = dict(self.public, history_policy='granted', member_ids=[self.bob], notification_policy='readers')
+        ref = self.call(self.a, 'set-inlet', rule)['inlet_id']
+        q = dict(query(search('ask', sql='SELECT 信件 FROM 未读来信')), timeout_seconds=0)
+        initial = self.read(self.b, 'wait-query', **q)
+        accepted = self.accepted(self.a, ref)
+        mid = self.call(self.a, 'send', dict(accepted, body='private' * 10000))['message_id']
+        change = self.read(self.b, 'wait-query', **q, state=initial['state'])
+        self.assertEqual((change['status'], change['count']), ('changed', 1))
+        spec = self.read(self.b, 'message', message_id=mid)['body']
+        source = service.invoke(self.path, self.b, 'message', dict(message_id=mid), source=spec['source'], clock=lambda: self.now)
+        self.call(self.a, 'withdraw-reader', dict(inlet_id=ref, version=1, member_id=self.bob))
+        with self.assertRaises(store.Problem):
+            source.read(self.path, 0)
+        self.reject('not_found', self.b, 'message', dict(message_id=mid))
+        self.reject('not_found', self.b, 'unread', dict(room_id=ref, after_id=mid))
+        self.reject('not_found', self.b, 'messages', dict(room_id=ref, keyword='private'))
+        self.assertEqual(self.read(self.b, 'wait-query', **q, state=change['state'])['count'], 0)
+        self.reject('audience_changed', self.a, 'send', dict(accepted, body='old'), 'stale')
+        self.assert_ledger(1000)
+
+    def test_mute_is_not_acknowledgement(self):
+        host = self.read(self.host, 'me')['member_id']
+        stream = self.circle(self.a, 'circle', self.bob, host)['room_id']
+        first = self.call(self.a, 'send', dict(room_id=stream, body='first'))
+        self.call(self.b, 'block', dict(member_id=self.alice))
+        last = self.call(self.host, 'send', dict(room_id=stream, body='last'))
+        self.call(self.b, 'read-chat', dict(room_id=stream, message_ids=[last['message_id']]))
+        self.call(self.b, 'unblock', dict(member_id=self.alice))
+        page = self.read(self.b, 'unread', room_id=stream)
+        self.assertEqual([m['message_id'] for m in page['items']], [first['message_id']])
+
+    def test_stay_is_a_boundary_not_a_clock(self):
+        space = self.call(self.a, 'create-space')['space_id']
+        self.call(self.a, 'grant-entry', dict(space_id=space, member_id=self.bob))
+        self.call(self.b, 'enter-space', dict(space_id=space))
+        messages = {}
+        for policy in ('continuous', 'dynamic'):
+            data = dict(self.public, history_policy=policy, space_id=space, sender_policy='reader')
+            if policy == 'continuous':
+                data['membership_version'] = 2
+            ref = self.call(self.a, 'set-inlet', data, 'open-' + policy)['inlet_id']
+            accepted = self.accepted(self.b, ref)
+            messages[policy] = self.call(self.b, 'send', dict(accepted, body=policy), policy)['message_id']
+        self.call(self.b, 'leave-space', dict(space_id=space, version=2))
+        for mid in messages.values():
+            self.reject('not_found', self.b, 'message', dict(message_id=mid))
+        self.call(self.b, 'enter-space', dict(space_id=space), 'return')
+        self.reject('not_found', self.b, 'message', dict(message_id=messages['continuous']))
+        self.assertEqual(self.read(self.b, 'message', message_id=messages['dynamic'])['body'], 'dynamic')

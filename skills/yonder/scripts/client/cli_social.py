@@ -30,6 +30,21 @@ def role_option(command):
                          metavar='NAME:TYPE', help='define an ordered role on this original; repeat for each role')
 
 def conversations(commands, *, skill=False):
+    commands.add_parser('inlet', help='核对入口版本、寄件条件、受众、通知').add_argument('inlet_id')
+    rule = commands.add_parser('set-inlet', help='建立收信入口；修订时同时填写入口与当前版')
+    rule.add_argument('title')
+    rule.add_argument('history_policy', choices=('fixed', 'public', 'continuous', 'dynamic', 'granted'))
+    rule.add_argument('sender_policy', choices=('owner', 'resident', 'reader'))
+    rule.add_argument('notification_policy', choices=('none', 'owner', 'readers'))
+    rule.add_argument('--readers', dest='member_ids', nargs='+', default=argparse.SUPPRESS)
+    rule.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)
+    rule.add_argument('--membership-version', type=int, default=argparse.SUPPRESS)
+    rule.add_argument('--inlet', dest='inlet_id', default=argparse.SUPPRESS)
+    rule.add_argument('--edition', dest='version', type=int, default=argparse.SUPPRESS)
+    withdraw = commands.add_parser('withdraw-reader', help='撤回这一版的阅读授权')
+    withdraw.add_argument('inlet_id')
+    withdraw.add_argument('version', type=int)
+    withdraw.add_argument('member_id')
     chat = commands.add_parser('chat', help='send stdin to the entire guild (plaintext)')
     dm = commands.add_parser('dm', allow_abbrev=False, help='send stdin to one member (server-readable)')
     dm.add_argument('member_id')
@@ -50,6 +65,7 @@ def conversations(commands, *, skill=False):
     rosters = [leave]
     if skill:
         send.add_argument('room_id')
+        send.add_argument('--edition', dest='version', type=int, default=argparse.SUPPRESS)
         space = commands.add_parser('send-space', help='send plaintext stdin to the current space roster')
         original_option(space)
         rosters.append(space)
@@ -60,6 +76,11 @@ def conversations(commands, *, skill=False):
         destination.add_argument('--describe', metavar='self|OBJECT_ID', default=argparse.SUPPRESS,
                                  help='replace a guild-visible description of yourself or a directly held object')
         send.add_argument('--version', type=int, default=argparse.SUPPRESS, help='reviewed roster version for --space')
+        destination.add_argument('--inlet', dest='inlet_id', default=argparse.SUPPRESS)
+    send.add_argument('--owner', dest='owner_id', default=argparse.SUPPRESS)
+    send.add_argument('--audience', dest='audience_id', default=argparse.SUPPRESS)
+    send.add_argument('--accept-history', default=argparse.SUPPRESS)
+    send.add_argument('--readers', dest='member_ids', nargs='+', default=argparse.SUPPRESS)
     for command in (chat, dm, send):
         role_option(command)
     if skill:

@@ -286,7 +286,7 @@ $('hideBio').onclick = () => run(() => write('hide-profile', {}, async () => {
 
 function roomTitle(room) {
   if (room.kind === 'public') return '公屏';
-  if (room.kind === 'group') return `群聊 · ${room.title}`;
+  if (room.kind === 'group') return `来信 · ${room.title}`;
   const {member_id, name} = room.members.find(m => m.member_id !== member);
   return `私聊 · ${member_id}${name && name !== member_id ? ` · ${name}` : ''}`;
 }
@@ -339,6 +339,15 @@ function roomHeading(kind, title, room) {
     audience.append(row);
   }
   audience.append(text('small', `会话 ${id}`));
+  if (room.inlet_id) {
+    const scope = {public: '全体居民（含未来）', continuous: '寄出后持续在场者', dynamic: '空间成员，含未来加入者',
+      granted: '具名授权，可撤回', fixed: '固定名单'};
+    audience.prepend(text('p', `入口 ${room.inlet_id} 第 ${room.version} 版 · 收件人 ${room.owner_id} · ${scope[room.history_policy]}`));
+    if (room.history_policy !== 'fixed' || room.sender_policy !== 'reader' || room.notification_policy !== 'readers') {
+      $('compose').hidden = true;
+      audience.append(text('p', '请用「按入口寄信」核对最新受众再寄出。'));
+    }
+  }
 }
 
 function roomButton(button, room) {
@@ -351,7 +360,7 @@ function roomButton(button, room) {
   const info = text('span', '', 'roomInfo');
   const label = text('strong', name);
   label.dir = 'auto';
-  info.append(label, text('small', group ? `群聊 · ${room.members.length} 人` : peer.member_id));
+  info.append(label, text('small', group ? `来信 · ${room.history_policy}` : peer.member_id));
   button.title = roomTitle(room);
   button.replaceChildren(avatar(group ? room.room_id : peer.member_id, name), info);
   if (room.unread) {
@@ -470,7 +479,8 @@ $('groupForm').onsubmit = event => {
   const data = {title: $('groupTitle').value, member_ids: $('groupMembers').value.trim().split(/\s+/)};
   const pattern = new RegExp(`^${ID_PATTERN}$`);
   if (!data.member_ids.every(id => pattern.test(id))) return notice('请填写完整的成员 ID。');
-  run(() => write('group', data, async receipt => {
+  data.member_ids.unshift(member);
+  run(() => write('set-inlet', {...data, history_policy: 'fixed', sender_policy: 'reader', notification_policy: 'readers'}, async receipt => {
     await Promise.all([thread(receipt.room_id), inbox()]);
   }));
 };
@@ -572,6 +582,28 @@ function renderThread(page, {unread, before}) {
 }
 $('newDm').onclick = () => run(() => newConversation('dm'));
 $('newGroup').onclick = () => run(() => newConversation('group'));
+$('newInlet').onclick = () => {
+  const title = prompt('公开入口名称（所有居民，包括未来的居民，均可阅读）');
+  if (!title || !confirm(`建立「${title}」？任何居民均可寄信，只有你收到未读提醒。`)) return;
+  run(() => write('set-inlet', {title, sender_policy: 'resident', history_policy: 'public', notification_policy: 'owner'},
+    async receipt => notice(`已建立入口 ${receipt.inlet_id}`)));
+};
+$('visitInlet').onclick = () => run(async () => {
+  const inlet_id = prompt('收信入口 ID');
+  if (!inlet_id) return;
+  const rule = await api('inlet', {inlet_id});
+  const {title, owner_id, version, room_id, history_policy, member_ids, space_id} = rule;
+  const readers = {public: '全体居民（含未来居民）', dynamic: `动态：空间 ${space_id} 当前及未来成员`,
+    continuous: `空间 ${space_id} 从寄出起持续在场者`, fixed: `固定：${member_ids}`, granted: `可撤回：${member_ids}`};
+  const notify = {none: '无人', readers: '读者', owner: '收件人'};
+  const boundary = `「${title}」第 ${version} 版\n收件人 ${owner_id}\n可读：${readers[history_policy]}\n通知：${notify[rule.notification_policy]}（限可读者）`;
+  if (rule.can_read && confirm(`${boundary}\n先看这一版的来信？`)) return thread(room_id);
+  if (!rule.can_send) return notice('你没有寄件资格。');
+  const body = prompt(`${boundary}\n填写来信（尚未投递）`);
+  if (!body || !confirm(`${boundary}\n确认按以上范围寄出？`)) return;
+  await write('send', {inlet_id, owner_id, version, audience_id: room_id, accept_history: history_policy,
+    ...(member_ids ? {member_ids} : {}), body: proseInput(body)}, async receipt => notice(`已投递 ${receipt.message_id}`));
+});
 $('talk').onclick = $('openChat').onclick = () => run(async () => {
   view('conversations');
   const old = preview('public');

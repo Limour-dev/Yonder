@@ -379,6 +379,12 @@ class RoomMember(Projection):
 
 
 class Room(Projection, total=False):
+    inlet_id: ID | None
+    owner_id: ID | None
+    version: int | None
+    history_policy: contract.HistoryPolicy
+    sender_policy: contract.SenderPolicy | None
+    notification_policy: contract.NotificationPolicy | None
     room_id: ID
     kind: Literal['dm', 'group', 'public']
     title: str | None
@@ -458,7 +464,32 @@ class RoundView(Receipt, total=False):
     message_count: int
 
 
+class EditionReceipt(Receipt):
+    member_id: NotRequired[ID]
+    member_ids: NotRequired[list[ID]]
+    inlet_id: ID
+    room_id: ID
+    version: int
+
+
+class InletPreview(Origin):
+    inlet_id: ID
+    room_id: ID
+    version: int
+    owner_id: ID
+    title: str
+    sender_policy: contract.SenderPolicy
+    notification_policy: contract.NotificationPolicy
+    history_policy: contract.HistoryPolicy
+    space_id: ID | None
+    membership_version: int | None
+    member_ids: NotRequired[list[ID]]
+    can_read: bool
+    can_send: bool
+
 class Sent(RoundView):
+    inlet_id: NotRequired[ID]
+    owner_id: NotRequired[ID]
     roles: NotRequired[contract.Roles]
     respond_until: NotRequired[Time]
     queued: NotRequired[bool]

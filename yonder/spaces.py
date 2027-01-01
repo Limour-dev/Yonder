@@ -135,8 +135,8 @@ def send(call, event):
     db, ref, body = call.db, call.data['space_id'], call.data['body']
     references.check(call, body, space=space)
     size = originals.save(db, event, body)
-    db.execute('''INSERT INTO space_messages(message_id,space_id,version,sender,sent_at,body_bytes)
-                  VALUES (?,?,?,?,?,?)''', (event, ref, space.version, call.actor, call.now // 1000, size))
+    from . import mailbox
+    mailbox.store(db, ref, event, event, call.actor, size, call.now, call.actor, space.version)
     db.changed(Source.SPACE, ref)
     return ref, dict(space_id=ref, message_id=event, version=space.version)
 
@@ -146,7 +146,7 @@ def respond(call, event):
     db, actor, data = call.db, call.actor, call.data
     message = data['message_id']
     row = db.execute('''SELECT p.room_id,p.space_id,p.respond_until,b.event_id FROM response_readers p
-                        LEFT JOIN responses b ON b.message_id=p.message_id AND b.member_id=p.reader
+                        LEFT JOIN answers_given b ON b.message_id=p.message_id AND b.member_id=p.reader
                         WHERE p.message_id=? AND p.reader=?''', (message, actor)).fetchone()
     if not row:
         raise Problem('not_found', 'check the invitation and your current membership', 404)
@@ -158,8 +158,7 @@ def respond(call, event):
     if previous is not None:
         raise Problem('already_responded', 'open your original with receipt', 409)
     references.check(call, data['body'], room, space=current(db, actor, space) if space else None)
-    size = originals.save(db, event, data['body'])
-    db.execute('INSERT INTO responses VALUES (?,?,?,?)', (message, actor, event, size))
+    originals.save(db, event, data['body'])
     return message, dict(message_id=message, respond_until=until)
 
 

@@ -325,11 +325,12 @@ class Waits:
         if not timeout:
             result = await snapshot()
             result.pop('_listening', None)
+            result.pop('_public_stream', None)
             return result
         deadline = monotonic() + (min(timeout, lifetime) if lifetime is not None else timeout)
 
-        def subscribe(member):
-            keys = interests(data, member)
+        def subscribe(member, stream=None):
+            keys = interests(data, member, stream)
             if token:
                 keys.add(('session', digest(token)))
             self.pending[signal] = keys
@@ -344,12 +345,13 @@ class Waits:
                 final = monotonic() >= deadline
                 result = await snapshot()
                 rooms = result.pop('_listening', set())
+                stream = result.pop('_public_stream', None)
                 if disconnected.done():
                     raise ConnectionError('wait abandoned')
                 if member is None:
                     self.admit(result['member_id'])
                     member = result['member_id']
-                    subscribe(member)
+                    subscribe(member, stream)
                     listener = Listening(member, data.get('hearing'), deadline, signal, data.get('route'))
                     self.listeners[signal] = listener
                     self.visit(member, listener.route, rooms)
@@ -366,7 +368,11 @@ class Waits:
                     return result
                 wake = asyncio.create_task(signal.wait())
                 try:
-                    await asyncio.wait((wake, disconnected), timeout=max(0, deadline - monotonic()),
+                    # W(Q) samples level-triggered facts, never a full Q per commit.
+                    interval = deadline - monotonic()
+                    if 'question_id' in data:
+                        interval = min(3, interval)
+                    await asyncio.wait((wake, disconnected), timeout=max(0, interval),
                                        return_when=asyncio.FIRST_COMPLETED)
                     if disconnected.done():
                         raise ConnectionError('wait abandoned')

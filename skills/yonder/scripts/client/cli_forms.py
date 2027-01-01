@@ -43,6 +43,11 @@ COMMANDS = {
     'clear-accusations': Command('消除指控', {'报价': ('E', 'revision_id'), '金额': ('number', 'amount_g')}, '本人按本会当前报价消耗整 G，结束自己的本轮限制，不可撤销。', '消除'),
     'make-eternal': Command('赋予永恒', {'原文': (ORIGINAL_KINDS, 'use_id'), '金额': ('number', 'cost_g')}, '本人不可撤销地消耗 1 G（金额填 1）。同一原文的所有用处永恒，不公开，不更改署名、受众或阅读资格。', '永恒'),
     'keep-from-object': Command('用随身物赋予永恒', {'来源': ('O', 'source_id'), '原文': (ORIGINAL_KINDS, 'use_id'), '金额': ('number', 'cost_g')}, '不可撤销地消耗随身物里的 1 G，保留整份原文，不改变阅读资格。', '永恒'),
+    'set-inlet': Command('开放入口', {'名称': ('text', 'title'), '寄件': ('text', 'sender_policy'), '历史': ('text', 'history_policy'), '通知': ('text', 'notification_policy')}, '由本人接收；public 向全体居民公开。', '开放', results=dict(入口='inlet_id')),
+    'named-inlet': Command('指定读者', {'名称': ('text', 'title'), '寄件': ('text', 'sender_policy'), '历史': ('text', 'history_policy'), '通知': ('text', 'notification_policy'), '读者': ('U', 'member_ids')}, '只向列出的读者开放。granted 可撤回。', '开放', results=dict(入口='inlet_id')),
+    'scoped-inlet': Command('跟随空间', {'名称': ('text', 'title'), '寄件': ('text', 'sender_policy'), '历史': ('text', 'history_policy'), '通知': ('text', 'notification_policy'), '范围': ('S', 'space_id')}, '动态范围，未来到访者也能阅读旧信。', '开放', results=dict(入口='inlet_id')),
+    'deliver': Command('按入口版本投递', {'入口': ('R', 'inlet_id'), '收件人': ('U', 'owner_id'), '受众': ('R', 'audience_id'), '规则版': ('number', 'version'), '接受历史': ('text', 'accept_history'), '正文': ('text', 'body')}, '核对入口后寄出。dynamic 含未来成员，public 全体居民可读。', '寄出', results=dict(信件='message_id')),
+    'solicit': Command('具名征答', {'会话': ('R', 'room_id'), '期限秒': ('number', 'invite_responses_seconds'), '正文': ('text', 'body')}, '截止后向固定读者展示具名回应。', '征答', results=dict(信件='message_id')),
     'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=Advance.LETTER, results=dict(信件='message_id')),
     'send': Command('在会话中发言', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '会话成员可见。', results=dict(信件='message_id')),
     'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '发送时的成员可见；后来加入或重新加入的人看不到。', results=dict(信件='message_id')),
@@ -253,7 +258,7 @@ class CommandForm(Original):
         cmd, wording = signature(self.operation, self.reuse, self.writing)
         validate(self.origin, cmd, values)
         if self.relation:
-            if (self.operation not in {'dm', 'send', 'send-space', 'chat', 'publish-article', 'revise'}
+            if (self.operation not in {'deliver', 'dm', 'send', 'send-space', 'chat', 'publish-article', 'revise'}
                     or len({k for k, _ in self.relation if isinstance(k, str)}) != len(self.relation)
                     or any(not isinstance(name, str) or not name.isidentifier() or kind not in (*'UDEVMQZ*', 'text', 'time', 'number')
                            for name, kind in self.relation)):

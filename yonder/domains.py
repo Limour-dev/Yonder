@@ -5,14 +5,14 @@ from enum import Enum, auto
 from typing import Literal
 
 from . import (dashboard, economy, objects, library, manuscripts, members, memory, mentions, names,
-               inbox, interiors, profiles, relay, social, spaces, wait_sources)
+               inbox, inlets, interiors, profiles, relay, social, spaces, wait_sources)
 from . import contract as q, responses as r
 from . import promises, pledges, commons_api as c
 from . import relation_api as methods
 from . import delivery, questions, references, witness
 from . import access, originals
 from .parameters import page_size
-from .store import (USED, PUBLIC_ROOM, READABLE_RESPONSE, VISIBLE_DESCRIPTION,
+from .store import (USED, READABLE_RESPONSE, VISIBLE_DESCRIPTION,
                     Problem, transfer, uid)
 
 
@@ -98,8 +98,7 @@ READABLE = manuscripts.FOR_READER + f''',
     named AS (SELECT id,object_id,created_at,actor FROM events WHERE id=?2),
     prose(kind,record_id,size,writer) AS (
         SELECT 'message',message_id,body_bytes,sender FROM main.letters WHERE message_id=?2
-            AND (room_id={PUBLIC_ROOM} OR EXISTS (SELECT 1 FROM participants p
-                 WHERE p.room_id=letters.room_id AND member_id=?1))
+            AND EXISTS (SELECT 1 FROM readers p WHERE p.room_id=letters.room_id AND member_id=?1)
         UNION ALL SELECT 'message',message_id,body_bytes,sender FROM discussion WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'article',article_id,body_bytes,author FROM published WHERE article_id=?2
         UNION ALL SELECT 'article',event_id,size_bytes,author FROM expressions JOIN original_lives USING(root_id)
@@ -314,11 +313,13 @@ OPERATIONS = {
     'save-memory': write(memory, q.SaveMemory, r.MemoryReceipt, 'Store client-encrypted ciphertext. Use memory_id as key. Never send the secret.', upload='ciphertext'),
     'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use forget:memory_id as key.'),
     'mail-window': read(inbox, q.ReadOptions, r.MailWindow, 'Capture mail_epoch once per new private delivery intent. Preserve it with the key across retries, even after a restart.'),
-    'group': write(social, q.Group, r.RoomReceipt, 'Create a fixed group including yourself.'),
+    'set-inlet': write(inlets, q.InletRule, r.EditionReceipt, 'Create an inlet or replace its current version. Old letters retain their edition.'),
+    'withdraw-reader': write(inlets, q.WithdrawReader, r.EditionReceipt, 'Withdraw an individual grant to this edition.'),
+    'inlet': read(inlets, q.Inlet, r.InletPreview, 'Review the current edition before sending. Dynamic readers include future arrivals.'),
     'send': Operation(Access.WRITE, questions.with_enclosures(social.send),
-                      q.PublicLetter | q.DirectMessage | q.SendToRoom | q.SendSpace | q.Describe,
+                      q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendSpace | q.Describe,
                       r.Dispatch,
-                      'Append to public=true, a space_id at its roster version, or a member_id or room_id '
+                      'Deliver to a reviewed inlet_id, public=true, a space_id at its roster version, or a member_id or room_id '
                       '(the last two require mail_epoch from mail-window; stop on receipt_lost). '
                       'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
@@ -432,6 +433,9 @@ OPERATIONS = {
     'snapshot': read(wait_sources, q.Snapshot | q.SnapshotWithContext, r.Snapshot,
                      'Check subscriptions now. Include the inbox and optional context from the same snapshot on change.',
                      download=True),
+    'wait-query': Operation(Access.WAIT, questions.observe, methods.WaitQuery, methods.Observation,
+                            'Observe up to 128 distinct SQL answers. Omit state for an immediate baseline. '
+                            'Repeat with that state to detect sustained changes. Not an event log.'),
     'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitPoll, r.Wait,
                       'Wait without acknowledging mail. Each changed source emits one event in subscription order. '
                       'Use positions or start. Room and unread sources use a message watermark in DMs (survives expiry) '

@@ -166,7 +166,7 @@ class Fading(GuildTest):
                                               enclosures=[method]))
         self.assertTrue(self.read(self.b, 'question', **key)['enclosed'])
         with store.connect(self.path, readonly=True) as db:
-            self.assertIn('private phrase', db.execute('SELECT header FROM letter_details').fetchone()[0])
+            self.assertIn('private phrase', db.execute('SELECT header FROM deliveries WHERE header IS NOT NULL').fetchone()[0])
         self.assert_ledger(1000)
         envelope = dict(message_id=sent['message_id'])
         self.now += 31 * DAY_MS
@@ -181,7 +181,7 @@ class Fading(GuildTest):
                 self.assert_ledger(1000)
             self.drain()
         with store.connect(self.path, readonly=True) as db:
-            self.assertNotIn('private phrase', db.execute('SELECT header FROM letter_details').fetchone()[0])
+            self.assertNotIn('private phrase', db.execute('SELECT header FROM deliveries WHERE header IS NOT NULL').fetchone()[0])
             self.assertFalse(db.execute('SELECT 1 FROM enclosures').fetchone())
         self.call(self.b, 'take-object', dict(object_id=self.seed, **envelope))
         self.assertGreater(self.read(self.b, 'object', object_id=self.seed)['held']['available_g'], 0)

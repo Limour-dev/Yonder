@@ -1,0 +1,1 @@
+return named-inlet(名称="同读", 寄件="reader", 历史="fixed", 通知="readers");

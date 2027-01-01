@@ -176,7 +176,7 @@ class Replay:
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,r.request_hash,r.action
                   FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) OR
-                      (e.action={codes.ACTION['send']} AND e.id IN (SELECT message_id FROM letter_details))
+                      (e.action={codes.ACTION['send']} AND e.id IN (SELECT message_id FROM deliveries WHERE header IS NOT NULL))
                   ORDER BY e.sequence'''
         params = tuple(codes.ACTION[name] for name in ACTIONS)
         for event, code, actor, obj, at, receipt, fingerprint, operation in self.db.execute(sql, params):
@@ -344,7 +344,7 @@ class Replay:
             require(fingerprint == store.request_digest(request), 'invitation request')
         elif action == 'send':
             row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header,l.state,l.parcel_proof
-                FROM main.letters m JOIN rooms r ON r.id=m.room_id JOIN letter_details d USING(message_id)
+                FROM main.letters m JOIN streams r ON r.id=m.room_id JOIN deliveries d USING(message_id)
                 JOIN original_lives l ON l.root_id=m.message_id
                 WHERE m.message_id=? AND m.sender=? AND m.room_id=? AND r.kind=1''', (event, actor, obj)).fetchone()
             require(row and actor in row[:2] and set(row[:2]) <= self.members and data['retention'] == 'persistent'
@@ -409,7 +409,7 @@ class Replay:
                 if action == 'take-object' and 'message_id' in data:
                     mid = request['message_id'] = data['message_id']
                     deposit = ('mail', mid)
-                    require(self.db.execute('''SELECT 1 FROM main.messages m JOIN rooms r ON r.id=m.room_id
+                    require(self.db.execute('''SELECT 1 FROM main.letters m JOIN streams r ON r.id=m.room_id
                         WHERE m.message_id=? AND m.sender<>? AND ? IN (r.dm_low_id,r.dm_high_id)''',
                         (mid, actor, actor)).fetchone(), 'mail recipient')
                 require(self.objects[obj] == (expected, deposit), 'object custody')
@@ -468,7 +468,7 @@ def check_credentials(db):
             FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id ORDER BY e.sequence'''):
         require(code in codes.ACTIONS, 'unknown event action')
         action = codes.ACTIONS[code]
-        system = action in ('expire-promise', 'open-entry', 'create-subject', 'create-room')
+        system = action in ('expire-promise', 'open-entry', 'create-subject', 'open-stream')
         require((actor is None) == system and (signer is None) == system, 'event authority')
         if action == 'create-subject':
             row = db.execute("SELECT id FROM entities WHERE birth_event=? AND kind='K'", (obj,)).fetchone()
@@ -561,8 +561,26 @@ def check_births(db):
         LEFT JOIN expressions x ON x.event_id=e.id WHERE x.root_id IS NOT l.root_id OR l.born<>e.created_at
         OR (l.state IN ('waiting','held') AND l.size_bytes IS NOT
             (SELECT sum(length(content)) FROM originals WHERE event_id=l.root_id)) LIMIT 1''').fetchone(), 'original birth')
+    require(not db.execute('''SELECT 1 FROM deliveries d JOIN events e ON e.id=d.message_id
+        LEFT JOIN expressions x ON x.event_id=d.message_id LEFT JOIN original_lives l USING(root_id)
+        LEFT JOIN inlets i ON i.audience_id=d.stream LEFT JOIN correspondents c ON c.stream=d.stream
+        WHERE x.audience IS NOT 'channel' OR x.destination IS NOT d.stream OR x.author<>d.sender
+           OR d.sent_at<>e.created_at OR d.body_bytes<>l.size_bytes OR (d.header IS NULL)<>(l.parcel_proof IS NULL)
+           OR CASE WHEN d.membership_version IS NOT NULL THEN NOT EXISTS (
+               SELECT 1 FROM stays WHERE space_id=d.stream AND member_id=d.sender AND joined_version<=d.membership_version
+               AND (left_event IS NULL OR left_event>d.message_id))
+              WHEN c.stream IS NOT NULL THEN d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)
+              ELSE i.owner_u IS NOT d.recipient END LIMIT 1''').fetchone(), 'delivery evidence')
+    require(not db.execute('''SELECT 1 FROM inlets i JOIN events e ON e.id=i.created_event
+        WHERE i.created_event<>i.audience_id OR i.owner_u IS NOT coalesce(e.actor,(SELECT host_u FROM world))
+        OR (i.version=1 AND i.id<>i.audience_id) OR (i.version>1 AND NOT EXISTS (
+            SELECT 1 FROM inlets p WHERE p.id=i.id AND p.version=i.version-1 AND p.owner_u=i.owner_u)) LIMIT 1''').fetchone(),
+            'inlet authority')
     require(not db.execute('''SELECT 1 FROM grants g LEFT JOIN expressions x ON x.event_id=g.resource
-        WHERE g.permission IN ('guest','read','continue') AND (g.issuer_u IS NOT x.author OR
+        WHERE g.permission IN ('guest','read','continue') AND NOT EXISTS (
+            SELECT 1 FROM inlets i JOIN audience_members m USING(audience_id) JOIN audiences a ON a.id=i.audience_id
+            WHERE i.owner_u=g.issuer_u AND i.audience_id=g.resource AND m.u=g.subject AND a.history_policy='granted'
+            AND g.permission='read' AND i.created_event=g.granted_event) AND (g.issuer_u IS NOT x.author OR
             x.audience IS NOT CASE g.permission WHEN 'guest' THEN 'public' ELSE 'grant' END) LIMIT 1''').fetchone(), 'expression grant')
     require(not db.execute('''SELECT 1 FROM world WHERE high_water < max(
         (SELECT max(id) FROM entities), coalesce((SELECT max(id) FROM receipts),0))''').fetchone(), 'allocation fence')
@@ -570,9 +588,9 @@ def check_births(db):
         WHERE c.created_at<>e.created_at OR (e.action=148 AND c.member_id<>e.id) OR
         (e.action<>148 AND (e.action NOT IN (47,65,70) OR e.object_id<>c.id)) LIMIT 1''').fetchone(), 'credential birth')
     for kind, table, key in [('U','identities','id'), ('K','credentials','id'), ('O','objects','id'),
-                             ('R','rooms','id'), ('S','spaces','space_id'), ('I','invitations','id'),
+                             ('R','audiences','id'), ('S','spaces','space_id'), ('I','invitations','id'),
                              ('V','promises','promise_id'), ('D','published','article_id'), ('F','restricted','draft_id'),
-                             ('M','(SELECT message_id FROM messages UNION ALL SELECT message_id FROM space_messages)','message_id')]:
+                             ('M','deliveries','message_id')]:
         require(not db.execute(f'''SELECT 1 FROM {table} t LEFT JOIN entities x ON x.id=t.{key}
             WHERE x.kind IS NOT ? LIMIT 1''', (kind,)).fetchone(), 'missing ' + kind)
         require(not db.execute(f'''SELECT 1 FROM entities x WHERE x.kind=? AND NOT EXISTS

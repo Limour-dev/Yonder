@@ -370,7 +370,7 @@ class Plan:
 
 
 def evaluate(call, program, head):
-    deadline = monotonic() + 5
+    deadline = monotonic() + (0.15 if call.action == 'wait-query' else 5)
     plan = Plan(call.db, program, program[-1], deadline)
     call.db.set_progress_handler(lambda: monotonic() > deadline, 10000)
     limit, skip = page_size(call.data), call.data['before']

@@ -59,7 +59,6 @@ export const PATHS = {
   "fulfil-promise": "/v1/fulfil-promise",
   "give-object": "/v1/give-object",
   "grant-entry": "/v1/grant-entry",
-  "group": "/v1/group",
   "guest-article": "/v1/guest-article",
   "guest-catalogue": "/v1/guest-catalogue",
   "hear": "/v1/hear",
@@ -67,6 +66,7 @@ export const PATHS = {
   "hide-profile": "/v1/hide-profile",
   "history": "/v1/history",
   "inbox": "/v1/inbox",
+  "inlet": "/v1/inlet",
   "invite": "/v1/invite",
   "invites": "/v1/invites",
   "join": "/v1/join",
@@ -107,6 +107,7 @@ export const PATHS = {
   "say": "/v1/say",
   "search": "/v1/search",
   "send": "/v1/send",
+  "set-inlet": "/v1/set-inlet",
   "set-name": "/v1/set-name",
   "space": "/v1/space",
   "spaces": "/v1/spaces",
@@ -129,6 +130,7 @@ export const PATHS = {
   "wallet": "/v1/wallet",
   "watch-article": "/v1/watch-article",
   "withdraw-promise": "/v1/withdraw-promise",
+  "withdraw-reader": "/v1/withdraw-reader",
   "write-draft": "/v1/write-draft"
 };
 export const READ_ACTIONS = [
@@ -144,6 +146,7 @@ export const READ_ACTIONS = [
   "drafts",
   "history",
   "inbox",
+  "inlet",
   "invites",
   "lobby",
   "mail-window",
@@ -190,7 +193,6 @@ export const WRITE_ACTIONS = [
   "fulfil-promise",
   "give-object",
   "grant-entry",
-  "group",
   "hide-profile",
   "invite",
   "join",
@@ -207,6 +209,7 @@ export const WRITE_ACTIONS = [
   "respond",
   "revoke-invite",
   "send",
+  "set-inlet",
   "set-name",
   "support",
   "take-object",
@@ -216,6 +219,7 @@ export const WRITE_ACTIONS = [
   "unwatch-article",
   "watch-article",
   "withdraw-promise",
+  "withdraw-reader",
   "write-draft"
 ];
 export const SEALED_FAMILY = "yonder:hpke:";

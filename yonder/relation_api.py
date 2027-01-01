@@ -111,6 +111,19 @@ class Question(r.Read):
     source: NotRequired[str]
 
 
+class WaitQuery(Scoped):
+    question_id: q.Identifier
+    questions: NotRequired[Annotated[list[q.Text], Field(max_length=32)]]
+    state: NotRequired[q.Digest]
+    timeout_seconds: Annotated[int, Field(ge=0, le=60)]
+
+
+class Observation(r.Origin):
+    member_id: r.ID
+    state: q.Digest
+    status: Literal['changed', 'timeout']
+    count: int
+
 class AnswersQuery(q.Page, Planning):
     question_id: q.Identifier
     role: NotRequired[q.Text]

@@ -144,7 +144,7 @@ class Custody(GuildTest):
             self.assertEqual(after['attachments'], [a | dict(taken=True) for a in (item, stamp)])
         self.assert_ledger(80001)
         with store.connect(self.path) as db:
-            db.execute("""UPDATE letter_details SET header=json_set(header,'$.parcel.member_id',1)
+            db.execute("""UPDATE deliveries SET header=json_set(header,'$.parcel.member_id',1)
                           WHERE message_id=?""", (int(mid['message_id'], 16),))
         with self.assertRaisesRegex(audit.AuditError, 'mail request'):
             self.assert_ledger(80001)

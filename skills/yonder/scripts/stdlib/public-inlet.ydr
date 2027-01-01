@@ -1,0 +1,1 @@
+return set-inlet(名称="留言板", 寄件="resident", 历史="public", 通知="owner");

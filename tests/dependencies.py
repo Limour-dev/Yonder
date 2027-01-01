@@ -22,7 +22,7 @@ GROUPS = {
     'membership': 'members names',
     'library': 'library guest_library',
     'memory': 'memory',
-    'social': 'social correspondence rooms inbox post profiles',
+    'social': 'social correspondence rooms inlets inbox post profiles',
     'cooperation': 'spaces manuscripts',
     'realtime': 'relay wait_sources presence',
     'commons': 'promises pledges transitions',
@@ -46,7 +46,7 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
-    'genesis': {'kernel': 'Call', 'income': 'status mutate', 'members': 'mutate_authenticated'},
+    'genesis': {'kernel': 'Call', 'inlets': 'install', 'income': 'status mutate', 'members': 'mutate_authenticated'},
     'witness': {name: 'query' for name in 'economy objects members promises social'.split()}
                | {'profiles': 'edition'},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
@@ -75,6 +75,7 @@ PORTS = {
     'spaces': {'rooms': 'membership', 'interiors': 'describe'},
     'promises': {'spaces': 'board'},
     'social': {'spaces': 'message message_context send'},
+    'inlets': {'spaces': 'current'},
     'profiles': {'interiors': 'require_held'},
     'members': {'objects': 'deposit collect', 'interiors': 'admit'},
     'objects': {'profiles': 'story'},

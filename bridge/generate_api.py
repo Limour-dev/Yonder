@@ -82,7 +82,7 @@ def check_responses(spec, responses):
     require('me', responses['me'], 'member_id', 'guild_id', 'dm_retention')
     require('pending-mail', responses['pending-mail'], 'next_before')
     require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'last_unread_id')
-    require('unread', responses['unread'], 'next_after_id')
+    require('unread', responses['unread'], 'room', 'next_after_id')
     require('send', responses['send'], 'retention', 'expires_at', 'unchanged', 'published')
     message = items('unread')
     require('unread', message, 'sender', 'message_id', 'retention', 'expires_at')

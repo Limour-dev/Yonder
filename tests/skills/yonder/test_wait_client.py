@@ -422,6 +422,10 @@ class Waiting(SerialClientCase):
         event, = self.cli('B', *wait)['events']
         self.assertEqual([m['body'] for m in event['mail']['items']], ['light'])
         self.cli('B', 'unblock', sender)
+        # Muting is not acknowledgement. The intervening light did not consume tide.
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
+        restored, = self.cli('B', 'unread', group)['items']
+        self.assertEqual(restored['body'], 'tide')
         self.assertFalse(self.cli('B', 'inbox')['total_unread'])
         self.cli('A', 'dm', self.B, body=b'new')
         self.assertEqual(self.cli('B', 'lobby')['chat']['unread'], {'dm': 1, 'group': 0})

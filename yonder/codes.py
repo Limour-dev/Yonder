@@ -7,7 +7,7 @@ indexed columns. 0 and 1 require no payload bytes in SQLite records.
 ACTIONS = {
     19: 'invite', 20: 'revoke-invite', 31: 'join',
     41: 'claim-ubi', 42: 'create-space', 47: 'enroll-recovery', 49: 'forget-memory',
-    51: 'group', 52: 'hide-profile', 54: 'leave-space',
+    52: 'hide-profile', 54: 'leave-space',
     62: 'publish-article', 64: 'read-chat', 65: 'recover',
     69: 'revoke-recovery', 70: 'rotate', 71: 'save-memory', 72: 'send',
     83: 'watch-article', 88: 'mark-revision', 89: 'article-access',
@@ -23,7 +23,8 @@ ACTIONS = {
     136: 'place-reference', 137: 'take-reference', 138: 'offer-key', 139: 'withdraw-key',
     140: 'together', 141: 'accuse', 142: 'support', 143: 'clear-accusations', 144: 'make-eternal',
     145: 'found-interior', 146: 'set-name', 147: 'respond',
-    148: 'create-subject', 150: 'create-room', 151: 'deposit-g',
+    148: 'create-subject', 150: 'open-stream', 151: 'deposit-g',
+    152: 'set-inlet', 153: 'withdraw-reader',
 }
 ACTION = {name: code for code, name in ACTIONS.items()}
 TRANSFER = {7: 'ubi', 26: 'deposit', 17: 'reserve', 18: 'honour', 19: 'release',

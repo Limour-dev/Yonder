@@ -61,6 +61,11 @@ class GuildTest(unittest.TestCase):
             for actor in (self.a, self.b):
                 self.call(actor, 'claim-ubi', dict(amount_g=1000), 'initial-claim')
 
+    def circle(self, actor, title, *others):
+        owner = self.read(actor, 'me')['member_id']
+        return self.call(actor, 'set-inlet', dict(title=title, member_ids=[owner, *others], history_policy='fixed',
+                                                  sender_policy='reader', notification_policy='readers'), secrets.token_hex(8))
+
     def call(self, actor, op, data=None, key='test'):
         if op == 'scan':
             return expire_due(self.path, clock=lambda: self.now).processed

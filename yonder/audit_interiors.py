@@ -290,7 +290,7 @@ def check_grants(db, home):
 
     current, ended, sources = {}, set(), {}
     for event, actor, code, raw in db.execute('''SELECT id,actor,action,result FROM events
-            WHERE action IN (31,42,89,93,94,130,131,132,145) ORDER BY sequence'''):
+            WHERE action IN (31,42,89,93,94,130,131,132,145,152,153) ORDER BY sequence'''):
         action, data = ACTIONS[code], json.loads(raw)
 
         def assign(resource, subject, permission, issuer=actor, acquire=False):
@@ -305,6 +305,13 @@ def check_grants(db, home):
         if code in (42, 130, 145):
             assign(event, data.get('via_space_id', actor), 'enter')
             assign(event, event, 'display')
+        elif action == 'set-inlet':
+            for u in data.get('member_ids', ()):
+                assign(event, u, 'read')
+        elif action == 'withdraw-reader':
+            stream, u = data['room_id'], data['member_id']
+            require(current.get((stream, u, 'use'), (None,))[0] == actor, 'inlet grant authority')
+            assign(stream, u, 'revoke')
         elif action == 'grant-entry':
             subject = next(data[k] for k in ('object_id', 'member_id', 'via_space_id') if k in data)
             right = data.get('right', 'enter')

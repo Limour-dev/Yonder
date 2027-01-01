@@ -41,6 +41,12 @@ IDENTITY = {
 }
 # Restrict rows before Q joins, counts and provenance are evaluated.
 PLACES = {
+    '可读来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
+        FROM deliveries d JOIN readers r ON d.stream=r.room_id WHERE r.member_id=:actor'''),
+    '未读来信': View({'寄件人': 'U', '信件': 'M'}, '''SELECT message_id,sender,message_id FROM unread_mail
+        WHERE member_id=:actor'''),
+    '公开来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
+        FROM deliveries d JOIN audiences a ON a.id=d.stream WHERE a.history_policy='public' '''),
     '我的所在': View({'空间': 'S', '方式': 'text'}, '''SELECT space_id,space_id,
         CASE residential WHEN 1 THEN '居住' ELSE '访问' END FROM stays WHERE member_id=:actor AND left_event IS NULL'''),
     '我持有': View({'物品': 'O'}, 'SELECT id,id FROM custody WHERE holder=:actor'),

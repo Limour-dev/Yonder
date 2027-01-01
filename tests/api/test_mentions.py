@@ -213,7 +213,7 @@ class Mentions(GuildTest):
 
     def test_room_and_selected_lines_do_not_cross_audiences(self):
         peer = self.read(self.b, 'me')['member_id']
-        room = self.call(self.a, 'group', dict(member_ids=[peer], title='study'))['room_id']
+        room = self.circle(self.a, 'study', peer)['room_id']
         msg = self.call(self.a, 'send', dict(room_id=room, body='one\n- two'))
         line = address('M', msg, 'message_id', ':L2')
         item = address('M', msg, 'message_id', ':I1')

@@ -264,7 +264,7 @@ def responses(call, message):
     page = call.page(db, sql, (call.actor, call.now, message, call.data['before'] or (1 << 63) - 1), cursor='event_id')
     originals.fill(db, page['items'], ref='event_id')
     page['audience_ids'] = [member for member, in db.execute(
-        'SELECT member_id FROM response_audience WHERE message_id=? ORDER BY member_id', (message,))]
+        'SELECT member_id FROM invited WHERE message_id=? ORDER BY member_id', (message,))]
     return page
 
 
@@ -285,7 +285,7 @@ def event(call, ref, action, parent, actor):
             raise Problem(*MISSING)
         return item
     elif action == 'send' and call.db.execute(
-            'SELECT 1 FROM space_messages WHERE message_id=?', (ref,)).fetchone():
+            'SELECT 1 FROM deliveries WHERE membership_version IS NOT NULL AND message_id=?', (ref,)).fetchone():
         return read(call, social.query, 'message', message_id=ref)
     elif call.db.execute('SELECT 1 FROM selections WHERE event_id=?', (ref,)).fetchone():
         return read(call, profiles.edition, 'story', event_id=ref)

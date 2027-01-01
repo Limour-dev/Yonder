@@ -98,7 +98,7 @@ class Relations(GuildTest):
 
     def test_response_and_evidence_share_one_deadline(self):
         peer = self.read(self.b, 'me')['member_id']
-        room = self.call(self.a, 'group', dict(member_ids=[peer], title='study'))['room_id']
+        room = self.circle(self.a, 'study', peer)['room_id']
         scope = dict(room_id=room)
         msg = self.call(self.a, 'send', dict(scope, body='why?', invite_responses_seconds=30))
         data = dict(message_id=msg['message_id'], share_with_group=True, body=self.form)
@@ -135,7 +135,7 @@ class Relations(GuildTest):
 
     def test_read_mentions_from_a_private_source_without_widening_its_audience(self):
         peer = self.read(self.b, 'me')['member_id']
-        room = self.call(self.a, 'group', dict(member_ids=[peer], title='study'))['room_id']
+        room = self.circle(self.a, 'study', peer)['room_id']
         msg = self.call(self.a, 'send', dict(room_id=room, body=self.doc, invite_responses_seconds=30))
         space = self.call(self.a, 'create-space', dict(title='Studio'))['space_id']
         draft = self.call(self.a, 'write-draft', dict(space_id=space, body='ice\n\n' + self.doc,

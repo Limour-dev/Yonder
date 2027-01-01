@@ -6,7 +6,7 @@ from . import correspondence, mailbox, originals
 from . import post
 from .parameters import page_size
 from .rooms import MESSAGES, MESSAGE_FIELDS, ROOMS, membership, message, roster
-from .store import PUBLIC_ROOM, Problem
+from .store import public_stream, Problem
 
 # The same unread window backs both context and its lightweight prefetch.
 DM_UNREAD_WINDOW = 20
@@ -14,14 +14,14 @@ DM_UNREAD_WINDOW = 20
 # Event IDs never repeat, including after the memory mailbox is discarded.
 PENDING = '''SELECT m.room_id, iif(r.kind=1,'dm','group') kind, count(*) unread,
                     min(m.message_id) first_message_id, max(m.message_id) last_unread_id
-             FROM unread_mail m JOIN rooms r ON r.id=m.room_id WHERE m.member_id=?'''
+             FROM unread_mail m JOIN streams r ON r.id=m.room_id WHERE m.member_id=?'''
 
 
 def deliveries(db, actor, after, exclude, limit):
     # Page by the oldest unseen delivery. A later expiry must never move
     # an unreported room behind the cursor. Collapse only within this window.
     rows = db.execute('''WITH pending AS (
-                          SELECT m.room_id,m.message_id FROM unread_mail m JOIN rooms r ON r.id=m.room_id
+                          SELECT m.room_id,m.message_id FROM unread_mail m JOIN streams r ON r.id=m.room_id
                           WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
                             AND m.room_id NOT IN (SELECT value FROM json_each(?))
                          ), boundary AS (
@@ -69,8 +69,8 @@ def snapshot(db, actor, now, data):
 
 def preview(db, actor, limit):
     public = []
-    for row in db.execute(MESSAGES + ''' AND m.sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)
-                           ORDER BY m.seq DESC LIMIT ?''', (PUBLIC_ROOM, actor, limit)):
+    for row in db.execute(MESSAGES + ''' AND m.sender NOT IN (SELECT sender FROM blocked WHERE member_id=?)
+                           ORDER BY m.seq DESC LIMIT ?''', (public_stream(db), actor, limit)):
         item = message(db, row)
         originals.preview(db, item, 100)
         public.append(item)
@@ -82,7 +82,7 @@ def preview(db, actor, limit):
     dms = UnreadDMs()
     rooms = db.execute(f'''WITH pending AS ({PENDING} GROUP BY m.room_id)
                            SELECT p.kind,p.room_id,p.unread,p.last_unread_id,m.message_id,m.sender,m.sent_at
-                           FROM pending p JOIN messages m ON m.message_id=p.first_message_id
+                           FROM pending p JOIN letters m ON m.message_id=p.first_message_id
                            ORDER BY p.room_id''', (actor,))
     for kind, room, count, last, message_id, sender, sent_at in rooms:
         if kind == 'dm':
@@ -175,7 +175,9 @@ def query(call):
             params.append(1 if data['kind'] == 'dm' else 2)
         return page(db, sql + ' GROUP BY m.room_id ORDER BY m.room_id DESC LIMIT ?', params, cursor='room_id')
     if action == 'inbox':
-        boundary = ' AND p.seq<?' if before else ''
+        boundary = " AND (a.history_policy<>'public' OR i.owner_u=?1 OR i.notification_policy='readers')"
+        if before:
+            boundary += ' AND p.seq<?'
         params = (actor, before) if before else (actor,)
         result = page(db, ROOMS + boundary + ' ORDER BY p.seq DESC LIMIT ?', params)
         for room in result['items']:

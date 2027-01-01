@@ -74,7 +74,7 @@ def record(call, event, digest, receipt):
     if 'original_id' not in call.data and (signed or 'body' in call.data or 'definitions' in call.data and call.action == 'register-question'):
         proof = None
         if receipt.get('object_ids'):
-            header, size = db.execute('''SELECT header,body_bytes FROM letter_details JOIN messages USING(message_id)
+            header, size = db.execute('''SELECT header,body_bytes FROM deliveries
                                          WHERE message_id=?''', (event,)).fetchone()
             proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
         db.execute('''INSERT INTO original_lives(root_id,born,size_bytes,parcel_proof)
@@ -169,7 +169,7 @@ def reclaim(directory, *, clock=utc_now, budget=32):
             if state == 'waiting':
                 db.execute("UPDATE original_lives SET state='clearing' WHERE root_id=?", (event,))
                 # A signed parcel duplicates private definitions. Retain only custody data.
-                db.execute("""UPDATE letter_details SET header=json_remove(header,'$.parcel.enclosures')
+                db.execute("""UPDATE deliveries SET header=json_remove(header,'$.parcel.enclosures')
                               WHERE message_id=? AND json_type(header,'$.parcel.enclosures') IS NOT NULL""", (event,))
             # Delete positions (and their claims) before block zero: its normal
             # cascade would otherwise remove an entire reference index at once.

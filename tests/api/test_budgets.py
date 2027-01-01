@@ -113,5 +113,5 @@ class Budgets(GuildTest):
         self.assertEqual(self.scan(), ExpiryBatch(0, False))
         with connect(self.path, readonly=True) as db:
             self.assertEqual(db.execute('SELECT count(*) FROM commitments').fetchone()[0], 0)
-            self.assertEqual(db.execute('SELECT count(*) FROM messages').fetchone()[0], count - 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM deliveries').fetchone()[0], count - 1)
         self.assert_ledger(12000)

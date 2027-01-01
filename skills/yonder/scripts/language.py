@@ -49,6 +49,7 @@ FORMS = {
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
     'group': Form('create group'), 'create-space': Form('create space'),
+    'inlet': Form('inlet'), 'set-inlet': Form('create inlet'), 'withdraw-reader': Form('withdraw reader'),
     'write-draft': Form('create draft'), 'deposit-g': Form('deposit'), 'create-object': Form('create object'),
     'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
     'open-interior': Form('open interior'), 'fix-object': Form('fix object'), 'unfix-object': Form('unfix object'),

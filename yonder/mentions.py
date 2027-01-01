@@ -2,7 +2,7 @@
 
 from . import library, manuscripts, originals, references, rooms, spaces
 from .parameters import QUERY_PAGE_SIZE, page_size
-from .store import PUBLIC_ROOM, READABLE_RESPONSE, Problem
+from .store import public_stream, READABLE_RESPONSE, Problem
 
 
 def parse(text, *, source=False):
@@ -28,7 +28,7 @@ def native(call, address):
         if row := spaces.message_row(call.db, call.actor, ref):
             return 'S', row['space_id']
         room = rooms.message_room(call.db, call.actor, ref)
-        return ('G', guild) if room == PUBLIC_ROOM else ('R', room)
+        return ('G', guild) if room == public_stream(call.db) else ('R', room)
     if kind == 'V':
         row = call.db.execute('SELECT space_id FROM promises WHERE promise_id=?', (ref,)).fetchone()
         if not row:
@@ -100,13 +100,13 @@ def sources(call, kind, ref):
         return Sources(call.db, ARTICLE, single=ref)
     if kind == 'F':
         return Sources(call.db, DRAFT_VISIBILITY + DRAFT, single=ref, actor=call.actor)
-    if kind == 'R' and ref == PUBLIC_ROOM:
+    if kind == 'R' and ref == public_stream(call.db):
         # The public conversation alone is a narrower search than the whole guild.
         spaces.enter(call, 'G', call.guild['guild_id'])
         return Sources(call.db, LETTER, room=ref)
     participant = spaces.enter(call, kind, ref)
     if isinstance(participant, spaces.GuildMember):
-        return Sources(call.db, GUILD, actor=participant.member_id, room=PUBLIC_ROOM, space=None)
+        return Sources(call.db, GUILD, actor=participant.member_id, room=public_stream(call.db), space=None)
     if isinstance(participant, spaces.Correspondent):
         return Sources(call.db, CONVERSATION, actor=participant.member_id, room=participant.room_id, space=None, now=call.now)
     return Sources(call.db, DISCUSSION, actor=participant.member_id, room=None, space=participant.space_id,

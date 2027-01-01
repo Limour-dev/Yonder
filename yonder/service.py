@@ -62,4 +62,6 @@ def invoke(directory, key_hash, action, data, key='', *, clock=utc_now, connecti
     intent = Intent(key_hash, action, fields, key, source=source, upload=upload)
     live = relays if intent.operation.access is Access.RELAY else None
     result = execute(directory, intent, clock=clock, connection=connection, on_commit=on_commit, live=live)
+    if action == 'wait':
+        result.pop('_public_stream', None)
     return result if isinstance(result, originals.Source) else adapter(intent.operation.result).validate_python(result)

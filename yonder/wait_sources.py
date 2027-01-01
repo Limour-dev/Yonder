@@ -2,14 +2,14 @@
 
 from . import correspondence, inbox, names, presence, references, rooms, social, spaces
 from .parameters import QUERY_PAGE_SIZE
-from .store import PUBLIC_ROOM, Problem
+from .store import public_stream, Problem
 from .transaction import Source
 
 
 LOST = ('cursor_lost', 'reload the original sources before waiting again', 409)
 
 
-def interests(data, member):
+def interests(data, member, stream=None):
     """Map validated wire subscriptions to the same integer IDs as the writer."""
     # Before authentication a bare source covers every member. Thereafter
     # subscribe only to this reader's deliveries, filters and credential.
@@ -17,12 +17,12 @@ def interests(data, member):
         return kind if member is None else (kind, member)
 
     keys = {personal(Source.CREDENTIAL)}
-    for source in data['sources']:
+    for source in data.get('sources', ()):
         kind = source['kind']
         if kind in ('self', 'dms', 'dm_state', 'unread'):
             keys.add(personal(Source.UNREAD))
         if kind == 'public':
-            keys.add((Source.ROOM, PUBLIC_ROOM))
+            keys.add((Source.ROOM, stream) if stream else Source.ROOM)
             keys.add(personal(Source.BLOCKS))
         elif kind in ('room', 'unread', 'resolution'):
             keys.add((Source.ROOM, int(source['room_id'], 16)))
@@ -38,9 +38,9 @@ def room_watermark(db, room, kind, after):
         return 0
     if kind == 'dm':
         # Temporary envelopes disappear. Their IDs still postdate both members.
-        if after <= db.execute('SELECT dm_high_id FROM rooms WHERE id=?', (room,)).fetchone()[0]:
+        if after <= db.execute('SELECT dm_high_id FROM streams WHERE id=?', (room,)).fetchone()[0]:
             raise Problem(*LOST)
-    elif not db.execute('SELECT 1 FROM messages WHERE room_id=? AND message_id=?', (room, after)).fetchone():
+    elif not db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, after)).fetchone():
         raise Problem(*LOST)
     return after
 
@@ -49,7 +49,7 @@ def next_message(db, actor, room, after, latest, kind='public'):
     sql = 'SELECT message_id FROM letters WHERE room_id=? AND message_id>?'
     params = (room, room_watermark(db, room, kind, after))
     if kind != 'dm':
-        sql += ' AND sender NOT IN (SELECT sender FROM chat_blocks WHERE member_id=?)'
+        sql += ' AND sender NOT IN (SELECT sender FROM blocked WHERE member_id=?)'
         params += (actor,)
     if latest:
         sql += ' AND sender<>? ORDER BY seq DESC'
@@ -75,10 +75,10 @@ def baseline(db, actor, source):
     if source == 'self':
         return dict(after=inbox.last_self(db, actor) or 'start')
     if source == 'public' or 'room_id' in source:
-        room = PUBLIC_ROOM if source == 'public' else source['room_id']
+        room = public_stream(db) if source == 'public' else source['room_id']
         if source != 'public':
             rooms.membership(db, actor, room)
-        row = db.execute('SELECT message_id FROM messages WHERE room_id=? ORDER BY seq DESC LIMIT 1',
+        row = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                          (room,)).fetchone()
         return dict(after=row[0] if row else 'start')
     if 'space_id' in source:
@@ -171,7 +171,7 @@ def notice(call, source):
             return dict(kind=kind, space_id=source['space_id'], message_id=message,
                         position=dict(after=message, joined_version=source['joined_version']))
     elif kind == 'public':
-        if message := next_message(db, actor, PUBLIC_ROOM, after, source.get('latest_incoming')):
+        if message := next_message(db, actor, public_stream(db), after, source.get('latest_incoming')):
             return dict(kind=kind, message_id=message, position=dict(after=message))
     else:
         room = source['room_id']
@@ -207,4 +207,7 @@ def query(call):
 
 
 def transient(call, _):
-    return changes(call)
+    result = changes(call)
+    if any(s['kind'] == 'public' for s in call.data['sources']):
+        result['_public_stream'] = public_stream(call.db)
+    return result

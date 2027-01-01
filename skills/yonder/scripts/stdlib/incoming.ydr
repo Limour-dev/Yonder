@@ -1,0 +1,1 @@
+return ask("SELECT a.寄件人, a.信件 FROM 可读来信 a JOIN 自身 b ON a.收件人 = b.主体");

@@ -37,7 +37,7 @@ class Names(GuildTest):
         alice = self.read(self.a, 'me')['member_id']
         bob = self.call(self.b, 'set-name', dict(name='same'))['member_id']
         carol = self.call(self.c, 'join', dict(self.invitation(), name='same'))['member_id']
-        group = self.call(self.b, 'group', dict(member_ids=[alice, carol], title='同名'))
+        group = self.circle(self.b, '同名', alice, carol)
         room = dict(room_id=group['room_id'])
         self.call(self.a, 'send', dict(room, body='一'))
         self.call(self.c, 'send', dict(room, body='二'))

@@ -19,7 +19,7 @@ attention lobby me memory message message-context messages people profile
 read-memory accusations my-stance original-life revision-updates search space
 space-message space-messages spaces ubi unread wait say presence quiet hear heard pending-mail set-dm-retention wallet
 accuse support clear-accusations make-eternal article-access block claim-ubi take-object place-object create-space
-mail-window draft-access enroll-recovery forget-memory give-object group
+inlet set-inlet withdraw-reader wait-query mail-window draft-access enroll-recovery forget-memory give-object
 hide-profile invite introduce meet decline-invite join leave-space mark-revision
 create-object deposit-g
 passages authorities transfer-grant open-interior fix-object unfix-object offer-key withdraw-key key-offers grant-entry enter-space
@@ -73,7 +73,7 @@ def generate(api, rpc):
                 raise ValueError(f'unsupported authentication for {name}')
         elif op.get('x-yonder-access') == 'write' and security == [proof]:
             writes.append(name)
-        elif (op.get('x-yonder-access') == ('wait' if name == 'wait' else 'read') and
+        elif (op.get('x-yonder-access') == ('wait' if name in ('wait', 'wait-query') else 'read') and
               security in ([proof, session], [session, proof])):
             reads.append(name)
         else:

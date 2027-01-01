@@ -48,6 +48,22 @@ class ToRoom(Correspondence):
 
 
 @dataclass(frozen=True)
+class ToInlet:
+    inlet_id: str
+    owner_id: str
+    audience_id: str
+    version: int
+    accept_history: str
+    member_ids: list[str] | None = None
+    roles: list[dict] | None = None
+    invite_responses_seconds: int | None = None
+    action = 'send'
+    recipient = 'inlet_id'
+
+    def fields(self):
+        return {k: v for k, v in vars(self).items() if v is not None}
+
+@dataclass(frozen=True)
 class ToSpace:
     space_id: str
     roles: list[dict] | None = None
@@ -80,7 +96,7 @@ AUDIENCES = {kind.action: kind for kind in (ToMember, ToRoom, ToSpace, ToGuild)}
 
 @dataclass(frozen=True)
 class Letter:
-    to: ToMember | ToRoom | ToSpace | ToGuild
+    to: ToMember | ToRoom | ToSpace | ToGuild | ToInlet
     source: BinaryIO | cli_writes.Original = field(repr=False)
     literal: bool = False
     origin: tuple[int, int] | None = None
@@ -120,6 +136,9 @@ class Letter:
 def compose(action, stdin, *, literal=False, body=None, resident=False, **fields):
     """Resolve the addressee first. A delivery condition can veto, never select, a route."""
     target = brief.Target()
+    if action == 'send' and 'accept_history' in fields and 'room_id' in fields and 'inlet_id' not in fields:
+        fields['inlet_id'] = fields.pop('room_id')
+    model = ToInlet if action == 'send' and 'inlet_id' in fields else AUDIENCES[action]
     recipient = {}
     if action == 'chat' or (action == 'dm' and fields['member_id'] == 'me'):
         guilds.destination(target, fields)
@@ -128,9 +147,9 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
     else:
         if 'guild_id' in fields:
             raise WrongOrigin
-        if action == 'send' and 'room_id' not in fields:
+        if model is ToRoom and 'room_id' not in fields:
             raise InvalidRequest('invalid_fields', '请指定会话。')
-        field = AUDIENCES[action].recipient
+        field = model.recipient
         recipient = {field: fields.pop(field)}
         target.expand(recipient)
     if resident and not target.origin:
@@ -146,7 +165,7 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
     if isinstance(body, str):
         body = BytesIO(body.encode())  # A filled command never continues on stdin.
     try:
-        destination = AUDIENCES[action](**fields)
+        destination = model(**fields)
     except TypeError:
         raise InvalidRequest('invalid_fields', '请核对收件人和投递选项。') from None
     return Letter(destination, stdin if body is None else body, literal, target.origin, original_id)

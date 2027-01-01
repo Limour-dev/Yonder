@@ -119,7 +119,7 @@ def exchange(port, origin, public, identity, action, data, key, **options):
     read = not key and (action in READ_ACTIONS or action.startswith('download-'))
     # Both upload transports rewind the same staged original. Never ask for
     # another window or reserve a second delivery while confirming this one.
-    letter = action == 'send' and key and bool(data.keys() & {'public', 'space_id', 'describe', 'mail_epoch'})
+    letter = action == 'send' and key and bool(data.keys() & {'inlet_id', 'public', 'space_id', 'describe', 'mail_epoch'})
     replayable = letter or (key and action in WRITES and action not in {
         'send', 'resolve-chat', 'read-chat',
         'join', 'rotate', 'recover'})

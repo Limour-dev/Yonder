@@ -17,7 +17,7 @@ class Expressions(GuildTest):
     def setUp(self):
         super().setUp()
         self.peer = self.read(self.b, 'me')['member_id']
-        group = self.call(self.a, 'group', dict(member_ids=[self.peer], title='Library'))
+        group = self.circle(self.a, 'Library', self.peer)
         self.scope = dict(room_id=group['room_id'])
         self.plan = dict(self.scope, body='你会把书带到哪里？', invite_responses_seconds=30)
 
@@ -81,10 +81,10 @@ class Expressions(GuildTest):
         self.assertEqual(self.read(self.a, 'receipt', event_id=answer['event_id'])['member_id'], self.peer)
         self.reject('forbidden', new, 'give-object', dict(object_id=self.seed, member_id=self.read(self.a, 'me')['member_id']))
         with store.connect(self.path) as db:
-            self.assertFalse(db.execute('SELECT 1 FROM transfers WHERE event_id IN (SELECT event_id FROM responses)').fetchone())
+            self.assertFalse(db.execute('SELECT 1 FROM transfers WHERE event_id IN (SELECT event_id FROM answers_given)').fetchone())
             self.assertFalse(db.execute('SELECT 1 FROM promises').fetchone())
             with self.assertRaises(sqlite3.IntegrityError):
-                db.execute('DELETE FROM responses')
+                db.execute("DELETE FROM expressions WHERE audience='response'")
 
     def test_race_silence_and_deadline(self):
         msg = self.call(self.a, 'send', self.plan)

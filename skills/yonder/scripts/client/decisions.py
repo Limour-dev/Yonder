@@ -163,6 +163,10 @@ def _member_request(form):
             origin = form.origin
             request['guild_id'] = intern(Address(*origin, 'G', origin[1]))
             request['relations'] = [dict(source_article_id=code, relation='revision') for code in request.pop('original')]
+    elif operation in ('named-inlet', 'scoped-inlet'):
+        request['action'] = 'set-inlet'
+    elif operation in ('deliver', 'solicit'):
+        request['action'] = 'send'
     elif operation in ('grant-read', 'grant-continuation', 'revoke-read'):
         request['action'] = 'draft-access'
     elif operation in ('write-draft', 'continue-draft', 'inscribe'):

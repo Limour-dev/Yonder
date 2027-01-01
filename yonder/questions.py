@@ -112,7 +112,7 @@ def canonical(db, key, text=None):
 # An enclosure follows a surviving letter or a discussion since the reader joined.
 # A delivery record alone cannot keep its private definition readable.
 ENCLOSED = '''SELECT definition,roles,message_id FROM enclosures e WHERE question_id=:key AND (
-    EXISTS (SELECT 1 FROM letters m JOIN participants p USING(room_id)
+    EXISTS (SELECT 1 FROM letters m JOIN readers p USING(room_id)
             WHERE m.message_id=e.message_id AND p.member_id=:reader)
     OR EXISTS (SELECT 1 FROM discussion WHERE message_id=e.message_id AND reader=:reader))
     LIMIT 1'''
@@ -571,6 +571,8 @@ class Snapshot:
         key = canonical(self.call.db, key)
         registered = self.call.db.execute('SELECT 1 FROM questions WHERE question_id=?', (key,)).fetchone()
         action, args = self.resolve(key)
+        if self.call.action == 'wait-query' and action != 'ask':
+            raise Problem('invalid_fields', 'wait on a bounded SELECT')
         graph = self.build(action, args, key)
         roles = graph.schema()
         if selected and selected not in roles:
@@ -608,6 +610,19 @@ class Snapshot:
             result['items'].append(answer)
         return result
 
+
+def observe(call, _):
+    data = call.data
+    if len(encode(data)) > 65536:
+        raise Problem(*cq.LIMIT)
+    data.update(before=0, page_size=128)
+    result = query(call)
+    if result['next_before'] is not None:
+        raise Problem('resource_unavailable', 'narrow the question or wait on a count', 503)
+    answers = [item['bindings'] for item in result['items']]
+    state = sha256(encode([call.actor, data['question_id'], data.get('scope'), answers])).hexdigest()
+    return dict(member_id=call.actor, state=state, count=len(answers),
+                status='timeout' if state == data.get('state') else 'changed')
 
 def query(call):
     if call.action == 'question':

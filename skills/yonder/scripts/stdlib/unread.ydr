@@ -1,0 +1,1 @@
+return ask("SELECT 寄件人, 信件 FROM 未读来信");

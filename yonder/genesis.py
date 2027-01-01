@@ -55,10 +55,11 @@ def _furnish(db, host, credential, key, code):
         at = min(at + stride, now)
         amount = income.status(db, host, at)['pending_g']
         act(at, 'claim-ubi', dict(amount_g=amount), income.mutate)
-    db.execute('INSERT INTO rooms(id,kind) VALUES (?,0)', (store.PUBLIC_ROOM,))
-    entry = guild['entry_s']
+    from .inlets import install
+    stream, entry = uid(db), guild['entry_s']
     db.executemany("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,?,?,?,'{}')",
-                   ((store.PUBLIC_ROOM, 150, store.PUBLIC_ROOM, now), (entry, 129, entry, now)))
+                   ((stream, 150, stream, now), (entry, 129, entry, now)))
+    install(db, host, stream, dict(history_policy='public', sender_policy='resident', notification_policy='none', title='公会'))
     db.execute("INSERT INTO spaces VALUES (?,'大厅',1,?,?)", (entry, host, entry))
     db.execute('INSERT INTO stays VALUES (?,?,?,?,1,0,NULL)', (entry, host, entry, now))
     act(now, 'found-interior', dict(title='告示板'), _board)
@@ -113,7 +114,7 @@ def initialize(directory: Path, *, clock=utc_now, history_days=None, daily_g=DAI
             raise ValueError('world epoch must be positive')
         # Addresses in this layout, not special identities in the kernel.
         home, entry = 1, 4 if starter else None
-        reserved = entry or store.PUBLIC_ROOM
+        reserved = entry or home
         db.execute('INSERT INTO world VALUES (1,?,?,?,?,?,?,0,?,?,?,?,?,?)',
                    (node, guild, reserved + 1, home, entry, reserved, store.INCOME_POLICY,
                     store.CONTRACT_RULES, now, *amounts, start))

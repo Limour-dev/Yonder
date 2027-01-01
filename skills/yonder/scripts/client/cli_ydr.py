@@ -11,9 +11,11 @@ from .ydr_syntax import LIMIT, Parser
 
 def register(commands):
     editor = commands.add_parser('ydr', help='check or keep .ydr from stdin; export a Q or C')
-    editor.add_argument('operation', choices=('catalog', 'fmt', 'check', 'import', 'export'))
+    editor.add_argument('operation', choices=('catalog', 'fmt', 'check', 'import', 'export', 'wait'))
     editor.add_argument('target', nargs='?', help='guild for check/import; Q or C for export')
     editor.add_argument('--name', default='stdin.ydr', help='diagnostic label, not a path to open')
+    editor.add_argument('--state', help='previous wait fingerprint; omit for baseline')
+    editor.add_argument('--seconds', type=int, default=30)
 
 
 def editable(source, origin):
@@ -175,6 +177,17 @@ def edit(visits, data, stdin, output):
             module = Module(source, data['name'], reader.origin, reader)
             value = module.evaluate()
             result = inspect(module, value)
+            if op == 'wait':
+                if not isinstance(value, q.Question):
+                    raise InvalidRequest('invalid_ydr', '等待需要返回 SELECT 问题。')
+                request = dict(question_id=value.key, questions=[v.text for v in module.questions.values()],
+                               timeout_seconds=data['seconds'])
+                if data.get('state'):
+                    request['state'] = data['state']
+                status, result = reader.send(reader.member, 'wait-query', request, '')
+                if status == 200:
+                    result = {k: result[k] for k in ('state', 'status', 'count')}
+                return status, result
             if op == 'import':
                 module.save()
             return 200, dict(kind=kind(value), saved=op == 'import', export=result,

@@ -17,8 +17,8 @@ def visible(db, actor, ref, origin):
         return db.execute(f'SELECT 1 FROM ({KNOWN}) WHERE space_id=?2', (actor, key)).fetchone()
     if kind == 'M':
         return db.execute('''SELECT 1 FROM discussion WHERE reader=?1 AND message_id=?2
-            UNION ALL SELECT 1 FROM main.letters WHERE message_id=?2 AND (room_id=3 OR room_id IN
-            (SELECT room_id FROM participants WHERE member_id=?1))''', (actor, key)).fetchone()
+            UNION ALL SELECT 1 FROM main.letters WHERE message_id=?2 AND room_id IN
+            (SELECT room_id FROM readers WHERE member_id=?1)''', (actor, key)).fetchone()
     if kind == 'V':
         return db.execute('''SELECT 1 FROM promises WHERE promise_id=?2 AND (space_id IS NULL OR space_id IN
             (SELECT space_id FROM space_members WHERE member_id=?1))''', (actor, key)).fetchone()

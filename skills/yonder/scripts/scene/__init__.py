@@ -394,6 +394,18 @@ def lines(action, r):
     elif action in ('space', 'spaces', 'create-space', 'leave-space',
                     'send-space', 'space-messages'):
         yield from spaces(action, r)
+    elif action == 'inlet':
+        yield f"{r['title']} · 收件人 {r['owner_id']} · 入口 {r['inlet_id']} 第 {r['version']} 版"
+        yield f"受众 {r['room_id']} · {r['history_policy']} · 寄件资格 {r['sender_policy']} · 提醒 {r['notification_policy']}（限读者）"
+        if 'member_ids' in r:
+            yield '读者：' + '、'.join(r['member_ids'])
+        elif r.get('space_id'):
+            yield str(r['space_id']) + (' 动态，后来加入也能读旧信' if r['history_policy'] == 'dynamic' else ' 寄出后须持续在场')
+        else:
+            yield '全体居民可读，包括未来居民。'
+        yield '仅核对，尚未寄出。' + ('可寄件。' if r['can_send'] else '不可寄件。')
+    elif action in ('set-inlet', 'withdraw-reader'):
+        yield f"已实施 · 入口 {r['inlet_id']} 第 {r['version']} 版 · 受众 {r['room_id']}"
     elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):

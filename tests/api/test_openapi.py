@@ -356,7 +356,7 @@ class Concurrency(unittest.IsolatedAsyncioTestCase):
             nonlocal snapshots
             started.set()
             snapshots += 1
-            return dict(member_id=7, events=[], status='timeout')
+            return dict(member_id=7, _public_stream=17, events=[], status='timeout')
 
         data = dict(timeout_seconds=2, sources=[dict(kind='public', after='start')])
         poll = asyncio.create_task(waits.poll(Reader(), data, snapshot))

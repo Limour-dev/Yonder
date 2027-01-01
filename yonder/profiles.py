@@ -3,7 +3,7 @@
 from . import interiors, originals, rooms
 from .common import DAY_MS
 from .parameters import page_size
-from .store import ARCHIVED, PUBLIC_ROOM, VISIBLE_DESCRIPTION, Problem, balance, object_mark
+from .store import ARCHIVED, public_stream, VISIBLE_DESCRIPTION, Problem, balance, object_mark
 
 
 def directory(db, data):
@@ -37,7 +37,7 @@ def member_card(db, actor, peer, now):
     public = []
     for letter in db.execute('''SELECT message_id,sent_at,body_bytes FROM letters
                                 WHERE room_id=? AND sender=? AND sent_at>=? ORDER BY seq DESC LIMIT 3''',
-                             (PUBLIC_ROOM, peer, now - 7 * DAY_MS)):
+                             (public_stream(db), peer, now - 7 * DAY_MS)):
         item = dict(letter)
         originals.preview(db, item, 100)
         public.append(item)

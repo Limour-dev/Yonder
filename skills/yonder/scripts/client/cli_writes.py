@@ -113,6 +113,13 @@ def delivery_window(path, key, window):
 
 
 def dispatch(session, action, data, key, original=None, *, pending=None):
+    if action == 'group':
+        status, me = session.membership
+        if status != 200:
+            return status, me
+        action = 'set-inlet'
+        data = dict(data, member_ids=[me['member_id'], *data['member_ids']], history_policy='fixed',
+                    sender_policy='reader', notification_policy='readers')
     if action == 'chat':
         data = dict(data, public=True)
     elif action == 'publish-profile':

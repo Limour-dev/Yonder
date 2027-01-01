@@ -35,12 +35,12 @@ class WrongOrigin(ValueError):
 # Only known roles name objects. Never turn an unfamiliar *_member_id into a person.
 ROLES = {
     'G': 'guild_id context_guild_id',
-    'U': 'member_id member_ids audience_ids sender sender_id author author_id actor actor_u recipient recipient_id invited_by '
+    'U': 'owner_id member_id member_ids audience_ids sender sender_id author author_id actor actor_u recipient recipient_id invited_by '
          'reviewer_id reviewer_ids issuer counterparty_id creator_id peer_id source_author_id on_sender_id unless_sender_id '
          'context_member_id continue_member_id read_member_id revoke_member_id',
     'D': 'article_id source_article_id on_article_id first_revision_id revision_id',
     'V': 'promise_id promise_ids subject_promise_id work_id paid_ids',
-    'R': 'room_id room_ids dm_room_id context_room_id sheet_room_ids',
+    'R': 'inlet_id audience_id room_id room_ids dm_room_id context_room_id sheet_room_ids',
     'S': 'space_id space_ids via_space_id', 'Q': 'question_id',
     'M': 'message_id message_ids after after_id after_message_id first_message_id last_unread_id '
          'next_after_id through_id resolve_through_id room_tail_id notification_message_id',

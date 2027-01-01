@@ -38,7 +38,7 @@ CREATE TABLE live.sealed_mail (
     owner INTEGER, memory_id INTEGER, created_at INTEGER, size_bytes INTEGER, unread INTEGER,
     UNIQUE(owner,memory_id)
 );
-CREATE TABLE live.messages (
+CREATE TABLE live.deliveries (
     room_id INTEGER, seq INTEGER, message_id INTEGER UNIQUE REFERENCES receipts(id)
         ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
     sender INTEGER, body_bytes INTEGER, sent_at INTEGER,
@@ -53,36 +53,29 @@ CREATE TABLE live.enclosures (
     first_block INTEGER DEFAULT 0 CHECK(first_block=0), PRIMARY KEY(question_id,message_id),
     FOREIGN KEY(message_id,first_block) REFERENCES originals(event_id,offset) ON DELETE CASCADE
 ) WITHOUT ROWID;
-CREATE TABLE live.read_marks (
-    message_id INTEGER REFERENCES messages(message_id) ON DELETE CASCADE,
-    member_id INTEGER, PRIMARY KEY(message_id,member_id)
+CREATE TABLE live.reading (
+    reader_u INTEGER,stream INTEGER,position INTEGER,expression INTEGER REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
+    state TEXT,boundary INTEGER, PRIMARY KEY(reader_u,stream,state,expression),
+    FOREIGN KEY(stream,position) REFERENCES deliveries(room_id,seq) ON DELETE CASCADE
 ) WITHOUT ROWID;
-CREATE TABLE live.resolutions (
-    resolution_id INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    room_id INTEGER, seq INTEGER, after_seq INTEGER NOT NULL CHECK (after_seq >= 0 AND after_seq < seq),
-    UNIQUE(room_id,seq),
-    FOREIGN KEY(room_id,seq) REFERENCES messages(room_id,seq) ON DELETE CASCADE
-);
 '''
 
 VIEWS = '''
-CREATE TEMP VIEW resolutions AS SELECT * FROM main.resolutions UNION ALL SELECT * FROM live.resolutions;
-CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
+CREATE TEMP VIEW closures AS SELECT * FROM main.closures UNION ALL
+    SELECT expression,stream,position,boundary FROM live.reading WHERE state='closed';
 CREATE TEMP VIEW text_blocks AS SELECT * FROM main.text_blocks WHERE text_available(event_id) UNION ALL SELECT * FROM live.originals;
 CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id) UNION ALL SELECT * FROM live.enclosures;
 CREATE TEMP VIEW role_signatures AS SELECT * FROM main.role_signatures UNION ALL
     SELECT id,id,result->'roles' FROM live.receipts WHERE result->'roles' IS NOT NULL;
 CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions WHERE text_available(event_id) UNION ALL SELECT * FROM live.mentions;
 CREATE TEMP VIEW text_claims AS SELECT * FROM main.text_claims WHERE text_available(event_id) UNION ALL SELECT * FROM live.claims;
-CREATE TEMP VIEW letters AS SELECT * FROM messages;
-CREATE TEMP VIEW read_marks AS SELECT * FROM main.read_marks UNION ALL SELECT * FROM live.read_marks;
+CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.deliveries;
+CREATE TEMP VIEW seen AS SELECT expression message_id,reader_u member_id FROM main.reading WHERE state='seen'
+    UNION ALL SELECT expression,reader_u FROM live.reading WHERE state='seen';
 CREATE TEMP VIEW unread_mail AS SELECT * FROM main.unread_mail UNION ALL
-    SELECT p.member_id,m.* FROM main.participants p JOIN live.messages m USING(room_id)
+    SELECT p.member_id,m.* FROM main.reader_progress p JOIN live.deliveries m USING(room_id)
     WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
-        SELECT 1 FROM live.read_marks a WHERE a.message_id=m.message_id AND a.member_id=p.member_id
-    ) AND EXISTS (
-        SELECT 1 FROM live.originals WHERE event_id=m.message_id AND offset=0
-    );
+        SELECT 1 FROM live.reading a WHERE a.expression=m.message_id AND a.reader_u=p.member_id AND state='seen');
 '''
 
 
@@ -144,22 +137,23 @@ def retention(expires_at=None):
 
 
 def address(db, room, data, *, temporary=False):
-    opted = db.execute('''SELECT 1 FROM rooms r JOIN identities m ON m.id IN (r.dm_low_id,r.dm_high_id)
+    opted = db.execute('''SELECT 1 FROM streams r JOIN identities m ON m.id IN (r.dm_low_id,r.dm_high_id)
                           WHERE r.id=? AND m.dm_retention='temporary' ''', (room,)).fetchone()
     if opted and not db.mailbox:
         raise Problem('unavailable', 'temporary mail requires a running node', 503)
     ids = [*data.get('message_ids', ()), data.get('resolve_through_id')]
-    live = temporary or opted or (db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE room_id=? AND message_id IN
+    live = temporary or opted or (db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE room_id=? AND message_id IN
                                       (SELECT value FROM json_each(?))''', (room, json.dumps(ids))).fetchone())
     db.bind_mail('live' if live else 'main')
 
 
-def store(db, room, seq, event, actor, size, now):
+def store(db, room, seq, event, actor, size, now, recipient, version=None):
     if db.schema == 'live':
-        # A later temporary letter can disappear. Never resurrect the old closed round.
-        retire(db, room, 'resolutions')
-    db.execute(f'INSERT INTO {db.schema}.messages VALUES (?,?,?,?,?,?)',
-               (room, seq, event, actor, size, now))
+        retire(db, room, 'closures')
+        db.execute('INSERT INTO live.deliveries VALUES (?,?,?,?,?,?)', (room, seq, event, actor, size, now))
+    else:
+        db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?,NULL)',
+                   (event, room, seq, recipient, version, actor, size, now))
     db.changed(Source.ROOM, room)
 
 
@@ -172,7 +166,7 @@ def enclose(db, event, actor, data):
                        (event, actor, header))
     if moved.rowcount != len(data['object_ids']):
         raise Problem('forbidden', 'only attach objects you hold', 403)
-    db.execute('INSERT INTO letter_details VALUES (?,?)', (event, header))
+    db.execute('UPDATE deliveries SET header=? WHERE message_id=?', (header, event))
 
 
 def describe(db, item):
@@ -183,7 +177,7 @@ def describe(db, item):
         return
     rows = db.execute('''SELECT o.id,
             o.message_id IS NOT d.message_id, g.node_id, g.guild_id
-        FROM letter_details d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN objects o ON o.id=j.value
+        FROM deliveries d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN objects o ON o.id=j.value
         CROSS JOIN world g WHERE d.message_id=? ORDER BY j.key''', (mid,))
     attachments = [dict(object_id=obj, taken=bool(taken),
                         mark=object_mark(node, guild, obj))
@@ -199,20 +193,20 @@ def lifetime(db, event):
 
 def retire(db, room, table):
     """Remember only a boundary among permanent letters, never a temporary ID or count."""
-    db.execute(f'''UPDATE rooms SET round_floor=(SELECT max(seq) FROM main.{table} WHERE room_id=?1)
-                   WHERE id=?1 AND EXISTS (SELECT 1 FROM main.{table} WHERE room_id=?1 AND seq>round_floor)''',
-               (room,))
+    db.execute(f'''INSERT OR REPLACE INTO main.reading(reader_u,stream,state,position)
+                   SELECT dm_low_id,id,'floor',max(seq) FROM streams JOIN main.{table} ON room_id=id
+                   WHERE id=? AND seq>round_floor GROUP BY id''', (room,))
 
 
 def close(db, event, room, last):
     # A combined send + close already inherited the original's lifetime.
     if last['message_id'] != event:
         inherit(db, last['message_id'])
-    db.execute(f'''INSERT INTO {db.schema}.resolutions(resolution_id,room_id,seq,after_seq)
-                   SELECT ?,?,?,max(round_floor,coalesce((SELECT max(seq) FROM resolutions WHERE room_id=id),0))
-                   FROM rooms WHERE id=?''', (event, room, last['seq'], room))
+    db.execute(f'''INSERT INTO {db.schema}.reading SELECT dm_low_id,id,?,?,'closed',
+                   max(round_floor,coalesce((SELECT max(seq) FROM closures WHERE room_id=id),0))
+                   FROM streams WHERE id=?''', (last['seq'], event, room))
     if db.schema == 'live':
-        retire(db, room, 'messages')
+        retire(db, room, 'letters')
     db.changed(Source.ROOM, room)
 
 
@@ -220,31 +214,35 @@ def acknowledge(db, actor, room, ids):
     room_id, previous = room['room_id'], room['read_seq']
     # Already read envelopes are harmless; missing and outgoing IDs are not.
     selected = json.dumps(ids)
-    count, = db.execute('''SELECT count(*) FROM json_each(?) j JOIN messages m ON m.message_id=j.value
+    count, = db.execute('''SELECT count(*) FROM json_each(?) j JOIN letters m ON m.message_id=j.value
                            WHERE m.room_id=? AND m.sender<>?''', (selected, room_id, actor)).fetchone()
     if count != len(ids):
         raise Problem('unread_changed', 'refresh the conversation and confirm incoming IDs', 409)
     stores = ('main', 'live') if db.mailbox else ('main',)
     for store in stores:
-        db.execute(f'''INSERT OR IGNORE INTO {store}.read_marks
-                       SELECT m.message_id,? FROM json_each(?) j JOIN {store}.messages m ON m.message_id=j.value
+        table = 'main.letters' if store == 'main' else 'live.deliveries'
+        db.execute(f'''INSERT OR IGNORE INTO {store}.reading
+                       SELECT ?,m.room_id,m.seq,m.message_id,'seen',0 FROM json_each(?) j JOIN {table} m ON m.message_id=j.value
                        WHERE m.seq>?''', (actor, selected, previous))
-
     cursor = acknowledged_through(db, room_id, actor, previous)
     if cursor > previous:
-        db.execute('UPDATE participants SET read_seq=? WHERE room_id=? AND member_id=?', (cursor, room_id, actor))
+        db.execute("INSERT OR REPLACE INTO reading(reader_u,stream,state,position) VALUES (?,?,'cursor',?)",
+                   (actor, room_id, cursor))
         for store in stores:
-            db.execute(f'''DELETE FROM {store}.read_marks WHERE member_id=? AND message_id IN (
-                           SELECT message_id FROM {store}.messages WHERE room_id=? AND seq>? AND seq<=?)''',
-                       (actor, room_id, previous, cursor))
+            db.execute(f"DELETE FROM {store}.reading WHERE reader_u=? AND stream=? AND state='seen' AND position<=?",
+                       (actor, room_id, cursor))
     db.changed(Source.UNREAD, actor)
     return cursor
 
 
 def acknowledged_through(db, room_id, actor, previous):
     """Fold marks from both stores up to the first outstanding delivery, not the room tail."""
-    gap, = db.execute('SELECT min(seq) FROM unread_mail WHERE room_id=? AND member_id=?', (room_id, actor)).fetchone()
-    cursor, = db.execute('''SELECT coalesce(max(m.seq),?) FROM messages m JOIN read_marks a USING(message_id)
+    # A mute suppresses notification, not an outstanding read. It must not let a
+    # later acknowledgement jump over a hidden letter that can return on unmute.
+    gap, = db.execute('''SELECT min(seq) FROM letters m WHERE room_id=? AND sender<>? AND seq>?
+                         AND NOT EXISTS (SELECT 1 FROM seen s WHERE s.message_id=m.message_id AND s.member_id=?)''',
+                      (room_id, actor, previous, actor)).fetchone()
+    cursor, = db.execute('''SELECT coalesce(max(m.seq),?) FROM letters m JOIN seen a USING(message_id)
                             WHERE m.room_id=? AND a.member_id=? AND m.seq>? AND m.seq<?''',
                          (previous, room_id, actor, previous, gap or (1 << 63) - 1)).fetchone()
     return cursor
@@ -258,12 +256,12 @@ def private_upload(db, action, data):
         return False
     if 'room_id' not in data:
         return 'member_id' in data
-    known = db.execute('SELECT kind FROM rooms WHERE id=?', (int(data['room_id'], 16),)).fetchone()
+    known = db.execute('SELECT kind FROM streams WHERE id=?', (int(data['room_id'], 16),)).fetchone()
     return not known or known[0] == 1
 
 
 def original_store(db, event):
-    if db.mailbox and db.execute('''SELECT 1 FROM live.messages WHERE message_id=?1 UNION ALL
+    if db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE message_id=?1 UNION ALL
                                     SELECT 1 FROM live.sealed_mail WHERE event_id=?1''', (event,)).fetchone():
         return db.mailbox
 
@@ -298,8 +296,8 @@ def attach(db, uri, *, initialize=False):
 def evict(db, through):
     for owner, in db.execute('SELECT DISTINCT owner FROM live.sealed_mail WHERE unread AND event_id<=?', (through,)):
         db.changed(Source.UNREAD, owner)
-    rooms = db.execute('''SELECT DISTINCT m.room_id,p.member_id FROM live.messages m
-                          JOIN participants p USING(room_id) WHERE m.message_id<=? AND p.member_id<>m.sender''', (through,))
+    rooms = db.execute('''SELECT DISTINCT m.room_id,p.member_id FROM live.deliveries m
+                          JOIN readers p USING(room_id) WHERE m.message_id<=? AND p.member_id<>m.sender''', (through,))
     for room, reader in rooms:
         db.changed(Source.ROOM, room)
         db.changed(Source.UNREAD, reader)

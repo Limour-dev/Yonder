@@ -2,7 +2,7 @@
 
 import re
 
-from .store import FORBIDDEN, PUBLIC_ROOM, Problem, register
+from .store import FORBIDDEN, public_stream, Problem, register
 
 UNAUTHORIZED = ('unauthorized', 'check member.key and guild', 401)
 
@@ -59,7 +59,7 @@ def check_activity(call):
 
 # A group creates an audience without the invitees opting in. Existing private
 # conversations and individual grants do not. An introduction grants no admission.
-NEW = {'invite', 'group', 'create-space', 'open-interior', 'create-object', 'deposit-g',
+NEW = {'invite', 'set-inlet', 'create-space', 'open-interior', 'create-object', 'deposit-g',
        'make-promise', 'back-promise'}
 PUBLIC = {'publish-article', 'register-question'}
 
@@ -67,7 +67,7 @@ PUBLIC = {'publish-article', 'register-question'}
 def public_place(call, place):
     # A focus within a public place does not make it a private room. For a
     # meeting at an original, follow its actual audience, never just its ID.
-    if 'guild_id' in place or 'article_id' in place or place.get('room_id') == PUBLIC_ROOM:
+    if 'guild_id' in place or 'article_id' in place or place.get('room_id') == public_stream(call.db):
         return True
     if 'promise_id' in place:
         return call.db.execute('''SELECT 1 FROM promises WHERE promise_id=? AND (space_id IS NULL OR
@@ -86,8 +86,8 @@ def paused(call):
     if action in NEW or action in PUBLIC:
         return True
     if action == 'send':
-        return ('describe' in data or 'public' in data or data.get('room_id') == PUBLIC_ROOM
-                or data.get('space_id') == call.guild['entry_s'])
+        return ('describe' in data or 'public' in data or data.get('room_id') == public_stream(call.db)
+                or 'inlet_id' in data or data.get('space_id') == call.guild['entry_s'])
     if action == 'say':
         return public_place(call, data.get('place', data))
     if action == 'article-access':
@@ -134,12 +134,12 @@ def visitor(call):
                       'block', 'unblock', 'positions', 'snapshot', 'wait', 'hear', 'heard', 'quiet', 'say',
                       'rotate', 'set-dm-retention', 'resolve-chat'} or data.get('with_account'):
         raise Problem(*FORBIDDEN)
-    if data.get('public') or data.get('room_id') == 3 or 'public' in data.get('baseline', ()) or any(
+    if data.get('public') or 'inlet_id' in data or data.get('room_id') == public_stream(call.db) or 'public' in data.get('baseline', ()) or any(
             s['kind'] not in ('room', 'unread', 'resolution', 'dm_state', 'dms', 'self') for s in data.get('sources', ())):
         raise Problem(*FORBIDDEN)
     if action == 'messages' and not (data.keys() & {'room_id', 'member_id', 'after_message_id', 'replies_to'} or data.get('mailbox')):
         raise Problem(*FORBIDDEN)
-    if action in ('message', 'message-context') and not call.db.execute('''SELECT 1 FROM messages m JOIN participants p USING(room_id)
+    if action in ('message', 'message-context') and not call.db.execute('''SELECT 1 FROM letters m JOIN readers p USING(room_id)
             WHERE m.message_id=? AND p.member_id=?''', (data['message_id'], call.actor)).fetchone():
         raise Problem(*FORBIDDEN)
     if action == 'send' and ('mail_epoch' not in data or data.keys() & {
