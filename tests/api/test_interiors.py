@@ -2,7 +2,7 @@
 import sqlite3
 
 from .guild import GuildTest
-from yonder import audit, rights, store
+from yonder import audit, physics, store
 from yonder.genesis import initialize
 from yonder.common import digest
 from yonder.secret_files import invite_code
@@ -663,12 +663,59 @@ class Interiors(GuildTest):
         self.addCleanup(db.close)
         db.executescript('''CREATE TABLE spaces(space_id INTEGER PRIMARY KEY, interior_of INTEGER);
             CREATE TABLE custody(id INTEGER PRIMARY KEY, holder INTEGER, space_id INTEGER, attached_to INTEGER);
-            CREATE TABLE space_members(member_id INTEGER, space_id INTEGER, residential INTEGER);''')
+            CREATE TABLE stays(member_id INTEGER, space_id INTEGER, residential INTEGER, left_event INTEGER);''')
         db.executemany('INSERT INTO spaces VALUES (?,?)', ((2*i, 2*i+1) for i in range(1, 1001)))
         db.executemany('INSERT INTO custody VALUES (?,NULL,?,NULL)', ((2*i+1, 2*i+2) for i in range(1, 1001)))
-        rights.check_parent(db, 1, 2)
-        with self.assertRaisesRegex(store.Problem, 'containment_cycle'):
-            rights.check_parent(db, 2002, 2)
+        self.assertFalse(physics.contains(db, 1, 2))
+        self.assertTrue(physics.contains(db, 2002, 2))
+
+    def test_the_key_can_contain_the_room_it_unlocks(self):
+        box, book = self.mint('box'), self.mint('book')
+        room = self.open(box)['space_id']
+        self.call(self.a, 'enter-space', dict(space_id=room))
+        fixed = self.call(self.a, 'fix-object', dict(object_id=book, space_id=room, place=True))
+        pocket = self.open(fixed['key_id'])['space_id']
+        self.call(self.a, 'enter-space', dict(space_id=pocket), 'pocket')
+        self.call(self.a, 'place-object', dict(object_id=box, space_id=pocket))
+        # Attaching the key here closes a cycle. Lifting the book with its
+        # key in one act leaves no loop, and must not require a second hand.
+        self.reject('containment_cycle', self.a, 'unfix-object', dict(object_id=book))
+        self.call(self.a, 'unfix-object', dict(object_id=book, take=True))
+        self.assertIn('held', self.read(self.a, 'object', object_id=book))
+        self.assert_ledger(1000)
+
+    def test_physical_law_even_without_a_verb(self):
+        shell = self.mint('shell')
+        cabin = self.open(shell)['space_id']
+        ref = dict(space_id=cabin)
+        self.call(self.a, 'enter-space', ref)
+        with store.connect(self.path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            # A visit does not put the visitor inside their own hands. Promoting
+            # that very same stay or putting the shell in its cabin would.
+            alice, shell, cabin = (int(key, 16) for key in (self.alice, shell, cabin))
+            self.assertFalse(physics.contains(db, shell, alice))
+            self.assertTrue(physics.contains(db, alice, cabin))
+            with self.assertRaisesRegex(sqlite3.IntegrityError, 'containment_cycle'):
+                db.execute('UPDATE stays SET residential=1 WHERE space_id=?', (cabin,))
+            with self.assertRaisesRegex(sqlite3.IntegrityError, 'containment_cycle'):
+                db.execute('UPDATE custody SET holder=NULL,space_id=? WHERE id=?', (cabin, shell))
+            self.assertFalse(physics.contains(db, shell, alice))
+            self.assertEqual(db.execute('SELECT holder FROM custody WHERE id=?', (shell,)).fetchone()[0], alice)
+
+    def test_a_cycle_rolls_back_the_entire_joint_motion(self):
+        ship = self.mint('ship')
+        room = self.open(ship)['space_id']
+        self.call(self.a, 'grant-entry', dict(space_id=room, member_id=self.bob))
+        self.call(self.b, 'enter-space', dict(space_id=room, reside=True))
+        give = dict(action='give-object', member_id=self.bob)
+        plan = dict(steps=[dict(give, object_id=self.seed), dict(give, object_id=ship)])
+        self.reject('containment_cycle', self.a, 'together', plan)
+        self.assertIn('held', self.read(self.a, 'object', object_id=self.seed))
+        self.call(self.b, 'enter-space', dict(space_id=room), 'visit')
+        self.call(self.a, 'together', plan)
+        self.assertIn('held', self.read(self.b, 'object', object_id=ship))
+        self.assert_ledger(1000)
 
     def test_nesting_cannot_close_a_cycle(self):
         a, b = self.mint('a'), self.mint('b')

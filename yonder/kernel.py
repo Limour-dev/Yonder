@@ -47,7 +47,12 @@ class Call:
 
     def complete(self, event, digest, write):
         """Run the write and bind its receipt to the request before projecting live fields."""
-        obj, receipt = write(self, event)
+        try:
+            obj, receipt = write(self, event)
+        except sqlite3.IntegrityError as exc:
+            if exc.sqlite_errorcode == sqlite3.SQLITE_CONSTRAINT_TRIGGER and str(exc) == 'containment_cycle':
+                raise Problem('containment_cycle', 'choose a different destination', 409) from None
+            raise
         receipt.pop('roles', None)  # An expiring expression signature, not a permanent replay field.
         receipt.update(self.reuse_notice())
         result = self.origin | receipt | {'event_id': event, 'at': self.now}

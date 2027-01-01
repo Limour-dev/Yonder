@@ -48,14 +48,3 @@ def change(db, actor, resource, subject, permission, event):
                (event, resource, subject))
     if permission not in ('none', 'revoke'):
         issue(db, actor, resource, subject, permission, event)
-
-
-def check_parent(db, child, parent):
-    # UNION visits each reachable node once, including where physical paths converge.
-    if db.execute('''WITH RECURSIVE ancestors(node) AS (
-            VALUES (?)
-            UNION SELECT interior_of FROM ancestors JOIN spaces ON space_id=node
-            UNION SELECT coalesce(holder,space_id,attached_to) FROM ancestors JOIN custody ON id=node
-            UNION SELECT space_id FROM ancestors JOIN space_members ON member_id=node WHERE residential
-        ) SELECT 1 FROM ancestors WHERE node=? LIMIT 1''', (parent, child)).fetchone():
-        raise Problem('containment_cycle', 'choose a different destination', 409)

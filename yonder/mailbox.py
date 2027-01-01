@@ -1,6 +1,7 @@
 """Letter delivery, custody and reading positions."""
 import json
 
+from .custody import At, Move
 from .store import Problem, object_mark
 from .transaction import Source
 
@@ -36,11 +37,8 @@ def enclose(db, event, actor, data):
     # Preserve the signed envelope for custody replay, not the body or derived command state.
     envelope = {k: data[k] for k in ('member_id', 'room_id', 'object_ids', 'original_id') if k in data}
     header = json.dumps({'parcel': envelope})
-    moved = db.execute('''UPDATE custody SET holder=NULL,message_id=?1,changed_event=?1
-                          WHERE holder=? AND id IN (SELECT value FROM json_each(?, '$.parcel.object_ids'))''',
-                       (event, actor, header))
-    if moved.rowcount != len(data['object_ids']):
-        raise Problem('forbidden', 'only attach objects you hold', 403)
+    for obj in data['object_ids']:
+        Move(obj, At(holder=actor), At(letter=event)).apply(db, event)
     db.execute('UPDATE deliveries SET header=? WHERE message_id=?', (header, event))
 
 

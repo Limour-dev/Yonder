@@ -1,6 +1,7 @@
 """Possession, movement, creation and deposits into ordinary O."""
 from . import interiors, originals, profiles, rights
 from .codes import ACTION, ACTIONS
+from .custody import At, Move
 from .parameters import page_size
 from .store import USED, CREATE_G, FORBIDDEN, INVITE_DAYS, Problem, birth, invite_fee, object_mark, transfer, uid, wallet
 
@@ -76,13 +77,10 @@ def release(call, obj, key, space, event):
             holder, = row
         elif recipient == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (recipient,)).fetchone():
             raise Problem('invalid_recipient', 'choose another resident or take the object')
-    if not db.execute('UPDATE custody SET holder=NULL,attached_to=?,changed_event=? WHERE id=? AND holder=?',
-                      (obj, event, key, holder)).rowcount:
-        raise Problem(*FORBIDDEN)
     if recipient is not None or data.get('take'):
-        interiors.take(db, recipient or actor, obj, space, event)
-    else:
-        interiors.check_parent(db, key, space)
+        # Lift before reattaching: the room itself may be inside the key.
+        Move(obj, At(space=space), At(holder=recipient or actor)).apply(db, event, unlocking_by=holder)
+    Move(key, At(holder=holder), At(attached=obj)).apply(db, event)
     return dict(issuer=holder) if holder != actor else {}
 
 
@@ -110,13 +108,10 @@ def fastening(call, event):
         create(call, event)
         key, cost = event, CREATE_G
         db.execute('INSERT INTO fastenings VALUES (?,?)', (obj, key))
-    elif not db.execute('UPDATE custody SET holder=?,attached_to=NULL,changed_event=? WHERE id=? AND attached_to=?',
-                        (actor, event, key, obj)).rowcount:
-        raise Problem(*FORBIDDEN)
     else:
-        interiors.check_parent(db, key, actor)
+        Move(key, At(attached=obj), At(holder=actor)).apply(db, event)
     if placing:
-        interiors.place(db, actor, obj, space, event)
+        Move(obj, At(holder=actor), At(space=space)).apply(db, event)
     return obj, data | dict(key_id=key, cost_g=cost)
 
 
@@ -132,9 +127,7 @@ def deposit(call, event, invite):
         cost += CREATE_G
     obj = call.data.get('object_id', event)
     transfer(call.db, event, 'invite', event, source, USED, fee, actor=call.actor)
-    if not call.db.execute('UPDATE custody SET holder=NULL,deposit=?,changed_event=? WHERE id=? AND holder=?',
-                           (invite, event, obj, call.actor)).rowcount:
-        raise Problem(*FORBIDDEN)
+    Move(obj, At(holder=call.actor), At(deposit=invite)).apply(call.db, event)
     result = dict(object_id=obj, cost_g=cost, invite_days=INVITE_DAYS)
     result.update({k: call.data[k] for k in ('space_id', 'outside', 'ticket') if k in call.data})
     if source != call.actor:
@@ -143,11 +136,10 @@ def deposit(call, event, invite):
 
 
 def collect(db, invite, recipient, event):
-    row = db.execute('UPDATE custody SET holder=?,deposit=NULL,changed_event=? WHERE deposit=? RETURNING id',
-                     (recipient, event, invite)).fetchone()
+    row = db.execute('SELECT id FROM custody WHERE deposit=?', (invite,)).fetchone()
     if not row:
         raise Problem('invalid_invite', 'no object at the door', 409)
-    interiors.check_parent(db, row[0], recipient)
+    Move(row[0], At(deposit=invite), At(holder=recipient)).apply(db, event)
     return row[0]
 
 

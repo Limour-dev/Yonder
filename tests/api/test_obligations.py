@@ -1,7 +1,7 @@
 """Rights that survive changes of audience, custody and connection."""
 from unittest.mock import patch
 
-from yonder import pledges
+from yonder import custody, pledges, store
 from yonder.common import DAY_MS, epoch_ms
 from .guild import GuildTest
 
@@ -111,14 +111,39 @@ class Obligations(GuildTest):
     def test_refusal_never_creates_a_containment_cycle(self):
         space = self.call(self.a, 'open-interior', self.object)['space_id']
         mail = self.call(self.a, 'send', dict(member_id=self.bob, body='ship', object_ids=[self.seed]))
-        self.call(self.a, 'enter-space', dict(space_id=space, reside=True))
         item = dict(self.object, message_id=mail['message_id'])
-        self.assertTrue(self.call(self.b, 'refuse-object', item)['pending_return'])
+        ship, letter, bob, alice = (int(key, 16) for key in (self.seed, item['message_id'], self.bob, self.alice))
+        with store.connect(self.path, readonly=True) as db:
+            db.execute('BEGIN')
+            direct, receipt = custody.refusal(db, ship, letter, bob)
+            self.assertEqual(direct.produce, custody.At(holder=alice))
+            self.assertEqual(receipt, dict(recipient_id=alice))
+            old_claim = custody.parcel(db, ship, letter).collect(bob)
+        # The first prediction has no authority. A stay changes the answer.
+        self.call(self.a, 'enter-space', dict(space_id=space, reside=True))
+        with store.connect(self.path, readonly=True) as db:
+            db.execute('BEGIN')
+            pending, receipt = custody.refusal(db, ship, letter, bob)
+            self.assertEqual(pending.produce, custody.At(letter=letter))
+            self.assertEqual(receipt, dict(recipient_id=alice, pending_return=True))
+        refused = self.call(self.b, 'refuse-object', item)
+        self.assertEqual(refused['recipient_id'], self.alice)
+        self.assertTrue(refused['pending_return'])
         self.reject('forbidden', self.b, 'take-object', item)
+        self.reject('forbidden', self.b, 'refuse-object', item, 'again')
         self.reject('containment_cycle', self.a, 'take-object', item)
+        with store.connect(self.path) as db:
+            db.execute('BEGIN IMMEDIATE')
+            # Even though the letter did not change, its first claim was spent.
+            with self.assertRaisesRegex(store.Problem, 'forbidden'):
+                old_claim.apply(db, int(refused['event_id'], 16))
         self.assert_ledger(12000)
         self.call(self.a, 'leave-space', self.departure(self.a, space))
         self.call(self.a, 'take-object', item)
+        self.assertEqual(refused, self.call(self.b, 'refuse-object', item))
+        past = self.read(self.b, 'receipt', event_id=refused['event_id'])
+        self.assertTrue(past['pending_return'])
+        self.assertNotIn('space_id', past)
         self.assert_ledger(12000)
 
     def test_joint_parcel_and_birth_cost_are_atomic(self):

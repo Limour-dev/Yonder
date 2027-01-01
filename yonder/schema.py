@@ -6,6 +6,7 @@ from hashlib import sha256
 from pathlib import Path
 import sqlite3
 
+from . import physics
 from .codes import ACTION
 from .common import encode
 
@@ -17,6 +18,7 @@ def sql(name):
 
 
 def install_guards(db):
+    physics.install(db)
     db.execute('''CREATE TRIGGER world_parameters BEFORE UPDATE ON world WHEN
         NEW.high_water<=OLD.high_water OR NEW.node_id<>OLD.node_id OR NEW.guild_id<>OLD.guild_id OR
         NEW.host_u<>OLD.host_u OR NEW.created_at<>OLD.created_at OR NEW.daily_g<>OLD.daily_g OR

@@ -1,11 +1,10 @@
 """Being able to carry a place, visit it and invite others are three independent facts."""
-from . import references, rights
-from .rights import check_parent
+from . import custody, references, rights
+from .codes import ACTION
+from .custody import At, Move
 from .store import FORBIDDEN, Problem, object_mark
 from .transaction import Source
 
-
-from .codes import ACTION
 
 def inside(db, actor, space):
     row = db.execute('''SELECT interior_of FROM spaces JOIN space_members USING(space_id)
@@ -46,8 +45,6 @@ def create(call, space, authority, exterior=None):
 
 def arrive(call, space, event, residential=False):
     db, actor = call.db, call.actor
-    if residential:
-        check_parent(db, actor, space)
     db.execute('INSERT INTO stays VALUES (?,?,?,?,?,NULL)', (space, actor, event, call.now, residential))
     db.changed(Source.SPACE, space)
     return event
@@ -149,7 +146,6 @@ def display(call, event, space):
 
 
 def shared_since(db, space):
-    from .codes import ACTION
     row = db.execute('''SELECT id FROM events WHERE action=? AND object_id=? AND result->>'shared'
                         AND EXISTS (SELECT 1 FROM spaces WHERE space_id=? AND authority_id=space_id)
                         ORDER BY id DESC LIMIT 1''', (ACTION['transfer-grant'], space, space)).fetchone()
@@ -159,7 +155,6 @@ def shared_since(db, space):
 def consent(call, space):
     # Only the latest instruction of each present holder during this mandate counts.
     # Leaving or withdrawing never triggers a transfer. The final signature does.
-    from .codes import ACTION
     db, data = call.db, call.data
     since = shared_since(db, space)
     if not since or data['shared_since'] != since:
@@ -235,7 +230,6 @@ def mutate(call, event):
     if passage['bearer'] != bearer:
         receipt['via_space_id'] = passage['bearer']
     if stay:
-        check_parent(db, actor, ref)
         # Changing mode does not redeem an invitation or start another stay.
         return change_mode(db, ref, stay['membership_id'], receipt)
     if not acquiring:
@@ -294,58 +288,23 @@ def query(call):
     return result
 
 
-def place(db, actor, obj, space, event):
-    if not db.execute('UPDATE custody SET holder=NULL,space_id=?,changed_event=? WHERE id=? AND holder=?',
-                      (space, event, obj, actor)).rowcount:
-        raise Problem(*FORBIDDEN)
-    check_parent(db, obj, space)
-
-
-def take(db, actor, obj, space, event):
-    if not db.execute('''UPDATE custody SET holder=?,space_id=NULL,changed_event=? WHERE id=? AND space_id=?
-                         AND NOT EXISTS (SELECT 1 FROM fixed WHERE object_id=custody.id)''',
-                      (actor, event, obj, space)).rowcount:
-        raise Problem(*FORBIDDEN)
-    check_parent(db, obj, actor)
-
-
 def move(call, event):
     db, actor, data = call.db, call.actor, call.data
     obj, letter = data['object_id'], data.get('message_id')
-    space = data.get('space_id', call.guild['entry_s'])
     if call.action == 'give-object':
         peer = data['member_id']
         if peer == actor or not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
             raise Problem('invalid_recipient', 'choose another resident')
-        moved = db.execute('UPDATE custody SET holder=?,changed_event=? WHERE id=? AND holder=?', (peer, event, obj, actor))
+        change = Move(obj, At(holder=actor), At(holder=peer))
+    elif call.action == 'refuse-object':
+        change, receipt = custody.refusal(db, obj, letter, actor)
+        data = data | receipt
     elif letter is not None:
-        row = db.execute('''SELECT m.sender,e.action FROM custody o JOIN letters m USING(message_id)
-            JOIN streams r ON r.id=m.room_id JOIN events e ON e.id=o.changed_event
-            WHERE o.id=? AND o.message_id=? AND r.kind=1 AND ? IN (r.dm_low_id,r.dm_high_id)''',
-                         (obj, letter, actor)).fetchone()
-        if not row or (row['action'] == ACTION['refuse-object']) != (actor == row['sender']):
-            raise Problem(*FORBIDDEN)
-        peer = actor
-        if call.action == 'refuse-object':
-            if actor == row['sender']:
-                raise Problem(*FORBIDDEN)
-            peer = row['sender']
-            data = data | dict(recipient_id=peer)
-            try:
-                check_parent(db, obj, peer)
-            except Problem as exc:
-                if exc.code != 'containment_cycle':
-                    raise
-                # The return right changes now. Never put a resident inside their own hands.
-                db.execute('UPDATE custody SET changed_event=? WHERE id=?', (event, obj))
-                return obj, data | dict(pending_return=True)
-        moved = db.execute('UPDATE custody SET holder=?,message_id=NULL,changed_event=? WHERE id=? AND message_id=?',
-                           (peer, event, obj, letter))
+        change = custody.parcel(db, obj, letter).collect(actor)
     else:
+        space = data.get('space_id', call.guild['entry_s'])
         inside(db, actor, space)
-        (place if call.action == 'place-object' else take)(db, actor, obj, space, event)
-        return obj, data
-    if not moved.rowcount:
-        raise Problem(*FORBIDDEN)
-    check_parent(db, obj, peer)
+        hand, floor = At(holder=actor), At(space=space)
+        change = Move(obj, hand, floor) if call.action == 'place-object' else Move(obj, floor, hand)
+    change.apply(db, event)
     return obj, data
