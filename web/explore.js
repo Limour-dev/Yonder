@@ -1,5 +1,6 @@
 // Reading a reference never changes the underlying page, its audience or its draft.
 import {$, editable, objects, position, text} from './ui.js';
+import {epithet, miniature} from './miniature.js';
 import {api, full, proseInput, run, socialButton} from './runtime.js';
 import {carry, passagePicker, related} from './related.js';
 import {ask, showQuestion} from './questions.js';
@@ -137,14 +138,16 @@ export async function inspect(kind, id, badge, part) {
   const follow = kind === 'D' ? await watch(id) : null;
   if (!badge.isConnected || badge.closest('dialog:not([open])')) return;
   if (kind === 'z') {
-    const title = `唯一物 ${id}`;
-    const dialog = sheet(title);
+    const dialog = sheet(epithet(id));
+    const identity = text('details', '', 'address');
+    identity.append(text('summary','原件印记'),text('small',`唯一物 ${id} · ⟬${result.mark}⟭`));
+    dialog.append(miniature(id),identity);
     if (result.description) {
       const {author_id, written_at, body} = result.description;
       dialog.append(doorway(`说明人 · ${author_id}`, 'U', author_id),
         text('small', `${new Date(written_at).toLocaleString()} · 全会可读，署名不表示当前持有`), text('pre', body));
     } else dialog.append(text('p', '当前没有公开说明。'));
-    dialog.append(text('small', `转引标记 ⟬${result.mark}⟭ 不会转交实物。`));
+    dialog.append(text('small', '转引印记不会转交实物。'));
     take(dialog, kind, result.mark.slice(1), null, result);
     timelines(dialog, id);
     return;
@@ -156,6 +159,7 @@ export async function inspect(kind, id, badge, part) {
   const title = kind === 'D' ? item.title || '无题' : kind === 'M' ? `${item.name || '成员'}的消息` :
     item.title || item.name || fallback;
   const dialog = sheet(title + position(kind, part));
+  if (['U','D'].includes(kind)) dialog.append(miniature(id,kind));
   const details = text('details', '', 'address');
   details.append(text('summary', '完整引用地址'), text('small', `转引：${editable(proseInput(address(kind, id, part)))}`));
   const line = text('div', '', 'byline');

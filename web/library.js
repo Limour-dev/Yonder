@@ -1,5 +1,6 @@
 // Signed member catalogue, single-article reads and publication.
 import {$, avatar, text} from './ui.js';
+import {miniature} from './miniature.js';
 import {active, api, finish, full, member, proseInput, run, sessionOrigin, socialButton, write} from './runtime.js';
 import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {navigate, view} from './account.js';
@@ -84,6 +85,7 @@ function articleHit(item) {
   const actions = text('div', '', 'row bookActions');
   actions.append(socialButton('阅读全文', () => readArticle(item.article_id)));
   const title = memberLink(item.title || '无题', articlePath(item.article_id), () => readArticle(item.article_id));
+  title.prepend(miniature(item.article_id,'D'));
   const info = text('div', '', 'bookInfo');
   info.append(byline(item));
   card.append(title, info, text('p', item.excerpt), actions);

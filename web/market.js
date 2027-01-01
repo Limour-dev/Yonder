@@ -1,4 +1,12 @@
 import {$, text, money, editable} from './ui.js';
+import {epithet, miniature} from './miniature.js';
+import {transfer} from './cards.js';
+
+export {loadIncome};
+function enterRoom(option) {
+  const detail = {id: option.value, name: option.label};
+  $('benefits').dispatchEvent(new CustomEvent('journey', {detail}));
+}
 import {api, notice, proseInput, socialButton, hold, readingHere, run, write} from './runtime.js';
 import {view, renderAccount, refreshAccount} from './account.js';
 import {ID_PATTERN} from './api-generated.js';
@@ -69,8 +77,8 @@ function objectWrite(action, data, message) {
   if (confirm(message)) run(() => write(action, data, async receipt => {
     await loadIncome(['enter-space', 'open-interior'].includes(action) ? receipt.space_id : undefined);
     if (action === 'take-reference') return `已取下 ${editable(receipt.reference)} · 收据 ${receipt.event_id}`;
-    const label = receipt.object_id ? `唯一物 ${receipt.object_id}` : `空间 ${receipt.space_id}`;
-    return `${label} · 收据 ${receipt.event_id}`;
+    const label = receipt.object_id ? epithet(receipt.object_id) : receipt.space_id ? epithet(receipt.space_id,'S') : '';
+    return `${label} · 已记入公会`;
   }));
 }
 
@@ -108,8 +116,10 @@ async function loadObjects(preferred) {
   do {
     const page = await api('spaces', {before});
     for (const place of page.items) {
-      const name = place.space_id === page.member_id ? '我的内部' : place.title || '无名空间';
-      select.add(new Option(`${name} · ${place.space_id}`, place.space_id));
+      const name = place.space_id === page.member_id ? '我的内部' : place.title || epithet(place.space_id, 'S');
+      const option = new Option(`${name} · ${place.space_id}`, place.space_id);
+      option.label = name;
+      select.add(option);
     }
     before = page.next_before;
   } while (before);
@@ -222,6 +232,9 @@ async function showObjects() {
   const space_id = select.value, place = select.selectedOptions[0].text;
   box.replaceChildren();
   const gallery = $('gallery');
+  $('walkInside').hidden = true;
+  $('pockets').replaceChildren();
+  const items = [];
   gallery.hidden = !space_id;
   $('displays').replaceChildren();
   gallery.ontoggle = () => {
@@ -230,7 +243,9 @@ async function showObjects() {
   if (gallery.open && space_id) await showDisplays(space_id, place);
   if (space_id) {
     const space = await api('space', {space_id});
-    const exterior = text('section', `外面是唯一物 ${space.object_id} · 标记 ⟬${space.mark}⟭`);
+    const exterior = text('section', `外面是${epithet(space.object_id)}`);
+    $('walkInside').hidden = false;
+    $('walkInside').onclick = () => enterRoom(select.selectedOptions[0]);
     if (space.grant_id) {
       const leave = text('button', '放弃个人通行权');
       leave.onclick = () => objectWrite('leave-space', {space_id, grant_id: space.grant_id},
@@ -243,19 +258,43 @@ async function showObjects() {
     box.append(exterior);
   }
   for (const held of space_id ? [true, false] : [true]) {
-    const group = text('div', held ? '身上' : place);
+    const group = text('div', '', 'collection');
+    group.append(text('h3', held ? '随身珍藏' : select.selectedOptions[0].label));
+    if (!held) group.append(text('small', place, 'addressLine'));
     box.append(group);
     await appendPage(group, 'objects', held ? {} : {space_id}, obj => {
       const {object_id, available_g, escrow_g, mark, fixed, key_id, grant_count} = obj;
-      const label = `唯一物 ${object_id}` + (available_g === undefined ? '' : ` · 可用 ${money(available_g)} · 锁定 ${money(escrow_g)}`);
-      const line = text('p', `${label}　标记 ⟬${mark}⟭`);
+      if (!held) items.push(obj);
+      const label = `${epithet(object_id)} · ${object_id}` + (available_g === undefined ? '' : ` · 可用 ${money(available_g)} · 锁定 ${money(escrow_g)}`);
+      const line = text('p', '', 'specimen');
+      line.dataset.relic = object_id;
+      const seal = text('span', `唯一物 ${object_id}　标记 ⟬${mark}⟭`, 'addressLine');
+      line.append(miniature(object_id),text('strong',epithet(object_id)),seal);
+      const pick = line.querySelector('canvas');
+      pick.classList.add('pick');
+      pick.tabIndex = 0;
+      pick.setAttribute('role','button');
+      pick.setAttribute('aria-label','端详'+epithet(object_id));
+      pick.onkeydown = e => {
+        if (e.key === 'Enter' || e.key === ' ') {e.preventDefault();pick.click();}
+      };
+      pick.onclick = () => {
+        box.querySelector('.picked')?.classList.remove('picked');
+        line.classList.add('picked');
+        line.nextElementSibling.open = true;
+        line.scrollIntoView({block:'center'});
+      };
+      if (held) {
+        const pocket = text('button',epithet(object_id));
+        pocket.prepend(miniature(object_id));
+        pocket.onclick = pick.onclick;
+        $('pockets').append(pocket);
+      }
+      if (available_g !== undefined) line.append(text('small',`可用 ${money(available_g)} · 锁定 ${money(escrow_g)}`));
       if (obj.space_id) {
         const inside = Array.from(select.options).find(option => option.value === obj.space_id);
-        line.append(text('small', `内部空间 ${inside?.text ?? obj.space_id}`));
-        if (inside && obj.space_id !== space_id) button('查看里面', () => {
-          select.value = obj.space_id;
-          run(showObjects);
-        });
+        line.append(text('small', `内部空间 · ${inside?.label ?? epithet(obj.space_id,'S')}`));
+        if (inside) button('走进里面', () => enterRoom(inside));
         if (!inside) button('查看进入资格', () => {
           const passages = $('passages');
           passages.parentElement.open = true;
@@ -264,18 +303,21 @@ async function showObjects() {
           route?.querySelector('button')?.focus();
         });
       }
-      if (obj.unlocks_id) line.append(text('small', `可解除 ${obj.unlocks_id} 的固定`));
+      if (obj.unlocks_id) line.append(text('small', `可解除${epithet(obj.unlocks_id)}的固定`));
       if (grant_count) line.append(text('small', `持有者可为 ${grant_count} 处空间邀请别人`));
-      if (key_id) line.append(text('small', `${fixed ? '已固定，钥匙' : '附着钥匙'} ${key_id}`));
+      if (key_id) line.append(text('small', `${fixed ? '已固定，钥匙' : '附着钥匙'} · ${epithet(key_id)}`));
       function button(title, act) {
         const control = text('button', title);
         control.onclick = act;
         line.append(control);
       }
-      button('基金流水', async () => {
-        const history = await api('history', {object_id});
-        line.append(text('pre', JSON.stringify(history.items, null, 2)));
-      });
+      button('基金流水', () => run(async () => {
+        const history = text('section', '');
+        await appendPage(history, 'history', {object_id}, transfer);
+        if (!history.childElementCount) history.textContent = '暂无流水。';
+        line.querySelector('section')?.remove();
+        line.append(history);
+      }));
       if (held) {
         if (space_id) button('递送到这里', () => objectWrite('send', {
           space_id, body: `\0{O:${obj.mark.slice(2)}}`
@@ -300,4 +342,6 @@ async function showObjects() {
       return entry;
     });
   }
+  if (!$('pockets').childElementCount) $('pockets').append(text('small','行囊还是空的。可以拿起身边未固定的物品，或用 1 G 创造一件。'));
+  if (space_id) $('benefits').dispatchEvent(new CustomEvent('contents', {detail:{id:space_id,items}}));
 }

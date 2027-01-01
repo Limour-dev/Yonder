@@ -1,4 +1,5 @@
 import {$, text, money} from './ui.js';
+import {epithet, miniature} from './miniature.js';
 import {api, run, sessionOrigin, write} from './runtime.js';
 import {HOME, libraryURL} from './guild.js';
 import {stopChat} from './live-chat.js';
@@ -35,6 +36,7 @@ function view(id, listing) {
   stopChat();
   if (id !== 'books' && !$('books').hidden) navigate(HOME);
   $('benefits').hidden = id !== 'benefits';
+  if (id !== 'benefits') $('benefits').scrollTop = 0;
   $('income').classList.toggle('active', id === 'benefits');
   $('market').hidden = id !== 'market';
   $('freedom').classList.remove('active');
@@ -48,6 +50,7 @@ function view(id, listing) {
   $('myJobs').classList.toggle('active', jobs.includes(current));
   for (const tab of [...jobs, 'invites']) $(tab).classList.toggle('active', current === tab);
   $('ledger').classList.toggle('active', current === 'history');
+  $('guild').dispatchEvent(new CustomEvent('view', {detail:id}));
 }
 
 async function refreshAccount() {
@@ -56,7 +59,9 @@ async function refreshAccount() {
 }
 
 function renderAccount(me, funds) {
-  $('name').textContent = me.name || me.member_id;
+  const name = !me.name || me.name === me.member_id ? epithet(me.member_id,'U') : me.name;
+  $('name').textContent = name;
+  $('badge').replaceChildren(miniature(me.member_id,'U'),text('bdi', name),text('strong','✦ '+money(funds.available_g)));
   $('outstanding').textContent = `未结束 ${me.outstanding_promises}（含空间）`;
   $('invite').hidden = $('invites').hidden = false;
   $('available').textContent = money(funds.available_g);

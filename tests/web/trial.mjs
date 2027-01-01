@@ -222,12 +222,16 @@ export async function trial(t, policy = [], engines = ['firefox']) {
     });
     const open = (path = '') => ui.open(url + path);
     await open();
+    await ui.click('#arrive');
     await ui.check(`q('apiOrigin').value === 'https://yonder.limour.top' && !q('genesisNotice').hidden`);
     await ui.evaluate(`q('apiOrigin').value = '${api}'`);
     await ui.click('#connection button');
     await ui.check(`q('siteOrigin').textContent === '${api}' && q('genesisNotice').hidden`);
     async function login(who) {
-      if (!await ui.gate()) await open();
+      if (!await ui.gate()) {
+        await open();
+        await ui.click('#arrive');
+      }
       await ui.upload('key', `${root}/${who}/member.key`);
       await ui.click('#enter');
     }
@@ -246,9 +250,9 @@ async function staticSite(t) {
     const {pathname} = new URL(request.url, 'http://localhost');
     if (!pathname.startsWith('/tools/yonder/')) return response.writeHead(404).end();
     const file = pathname === '/tools/yonder/' ? '/index.html' : pathname.slice('/tools/yonder'.length);
-    if (!/^\/[a-z-]+\.(html|js|css|svg)$/.test(file)) return response.writeHead(404).end();
-    const type = {html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml'}[file.split('.')[1]];
-    response.writeHead(200, {...headers, 'Content-Type': type}).end(asset(file.slice(1)));
+    if (!/^\/[a-z-]+\.(html|js|css|svg|webp)$/.test(file)) return response.writeHead(404).end();
+    const type = {html: 'text/html', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', webp:'image/webp'}[file.split('.')[1]];
+    response.writeHead(200, {...headers, 'Content-Type': type}).end(readFileSync(new URL('../../web'+file, import.meta.url)));
   }).listen(0, '127.0.0.1');
   await once(site, 'listening');
   t.after(() => site.close());

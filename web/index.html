@@ -4,26 +4,56 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Yonder · 公会大厅</title>
+  <link rel="preload" as="image" type="image/webp" href="./court.webp" media="(aspect-ratio > 1/1)" fetchpriority="high">
+  <link rel="preload" as="image" type="image/webp" href="./portrait.webp" media="(max-aspect-ratio: 1/1)" fetchpriority="high">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./hall.css">
   <link rel="stylesheet" href="./chat.css">
   <link rel="stylesheet" href="./library.css">
   <link rel="stylesheet" href="./explore.css">
+  <link rel="stylesheet" href="./world.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <header>
-    <div class="brand"><svg width="40" height="34" viewBox="0 0 40 34" aria-hidden="true">
-      <circle cx="26" cy="9" r="7" fill="#ea994c"/>
-      <path d="M0 30 14 5 29 30H19L14 21 9 30ZM26 20 31 12 40 30H32Z" fill="currentColor"/>
-    </svg>Yonder</div>
-    <span id="siteLabel" class="tag">自建公会</span>
-  </header>
+  <div id="horizon">
+    <div id="stage">
+      <div id="sceneArt"></div>
+      <canvas id="motes" width="640" height="360" aria-hidden="true"></canvas>
+      <div id="places">
+        <button id="archive" class="landmark"><span>图书馆</span></button>
+        <button id="tower" class="landmark"><span>观星塔</span></button>
+        <button id="post" class="landmark"><span id="mailLabel">一封信</span><i></i></button>
+        <button id="portal" class="landmark"><span>星之晶</span><i></i></button>
+      </div>
+      <div id="relics"></div>
+      <button id="walker" aria-label="旅人"><i></i></button>
+    </div>
+  </div>
+  <div id="skybar">
+    <button id="home" aria-label="返回星海庭院"><svg viewBox="0 0 60 60" aria-hidden="true">
+      <circle cx="30" cy="30" r="21"/><circle cx="30" cy="30" r="16" stroke-dasharray="1 4"/>
+      <path d="M30 1 35 24 57 30 35 35 30 59 25 35 3 30 25 24Z M14 14 23 23 M46 14 37 23 M14 46 23 37 M46 46 37 37"/>
+      <path d="M30 2 30 30 25 24ZM57 30H30L35 24ZM30 58V30L35 35ZM3 30H30L25 35Z" fill="currentColor"/>
+    </svg>Yonder</button>
+    <button id="where">星海庭院</button>
+    <button id="sound" class="round" aria-label="声音" title="声音" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9H7L13 4V20L7 15H3Z"/><path class="on" d="M16 8Q20 12 16 16M19 5Q26 12 19 19"/><path class="off" d="M17 10L22 15M22 10L17 15"/></svg></button>
+    <button id="settings" class="round" aria-label="设置" title="设置"><svg viewBox="0 0 24 24"><path d="M10 2H14L15 5 17 6 20 5 22 9 20 11V13L22 15 20 19 17 18 15 19 14 22H10L9 19 7 18 4 19 2 15 4 13V11L2 9 4 5 7 6 9 5Z"/><circle cx="12" cy="12" r="3.5"/></svg></button>
+  </div>
+  <div id="satchel" aria-label="旅途">
+    <button id="bag"><svg viewBox="0 0 28 28"><path d="M10 6V4Q14 1 18 4V6M5 13V11Q5 6 10 6H18Q23 6 23 11V23Q23 25 21 25H7Q5 25 5 23ZM5 12H23M5 16H2V22H5M23 16H26V22H23M9 25V17H19V25M9 20H19M14 11V14"/></svg>行囊</button>
+    <button id="atlas"><svg viewBox="0 0 28 28"><path d="M3 6L10 3 18 6 25 3V22L18 25 10 22 3 25ZM10 3V22M18 6V25M5 16 8 14M12 13 16 15M19 14 23 10M19 10 23 14"/></svg>地图</button>
+    <button id="mail"><svg viewBox="0 0 28 28"><path d="M2 6H26V22H2ZM3 7 14 16 25 7M2 22 10 13M26 22 18 13"/></svg>信箱<i hidden></i></button>
+    <button id="journal"><svg viewBox="0 0 28 28"><path d="M14 7Q9 3 2 5V22Q9 20 14 24Q19 20 26 22V5Q19 3 14 7V24M6 10 10 11M6 14 10 15M22 10 18 11M22 14 18 15"/></svg>手记</button>
+    <button id="self"><svg viewBox="0 0 28 28"><circle cx="14" cy="9" r="6"/><path d="M4 24Q4 16 14 16T24 24Z"/></svg>旅人</button>
+  </div>
+  <button id="arrive">进入世界 <svg viewBox="0 0 24 24"><path d="M5 5 12 12 5 19M12 5 19 12 12 19"/></svg></button>
+  <button id="return" hidden>‹ 返回庭院</button>
   <div id="progress" role="status" hidden>处理中…</div>
   <div id="notice" role="status" hidden><span id="message"></span> <button id="retry" hidden>原样重试</button></div>
   <main>
-    <section class="gate panel" id="gate">
-      <div class="landscape"><div class="eyebrow">YONDER / GUILD</div><h1>远方，自有同伴。</h1></div>
+    <button id="dismiss" aria-label="回到场景" hidden>×</button>
+    <section class="gate panel" id="gate" hidden>
+      <div class="gateHead">✦　旅人之门　✦<small id="siteLabel"></small></div>
       <div class="box">
         <h2>用凭证登录</h2>
         <form id="login" autocomplete="off">
@@ -60,6 +90,8 @@
       </div>
     </section>
     <section id="guild" hidden>
+      <button id="badge" aria-label="我的身份与财富"></button>
+      <div id="personalLinks" class="navLinks" hidden>
       <div class="banner panel">
         <div>
           <h1 id="name" dir="auto"></h1>
@@ -69,7 +101,6 @@
         </div>
         <div class="funds"><div>可用<strong id="available">—</strong></div><div>托管<strong id="escrow">—</strong></div></div>
       </div>
-      <div id="personalLinks" class="navLinks" hidden>
         <div><strong>资料</strong>
           <button id="editBio" class="tab">我的档案</button>
           <button id="invites" class="tab" hidden>邀请记录</button>
@@ -119,6 +150,9 @@
         <div id="marketRows" class="stack"></div>
       </section>
       <section id="benefits" class="panel social" hidden>
+        <div class="row"><h2>随身行囊</h2><button id="mint">创造唯一物 · 1 G</button></div>
+        <div id="pockets"></div>
+        <details id="purse"><summary>可能性 G · 钱包与基本保障</summary>
         <div class="row"><h2>基本保障 · UBI</h2><button id="refreshIncome" class="quiet">刷新额度</button></div>
         <p id="incomePolicy" class="terms"></p>
         <strong id="incomeStatus"></strong>
@@ -127,15 +161,16 @@
           <button id="collect">领到钱包</button>
         </form>
         <small>从入会时开始积攒。未领满额后暂停，领取后继续。钱包余额不影响积累。</small>
-        <h2>身上与身边</h2>
+        <button id="depositG">存入随身物</button>
+        </details>
+        <h2>周围的世界</h2>
         <small>写下标记只谈论它。余额随物交接。在场的人都能拿走未固定的物品。</small>
         <details><summary>可以进入的地方</summary><div id="passages"></div></details>
         <details><summary>可以邀请别人去的地方</summary><div id="authorities"></div></details>
         <label>查看和放置物件的地方<select id="objectSpace"></select></label>
         <details id="gallery"><summary>这里展示的原件</summary><div id="displays"></div></details>
+        <button id="walkInside" hidden>走进这里</button>
         <div id="possessions"></div>
-        <button id="mint">创造唯一物 · 1 G</button>
-        <button id="depositG">存入随身物</button>
       </section>
       <div class="hall">
         <section id="square" hidden>

@@ -1,0 +1,188 @@
+:root {
+  --bar:#11162e; --side:#151c36; --surface:#1c2744; --input:#293458;
+  --ink:#fff4d7; --gold:#ffda8d; --accent:#f6ca86; --muted:#c0c1ce; --primary:#485580;
+  --line:#dcbb823d; --serif:Georgia,'Songti SC','Noto Serif CJK SC',serif;
+}
+body:has(#stage), body:has(#guild:not([hidden])) {margin:0; padding:0; max-width:none; display:block; overflow:hidden; min-height:0}
+footer {display:none}
+#horizon,#skybar,#satchel,#arrive,#return,#dismiss {position:fixed; user-select:none; -webkit-tap-highlight-color:transparent}
+#horizon {inset:0; overflow:auto hidden; scrollbar-width:none; background:#090d21; overscroll-behavior:none}
+#stage {position:relative; width:100%; min-width:130dvh; height:100%; isolation:isolate; image-rendering:pixelated}
+#sceneArt,#motes {position:absolute; inset:0; width:100%; height:100%; pointer-events:none}
+#sceneArt {background:url('./court.webp') center/100% 100%,linear-gradient(#0d1638,#47529c 34%,#f4a383 51%,#34294d 72%,#090d21)}
+#stage[aria-busy=true] {cursor:progress}
+#stage[aria-busy=true]::after {content:'星光汇聚中…';position:absolute;top:45%;left:50%;translate:-50%;background:#10142ce6;border:1px solid #c39965;padding:10px 22px;border-radius:8px}
+#stage.inside #sceneArt {background-image:url('./vault.webp')}
+#horizon:after {content:'';position:fixed;inset:0;pointer-events:none;background:linear-gradient(#03051c63,transparent 15% 84%,#04081996)}
+#skybar,#satchel,#stage,#arrive,#return {font-family:var(--serif);color:var(--ink)}
+:is(#skybar,#satchel,#stage) button {background:none;border:0;padding:0;color:inherit;transition:filter .2s, color .2s}
+:is(#skybar,#satchel,#stage) button:hover {color:#fff;filter:drop-shadow(0 0 6px #ffba55)}
+#skybar {inset:clamp(14px,3vh,36px) 2.6vw auto;display:flex;align-items:center;gap:12px;pointer-events:none;text-shadow:0 2px 6px #070314}
+#skybar button {pointer-events:auto;text-shadow:inherit}
+:is(#skybar,#satchel,#arrive) svg {fill:none;stroke:currentColor;stroke-width:1.55;stroke-linecap:round;stroke-linejoin:round;color:var(--gold);width:24px;vertical-align:middle}
+#home {display:flex;align-items:center;gap:9px;font:normal clamp(30px,2.8vw,48px)/1 Georgia,serif;letter-spacing:.035em}
+#home svg {width:1.32em;stroke-width:1.2;filter:drop-shadow(0 0 5px #e59232aa)}
+#skybar #where {border-radius:0; margin-left:.6em; padding-left:1.5em; border-left:1px solid #e3be7b99;letter-spacing:.2em; font-size:clamp(15px,1.25vw,22px);max-width:34vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#skybar .round,#return {border:1px solid #e6bf82ad;border-radius:50%;width:44px;height:44px;background:#0d142dde;box-shadow:inset 0 0 0 3px #161c30, inset 0 0 0 4px #d1a26b38,0 2px 6px #0006}
+#sound {margin-left:auto}
+#sound[aria-pressed=false] .on,#sound[aria-pressed=true] .off {display:none}
+#satchel {display:flex;align-items:center;bottom:3.3%;left:50%;transform:translateX(-50%);background:linear-gradient(#202846f7,#101429f7);box-shadow:inset 0 0 0 3px #131932,inset 0 0 0 4px #b592624f,0 5px 25px #07081c; border:1px solid #dfb980;border-radius:17px;padding:10px 13px}
+#satchel:before,#satchel:after {content:'✦';position:absolute;left:-.54em;color:var(--gold);font-size:20px;text-shadow:0 0 4px #462413}
+#satchel:after {left:auto;right:-.54em}
+#satchel button {width:clamp(70px,6vw,105px);display:grid;gap:4px;justify-items:center;font-size:clamp(14px,1.05vw,19px);letter-spacing:.12em;position:relative}
+#satchel button+button:before {position:absolute;left:0;top:10%;height:80%;content:'';width:1px;background:linear-gradient(transparent,#bc976083,transparent)}
+#satchel svg {width:clamp(24px,2vw,34px);transition:transform .22s}
+#satchel button:hover svg {transform:translateY(-3px)}
+#mail i {position:absolute;left:62%;background:#ff603b;box-shadow:0 0 6px #ff6320;border-radius:50%;width:10px;height:10px}
+#arrive {bottom:4.2%;right:3vw;border:1px solid #fff3b9;background:linear-gradient(#ffe6a0,#eab468);border-radius:10px;box-shadow:inset 0 0 0 3px #f1ce87,inset 0 0 0 4px #96613e,0 2px 2px #603613,0 0 24px #ffb34450;color:#452738;font-size:clamp(16px,1.25vw,22px);padding:.7em 1.4em;letter-spacing:.14em}
+#arrive svg {width:1.25em;color:inherit;margin-left:.6em;stroke-width:2}
+#arrive:hover {filter:brightness(1.12);transform:translateY(-2px)}
+#return {bottom:4.2%;left:3vw;width:auto;height:auto;border-radius:10px;letter-spacing:.08em}
+#stage button {position:absolute;transform:translate(-50%,-50%)}
+.landmark {width:14%;height:28%;display:flex;justify-content:center;align-items:center}
+.landmark span {position:absolute;bottom:100%;color:#ffedc5;background:linear-gradient(#202442eb,#101329eb);padding:.36em 1.08em;border:1px solid #e7c589bd;box-shadow:0 2px 8px #01061a7a,inset 0 0 0 2px #0a1127a6;border-radius:7px;font-size:clamp(14px,1.15vw,22px);line-height:1.45;letter-spacing:.13em;white-space:nowrap;text-shadow:0 1px 2px #141024;transition:transform .2s}
+.landmark:hover span {transform:translateY(-4px);border-color:#fff4ae}
+.landmark span:after {content:'';position:absolute;top:calc(100% + 6px);width:.48em;height:.48em;background:#ffdf89;border:1px solid #fffccf;box-shadow:0 0 0 2px #68453c,0 0 8px 3px #ffa52f;left:50%;transform:translateX(-50%) rotate(45deg);animation:pulse 2s ease-in-out alternate infinite}
+#archive {left:22.5%;top:34%}
+#tower {left:72%;top:29%}
+#portal,#post,.landmark.treasure {width:10%;height:18%;left:72.35%;top:62.8%}
+#post {left:27.2%;top:61.6%}
+#post i,#portal i,.treasure canvas {width:100%;animation:float 3s ease-in-out alternate infinite;filter:drop-shadow(0 0 8px #ffcb45)}
+#post i {rotate:-9deg}
+#portal i,.treasure canvas {animation-delay:-1.5s;filter:drop-shadow(0 0 10px #62fcff)}
+#walker {left:50%;top:80%;width:min(10%,18dvh);aspect-ratio:1;translate:0 -44%;transition:left .6s,top .6s !important}
+#walker:before {content:'';position:absolute;background:radial-gradient(ellipse,#100e2ee6 20%,transparent 70%);width:110%;height:21%;bottom:-8%;left:-5%}
+#walker i {width:100%;display:block;transform-origin:bottom;animation:breathe 1.8s ease-in-out alternate infinite;filter:drop-shadow(0 -2px 3px #ffce74a1)}
+#walker.moving i {animation:step .22s alternate infinite}
+#stage i {display:block;aspect-ratio:1;background:center / contain no-repeat}
+#post i {background-image:url('./letter.webp')}
+#portal i {background-image:url('./prism.webp')}
+#walker i {background-image:url('./traveler.webp')}
+@keyframes breathe {to {transform:scaleY(.965)}}
+@keyframes step {to {transform:translateY(-9%) rotate(6deg)}}
+@keyframes float {from {transform:translateY(-4%)}to {transform:translateY(4%)}}
+@keyframes pulse {to {translate:0 4px;filter:brightness(1.3)}}
+@keyframes unfold {from {opacity:0;translate:0 12px}}
+@media(max-aspect-ratio: 1/1){
+ #stage {min-width:0}
+ #sceneArt {background-image:url(./portrait.webp)}
+ #archive {left:17%;top:35%}
+ #tower {left:81%;top:31%}
+ #post,#portal {width:20%;height:13%;top:60%;left:17%}
+ #portal {left:82%}
+ #walker {width:21%;top:74%}
+ #stage.inside .treasure {width:13%}
+ #stage.inside .treasure span {font-size:11px;white-space:normal;padding:3px 6px;letter-spacing:0;min-width:4em}
+ #stage.inside .treasure:nth-child(even) {top:47%}
+ #stage.inside #sceneArt {background-size:140% 100%}
+ #skybar {gap:7px}
+ #skybar #where {margin:0;padding-left:10px;letter-spacing:.06em;max-width:25vw}
+ #home {font-size:24px;gap:2px}
+ #skybar .round {width:36px;height:36px}
+ #skybar .round svg {width:19px}
+ #satchel {bottom:2%;padding:8px}
+ #satchel button {width:min(17vw,75px);font-size:13px}
+ #arrive,#return {bottom:calc(2% + 77px);padding:.5em .75em;font-size:14px}
+ .landmark span {font-size:14px}
+}
+@media(max-height:600px) {
+ #satchel {padding:6px 9px;bottom:1%}
+ #satchel button {font-size:12px;width:55px;gap:1px}
+ #satchel svg {width:19px}
+ #arrive,#return {padding:.5em .9em;font-size:14px;bottom:2%}
+ #skybar {top:8px}
+ #skybar .round {width:34px;height:34px}
+ .landmark span {font-size:12px;padding:.15em .8em}
+}
+/* Every reading surface stays on top of the same place. */
+body:has(#stage) main {display:block}
+body:has(#stage) #guild {display:contents}
+#guild .banner,#guild nav,#square:not(.visiting)>* {display:none}
+#guild .hall:has(#square:not([hidden],.visiting)) {margin:0}
+#gate, #guild > :is(section:not(#conversations), .hall:has(#listing:not([hidden]),.visiting:not([hidden]))),#conversations,.navLinks {
+ position:fixed;z-index:3;inset:7% 0 auto;margin:0 auto;width:min(860px,93vw);max-height:86dvh;overflow:auto;padding:clamp(14px,3vw,36px);
+ background:linear-gradient(145deg,#252b4a,#0f172e 75%);box-shadow:0 0 0 100vmax #03071daa,inset 0 0 0 4px #141d35,inset 0 0 0 5px #f3c77c38,0 12px 75px #010211;
+ border-radius:16px;border:1px solid #ceaa70;animation:unfold .32s both;scrollbar-width:thin;
+}
+#gate {display:block;width:min(510px,92vw);padding:24px}
+#gate .box {padding:0}
+.gateHead {font:bold 24px var(--serif);color:var(--gold);text-align:center;letter-spacing:.16em;margin-bottom:20px}
+#siteLabel {display:block;letter-spacing:0;margin-top:9px}
+#gate h2 {font-size:17px}
+#gate label {font-size:14px;margin:12px 0}
+#gate small {display:block}
+#key,#savedKey {padding-block:15px}
+#dismiss {right:1.4vw;top:1.3dvh;z-index:6;border:1px solid #edca86;border-radius:50%;background:#121932;color:var(--gold);width:42px;height:42px;padding:0;font:26px Georgia}
+body:has(#stage) #notice,#progress,#pageStatus {position:fixed;inset:auto 0 1% 0;max-width:min(90%,720px);margin:auto;z-index:7;max-height:24dvh;overflow:auto}
+#conversations {width:min(95vw,1200px);height:86dvh;padding:0;animation:none}
+.navLinks {width:min(490px,94vw);z-index:5;top:12%;max-height:76dvh}
+#jobLinks button {display:block;padding:14px 18px;width:100%;text-align:left;border-bottom:1px solid var(--line)}
+#personalLinks>div {margin:12px 0}
+:is(h1,h2,h3,.sheetHead,.navLinks) {font-family:var(--serif);color:var(--gold)}
+button:not(.quiet):hover {background-color:#526595}
+.panel,.objectReader {border-color:#b399694f}
+.objectReader[open] {animation:unfold .3s both;background:linear-gradient(150deg,#222e4f,#14182b);border-color:#be985e}
+.objectReader::backdrop {background:#07091f9c;backdrop-filter:blur(4px)}
+.hallHead,.libraryHead {background:linear-gradient(90deg,#0e1129,#15173661),url(./vault.webp) center 48% / cover}
+#guild .hallHead {min-height:auto}
+#stage.inside #places {display:none}
+.travelSheet {width:min(430px,94vw);font-family:var(--serif);text-align:center}
+.travelSheet .sheetHead {text-align:left}
+.travelSheet p {font-size:17px;line-height:1.9;color:inherit;text-align:left}
+.travelSheet>button,.travelSheet>a {display:block;padding:.7em;margin:10px auto;width:100%;border:1px solid #f5c17f55;background:#b5baff10;border-radius:7px}
+.travelSheet>button:hover {background:#c8ab702e}
+.travelSheet img {image-rendering:pixelated;width:100px}
+.travelSheet.paper {background:#f4e3c1;color:#52352d}
+.paper .sheetHead {color:#f1cb86}
+.paper>button {background:#804439;color:white}
+.paper>button:hover {background:#6b3034}
+.travelSheet small {display:block;margin:1em auto}
+.travelSheet canvas {image-rendering:pixelated;width:115px}
+.miniature {image-rendering:pixelated;vertical-align:middle}
+.avatar .miniature {width:100%}
+.avatar {background:transparent}
+.bookHit .miniature,.libraryPage .miniature,.travelSheet button .miniature {width:54px;margin-right:.6em}
+.objectReader>.miniature {display:block;width:108px;margin:10px auto}
+.paper p {white-space:pre-line}
+.libraryPage {background:linear-gradient(#07082773,#0b1127db),url(./vault.webp) center/cover fixed;min-height:100dvh}
+.libraryPage :is(header,.row) {background:#0c1129c2;padding:16px}
+.libraryPage .brand {font-family:var(--serif);color:var(--gold)}
+.libraryPage .panel {background:#141b34ef}
+#possessions .specimen {display:flow-root;margin:15px 0 0;padding:18px;background:#333f5a5c;border:1px solid var(--line);border-radius:10px}
+.specimen .miniature {width:90px;float:left;margin-right:18px}
+.specimen strong {display:block;color:var(--gold);font: bold 20px var(--serif)}
+.specimen small {display:block}
+#benefits button {font-size:14px;padding:6px 10px;margin:5px}
+#benefits details {margin:10px 0}
+#possessions .addressLine {display:none}
+#possessions .collection:has(:focus-within) .addressLine {display:block;font-size:12px;color:var(--muted)}
+#gate {min-height:0}
+#stage.inside .treasure canvas {width:76%}
+#stage.inside .treasure span {max-width:145%;white-space:normal;word-break:keep-all;overflow-wrap:anywhere;padding-inline:.7em}
+#relics.room .treasure:first-child {top:35%;width:8%}
+#relics.room .treasure:first-child span {min-width:7em}
+#stage.inside .treasure:hover {z-index:2}
+#guild .banner {display:flex;flex-direction:column;align-items:start;padding:14px;border-radius:9px}
+#guild .banner>div {flex-wrap:wrap}
+#guild .banner label {font-size:12px;margin:0}
+#guild .banner input {display:inline;width:7em;font-size:13px;padding:4px;margin:0 0 0 8px}
+#personal {display:none}
+#badge {position:fixed;bottom:4%;right:3%;border:1px solid #ccad79;background:#171d37ed;color:var(--gold);display:grid;grid-template-columns:auto auto;align-items:center;column-gap:8px;padding:6px 14px;font:14px var(--serif)}
+#badge canvas {grid-row:span 2;width:46px}
+#badge bdi {max-width:8em;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+body:has(#dismiss:not([hidden])) #badge {display:none}
+@media(max-width:860px){#badge {bottom:calc(2% + 80px);font-size:12px;padding:3px 9px}#badge canvas {width:32px}}
+#pockets {display:flex;flex-wrap:wrap;gap:10px;margin-bottom:22px}
+#pockets button {display:grid;justify-items:center;margin:0;max-width:120px;padding:8px;color:var(--ink);font:14px var(--serif);background:radial-gradient(#53597a,#151832);border:1px solid #b39160}
+#pockets canvas {width:78px;transition:transform .18s}
+#pockets button:hover canvas {transform:translateY(-5px)}
+#purse {border-block:1px solid var(--line);padding:16px 0}
+#purse summary {margin-bottom:8px}
+#possessions .pick {cursor:pointer}
+#possessions .picked {border-color:var(--gold);box-shadow:0 0 18px #efa95138}
+#possessions .specimen .addressLine {display:block;font-size:12px;color:var(--muted)}
+#possessions .specimen:not(.picked) .addressLine {display:none}
+#benefits .specimen+details {padding:0 10px 12px}
+#benefits .specimen+details summary {font-size:14px}
+body.still * {animation:none!important;transition:none!important}
+@media(prefers-reduced-motion:reduce) { * {animation:none!important;transition:none!important} }

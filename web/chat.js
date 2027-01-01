@@ -17,6 +17,8 @@ let totalUnread = 0;
 function showUnread(count) {
   totalUnread = count;
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
+  $('mail').querySelector('i').hidden = !count;
+  $('mailLabel').textContent = count ? '新来信' : '信箱';
 }
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'});
@@ -166,6 +168,7 @@ function chatLine(item, room) {
 function profileCard(item) {
   const {member_id, name, bio, bio_preview, bio_updated_at, object_id, mark} = item;
   const card = text('article', '', 'panel entry');
+  card.append(avatar(member_id));
   card.append(text('strong', name), text('small', member_id));
   if (mark) card.append(text('small', `唯一物 ${object_id} · 标记 ⟬${mark}⟭`));
   if (bio_updated_at) {

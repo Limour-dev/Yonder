@@ -10,6 +10,7 @@ import {stopChat} from './live-chat.js';
 import {enterHall, leaveHall} from './presence.js';
 import {inspect} from './explore.js';
 import './market.js';
+import {gate} from './world.js';
 
 for (const input of document.querySelectorAll('input[data-id]')) input.pattern = ID_PATTERN;
 for (const input of document.querySelectorAll('input[data-amount]')) input.max = MAX_G;
@@ -36,6 +37,7 @@ $('resetApi').onclick = () => run(() => selectGuild(choose(GENESIS)));
 
 const login = new URLSearchParams(location.search).get('login');
 if (login === 'library' || (login && new RegExp(`^${ID_PATTERN}$`).test(login))) {
+  gate();
   history.replaceState(null, '', login === 'library' ? LIBRARY : articlePath(login));
   $('enter').textContent = '登录并重查图书馆 →';
   $('login').scrollIntoView();
@@ -68,6 +70,7 @@ $('logout').onclick = async () => {
   document.body.hidden = true;
   stopChat();
   await leaveHall();
+  sessionStorage.setItem('return-to-gate', '1');
   location.reload();
 };
 

@@ -1,5 +1,6 @@
 // The guest page never loads credentials or starts the member client.
 import {$, text} from './ui.js';
+import {miniature} from './miniature.js';
 import {articleBody, copyLink} from './reader.js';
 import {PATHS} from './api-generated.js';
 import {HOME, LIBRARY, apiOrigin, articlePath, currentArticle, libraryURL, preferred} from './guild.js';
@@ -56,6 +57,7 @@ async function catalogue() {
     const link = text('a', item.title || '无题');
     link.href = linkTo(articlePath(item.article_id));
     link.dir = 'auto';
+    link.prepend(miniature(item.article_id,'D'));
     entry.append(link, published(item));
     results.append(entry);
   }

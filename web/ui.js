@@ -1,4 +1,5 @@
 // Shared formatting and DOM helpers. No account or navigation state.
+import {miniature} from './miniature.js';
 export {$, text, money, change, hex, download, readFile};
 
 const hex = bytes => Array.from(bytes, n => n.toString(16).padStart(2, '0')).join('');
@@ -66,9 +67,7 @@ function text(tag, value, className = '') {
 }
 
 export function avatar(id, name = id) {
-  const tone = parseInt(id.slice(-4), 16) % 6;
-  const face = text('span', '', `avatar tone${tone}`);
-  face.dataset.initial = name === id ? id.slice(-2) : [...name.trim()][0] ?? '';
-  face.setAttribute('aria-hidden', 'true');
+  const face = text('span', '', 'avatar');
+  face.append(miniature(id,'U'));
   return face;
 }

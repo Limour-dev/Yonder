@@ -65,6 +65,14 @@ test('A resident outside the hall can enter the star and fix an object there', a
   await click('#possessions div p:nth-of-type(1) button:nth-of-type(2)');
   await click('#possessions div:last-child p button:last-child');
   await check(`q('possessions').textContent.includes('已固定') && q('available').textContent === '0 G'`);
+  await evaluate(`document.body.classList.add('still')`);
+  await click('#walkInside');
+  await check(`q('where').textContent === '原野' && q('benefits').hidden && q('relics').children.length === 2`);
+  await click('#relics button:last-child');
+  await check(`visible('benefits') && q('possessions').querySelector('.picked').textContent.includes('已固定')`);
+  await click('#dismiss');
+  await click('#return');
+  await check(`q('where').textContent === '星海庭院' && visible('post')`);
 });
 
 test('A loose reference, a fixed star and shared grant authority stay distinct', async t => {

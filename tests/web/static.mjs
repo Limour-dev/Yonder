@@ -3,6 +3,27 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {staticPage, until} from './trial.mjs';
 
+test('Visitors can unfold the letter, cross the crystal and return without a guild request', async t => {
+  const {evaluate, viewport} = await staticPage(t);
+  for (const width of [1280, 390]) {
+    await viewport(width);
+    const result = await evaluate(`(async () => {
+      const q = id => document.getElementById(id);
+      const spot = q('portal').getBoundingClientRect();
+      if (!q('gate').hidden || spot.right > innerWidth || spot.left < 0) return false;
+      q('post').click();
+      const letter = document.querySelector('dialog[open].paper');
+      letter.querySelector(':scope > button').click();
+      q('portal').click();
+      return q('mailLabel').textContent === '已读的信';
+    })()`);
+    assert.equal(result.value,true);
+    await until(async () => (await evaluate(`document.querySelector('#stage.inside #relics button') !== null`)).value);
+    await evaluate(`document.getElementById('return').click()`);
+    await until(async () => (await evaluate(`!document.querySelector('#stage.inside') && !document.getElementById('stage').getAnimations().length`)).value);
+  }
+  assert.equal((await evaluate(`performance.getEntriesByType('resource').filter(e=>e.initiatorType==='fetch').length`)).value,0);
+});
 test('The hall, correspondence and promise controls fit both widths', async t => {
   const {evaluate, viewport} = await staticPage(t);
   const check = async expression => assert.equal((await evaluate(expression)).value, true, expression);
