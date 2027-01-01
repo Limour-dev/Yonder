@@ -90,10 +90,11 @@ class Letters(unittest.IsolatedAsyncioTestCase):
                 receipts = ({}, [], {'event_id': '0' * 16}, {'event_id': 'bad'})
                 for receipt in receipts:
                     challenge = httpx.Response(200, json={'challenge': 'a' * 64})
-                    responses = [challenge, httpx.Response(200, json=receipt)]
-                    with patch.object(client._http, 'post', side_effect=responses), self.assertRaises(runtime.TransportError):
-                        await letter.reply('ok')
-                    self.assertFalse(letter.handled)
+                    with (patch.object(client._http, 'post', return_value=challenge),
+                          patch.object(client._http, 'put', return_value=httpx.Response(200, json=receipt)) as upload):
+                        with self.assertRaisesRegex(runtime.TransportError, 'invalid receipt|expected an object'):
+                            await letter.reply('ok')
+                        upload.assert_awaited_once()
 
     async def test_manual_confirmation_advances_once_and_hold_pauses_room(self):
         client = Mock(spec=Client)

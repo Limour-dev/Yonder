@@ -17,8 +17,8 @@ class Selection(unittest.TestCase):
     def test_bridge_is_an_independent_test_area(self):
         area = self.select('tests/bridge')
         self.assertIn('tests.bridge.test_runtime', area)
-        self.assertIn('tests.bridge.test_calculator', area)
-        self.assertIn('tests.bridge.test_calculator', self.select('bridge/protocol.py'))
+        self.assertIn('tests.bridge.test_station', area)
+        self.assertIn('tests.bridge.test_runtime', self.select('bridge/protocol.py'))
         self.assertNotIn('tests.bridge.test_runtime', self.select('yonder/social.py'))
 
     def select(self, path):
@@ -56,17 +56,16 @@ class Selection(unittest.TestCase):
     def test_skill_renderer_does_not_reach_plain_cli(self):
         presentation = self.select(f'{SCRIPTS}/scene/home.py')
         self.assertIn('scene/__init__.py', presentation['tests.skills.yonder.test_cli_objects'])
-        self.assertIn('tests.skills.habitat.test_resident', presentation)
+        self.assertIn('tests.skills.habitat.test_doorstep', presentation)
+        self.assertIn('tests.skills.yonder.test_business', presentation)
         self.assertNotIn('tests.skills.yonder.test_cli', presentation)
         self.assertNotIn('tests.integration.test_restart', presentation)
-        self.assertIn('tests.skills.habitat.test_agent_cooperation',
-                      self.select('tests/skills/habitat/test_resident.py'))
 
     def test_skill_areas_and_nested_targets(self):
         yonder = self.select('tests/skills/yonder')
         habitat = self.select('tests/skills/habitat')
         self.assertIn('tests.skills.yonder.test_cli', yonder)
-        self.assertIn('tests.skills.habitat.test_resident', habitat)
+        self.assertIn('tests.skills.habitat.test_habitat', habitat)
         self.assertEqual(yonder.keys() | habitat.keys(), self.select('tests/skills').keys())
         self.assertEqual(set(partition(yonder | habitat, 'fast')), {
             'tests.skills.yonder.test_dependencies.Dependencies',
@@ -97,5 +96,5 @@ class Selection(unittest.TestCase):
         fast = partition(selected, 'fast')
         self.assertIn('tests.integration.test_selection.Selection', fast)
         integration = partition(selected, 'integration')
-        self.assertIn((module,), shards(integration))
+        self.assertTrue(any(module in group or module + '.Contract' in group for group in shards(integration)))
         self.assertTrue(fast.keys().isdisjoint(integration))

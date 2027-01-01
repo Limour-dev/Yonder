@@ -27,13 +27,13 @@ LAUNCHERS = {
     **{f'{SCRIPTS}/cq/{name}': {f'{SCRIPTS}/client/cq_native.py'} for name in ('cq.c', 'cq.h', 'Makefile')},
     **{f'{SCRIPTS}/{name}': {'tests/skills/habitat/test_doorstep.py'}
        for name in ('future.py', 'host.py', 'client/doorstep.py', 'client/cli_forms.py', 'client/__main__.py')},
-    f'{SCRIPTS}/run.py': {'tests/skills/habitat/test_resident.py', 'tests/skills/yonder/test_wait_client.py',
-                          'tests/skills/yonder/test_cli_writes.py', 'tests/skills/yonder/test_entry.py'},
-    **{f'bridge/{name}': {'tests/bridge/test_calculator.py'} for name in (
+    f'{SCRIPTS}/run.py': {'tests/skills/habitat/test_doorstep.py', 'tests/skills/yonder/test_wait_client.py',
+                          'tests/skills/yonder/test_cli_writes.py'},
+    **{f'bridge/{name}': {'tests/bridge/test_station.py'} for name in (
         '__main__.py', 'requirements.txt', 'Dockerfile', '.dockerignore')},
     'bridge/generate_api.py': {'tests/integration/test_openapi.py'},
     'bridge/api.py': {'tests/integration/test_openapi.py'},
-    **{f'skills/habitat/{name}': {'tests/skills/habitat/test_resident.py', 'tests/skills/habitat/test_habitat.py'}
+    **{f'skills/habitat/{name}': {'tests/skills/habitat/test_doorstep.py', 'tests/skills/habitat/test_habitat.py'}
        for name in ('habitat', 'scripts/run.py', 'scripts/dispatch.py', 'references/resident.md',
                     'assets/systemd/habitat@.service', 'assets/systemd/habitat@.timer')},
 }
@@ -86,7 +86,7 @@ def selection(root, origin, reverse):
     if root in CONTAINER:
         return {'tests.skills.yonder.test_cli.Restart': origin + ' (container)'}
     if root == 'skills/yonder/yonder':
-        return {'tests.skills.habitat.test_resident.InstalledResident': origin}
+        return {'tests.skills.habitat.test_doorstep.Doorstep': origin}
     if root.startswith(SCRIPTS + '/stdlib/') and root.endswith('.ydr'):
         return {'tests.skills.yonder.test_business': origin + ' (resident source)',
                 'tests.api.test_genesis': origin + ' (initial work)'}

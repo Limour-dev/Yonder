@@ -1,8 +1,10 @@
 """Isolated service fixtures, with a per-test clock and SQLite directory."""
 
 import concurrent.futures
+from contextlib import contextmanager
 from pathlib import Path
 import secrets
+import shutil
 import tempfile
 import threading
 import unittest
@@ -10,7 +12,7 @@ import unittest
 from yonder.common import DAY_MS, digest, epoch_ms
 from yonder.secret_files import invite_code
 from yonder.service import invoke
-from yonder import audit
+from yonder import audit, ownership
 from yonder.genesis import initialize
 from yonder.store import Problem, connect
 from yonder.transitions import expire_due
@@ -23,6 +25,26 @@ def key_hash():
     return secrets.token_hex(32)
 
 
+ROOT = Path(tempfile.mkdtemp(prefix='yonder-guild-templates-'))
+TEMPLATES = {}
+
+
+def template(cls):
+    """One immutable guild per policy, shared by every class in this process."""
+    if cls.invitation is not GuildTest.invitation or cls.populate is not GuildTest.populate:
+        return None
+    key = (cls.funded, cls.history_days, cls.genesis, cls.personal, cls.now,
+           tuple(sorted((k, str(v)) for k, v in cls.policy.items())))
+    if key not in TEMPLATES:
+        seed = cls()
+        seed.path = ROOT / f'{len(TEMPLATES)}' / 'guild'
+        seed.path.parent.mkdir(parents=True)
+        seed.populate()
+        seed.doCleanups()
+        TEMPLATES[key] = seed.path, (seed.now, seed.a, seed.b, seed.host, seed.root, seed.alice, seed.seed)
+    return TEMPLATES[key]
+
+
 class GuildTest(unittest.TestCase):
     now = NOW
     funded = False
@@ -31,10 +53,36 @@ class GuildTest(unittest.TestCase):
     genesis = 'square'  # No pre-existing originals or public displays in isolated domain tests.
     personal = 0
 
+    reuse_connections = True
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cached = template(cls)
+        if cached:
+            cls.template, cls.initial = cached
+            return
+        seed = cls()
+        seed.path = Path(cls.enterClassContext(tempfile.TemporaryDirectory())) / 'guild'
+        try:
+            seed.populate()
+        finally:
+            seed.doCleanups()
+        cls.template = seed.path
+        cls.initial = seed.now, seed.a, seed.b, seed.host, seed.root, seed.alice, seed.seed
+
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.path = Path(tmp.name) / 'guild'
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory())) / 'guild'
+        shutil.copytree(self.template, self.path)
+        # Writer authority binds the copied directory and database inodes.
+        with connect(self.path, readonly=True) as db:
+            node, guild = db.execute('SELECT node_id,guild_id FROM world').fetchone()
+        db_info = (self.path / 'guild.sqlite3').stat()
+        state = f'active {node:016x}:{guild:016x}:{self.path.stat().st_ino}:{db_info.st_dev}:{db_info.st_ino} {secrets.token_hex(16)}'
+        (self.path / ownership.STATE).write_text(state, encoding='ascii')
+        self.now, self.a, self.b, self.host, self.root, self.alice, self.seed = self.initial
+        self.c = key_hash()
+    def populate(self):
         policy = self.policy.copy()
         if self.funded:
             self.now = '2029-12-23T03:04:05.000+00:00'
@@ -43,7 +91,7 @@ class GuildTest(unittest.TestCase):
         if self.personal:
             self.now = start - self.personal * DAY_MS // 10
         initialize(self.path, clock=lambda: self.now, history_days=self.history_days, genesis=self.genesis, **policy)
-        self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
+        self.a, self.b = key_hash(), key_hash()
         with connect(self.path, readonly=True) as db:
             self.host = db.execute('SELECT key_hash FROM credentials').fetchone()[0].hex()
         self.root = (self.path / 'root.invite').read_text(encoding='ascii').strip()
@@ -67,16 +115,33 @@ class GuildTest(unittest.TestCase):
         return self.call(actor, 'set-inlet', dict(title=title, member_ids=[owner, *others], history_policy='fixed',
                                                   sender_policy='reader', notification_policy='readers'), secrets.token_hex(8))
 
+    @contextmanager
+    def checkout(self, readonly=False):
+        # Race participants must never share a connection. Serial calls can
+        # reuse SQLite's parsed schema, but never a transaction or snapshot.
+        if not self.reuse_connections or threading.current_thread() is not threading.main_thread():
+            with connect(self.path, readonly=readonly) as db:
+                yield db
+            return
+        if not hasattr(self, '_connections'):
+            self._connections = {}
+        key = self.path, readonly
+        if key not in self._connections:
+            self._connections[key] = self.enterContext(connect(self.path, readonly=readonly))
+        db = self._connections[key]
+        try:
+            yield db
+        finally:
+            db.rollback()
+
     def call(self, actor, op, data=None, key='test'):
         if op == 'scan':
             return expire_due(self.path, clock=lambda: self.now).processed
-        result = invoke(self.path, actor, op, data or {}, f'{op}:{key}' if key == 'test' else key, clock=lambda: self.now)
-        return result
+        return invoke(self.path, actor, op, data or {}, f'{op}:{key}' if key == 'test' else key,
+                      clock=lambda: self.now, connection=self.checkout())
 
     def read(self, actor, action, **data):
-        result = invoke(self.path, actor, action, data, clock=lambda: self.now,
-                         connection=connect(self.path, readonly=True))
-        return result
+        return invoke(self.path, actor, action, data, clock=lambda: self.now, connection=self.checkout(readonly=True))
 
     def departure(self, actor, space_id):
         stay = self.read(actor, 'space', space_id=space_id)

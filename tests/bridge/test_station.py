@@ -11,11 +11,11 @@ from unittest.mock import patch
 from bridge.client import Client, TransportError
 from bridge.runtime import poll
 from tests import ROOT
-from tests.client import ClientCase
+from tests.client import SerialClientCase
 from . import station
 
 
-class Station(ClientCase):
+class Station(SerialClientCase):
     def bridge(self, *args):
         result = subprocess.run([sys.executable, '-m', 'bridge', '--home', self.home, *args],
                                 cwd=self.root, env=dict(os.environ, PYTHONPATH=str(ROOT)),

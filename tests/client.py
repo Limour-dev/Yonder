@@ -188,7 +188,8 @@ class SerialClientCase(ClientCase):
     def setUpClass(cls):
         super().setUpClass()
         routes(False)
-        routes(True)
+        if cls.__module__ == 'tests.integration.test_restart':
+            routes(True)
         cli_parser(None)
 
     def setUp(self):

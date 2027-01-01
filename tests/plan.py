@@ -1,6 +1,7 @@
 """Partition selected unittest names without splitting shared fixtures."""
 
 from collections import defaultdict
+import os
 import sys
 import unittest
 
@@ -17,8 +18,37 @@ FAST = {
     'tests.api.test_service.Operations',
 }
 
-# Only these modules have been reviewed for independent loopback scenarios.
-BY_METHOD = {'tests.skills.yonder.test_cli', 'tests.skills.habitat.test_resident', 'tests.integration.test_http'}
+# Rough relative cost after the suites share templates and imports within one
+# worker. Balanced buckets avoid leaving a serial end-to-end suite alone at the
+# tail of a two-core run; exact values only affect scheduling, never selection.
+WEIGHTS = {
+    'tests.api.test_activity': 1,
+    'tests.api.test_accusations': 3,
+    'tests.api.test_budgets': 2,
+    'tests.api.test_clock': 3,
+    'tests.api.test_interiors': 3,
+    'tests.api.test_long_table': 2,
+    'tests.api.test_notifications': 2,
+    'tests.api.test_openapi': 2,
+    'tests.api.test_questions': 2,
+    'tests.api.test_references': 2,
+    'tests.api.test_relations': 2,
+    'tests.api.test_service': 2,
+    'tests.api.test_transport': 2,
+    'tests.api.test_wal_recovery': 7,
+    'tests.bridge.test_runtime': 4,
+    'tests.bridge.test_station': 3,
+    'tests.integration.test_identity': 5,
+    'tests.integration.test_openapi': 4,
+    'tests.integration.test_restart': 4,
+    'tests.skills.habitat.test_doorstep': 12,
+    'tests.skills.habitat.test_habitat': 8,
+    'tests.skills.yonder.test_business': 9,
+    'tests.skills.yonder.test_cli': 5,
+    'tests.skills.yonder.test_cli_objects': 7,
+    'tests.skills.yonder.test_cli_writes': 8,
+    'tests.skills.yonder.test_wait_client': 7,
+}
 
 
 def target_prefix(target, depth):
@@ -62,34 +92,21 @@ def partition(targets, layer):
     return selected
 
 
-def shared_fixture(cls):
-    return any(hook in base.__dict__ for base in cls.__mro__ if base is not unittest.TestCase
-               for hook in ('setUpClass', 'tearDownClass'))
-
-
 def shards(targets):
-    """Each tuple is one worker invocation, including partial fixture groups."""
+    """Give each worker a few modules so parser and route setup is amortized."""
     modules = defaultdict(list)
     for name in sorted(targets):
         modules[target_prefix(name, 1)].append(name)
-    for module, names in modules.items():
-        if module not in BY_METHOD:
-            yield tuple(names)
-            continue
-        groups = classes(module)
-        if not groups or any(getattr(sys.modules[module], hook, None) for hook in ('setUpModule', 'tearDownModule')):
-            yield tuple(names)
-            continue
-        by_class = defaultdict(list)
-        for name in (groups if names == [module] else names):
-            by_class[target_prefix(name, 2)].append(name)
-        for name, group in by_class.items():
-            cls = groups.get(name)
-            if cls is None or name in FAST or shared_fixture(cls):
-                yield tuple(group)
-            elif group == [name]:
-                for method in unittest.defaultTestLoader.getTestCaseNames(cls):
-                    yield (name + '.' + method,)
-            else:
-                for method in group:
-                    yield (method,)
+    if not modules:
+        return
+    cpu = getattr(os, 'process_cpu_count', os.cpu_count)
+    jobs = min(4, cpu() or 1, len(modules))
+    buckets = [[[], 0] for _ in range(jobs)]
+    for module, weight in sorted(((m, WEIGHTS.get(m, 1)) for m in modules),
+                                 key=lambda item: (-item[1], item[0])):
+        bucket = min(buckets, key=lambda bucket: bucket[1])
+        bucket[0].extend(modules[module])
+        bucket[1] += weight
+    for names, _ in buckets:
+        if names:
+            yield tuple(sorted(names))

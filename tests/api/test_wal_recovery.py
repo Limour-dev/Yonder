@@ -71,6 +71,7 @@ def crash_writer():
 
 class WalRecovery(GuildTest):
     funded = True
+    reuse_connections = False  # Recovery must be the first open after the writer crashes.
 
     def backing(self):
         work = self.call(self.b, 'make-promise', dict(statement='research'))['promise_id']

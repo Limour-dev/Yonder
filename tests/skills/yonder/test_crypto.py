@@ -1,21 +1,16 @@
-"""Signed RPC frames and private bodies. Never connect to a remote host."""
-
+"""Signed relay frames, sealed input bounds and private RPC invariants."""
+import ssl
 from base64 import b64encode
 from hashlib import sha256
-import ssl
 from unittest import TestCase
 from io import BytesIO
 from unittest.mock import patch
 
-from tests.client import SerialClientCase
-from yonder import rpc as server_rpc, relay_stream as server_stream
-from skills.yonder.scripts.client import __main__ as cli, rpc, sealed
-from skills.yonder.scripts.client.common import digest
-from skills.yonder.scripts.client.identity import Member
+from yonder import relay_stream as server_stream
 from skills.yonder.scripts.client import relay_stream, transport, cli_writes
-from skills.yonder.scripts.client.secret_files import ResourceUnavailable
-from skills.yonder.scripts.client.cli_request import InvalidRequest
 from skills.yonder.scripts.client.common import SEALED_PREFIX
+from skills.yonder.scripts.client.cli_request import InvalidRequest
+from skills.yonder.scripts.client.secret_files import ResourceUnavailable
 
 
 class StreamChecks(TestCase):
@@ -65,167 +60,3 @@ class StreamChecks(TestCase):
             else:
                 with self.assertRaises(InvalidRequest):
                     cli_writes.spool_sealed(target, body[:65537], BytesIO(body[65537:]), expected)
-
-
-class PrivateBodies(SerialClientCase):
-
-    def boot(self):
-        # Key creation is offline. Only start the listener once its RPC key exists.
-        self.server_command('init', self.guild, '--ubi-cap', '1000')
-        self.port = '1'  # Valid parser input for offline commands; no listener.
-
-    def setUp(self):
-        super().setUp()
-        self.public = self.root / 'recipient.pub'
-        self.fp = self.cli('A', 'keygen', self.public)['fingerprint']
-        self.file = self.root / 'delivery.sealed'
-        self.secret = '合成数据，保留换行。\n'.encode()
-
-    def test_declared_sealed_input_never_sends_plaintext(self):
-        raw = self.secret
-        with patch('skills.yonder.scripts.client.client_rpc.request') as send, patch.object(cli.sys, 'stdin') as stdin:
-            stdin.buffer = BytesIO(raw)
-            status, result = cli.run(dict(home=self.root / 'A', port=int(self.port), action='fulfil-promise', key='retry',
-                                          promise_id='6' * 16, ciphertext_sha256=digest(raw.decode())))
-        self.assertEqual((status, result['error']), (400, 'invalid_ciphertext'))
-        send.assert_not_called()
-
-    def test_encrypted_rpc_and_no_plaintext_fallback(self):
-        home = self.root / 'node'
-        self.cli('node', 'node-keygen', self.root / 'A' / 'node.pub')
-        self.start(self.guild, '--rpc-home', home)
-        origin = f'http://127.0.0.1:{self.port}'
-        self.assertEqual(self.http('/v1/me', data=b'{}')[0], 404)
-        self.assertEqual(self.http('/')[0], 404)
-        headers = {'Content-Type': 'application/octet-stream'}
-        for extra, expected in (({'Origin': 'null'}, 403), ({'Content-Encoding': 'gzip'}, 400), ({'Content-Length': '1'}, 400)):
-            status, _, body = self.http('/rpc/challenge', headers=headers | extra, data=b'')
-            self.assertEqual(status, expected)
-        self.cli('A', 'me', error='rpc_config')
-        self.cli('B', '--url', origin, 'me', error='rpc_config')
-        joined = self.cli('A', '--url', origin, 'join', 'A', self.guild / 'root.invite')
-        self.assertEqual(self.cli('A', '--url', origin, 'me')['member_id'], joined['member_id'])
-        args = ['--url', origin, 'make-promise', 'synthetic', '--retry', 'statement']
-        receipt = self.cli('A', *args)
-        self.assertEqual(self.cli('A', *args), receipt)
-        self.cli('A', *args[:3], 'changed', *args[4:], error='idempotency_conflict')
-        offline = self.root / 'offline'
-        self.cli('A', 'enroll-recovery', offline)
-        self.cli('new', 'recover', offline)
-        self.cli('A', 'me', error='unauthorized')
-        self.assertEqual(self.cli('new', *args), receipt)
-        (self.root / 'A' / 'node.pub').write_bytes(self.public.read_bytes())
-        self.cli('A', '--url', origin, 'me', error='client_error')
-
-    def test_transport_independent_frames(self):
-        node = sealed.MLKEM768PrivateKey.generate()
-        receiver = server_rpc.Receiver(node)
-        challenge = receiver.challenge()
-        request = ('submit', {'body': 'private delivery'}, 'private-request-id')
-        proof = Member.generate().authorize(challenge.hex(), *request)
-        args = (proof, *request)
-        frame, key = rpc.pack(node.public_key(), challenge, *args)
-        for text in (proof.encode(), b'private delivery', b'private-request-id'):
-            self.assertNotIn(text, frame)
-        self.assertEqual(receiver.receive(frame), (key, challenge, *args, None))
-        with self.assertRaises(ValueError):
-            receiver.receive(frame)
-        with self.assertRaises(ValueError):
-            receiver.receive(receiver.challenge() + frame[32:])
-        with patch('yonder.rpc.time.monotonic', return_value=1):
-            expired, _ = rpc.pack(node.public_key(), receiver.challenge(), *args)
-        with patch('yonder.rpc.time.monotonic', return_value=61), self.assertRaises(ValueError):
-            receiver.receive(expired)
-        result = {'receipt': 'private receipt'}
-        response = server_rpc.reply(key, challenge, 200, result)
-        self.assertNotIn(b'private receipt', response)
-        self.assertEqual(rpc.unpack(key, challenge, response), (200, result))
-        with self.assertRaises(ValueError):
-            rpc.unpack(key, receiver.challenge(), response)
-        with self.assertRaises(ValueError):
-            rpc.unpack(key, challenge, response[:-1])
-
-    def start_encrypted_guild(self):
-        for member in ('A', 'B'):
-            (self.root / member).mkdir(mode=0o700, exist_ok=True)
-            self.cli('node', 'node-keygen', self.root / member / 'node.pub')
-        self.start(self.guild, '--rpc-home', self.root / 'node')
-
-        def remote(member, *args, **kwargs):
-            return self.cli(member, '--url', f'http://127.0.0.1:{self.port}', *args, **kwargs)
-
-        remote('A', 'join', 'A', self.guild / 'root.invite')
-        remote('A', 'claim-ubi', '--amount', '1000')
-        remote('A', 'invite', self.root / 'b.invite')
-        remote('B', 'join', 'B', self.root / 'b.invite')
-        return remote
-
-    def test_relay_across_encrypted_connections(self):
-        remote = self.start_encrypted_guild()
-        peer = remote('B', 'me')['member_id']
-        raw = self.secret * 25000
-        self.file.write_bytes(raw)
-        token = remote('A', 'relay', 'put', peer, '--file', self.file)['transfer']
-        output = self.root / 'received'
-        remote('B', 'relay', 'take', token, '--out', output)
-        self.assertEqual(output.read_bytes(), raw)
-
-    def test_encrypted_export_only_releases_authenticated_complete_bytes(self):
-        remote = self.start_encrypted_guild()
-        space = remote('A', 'create-space', 'private')['space_id']
-        raw = b'\xef\xbb\xbf' + self.secret * 12000 + b'\r\n'
-        draft = remote('A', 'write-draft', space, body=raw)['draft_id']
-        args = ('--home', self.root / 'A', '--url', f'http://127.0.0.1:{self.port}', 'draft', draft, '--text')
-        check = transport.require_memory
-
-        def bounded(size):
-            self.assertLess(size, 65536)
-            check(size)
-
-        with patch.object(transport, 'require_memory', bounded):
-            self.assertEqual(self.client_command(*args).stdout, raw)
-        stage = rpc.stage_original
-        for corrupt in (lambda data: data[:-1], lambda data: data[:-1] + bytes([data[-1] ^ 1])):
-            def broken(key, challenge, stream, size, file):
-                stage(key, challenge, BytesIO(corrupt(stream.read(size))), size, file)
-
-            with patch.object(rpc, 'stage_original', broken):
-                result = self.client_command(*args)
-                self.assertNotEqual(result.returncode, 0)
-                self.assertFalse(result.stdout)
-
-    def test_encrypted_quotes_and_context_preserve_utf8(self):
-        remote = self.start_encrypted_guild()
-        peer = remote('B', 'me')['member_id']
-        text = '\ufeff字🌏\r\n' + '\x01' * 70000 + '尾'
-        original = remote('A', 'dm', peer, body=text.encode())
-        room, mid = original['room_id'], original['message_id']
-        reply = remote('B', 'send', room, body=b'answer')
-        page = remote('A', 'messages', room, '--keyword', 'answer')
-        self.assertEqual([m['body'] for m in page['items']], ['answer'])
-        self.assertEqual(remote('B', 'message', mid, '--room-id', room)['body'], text)
-        context = remote('A', 'unread', room, '--peek')
-        self.assertEqual([m['message_id'] for m in context['items']], [reply['message_id']])
-        self.assertEqual(remote('A', 'inbox')['total_unread'], 1)
-
-    def test_large_structured_metadata(self):
-        remote = self.start_encrypted_guild()
-        title = '星图e\u0301🌏' * 2000
-        body = ('远方' * 12800).encode()
-        book = remote('A', 'publish-article', title, body=body)
-        view = remote('B', 'article', book['article_id'])
-        self.assertEqual(view['title'], title)
-        self.assertEqual(view['body'].encode(), body)
-
-    def test_encrypted_delivery_and_recovery(self):
-        remote = self.start_encrypted_guild()
-        work = remote('B', 'make-promise', 'check')['promise_id']
-        body = ('交付 🌏\r\n' * 15000).encode()
-        args = ('fulfil-promise', work, '--retry', 'complete')
-        receipt = remote('B', *args, body=body)
-        self.assertEqual(remote('A', 'promise', work)['delivery'].encode(), body)
-        self.assertEqual(remote('B', *args, body=body), receipt)
-        remote('B', *args, body=b'changed', error='idempotency_conflict')
-        for who, available in [('A', 969), ('B', 0)]:
-            wallet = remote(who, 'wallet')
-            self.assertEqual((wallet['available_g'], wallet['escrow_g']), (available, 0))

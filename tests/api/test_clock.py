@@ -14,6 +14,7 @@ from .test_transport import exchange
 class SettlementClock(GuildTest):
     @classmethod
     def setUpClass(cls):
+        super().setUpClass()
         # Reuse only the route table for the serial probes, not the writer or scanner.
         from yonder.api import create_app
         cls.enterClassContext(patch('yonder.api.create_app', return_value=create_app()))
