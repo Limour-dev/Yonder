@@ -94,6 +94,8 @@ class Visit:
             self.current_origin()
         if action == 'parcel':
             return relay_client.parcels(identity, self.connection[:3], self.current_origin(), data | dict(operation='inspect'))
+        if action in ('space-message', 'space-messages'):
+            action = action.removeprefix('space-')
         status, result = client_rpc.send(*self.connection[:3], identity, action, data, key, **options)
         if status == 200 and self.expected and origin_of(result) != self.expected:
             raise WrongOrigin

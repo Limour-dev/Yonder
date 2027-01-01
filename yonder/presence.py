@@ -10,7 +10,7 @@ from .store import Problem
 class Location:
     """A visit has one address and one expiry, never two independent visits."""
     field: str
-    ref: int
+    ref: int | str
     around: str | None = None
 
     @classmethod
@@ -18,6 +18,8 @@ class Location:
         # Snapshots precede wire ID decoding; authorized rows already use integers.
         field, = place.keys() - {'around'}
         ref = place[field]
+        if field == 'mark':
+            return cls(field, ref)
         return cls(field, int(ref, 16) if isinstance(ref, str) else ref, place.get('around'))
 
     def fields(self):
@@ -27,7 +29,12 @@ class Location:
         return result
 
     def require(self, call):
-        if self.field not in spaces.PLACES:
+        if self.field == 'mark':
+            mark = mentions.parse(self.ref, source=True)
+            if mark.kind != 'Z' or mark.locator:
+                raise Problem(*references.INVALID)
+            participant = spaces.enter(call, 'G', call.guild['guild_id'])
+        elif self.field not in spaces.PLACES:
             participant = require_original(call, self.field, self.ref)
         else:
             participant = spaces.enter(call, spaces.PLACES[self.field], self.ref)

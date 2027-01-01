@@ -114,7 +114,7 @@ class Eternity(GuildTest):
         self.assertEqual(history['items'][0]['reference'], public)
         for hidden in (private, self.bean):
             self.assertNotIn(hidden, str((preview, payment, history)))
-        self.reject('not_found', self.c, 'uses', dict(event_id=public), '')
+        self.assertEqual([x['event_id'] for x in self.read(self.c, 'uses', event_id=public)['items']], [public])
         self.reject('not_found', self.c, 'message', dict(message_id=private), '')
         self.unavailable(self.c, private)
         self.assertTrue(self.life(self.b, private)['eternal'])

@@ -478,6 +478,25 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         await self.signal(self.a, 'heard', ticket=response['ticket'], outcome='steer')
         self.assertEqual((await reply)['outcome'], 'steer')
 
+    async def test_scoped_visibility_and_quiet_between_two_turns_of_one_person(self):
+        hall = dict(guild_id=self.read(self.a, 'me')['guild_id'])
+        place = dict(mark='\0{Z:0000000000000001:0000000000000002:0000000000000003}')
+        a, b = 'a' * 64, 'b' * 64
+        await self.signal(self.a, 'presence', route=a, place=hall)
+        await self.signal(self.a, 'presence', route=a, hidden=True, place=place)
+        self.assertFalse((await self.signal(self.b, 'presence', place=place))['present'])
+        self.assertTrue((await self.signal(self.b, 'presence', place=hall))['present'])
+        await self.signal(self.a, 'presence', route=b, place=place)
+        listen = asyncio.create_task(self.signal(self.a, 'hear', route=b))
+        await asyncio.sleep(0)
+        await self.signal(self.a, 'quiet', route=b, place=place, seconds=60)
+        await self.signal(self.a, 'say', route=a, place=place, text='quiet')
+        await self.signal(self.a, 'quiet', route=b, place=place, seconds=0)
+        await self.signal(self.a, 'say', route=a, place=place, text='hello')
+        speech = (await asyncio.wait_for(listen, 2))['speech']
+        self.assertEqual((speech['place'], speech['text']), (place, 'hello'))
+        self.assertNotIn('presence_id', speech)
+
     async def test_hidden_visitor_can_hear_without_becoming_visible_or_creating_mail(self):
         hall = dict(guild_id=self.read(self.a, 'me')['guild_id'])
         route = 'a' * 64

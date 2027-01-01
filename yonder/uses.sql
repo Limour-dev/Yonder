@@ -152,6 +152,13 @@ CREATE VIEW floor AS SELECT id,space_id FROM custody WHERE space_id IS NOT NULL
     UNION ALL SELECT id,holder FROM custody WHERE holder IS NOT NULL
     UNION ALL SELECT o.id,m.space_id FROM custody o JOIN space_letters m USING(message_id);
 CREATE VIEW readable_space_letters AS SELECT member_id reader,m.* FROM space_letters m JOIN space_members USING(space_id);
+-- One spatial history. An inlet lives in its declared S (otherwise the owner's
+-- interior), bilateral mail in the recipient's. An edition remains an audience
+-- restriction, never a second copy or a grant to visitors of the enclosing S.
+CREATE VIEW spatial_mail AS
+    SELECT reader,space_id,NULL room_id,message_id,sender,sent_at,body_bytes FROM readable_space_letters
+    UNION ALL SELECT m.reader,coalesce(a.scope,d.recipient),m.room_id,m.message_id,m.sender,m.sent_at,m.body_bytes
+        FROM readable_letters m JOIN audiences a ON a.id=m.room_id JOIN deliveries d USING(message_id);
 CREATE VIEW object_letters AS SELECT holder reader,stream object_id,d.message_id,sender,sent_at,body_bytes
     FROM deliveries d JOIN custody o ON o.id=d.stream WHERE object_mail;
 CREATE UNIQUE INDEX one_answer ON expressions(destination,author) WHERE audience='response';

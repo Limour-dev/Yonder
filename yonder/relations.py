@@ -1,8 +1,10 @@
 """Reader-scoped inputs for Q. Only a work can define a resident predicate."""
 import json
+from datetime import UTC, datetime
 from typing import NamedTuple
 
-from . import mentions, references, rights, statements
+from . import experience, mentions, references, rights, statements
+from .codes import ACTION, ACTIONS, TRANSFER
 from .store import READABLE_RESPONSE, Problem
 
 
@@ -41,6 +43,9 @@ IDENTITY = {
 }
 # Restrict rows before Q joins, counts and provenance are evaluated.
 PLACES = {
+    '空间来信': View({'空间': 'S', '寄件人': 'U', '信件': 'M'}, '''SELECT message_id,space_id,sender,message_id
+        FROM spatial_mail WHERE reader=:actor AND (space_id=:actor OR space_id IN
+        (SELECT space_id FROM space_members WHERE member_id=:actor))'''),
     '可读来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
         FROM deliveries d JOIN readers r ON d.stream=r.room_id WHERE r.member_id=:actor'''),
     '未读来信': View({'寄件人': 'U', '信件': 'M'}, '''SELECT message_id,sender,message_id FROM unread_mail
@@ -62,7 +67,49 @@ PLACES = {
     '陈列': View({'空间': 'S', '目标': '*'}, '''SELECT seq,space_id,reference FROM placements
         WHERE space_id IN (SELECT space_id FROM space_members WHERE member_id=:actor)'''),
 }
+# Event, writer, then one value per role. Optional edges are separate relations:
+# an unknown place or recipient must never turn into a made-up address.
+ROUTES = f'''SELECT g.granted_event,g.issuer_u,g.subject,g.resource,g.acquire
+    FROM live_grants g WHERE g.permission='enter' AND (g.issuer_u=?1 OR
+    g.seq IN (SELECT seq FROM ({rights.EFFECTIVE})) OR g.resource IN (SELECT space_id FROM ({rights.MANAGED})))'''.replace('?1', ':actor')
+EXPERIENCES = {
+    '物品履历': View({'物品': 'O', '事件': 'E', '行动': 'text', '时间': 'time'},
+        f'SELECT event_id,actor_id,subject,event_id,action,at FROM ({experience.MOVEMENTS})'),
+    '物品移动': View({'物品': 'O', '事件': 'E', '行动': 'text', '行动人': 'U', '时间': 'time', '空间': 'S'},
+        f'''SELECT event_id,actor_id,subject,event_id,action,actor_id,at,space_id FROM ({experience.MOVEMENTS})
+            WHERE space_id IS NOT NULL AND actor_id IS NOT NULL'''),
+    '物品交接': View({'物品': 'O', '事件': 'E', '行动人': 'U', '接收人': 'U', '时间': 'time'},
+        f'''SELECT event_id,actor_id,subject,event_id,actor_id,member_id,at FROM ({experience.MOVEMENTS})
+            WHERE member_id IS NOT NULL AND actor_id IS NOT NULL AND action IN ({ACTION['send']},{ACTION['invite']},
+            {ACTION['refuse-object']},{ACTION['unfix-object']}) AND key_id IS NOT subject'''),
+    '历史说明': View({'对象': '*', '署名': 'U', '版本': 'E', '时间': 'time', '说明': 'text'},
+        '''SELECT c.event_id,e.actor,t.kind,c.subject_id,e.actor,c.event_id,e.created_at,cast(o.content AS TEXT)
+           FROM selections c JOIN events e ON e.id=c.event_id JOIN entities t ON t.id=c.subject_id
+           JOIN expressions x ON x.event_id=c.expression JOIN originals o ON o.event_id=x.root_id
+           WHERE text_available(c.event_id)'''),
+    '基金收支': View({'基金': 'O', '事件': 'E', '时间': 'time', '用途': 'text', '金额': 'number', '来源': '*', '去向': 'value'},
+        f'''SELECT event_id,actor_u,fund,event_id,created_at,kind,amount_g,source_kind,source,destination_kind,destination
+            FROM ({experience.LEDGER})'''),
+    '基金支持': View({'基金': 'O', '资金承诺': 'V', '工作承诺': 'V', '金额': 'number', '时间': 'time'},
+        f'''SELECT t.event_id,t.actor_u,t.fund,t.reference,p.subject_promise_id,t.amount_g,t.created_at
+            FROM ({experience.LEDGER}) t JOIN promises p ON p.promise_id=t.reference
+            WHERE t.kind=17 AND (p.space_id IS NULL OR p.space_id IN ({rights.VISITED}) OR EXISTS
+            (SELECT 1 FROM parties WHERE promise_id=p.promise_id AND member_id=?1))'''.replace('?1', ':actor')),
+    '固定': View({'物品': 'O', '钥匙': 'O', '状态': 'text'}, '''SELECT k.id,e.actor,f.object_id,k.id,
+        iif(k.attached_to IS f.object_id,'解开','固定') FROM fastenings f JOIN custody k ON k.id=f.key_id
+        JOIN events e ON e.id=k.id WHERE k.holder=:actor OR f.object_id IN (SELECT id FROM custody WHERE holder=:actor
+        UNION SELECT id FROM floor JOIN space_members USING(space_id) WHERE member_id=:actor)'''),
+    '空间通路': View({'经由': 'S', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND g.via'),
+    '物品通行证': View({'物品': 'O', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND NOT g.via AND g.subject IN (SELECT id FROM custody)'),
+    '个人通路': View({'主体': 'U', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND NOT g.via AND g.subject IN (SELECT id FROM identities)'),
+    '文献版本': View({'文献': 'D', '版本': 'E'}, '''SELECT article_id,author,article_id,article_id FROM published
+        WHERE text_available(article_id)'''),
+    '原文复用': View({'使用': 'E', '另一次使用': 'E', '用途': 'text', '另一用途': 'text'},
+        f'''WITH uses AS ({experience.PUBLIC_USES}) SELECT a.event_id,a.author,a.event_id,b.event_id,a.kind,b.kind
+            FROM uses a JOIN uses b ON a.root_id=b.root_id AND a.event_id<>b.event_id'''),
+}
 VIEWS = {
+    **EXPERIENCES,
     **IDENTITY,
     **PLACES,
     '可见历史': View({'主体': 'U', '事件': 'E'}, 'SELECT id,actor,id FROM events WHERE actor IS NOT NULL ORDER BY sequence'),
@@ -151,6 +198,13 @@ class Walk:
                 return
         elif self.scope[0] not in ('G', 'R', 'S'):
             return
+        if name in EXPERIENCES:
+            if self.scope[0] == 'G':
+                for event, author, *values in self.db.execute(sql, params):
+                    raw = iter(values)
+                    pairs = {role: self.value(role, kind, raw) for role, kind in spec.roles.items()}
+                    yield event, pairs, dict(source=self.local('E', event), author_id=author, occurrence=tuple(values))
+            return
         for event, *values in self.db.execute(sql, params):
             if name in PLACES:
                 if self.scope[0] != 'G':
@@ -186,6 +240,25 @@ class Walk:
                      else self.local(kind, v, paragraph if role == '所引位置' else None)
                      for (role, kind), v in zip(spec.roles.items(), values, strict=True)}
             yield event, pairs, dict(source=self.local(row['code'], row['ref']), author_id=row['author_id'], occurrence=occurrence)
+
+    def value(self, role, kind, raw):
+        value = next(raw)
+        if kind in ('*', 'value'):
+            kind, value = value, next(raw)
+            if kind == 'USED':
+                kind, value = 'text', 'USED'
+        if kind == 'time':
+            utc = datetime.fromtimestamp(value // 1000, UTC).replace(microsecond=value % 1000 * 1000)
+            return statements.Scalar(kind, "TIMESTAMP '" + utc.isoformat().replace('+00:00', 'Z') + "'")
+        if kind == 'number':
+            return statements.Scalar(kind, str(value))
+        if kind == 'text':
+            if role == '行动':
+                value = ACTIONS[value]
+            if role == '用途' and isinstance(value, int):
+                value = TRANSFER[value]
+            return statements.Scalar(kind, "'" + value.replace("'", "''") + "'")
+        return self.local(kind, value)
 
     def claims(self, key, position):
         sql = 'SELECT event_id,offset,bindings FROM text_claims WHERE definition_id=?'

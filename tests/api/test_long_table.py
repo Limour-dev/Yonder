@@ -157,7 +157,7 @@ class Custody(GuildTest):
         self.call(self.a, 'back-promise', dict(terms, eternity_g=1), 'second')
         self.assertEqual(self.read(self.a, 'object', object_id=child)['held']['escrow_g'], 20)
         self.assert_assets(self.a, 0, pending=3999)
-        self.call(self.a, 'give-object', dict(object_id=child, member_id=bob))
+        self.call(self.a, 'send', dict(object_id=child, member_id=bob))
         self.reject('forbidden', self.a, 'back-promise', terms, 'late')
         delivery = self.call(self.b, 'fulfil-promise', dict(promise_id=work, body='map'))
         self.call(self.b, 'confirm-delivery', dict(delivery_id=delivery['event_id'], promise_ids=[paid]))

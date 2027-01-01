@@ -17,7 +17,7 @@ from .transaction import Transaction
 PUBLICATIONS = ('set-inlet', 'article-access', 'write-draft', 'draft-access')
 ACTIONS = PUBLICATIONS + ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant',
                           'create-space', 'enter-space', 'leave-space', 'fix-object', 'unfix-object', 'offer-key',
-                          'give-object', 'take-object', 'refuse-object')
+                          'take-object', 'refuse-object')
 
 
 class Interiors:

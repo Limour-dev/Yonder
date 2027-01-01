@@ -21,6 +21,22 @@ class Worldbook(GuildTest):
             db.execute('BEGIN')
             audit.verify(db)
 
+    def test_experiences_as_questions(self):
+        from .queries import ask
+        def rows(sql):
+            result = self.read(self.b, 'answers', **ask(sql))
+            return [[v['value'] for v in row['bindings']] for row in result['items']]
+
+        first = self.call(self.a, 'send', dict(describe=self.seed, body='豆包'))
+        self.call(self.a, 'publish-article', dict(share_with_guild=True, original_id=first['event_id']))
+        where = f"FROM 历史说明 WHERE 对象={self.frame(self.seed)} AND 说明='豆包'"
+        self.assertEqual(rows('SELECT MIN(时间) AS 初见 ' + where), rows('SELECT 时间 ' + where))
+        self.assertTrue(rows("SELECT 使用 FROM 原文复用 WHERE 用途='description' AND 另一用途='article'"))
+        self.assertTrue(rows("SELECT * FROM 物品履历 WHERE 时间 >= TIMESTAMP '2020-01-01T00:00:00Z' ORDER BY 时间 DESC LIMIT 1"))
+        self.assertTrue(rows("SELECT MAX(金额) AS 最高 FROM 基金收支 WHERE 金额 > 2 AND 用途 != 'reserve'"))
+        for name in ('物品交接', '物品移动', '基金支持', '固定', '空间通路', '物品通行证', '个人通路'):
+            rows(f'SELECT * FROM {name}')
+
     def test_one_life(self):
         obj = self.seed
         card = self.read(self.a, 'object', object_id=obj)
@@ -30,10 +46,10 @@ class Worldbook(GuildTest):
         self.reject('already_interior', self.a, 'open-interior', dict(object_id=obj), 'second')
         self.call(self.a, 'enter-space', dict(space_id=obj))
         self.reject('containment_cycle', self.a, 'send', dict(space_id=obj, body=self.frame(obj), eternity_g=1))
-        self.call(self.a, 'give-object', dict(object_id=obj, member_id=self.peer))
+        self.call(self.a, 'send', dict(object_id=obj, member_id=self.peer))
         self.call(self.b, 'send', dict(describe=obj, body='second'))
         self.assertEqual([r['body'] for r in self.read(self.a, 'story', object_id=obj)['items']], ['second','first'])
-        self.assertEqual(self.read(self.b, 'movements', object_id=obj)['items'][0]['action'], 'give-object')
+        self.assertEqual(self.read(self.b, 'movements', object_id=obj)['items'][0]['action'], 'send')
         self.assertIn('deposit', [t['kind'] for t in self.read(self.b, 'history', object_id=obj)['items']])
         self.assertEqual(self.read(self.a, 'history', mark=card['mark']), self.read(self.a, 'history', object_id=obj))
         self.verify_world()
@@ -52,7 +68,7 @@ class Worldbook(GuildTest):
     def test_destinations(self):
         room = self.call(self.a, 'create-space')['space_id']
         dest = self.call(self.a, 'create-object')['object_id']
-        self.call(self.a, 'give-object', dict(member_id=self.peer, object_id=dest))
+        self.call(self.a, 'send', dict(member_id=self.peer, object_id=dest))
         obj = self.seed
         msg = self.call(self.a, 'send', dict(object_id=dest, body=self.frame(obj), eternity_g=1))['message_id']
         self.assertEqual(self.read(self.b, 'messages', object_id=dest)['items'][0]['message_id'], msg)
@@ -98,7 +114,7 @@ class Worldbook(GuildTest):
         for i in range(2):
             carrier = self.call(self.a, 'create-object', {}, f'carrier{i}')['object_id']
             self.call(self.a, 'grant-entry', dict(space_id=room, object_id=carrier, right='grant'), f'grant{i}')
-            self.call(self.a, 'give-object', dict(object_id=carrier, member_id=self.peer), f'give{i}')
+            self.call(self.a, 'send', dict(object_id=carrier, member_id=self.peer), f'give{i}')
             self.assertEqual(self.read(self.b, 'authorities', object_id=carrier)['items'][0]['space_id'], room)
         msg = self.call(self.a, 'send', dict(space_id=room, body='take ' + self.frame(self.seed), eternity_g=1))
         self.call(self.b, 'grant-entry', dict(space_id=room, member_id=self.peer))

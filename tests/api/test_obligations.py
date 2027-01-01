@@ -110,7 +110,7 @@ class Obligations(GuildTest):
         plan = dict(steps=[sign, dict(action='fulfil-promise', promise_step=1, body='delivered')])
         work, delivery = self.call(self.b, 'together', plan)['event_ids']
         reserve = dict(self.terms, action='back-promise', work_id=work, source_id=self.seed, required=2, eternity_g=2)
-        group = dict(steps=[reserve, dict(action='give-object', member_id=self.bob, **self.object)])
+        group = dict(steps=[reserve, dict(action='send', member_id=self.bob, **self.object)])
         ref = self.call(self.a, 'together', group)['event_ids'][0]
         payment = dict(action='confirm-delivery', promise_ids=[ref], delivery_id=delivery)
         self.call(self.a, 'together', dict(steps=[sign, payment]), 'approve')

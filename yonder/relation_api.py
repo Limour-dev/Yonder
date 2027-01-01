@@ -30,6 +30,10 @@ class Expression(r.Projection):
     kinds: list[str]
     group_by: NotRequired[list[int]]
     counts: NotRequired[list[int | None]]
+    extrema: NotRequired[list[list[int | str]]]
+    comparisons: NotRequired[list[list[int | str]]]
+    order: NotRequired[list[list[int | str]]]
+    top: NotRequired[int | None]
 
 
 class Planning(q.Empty):
@@ -38,7 +42,7 @@ class Planning(q.Empty):
         'Optional retractions in outline order. Inline reduced dependencies with fresh variables, keeping source order. '
         'For each expression use [] for identity or one zero-based surviving leaf index per leaf. '
         'Keep survivors (including leaf zero) fixed. Preserve predicates, outputs, equalities and parts. '
-        'Evidence enumeration always uses the original expression. Programs with counts cannot be reduced or merged.'))]]
+        'Evidence enumeration always uses the original expression. Programs with aggregates, ordering or comparisons cannot be reduced or merged.'))]]
 
 
 class Claim(r.Projection):

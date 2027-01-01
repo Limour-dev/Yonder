@@ -303,7 +303,7 @@ def address_request(action, data):
         for step in data['steps']:
             target.expand(step, step['action'])
     target.expand(data, action)
-    if action in ('presence', 'say'):
+    if action in ('presence', 'say', 'quiet'):
         cli_refs.meeting(target, action, data)
     return action, target
 
@@ -616,9 +616,11 @@ def perform(encounter, key, literal, select):
     if action == 'presence':
         if 'hidden' in data:
             route = session.marks.turn
-            if not route or set(data.get('place', {})) != {'guild_id'}:
-                return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定公会。')
-            data = dict(route=route, hidden=data['hidden'])
+            if not route or 'place' not in data:
+                return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定公会或地点。')
+            if set(data['place']) == {'guild_id'}:
+                data.pop('place')
+            data['route'] = route
         elif data.pop('visit_here', False) or data.get('cancel'):
             route = session.marks.turn
             if 'place' not in data or not route:
@@ -649,7 +651,12 @@ def perform(encounter, key, literal, select):
             seconds = -1
         if not 0 <= seconds <= 86400 or (not seconds and duration != 'off'):
             return 400, dict(error='invalid_duration', hint='例如 30m、1h 或 off，最多 24h')
-        return send(member, action, dict(seconds=seconds), '')
+        data.pop('duration')
+        if data.pop('this_turn', False):
+            if not session.marks.turn:
+                return 400, dict(error='no_turn', hint='请在 Habitat 当前交谈里指定公会或地点。')
+            data['route'] = session.marks.turn
+        return send(member, action, dict(data, seconds=seconds), '')
     if action == 'sheet':
         reply = desk.sheet(home, scope, data, sys.stdin.buffer)
         if text_output is not None and reply[0] == 200:

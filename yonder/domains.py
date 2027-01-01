@@ -158,9 +158,14 @@ def resolve_text(call, field='body'):
 
 def uses(call):
     ref = call.data['event_id']
-    # Having read two acts is not consent to see their association. Only the writer
-    # may follow this private history, and each result must still be readable today.
-    authored(call, ref, history=True)
+    if not call.db.execute(AUTHORED, (call.actor, ref)).fetchone():
+        from .experience import PUBLIC_USES
+        # Never traverse to the private root, even when it was addressed by a reader.
+        if not call.db.execute(f'SELECT 1 FROM ({PUBLIC_USES}) WHERE event_id=?', (ref,)).fetchone():
+            raise Problem('not_found', 'choose a public use or your own original', 404)
+        return call.page(call.db, f'''SELECT event_id,at,kind,record_id FROM ({PUBLIC_USES})
+            WHERE root_id=? AND event_id<? ORDER BY event_id DESC LIMIT ?''',
+            (originals.root(call.db, ref), call.data['before'] or (1 << 63) - 1), cursor='event_id')
     root = originals.root(call.db, ref)
     rows = call.db.execute(f'''SELECT event_id FROM ({originals.USES}) WHERE event_id<? ORDER BY event_id DESC''',
                            (root, call.data['before'] or (1 << 63) - 1))
@@ -381,11 +386,12 @@ OPERATIONS = {
         'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with D/M/Q frames via questions. '
         'SQL has set semantics: projection, AS, inner equijoins, AND, literal equality and positive IN. '
         'Example: SELECT 所引文献, COUNT(*) AS 次数, COUNT(DISTINCT 文献) AS 篇数 FROM citations GROUP BY 所引文献. '
-        'Count all matching combinations before paging (D/M and named tables retain occurrences; Q inputs are distinct answers) '
-        'or distinct values of one column. Name each count with AS. Group by all non-count columns selected. '
+        'Count all matches before paging (D/M and named tables retain occurrences; Q inputs are distinct answers) '
+        'or distinct values of one column. Name each aggregate with AS. Group by all non-aggregate columns selected. '
         'Empty input yields zero without grouping, no groups otherwise. Bindings filter the results. '
         'Keep IN and counts in separate Qs. describe_only returns a typed outline without evaluation. '
-        'Verified reductions apply only to programs without counts; evidence enumerates visible proofs. '
+        'Use !=, <>, <, <=, >, >=, MIN or MAX(column) AS name, ORDER BY column [ASC|DESC] [LIMIT n]. '
+        'Extrema over empty input give no row. Only pure conjunctive programs accept reductions. '
         'Bind unlocated frames to include their parts, or use SQL equality for exact positions. '
         'In bindings, 关系 is the defining D/M frame or a named guild source as a text literal. '
         '对象 ranges over frames and typed literals. Join roles on 记录. For resident declarations '
@@ -403,9 +409,9 @@ OPERATIONS = {
     'set-inlet': write(inlets, q.InletRule, r.EditionReceipt, 'Create an inlet or replace its current version. Old letters retain their edition.'),
     'inlet': read(inlets, q.Inlet, r.InletPreview, 'Review the current edition before sending. Dynamic readers include future arrivals.'),
     'send': Operation(Access.WRITE, questions.with_enclosures(social.send),
-                      q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendSpace | q.SendObject | q.Describe,
+                      q.Parcel | q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendSpace | q.SendObject | q.Describe,
                       r.Dispatch,
-                      'Deliver to a reviewed inlet_id, public=true, an object_id, a space_id, a member_id or a room_id. '
+                      'Use member_id + object_id alone to hand over custody, including spending rights. Deliver letters to a reviewed inlet_id, public=true, an object_id, a space_id, a member_id or a room_id. '
                       'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
                       'Former descriptions remain public while their original survives.',
@@ -415,7 +421,7 @@ OPERATIONS = {
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
-    'messages': read(social, q.Messages, r.Messages, 'Intersect visible message, reply, sender and time filters. after_message_id selects subsequent incoming mail. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
+    'messages': read(social, q.Messages, r.Messages, 'A space includes its inlets, always filtered by their original audiences. Intersect visible message, reply, sender and time filters. after_message_id selects subsequent incoming mail. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
     'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space history while inside. An optional conversation scope restricts the read.', download=True),
     'message-context': read(social, q.MessageContext, r.MessageContext, 'Read excerpts in the same conversation or space. Default around includes the visible original and up to three each side. Earlier/later exclude it and return up to six. Never acknowledges.'),
     'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
@@ -434,8 +440,6 @@ OPERATIONS = {
     'leave-space': write(spaces, q.LeaveSpace, r.SpaceReceipt, 'End just this membership_id. On return, all surviving space letters are readable again.'),
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the current roster and whether you can grant entry.'),
     'spaces': read(spaces, q.Page, r.Page[r.Membership], 'List your current stays. See passages for places you can enter.'),
-    'space-messages': read(spaces, q.SpaceMessages, r.SpaceMessages, 'Read or search retained space messages.', download=True, check=references.check_keyword),
-    'space-message': read(spaces, q.SpaceMessage, r.MessageResult, 'Read one visible space message.', download=True),
     'write-draft': prose(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.'),
     'drafts': read(manuscripts, q.Drafts, r.DraftPage, 'Find drafts visible to you.', check=references.check_keyword),
     'draft': read(manuscripts, q.DraftDetail, r.DraftResult, 'Read a draft. Compare visible ancestry with compare_draft_id.', download=True),
@@ -454,12 +458,11 @@ OPERATIONS = {
     'originals': Operation(Access.READ, writings, q.Writings, r.Page[witness.Use], 'Find your own expressions.', check=references.check_keyword),
     'original': Operation(Access.READ, writings, witness.Event, witness.Writing, 'Read just your own expression.', download=True),
     'uses': Operation(Access.READ, uses, witness.Event, r.Page[witness.Use],
-                      'List your still-readable uses of one original, newest first, including the named event_id. '
-                      'Only the author may follow this history. Each use retains its own audience.'),
+                      'Follow public uses of a public edition. Authors also see their private uses. No new reading or reuse rights.'),
     'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
                     'Open an exact event or a visible entry. Your together lists event_ids in order; each step links back by together_id. '
                     'For an invitation message, page through visible responses (only your own before respond_until). '
-                    'Movements and passages describe your act then, not custody or access now. Only paid_ids paid at confirmation. '
+                    'Movements and passages describe the participants then, not custody or access now. Only paid_ids paid at confirmation. '
                     'Originals keep their own audience. An address grants no access.', download=True),
     'history': read(economy, q.History, r.History, 'Your transfers, or the full ledger of a fund by object_id or birth mark. Filter by event_id, payments or counterparty_id.'),
     'ubi': read(economy, q.AccountRead, r.Income, 'Inspect accrued income and eligibility.'),
@@ -498,16 +501,15 @@ OPERATIONS = {
     'unfix-object': write(objects, q.Unfix | q.Deliver, r.ObjectReceipt, 'Use your key or an exact delivery authorization, even remotely. An optional space_id constrains the location.'),
     'create-object': write(objects, q.Empty, r.ObjectReceipt, 'Consume 1 of your own G to create a unique object.'),
     'deposit-g': write(objects, q.Deposit, r.ObjectReceipt, 'Deposit into a held object from yourself or another held source_id. No direct withdrawal.'),
-    'give-object': write(objects, q.Give, r.ObjectReceipt, 'Transfer exclusive possession including any spending authority.'),
     'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default: world) or a readable message.'),
     'refuse-object': write(objects, q.TakeLetter, r.ObjectReceipt, 'Return one uncollected object intact.'),
 
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,
-                          'Find visible turns. Each session route independently adds, refreshes or cancels visits (30 minutes), without an active poll.'),
+                          'Visit a place for 30 minutes. Supply hidden with route to hide the session, or also place to hide just that visit. A bare mark is a Z frame.'),
     'say': Operation(Access.SIGNAL, wait_sources.signal, q.SayRoom | q.SayMember | q.SayTurn | q.SayHere, r.Signal,
                      'Sign once with empty key. No history or redelivery. Spoken discloses no listeners. Wait/view mean a live poll accepted the words, not that its response arrived. Steer means client acceptance, not reading. Never retry an uncertain interruption.'),
     'quiet': Operation(Access.SIGNAL, wait_sources.signal, q.Quiet, r.Signal,
-                       'Decline passive interruptions on this node for seconds; zero resumes.'),
+                       'Decline passive interruptions globally or for route, place or both. Zero clears only the selected rule.'),
     'hear': Operation(Access.SIGNAL, wait_sources.signal, q.Hear, r.Signal,
                       'Poll a live turn for up to 10 seconds; acknowledge offers with heard. Close to leave all places.'),
     'heard': Operation(Access.SIGNAL, wait_sources.signal, q.Heard, r.Signal,

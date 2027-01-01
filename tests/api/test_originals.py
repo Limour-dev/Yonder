@@ -39,8 +39,10 @@ class Originals(GuildTest):
             ('description', last), ('delivery', done), ('signature', signature),
             ('article', article), ('message', letter)])
         self.assertEqual(history[1]['record_id'], signature)
-        for actor in (self.b, self.c):  # Even a correspondent who can read both endpoints.
-            for event in (article, signature, letter, self.seed):
+        for actor in (self.b, self.c):
+            for event in (last, article):
+                self.assertEqual([x['event_id'] for x in self.read(actor, 'uses', event_id=event)['items']], [last, article])
+            for event in (signature, letter, self.seed):
                 self.reject('not_found', actor, 'uses', dict(event_id=event), '')
         self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
         self.assertEqual(self.call(self.a, 'fulfil-promise', submit), delivery)

@@ -13,7 +13,7 @@ class Together(GuildTest):
         self.clara = self.call(self.c, 'join', self.invitation())['member_id']
         self.source = dict(source_id=self.seed)
         self.book = self.call(self.a, 'create-object')['object_id']
-        self.give = dict(action='give-object', object_id=self.book, member_id=self.clara)
+        self.give = dict(action='send', object_id=self.book, member_id=self.clara)
 
     def test_products_are_local_to_the_commit(self):
         self.now = '2030-01-03T03:04:05.000+00:00'
@@ -96,7 +96,11 @@ class Together(GuildTest):
         unlocked, settled = receipt['event_ids']
         movement = self.read(self.b, 'receipt', event_id=unlocked)
         self.assertEqual((movement['release_id'], movement['recipient_id']), (release, self.clara))
-        self.reject('not_found', self.a, 'receipt', dict(event_id=unlocked), '')
+        for reader in (self.a, self.c):
+            shared = self.read(reader, 'receipt', event_id=unlocked)
+            self.assertEqual(shared['recipient_id'], self.clara)
+            self.assertNotIn('together_id', shared)
+            self.assertNotIn('space_id', shared)
         self.assertEqual(self.read(self.a, 'receipt', event_id=prior['event_id']), approval)
         confirmed = self.read(self.b, 'receipt', event_id=settled)
         self.assertEqual((confirmed['paid_ids'], confirmed['delivery_id']), (pay['promise_ids'], pay['delivery_id']))
@@ -116,7 +120,7 @@ class Together(GuildTest):
 
     def test_expiry_does_not_transfer_a_book(self):
         pay = self.reservations()
-        self.call(self.a, 'give-object', dict(object_id=self.book, member_id=self.bob))
+        self.call(self.a, 'send', dict(object_id=self.book, member_id=self.bob))
         self.now = '2030-01-02T03:05:05.000+00:00'
         self.reject('state_changed', self.b, 'together', dict(steps=[self.give, pay]))
         self.call(self.a, 'scan')
@@ -134,7 +138,7 @@ class Together(GuildTest):
     def test_existing_reservations_and_delivery_can_still_settle_together(self):
         pay = self.reservations(duration=2 * 86400)
         self.call(self.a, 'confirm-delivery', dict(delivery_id=pay['delivery_id'], promise_ids=pay['promise_ids'][1:]))
-        self.call(self.a, 'give-object', dict(object_id=self.book, member_id=self.bob))
+        self.call(self.a, 'send', dict(object_id=self.book, member_id=self.bob))
         self.limit_activity(self.b)
         self.reject('restricted', self.b, 'together', dict(steps=[pay, dict(action='create-object')]))
         self.assertEqual(self.read(self.c, 'wallet')['available_g'], 0)
@@ -164,7 +168,7 @@ class Together(GuildTest):
         joint = self.read(self.a, 'receipt', **ref)
         self.assertEqual(joint, first | dict(view='together', action='together', actor_id=self.alice))
         self.now = '2030-05-02T03:04:05.000+00:00'
-        self.call(self.c, 'give-object', dict(object_id=self.book, member_id=self.bob))
+        self.call(self.c, 'send', dict(object_id=self.book, member_id=self.bob))
         self.assertIn('held', self.read(self.b, 'object', object_id=self.book))
         latest, moved, opened, born = self.read(self.a, 'movements', object_id=self.book)['items']
         self.assertEqual((latest['actor_id'], opened['action']), (self.clara, 'open-interior'))
@@ -174,10 +178,14 @@ class Together(GuildTest):
             result = self.read(self.a, 'receipt', event_id=event)
             self.assertEqual(result['at'], first['at'])
             self.assertEqual(result['together_id'], first['event_id'])
-            self.assertEqual({k: result[k] for k in step}, step)
+            if event == given:
+                self.assertEqual(result['object_ids'], [step['object_id']])
+            else:
+                self.assertEqual({k: result[k] for k in step}, step)
             self.assertNotIn('request_key', result)
-        for reader in self.b, self.c:
-            for event in [granted, given, first['event_id']]:
+        for reader, own, other in [(self.b, granted, given), (self.c, given, granted)]:
+            self.assertNotIn('together_id', self.read(reader, 'receipt', event_id=own))
+            for event in [other, first['event_id']]:
                 self.reject('not_found', reader, 'receipt', dict(event_id=event), '')
         self.assertEqual(self.read(self.a, 'receipt', **ref), joint)
         self.assertEqual(self.call(self.a, 'together', request, 'same'), first)

@@ -60,7 +60,7 @@ class Independence(GuildTest):
             query = dict(replies_to=msg['message_id'], keyword='needle', sender_id=self.alice, since_ms=epoch_ms(self.now))
             self.assertEqual([m['message_id'] for m in self.read(self.a, 'messages', **query)['items']], [sent['message_id']])
             if 'space_id' in scope:
-                self.assertEqual(len(self.read(self.a, 'space-messages', **scope, **query)['items']), 1)
+                self.assertEqual(len(self.read(self.a, 'messages', **scope, **query)['items']), 1)
 
 
     def test_combined_trigger_and_atomic_parcel(self):

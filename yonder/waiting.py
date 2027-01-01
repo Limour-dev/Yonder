@@ -65,6 +65,15 @@ class Route:
         self.address = randbelow(2**63 - 1) + 1
         self.places = {}
         self.hidden = False
+        self.private = set()
+        self.quiet = {}
+
+    def visible(self, place):
+        return not self.hidden and place not in self.private
+
+    def leave(self, place):
+        self.places.pop(place, None)
+        self.private.discard(place)
 
     def visit(self, visit, now):
         self.places[visit.location] = visit, now + PRESENCE_TTL
@@ -77,7 +86,10 @@ class Route:
     def expire(self, now):
         for place, (_, until) in list(self.places.items()):
             if until <= now:
-                del self.places[place]
+                self.leave(place)
+        for place, until in list(self.quiet.items()):
+            if until <= now:
+                del self.quiet[place]
 
     @property
     def ready(self):
@@ -124,6 +136,10 @@ class Waits:
             for route in self.routes(owner, now).values():
                 yield owner, route
 
+    def muted(self, owner, route, place, now):
+        return max(self.quiet.get(owner, 0), self.quiet.get((owner, place), 0),
+                   route.quiet.get(None, 0), route.quiet.get(place, 0)) > now
+
     def snapshot(self, data):
         # Send only immutable candidate addresses to the authenticated database reader.
         peer, turn = (int(data[k], 16) if k in data else None for k in ('peer_id', 'presence_id'))
@@ -132,11 +148,11 @@ class Waits:
             if route.hidden or peer and owner != peer or turn and route.address != turn:
                 continue
             if place:
-                if place not in route.places:
+                if not route.visible(place) or place not in route.places:
                     continue
                 visits = (route.places[place][0],)
             else:
-                visits = tuple(visit for visit, _ in route.places.values())
+                visits = tuple(visit for visit, _ in route.places.values() if route.visible(visit.location))
             yield route.address, (owner, visits)
 
     def notify(self, changed):
@@ -172,17 +188,22 @@ class Waits:
                 turns = self.routes(actor, now)
                 route = turns.get(key)
                 if not route:
-                    if data.get('cancel') or 'hidden' in data:
+                    if data.get('cancel') or 'hidden' in data and not visit:
                         raise Problem('expired', 'no active session', 410)
                     if len(turns) >= max(1, self.limit // 8):
                         raise Problem('busy', 'too many sessions', 429)
                     route = turns[key] = Route()
                     self.passive[actor] = turns
                 if 'hidden' in data:
-                    route.hidden = data['hidden']
-                    return dict(result, hidden=route.hidden, outcome='ready')
+                    hidden = data['hidden']
+                    if visit:
+                        route.visit(visit, now)
+                        (route.private.add if hidden else route.private.discard)(visit.location)
+                    else:
+                        route.hidden = hidden
+                    return dict(result, hidden=hidden, outcome='ready')
                 if data.get('cancel'):
-                    route.places.pop(Location.of(data['place']), None)
+                    route.leave(Location.of(data['place']))
                 else:
                     route.visit(visit, now)
             elif data.get('cancel'):
@@ -193,13 +214,24 @@ class Waits:
             present = []
             for row in result.pop('present'):
                 if current := active.get(row['presence_id']):
-                    places = [v.location.fields() for v in row['places'] if current.at(v.location, now) == v]
+                    places = [v.location.fields() for v in row['places'] if current.visible(v.location) and current.at(v.location, now) == v]
                     if places or 'presence_id' in data:
                         present.append(dict(row, places=places))
             return dict(result, present=present, outcome='ready')
         if action == 'quiet':
             seconds = data['seconds']
-            self.quiet[actor] = monotonic() + seconds
+            now = monotonic()
+            place = Location.of(data['place']) if 'place' in data else None
+            rules, scope = self.quiet, (actor, place) if place else actor
+            if key := data.get('route'):
+                route = self.routes(actor, now).get(key)
+                if not route:
+                    raise Problem('expired', 'no active session', 410)
+                rules, scope = route.quiet, place
+            if seconds:
+                rules[scope] = now + seconds
+            else:
+                rules.pop(scope, None)
             return dict(result, outcome='quiet' if seconds else 'ready', seconds=seconds)
         if action == 'heard':
             offer = self.offers.get(data['ticket'])
@@ -213,7 +245,8 @@ class Waits:
         speech = dict(sender=actor, name=result.pop('name', ''), text=data['text'])
         now = monotonic()
         source = self.routes(actor, now).get(data.get('route'))
-        if source and not source.hidden:
+        place = result['visit'].location if 'visit' in result else Location('room_id', result.get('room_id'))
+        if source and source.visible(place):
             speech['presence_id'] = source.address
         if visit := result.pop('visit', None):
             if source:
@@ -221,7 +254,7 @@ class Waits:
             speech['place'] = visit.location.fields()
             # No recipient count or receipt: a hidden listener must remain invisible.
             for owner, route in self.turns():
-                if owner != actor and route.ready and self.quiet.get(owner, 0) <= now:
+                if route is not source and route.ready and not self.muted(owner, route, visit.location, now):
                     if listener := route.at(visit.location, now):
                         route.poll.set_result((Encounter(visit, listener), speech))
             return dict(result, outcome='spoken')
@@ -272,7 +305,7 @@ class Waits:
                         s.member == actor and s.mode == 'letters' and location.ref in s.rooms and s.deadline > now
                         for s in self.listeners.values()):
                     return dict(result, outcome='timeout')
-                if permitted and route.at(location, now) == delivery.listener and self.quiet.get(actor, 0) <= now:
+                if permitted and route.at(location, now) == delivery.listener and not self.muted(actor, route, location, now):
                     reserve_voice(reader.state.claim, speech)
                     return dict(result, outcome='offer', speech=speech)
                 return dict(result, outcome='timeout')
@@ -283,6 +316,8 @@ class Waits:
             if target:
                 permitted &= not route.hidden
             outcome = self.foreground(actor, speech, now, key if target else None) if permitted else 'faded'
+            if not outcome and self.muted(actor, route, Location('room_id', speech.get('room_id')), now):
+                outcome = 'quiet'
             if outcome:
                 if not ack.done():
                     ack.set_result(outcome)
@@ -330,9 +365,14 @@ class Waits:
             if not ready:
                 return dict(outcome='faded')
             place = Location('room_id', speech.get('room_id'))
+            ready = [r for r in ready if not self.muted(peer, r, place, now)]
+            if not ready:
+                return dict(outcome='quiet')
             route = next((r for r in ready if place in r.places), ready[0])
         else:
             route = turns[key]
+            if self.muted(peer, route, Location('room_id', speech.get('room_id')), now):
+                return dict(outcome='quiet')
         return dict(outcome=await self.offer(peer, route, speech, target))
 
     async def offer(self, peer, route, speech, target=None):

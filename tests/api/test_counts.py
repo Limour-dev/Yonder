@@ -24,6 +24,24 @@ class Counts(GuildTest):
         book = self.call(actor, 'publish-article', dict(body=body, share_with_guild=True), key)
         return address('D', book, 'article_id')
 
+    def test_ordered_witnesses_and_extrema_are_typed_and_composable(self):
+        book = self.call(self.a, 'publish-article', dict(body='时刻', share_with_guild=True, roles=[
+            dict(name='人', kind='text'), dict(name='数', kind='number'), dict(name='时间', kind='time')]))
+        table = address('D', book, 'article_id')
+        for n, (speaker, number, fraction) in enumerate([('甲', '-2', ''), ('乙', '10', '.1'), ('甲', '2', '.01')]):
+            stamp = f"TIMESTAMP '2030-01-02T00:00:00{fraction}Z'"
+            self.call(self.a, 'send', dict(public=True, body=f"{table}（人：'{speaker}'，数：{number}，时间：{stamp}）"), str(n))
+        sql = f'SELECT 人 FROM {table} WHERE 数>=2 AND 数<>3 ORDER BY 时间 DESC LIMIT 1'
+        self.assertEqual(rows(self.ask(sql)), [("'乙'",)])
+        best = self.call(self.a, 'register-question', dict(definitions=[search('ask', sql=sql)]))
+        self.assertEqual(rows(self.ask('SELECT 人 FROM ' + address('Q', best, 'question_id'))), [("'乙'",)])
+        group = f'SELECT 人, MAX(数) AS 高, MIN(数) AS 低 FROM {table} GROUP BY 人 ORDER BY 高 DESC'
+        page = self.ask(group, page_size=1)
+        self.assertEqual(rows(page), [("'乙'", '10', '10')])
+        self.assertEqual(rows(self.ask(group, before=page['next_before'], evidence=True)), [("'甲'", '2', '-2')])
+        self.assertEqual(rows(self.ask(f'SELECT MAX(数) AS 高 FROM {table} WHERE 数 < -2')), [])
+        self.assertEqual(rows(self.ask(f"SELECT 数 FROM {table} WHERE 时间 < TIMESTAMP '2030-01-02T00:00:00.01Z'")), [('-2',)])
+
     def test_same_citations_opposite_rankings_and_a_follow_up_question(self):
         sea = self.publish(self.a, 'Sea', 'sea')
         hill = self.publish(self.a, 'Hill', 'hill')

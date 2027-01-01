@@ -45,6 +45,15 @@ def incoming_after(db, actor, anchor):
 def read_message(call):
     db, actor, data = call.db, call.actor, call.data
     mid = data['message_id']
+    if 'space_id' in data:
+        if data.keys() & {'room_id', 'after_message_id'}:
+            raise Problem('invalid_fields', 'choose one message scope')
+        space = data['space_id']
+        if actor != space:
+            spaces.enter(call, 'S', space)
+        if not db.execute('SELECT 1 FROM spatial_mail WHERE reader=? AND space_id=? AND message_id=?',
+                          (actor, space, mid)).fetchone():
+            raise Problem('not_found', 'choose a visible space message', 404)
     scope, where, args = {}, '', ()
     if after := data.get('after_message_id'):
         room_id, where, args = incoming_after(db, actor, after)
@@ -333,7 +342,6 @@ def read_chat(call):
 
 def direct(call, event):
     """A single bare frame sent into an interior is a move, not an original."""
-    from .custody import At, Move
     data = call.data
     if not data.keys() & {'space_id', 'member_id', 'object_id'} or data.keys() & {
             'original_id', 'roles', 'invite_responses_seconds', 'message_ids', 'resolve_through_id', 'enclosures'}:
@@ -350,7 +358,12 @@ def direct(call, event):
     if not match or match[1] not in (b'O', b'S'):
         return
     references.check(call, body)
-    obj = references.from_frame(match).address[3]
+    return transfer_object(call, event, references.from_frame(match).address[3])
+
+
+def transfer_object(call, event, obj):
+    from .custody import At, Move
+    data = call.data
     if 'member_id' in data:
         target = data['member_id']
         if not reachable(call.db, call.actor, target):
@@ -370,6 +383,10 @@ def direct(call, event):
 
 def send(call, event, *, scheduled=False):
     data = call.data
+    if data.keys() == {'member_id', 'object_id'}:
+        if data['member_id'] == call.actor:
+            raise Problem('invalid_recipient', 'choose another resident')
+        return transfer_object(call, event, data['object_id'])
     if 'describe' in data:
         references.check(call, data['body'])
         return profiles.mutate(call, event)

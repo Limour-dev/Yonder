@@ -254,12 +254,7 @@ def query(call):
 def move(call, event):
     db, actor, data = call.db, call.actor, call.data
     obj, letter = data['object_id'], data.get('message_id')
-    if call.action == 'give-object':
-        peer = data['member_id']
-        if peer == actor or not db.execute('SELECT 1 FROM identities JOIN spaces ON space_id=id WHERE id=?', (peer,)).fetchone():
-            raise Problem('invalid_recipient', 'choose another resident')
-        change = Move(obj, At(holder=actor), At(holder=peer))
-    elif call.action == 'refuse-object':
+    if call.action == 'refuse-object':
         change, receipt = custody.refusal(db, obj, letter, actor)
         data = data | receipt
     elif letter is not None:

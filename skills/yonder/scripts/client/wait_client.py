@@ -46,21 +46,21 @@ def command(commands, *, skill):
     visibility.add_argument('--show', dest='hidden', action='store_false', default=argparse.SUPPRESS)
     visibility.add_argument('--join', dest='visit_here', action='store_true', default=argparse.SUPPRESS,
                             help='在 Habitat 当前这一轮加入这里，不只是查看')
-    for command in (say, presence):
+    quiet = commands.add_parser('quiet', help='decline passive interruptions for 30m, 1h, or off')
+    quiet.add_argument('duration')
+    quiet.add_argument('--this-turn', action='store_true', default=argparse.SUPPRESS)
+    for command in (say, presence, quiet):
+        command.add_argument('--mark', dest='meeting_mark', default=argparse.SUPPRESS, help='在独立 Z 现场相遇')
         command.add_argument('--around', metavar='短码', default=argparse.SUPPRESS,
                              help='只在指定的 G、S 或 R 里，围绕这一件事物相遇')
         fields = ('peer', 'presence', 'room', 'article', 'draft', 'space', 'promise', 'object', 'guild')
         if skill:
-            command.add_argument('target', action=TypedRefs, default=argparse.SUPPRESS, metavar='短码',
+            command.add_argument('target', action=TypedRefs, nargs='?' if command is quiet else None, default=argparse.SUPPRESS, metavar='短码',
                                  fields=tuple(f + '_id' for f in fields), hint='请选择在场、成员、会话或地点。')
         else:
-            targets = command.add_mutually_exclusive_group(required=True)
+            targets = command.add_mutually_exclusive_group(required=command is not quiet)
             for field in fields:
                 targets.add_argument('--' + field, dest=field + '_id', default=argparse.SUPPRESS)
-    quiet = commands.add_parser('quiet', help='decline passive interruptions for 30m, 1h, or off')
-    quiet.add_argument('duration')
-    if skill:
-        quiet.add_argument('guild_id', nargs='?', default=argparse.SUPPRESS)
     parser.add_argument('--reset', action='store_true', help='discard selected positions and start at current state')
 
 

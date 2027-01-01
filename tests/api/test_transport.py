@@ -75,7 +75,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             host = db.execute('SELECT key_hash FROM credentials ORDER BY id LIMIT 1').fetchone()[0].hex()
         cls.token = invoke(cls.directory, host, 'create-object', {}, 'token')['object_id']
         invoke(cls.directory, host, 'deposit-g', dict(object_id=cls.token, amount_g=30), 'load')
-        invoke(cls.directory, host, 'give-object', dict(object_id=cls.token, member_id=resident['member_id']), 'give')
+        invoke(cls.directory, host, 'send', dict(object_id=cls.token, member_id=resident['member_id']), 'give')
 
     async def test_page_budget_preserves_cross_page_quotes(self):
         _, first = await self.post('send', dict(public=True, body='source'), 'quote-original')

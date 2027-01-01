@@ -1,6 +1,7 @@
 """Reader-scoped joins, with set boundaries at counts and unions."""
 from dataclasses import dataclass, field, replace
 import json
+from decimal import Decimal
 import sqlite3
 from time import monotonic
 
@@ -107,6 +108,8 @@ class Source:
                 # A guild source has a SQL name, never a work address or a resident claim.
                 for key in relations.VIEWS:
                     for event, values, proof in walk.facts(key, {}):
+                        if proof['author_id'] is None:  # An automatic release has no resident declarant.
+                            continue
                         identity = record(key, event, proof['occurrence'])
                         for name, value in values.items():
                             yield event, [identity, f"'{key}'", f"'{name}'", value, proof['source'],
@@ -140,6 +143,22 @@ def wire(value):
 
 def frame(value):
     return '\0' + value if value.startswith('{') else value
+
+def scalar_order(a, b):
+    # Wire values are canonical, but lexical order misorders 10, fractions of
+    # a second, and the closing quote of text. Never round through SQLite REAL.
+    def key(v):
+        if v.startswith("'"):
+            return v[1:-1].replace("''", "'")
+        if v.startswith('TIMESTAMP '):
+            return v[11:-2]
+        return Decimal(v)
+    x, y = key(a), key(b)
+    return (x > y) - (x < y)
+
+
+def ordered(value, kind):
+    return value + ' COLLATE q_scalar' if kind in statements.SCALARS else value
 
 
 @dataclass(eq=False)
@@ -314,6 +333,9 @@ class Plan:
                 # A wire address without its leading NUL has 54 characters, including braces.
                 test = f"({test} OR (length({y})=54 AND substr({y},1,1)='{{' AND substr({x},1,53)||'}}'={y}))"
             tests.append(test)
+        for a, op, b, kind in self.query.comparisons:
+            left = term(a) if op in ('!=', '<>') else ordered(term(a), kind)
+            tests.append(f'{left} {op} {term(b)}')
         return ' AND '.join(tests)
 
     def derive(self):
@@ -324,15 +346,37 @@ class Plan:
         for index, argument in query.counts.items():
             what = '*' if argument is None else 'DISTINCT ' + columns[argument]
             columns[index] = f'CAST(count({what}) AS TEXT)'
+        for index, (fn, argument) in query.extrema.items():
+            columns[index] = f'{fn}({ordered(columns[argument], query.kinds[argument])})'
         if query.group_by:
             inputs += ' GROUP BY ' + ','.join(columns[i] for i in query.group_by)
+        if query.extrema:
+            # There is no NULL term in Q. Empty inputs have no extreme.
+            inputs += ' HAVING count(*)>0'
         fields = ','.join(f'{columns[col]} c{i}' for i, col in enumerate(query.head.values()))
         # No single record proves a count (in particular, zero). Cite the method.
         proof = self.param(json.dumps(dict(sources=[mentions.frame(query.origin, 'Q', query.key)])))
         name = f'temp.leaf{len(self.materialized)}'
         sql = f'CREATE TEMP TABLE {name} AS SELECT DISTINCT 0 e,{proof} pos,{fields}{inputs}'
+        if query.order:
+            ranked = self.ranked(fields, inputs, columns, query.head, '0 e,' + proof + ' pos')
+            names = ','.join(f'c{i}' for i in range(len(query.head)))
+            sql = f'CREATE TEMP TABLE {name} AS SELECT e,pos,{names} FROM ({ranked})'
         self.db.execute(sql, self.args)
         self.materialized[query] = name
+
+    def ranked(self, fields, inputs, columns, head, proof, tie=None):
+        # Order witnesses before projection: SELECT 谁 ... ORDER BY 时间 DESC
+        # chooses each person's latest occurrence, including its actual evidence.
+        keys = [ordered(columns[i], self.query.kinds[i]) + ' ' + direction for i, direction in self.query.order]
+        outputs = ','.join(columns[i] for i in head.values())
+        order = ','.join([*keys, *([tie] if tie else []), outputs])
+        sql = (f'SELECT {fields},{proof},row_number() OVER (PARTITION BY {outputs} ORDER BY {order}) witness,'
+               f'row_number() OVER (ORDER BY {order}) ordinal{inputs}')
+        sql = f'SELECT * FROM ({sql}) WHERE witness=1 ORDER BY ordinal'
+        if self.query.top:
+            sql += ' LIMIT ' + self.param(self.query.top)
+        return sql
 
     def rows(self, head, limit, skip, *, evidence=False):
         self.evidence = evidence
@@ -348,8 +392,12 @@ class Plan:
         if not evidence:
             sql += f',row_number() OVER (PARTITION BY {outputs} ORDER BY {order}) AS witness'
         sql += inputs
-        if evidence:
-            sql += f' ORDER BY {order},{outputs}'
+        if self.query.order and (not evidence or self.query.top):
+            ranked = self.ranked(outputs, inputs, columns, head, ','.join(proofs), order)
+            sql = f'SELECT * FROM ({ranked}) ORDER BY ordinal'
+        elif evidence:
+            keys = [ordered(columns[i], self.query.kinds[i]) + ' ' + d for i, d in self.query.order]
+            sql += ' ORDER BY ' + ','.join([*keys, order, outputs])
         else:
             sql = f'SELECT * FROM ({sql}) WHERE witness=1'
             sql += ' ORDER BY e DESC,pos,' + ','.join(str(i + 1) for i in range(len(head)))
@@ -391,6 +439,7 @@ class Fingerprint:
 def evaluate(call, program, head):
     deadline = monotonic() + 5
     plan = Plan(call.db, program, program[-1], deadline)
+    call.db.create_collation('q_scalar', scalar_order)
     call.db.set_progress_handler(lambda: monotonic() > deadline, 10000)
     limit, skip = page_size(call.data), call.data['before']
     try:
@@ -407,5 +456,6 @@ def evaluate(call, program, head):
         raise Problem('resource_unavailable', 'not enough resources for this query', 503) from None
     finally:
         call.db.set_progress_handler(None, 0)
+        call.db.create_collation('q_scalar', None)
         for name in plan.materialized.values():
             call.db.execute(f'DROP TABLE IF EXISTS {name}')

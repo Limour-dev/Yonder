@@ -44,7 +44,7 @@ class Player:
                 if 'content_id' in request:
                     request['body'] = '\0{O:%016x:%016x:%s}' % (*self.origin, request.pop('content_id'))
                 action, request = delivery_fields(action, request)
-                if action == 'send' and request.keys() & {'member_id', 'room_id'}:
+                if action == 'send' and 'object_id' not in request and request.keys() & {'member_id', 'room_id'}:
                     raise InvalidRequest('invalid_fields', '私人通信请在交互客户端核对邮局与加密设置。')
                 status, receipt = self.send(self.member, action, request | attachments, key)
                 if status != 200:

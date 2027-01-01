@@ -13,7 +13,7 @@ Time = contract.Timestamp
 DisplayName = Annotated[str, BeforeValidator(lambda v: f'{v:016x}' if type(v) is int else v)]
 ObjectMark = Annotated[str, Field(pattern=r'^z(:[0-7][0-9a-f]{15}){3}$')]
 Original = shape('Original', source=contract.OriginalRef, size=Annotated[int, Field(ge=0, description='UTF-8 bytes')],
-                 owner=NotRequired[Literal['message', 'space-message']],
+                 owner=NotRequired[Literal['message']],
                  doc='Repeat the visible query, or read the exact letter at the enclosing message ID.')
 Faded = shape('Faded', faded=Literal[True], doc='The original has faded. Its address, provenance and envelope remain.')
 Text = str | Original | Faded
@@ -62,7 +62,8 @@ DescriptionChange = shape('DescriptionChange', event_id=ID, object_id=ID, member
                           author_id=ID, written_at=Time, current=bool, published=bool, body=NotRequired[Text])
 Story = shape('Story', PageInfo, items=list[DescriptionChange], total=int)
 Movement = shape('Movement', event_id=ID, at=Time, action=str, space_id=NotRequired[ID],
-                 member_id=NotRequired[ID], message_id=NotRequired[ID], actor_id=ID, destination_id=NotRequired[ID])
+                 member_id=NotRequired[ID], message_id=NotRequired[ID], actor_id=NotRequired[ID], destination_id=NotRequired[ID],
+                 article_id=NotRequired[ID], key_id=NotRequired[ID], peer_id=NotRequired[ID], description_id=NotRequired[ID], amount_g=NotRequired[int])
 ObjectIdentity = shape('ObjectIdentity', Read, Marked, optional=True, member_id=ID, space_id=ID,
                        held=Held, description=Description)
 Join = shape('Join', MemberReceipt, Name, optional=True, object_id=ID, mark=ObjectMark, space_id=ID, ticket=bool)
@@ -116,7 +117,6 @@ Incoming = with_config(strict=True, extra='forbid', json_schema_extra={
 })(shape('Incoming', Message, seq=int, doc='Full original unless a preview was requested and it was too long.'))
 Unread = shape('Unread', Read, room=Room, items=list[Incoming], room_tail_id=ID | None, more=bool,
                skipped=int, remaining=int, next_after_id=ID | None, through_id=NotRequired[ID])
-SpaceMessages = shape('SpaceMessages', PageInfo, space_id=ID, items=list[Message])
 Inbox = shape('Inbox', Overview, items=list[Room], next_before=contract.Continuation | None, total_unread=int, revision_unread=int)
 RoundView = shape('RoundView', Receipt, optional=True, resolution_id=ID, message_count=int)
 EditionReceipt = shape('EditionReceipt', Receipt, member_id=NotRequired[ID], member_ids=NotRequired[list[ID]],
@@ -154,7 +154,7 @@ DMBatch = shape('DMBatch', kind=Literal['dms'], position=MessagePosition, items=
 DMStatePosition = shape('DMStatePosition', state=Digest)
 DMStateEvent = shape('DMStateEvent', kind=Literal['dm_state'], position=DMStatePosition)
 Event = Annotated[PublicEvent | RoomEvent | SpaceEvent | DMBatch | DMStateEvent, Field(discriminator='kind')]
-Location = shape('Location', optional=True, guild_id=ID, article_id=ID, draft_id=ID, promise_id=ID, room_id=ID, space_id=ID, object_id=ID, around=str)
+Location = shape('Location', optional=True, guild_id=ID, article_id=ID, draft_id=ID, promise_id=ID, room_id=ID, space_id=ID, object_id=ID, mark=str, around=str)
 Present = shape('Present', presence_id=ID, member_id=ID, name=DisplayName, places=list[Location])
 Speech = shape('Speech', sender=ID, name=DisplayName, room_id=NotRequired[ID], presence_id=NotRequired[ID],
                place=NotRequired[Location], text=str)

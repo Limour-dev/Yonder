@@ -17,7 +17,7 @@ GROUPS = {
     'presentation': 'cli_output mail brief addresses text_refs connections cli_request',
     'commands': 'desk guilds letters enclosures explore pins methods crossings meetings performance cli_ydr ydr ydr_syntax cli_refs cli_tasks question relation notebook answers question_exchange cli_questions cli_forms decisions cli_cq cq_native cli_member cli_pages cli_social receipts cli_writes cli_objects reading encounter marks cli_credentials memory_client',
     'client': '__main__ visits handoff doorstep wait_client relay_client turns',
-    'storage': 'schema physics custody store mailbox transaction codes outages originals references statements parameters rights',
+    'storage': 'experience schema physics custody store mailbox transaction codes outages originals references statements parameters rights',
     'kernel': 'kernel',
     'membership': 'members names',
     'library': 'library guest_library',

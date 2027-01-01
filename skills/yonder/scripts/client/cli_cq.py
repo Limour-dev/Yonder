@@ -201,7 +201,7 @@ class Plan(NamedTuple):
 
 def plan(origin, outline, cache):
     # Counts observe multiplicity. The guild accepts no set-reduction proof for such a program.
-    if any(node.get('counts') for node in outline):
+    if any(node.get(k) for node in outline for k in ('counts', 'extrema', 'order', 'comparisons')):
         return Plan()
     until = monotonic() + SECONDS
     identity = certificate = None

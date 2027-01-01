@@ -215,7 +215,7 @@ def key_offers(call):
             FROM events e LEFT JOIN key_offers k ON k.release_id=e.id
             LEFT JOIN events t ON t.action={ACTION['unfix-object']} AND json_extract(t.result,'$.release_id')=e.id
             WHERE e.id=?1 AND e.action={ACTION['offer-key']} AND (e.actor=?2 OR t.actor=?2 OR
-                k.peer_id=?2) LIMIT ?''',
+                e.result->>'peer_id'=?2) LIMIT ?''',
             (call.data['release_id'], call.actor))
     return call.page(call.db, '''SELECT k.release_id seq,k.*,e.actor issuer,f.object_id,'live' state
         FROM key_offers k JOIN events e ON e.id=k.release_id JOIN fastenings f USING(key_id)
@@ -232,25 +232,21 @@ def movements(call, subject):
         moved = f'''actor=?1 AND (action IN ({ACTION['create-space']},{ACTION['leave-space']})
             OR (action={ACTION['enter-space']} AND id=result->>'membership_id')
             OR (action={ACTION['join']} AND result->>'space_id' IS NOT NULL))'''
+        source = f'''SELECT id event_id,created_at at,action,actor actor_id,sequence,
+            result->>'space_id' space_id FROM events WHERE {moved}'''
+        args = (subject, call.data['before'])
     else:
-        actions = ','.join(str(ACTION[name]) for name in ('create-object','create-space','open-interior',
-            'give-object','take-object','refuse-object','invite',
-            'fix-object','unfix-object','grant-entry','transfer-grant'))
-        moved = f'''(action IN ({actions}) AND (result->>'object_id'=?1 OR result->>'key_id'=?1))
-            OR (action={ACTION['send']} AND ?1 IN (SELECT value FROM json_each(result,'$.object_ids')))'''
+        from .experience import MOVEMENTS
+        source = MOVEMENTS.replace(':actor', '?3') + ' WHERE o.id=?1'
+        args = (subject, call.data['before'], call.actor)
     order, compare = ('ASC', '>') if call.data.get('oldest') else ('DESC', '<')
-    result = call.page(call.db, f'''SELECT id event_id,created_at at,action,actor actor_id,
-            result->>'space_id' space_id, coalesce(result->>'recipient_id',result->>'member_id',
-            (SELECT recipient FROM deliveries WHERE message_id=e.id AND stream IN (SELECT id FROM audiences))) member_id,
-            result->>'message_id' message_id,CASE WHEN action={ACTION['send']} THEN result->>'object_id' END destination_id
-            FROM events e WHERE (?2=0 OR sequence{compare}(SELECT sequence FROM events WHERE id=?2))
-            AND ({moved}) ORDER BY sequence {order} LIMIT ?''',
-            (subject, call.data['before']), cursor='event_id')
+    result = call.page(call.db, f'''SELECT * FROM ({source})
+            WHERE (?2=0 OR sequence{compare}(SELECT sequence FROM events WHERE id=?2))
+            ORDER BY sequence {order} LIMIT ?''', args, cursor='event_id')
     for item in result['items']:
         item['action'] = ACTIONS[item['action']]
-        if item['action'] in ('take-object','fix-object') and not item['message_id'] and not item['space_id']:
-            from .store import destination_at
-            item['space_id'] = destination_at(call.db, item['event_id'])
+        item.pop('sequence')
+        item.pop('subject', None)
         for field in list(item):
             if item[field] is None:
                 del item[field]

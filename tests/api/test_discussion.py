@@ -32,7 +32,7 @@ class Discussion(GuildTest):
         second = self.call(self.a, 'create-space', {}, 'second')['space_id']
         self.send(self.a, 'private')
         self.invite(self.b)
-        self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'][0]['body'], 'private')
+        self.assertEqual(self.read(self.b, 'messages', **self.scope)['items'][0]['body'], 'private')
         self.assertEqual(self.read(self.b, 'spaces')['items'][0]['title'], '')
         self.reject('not_found', self.b, 'space', dict(space_id=second))
 
@@ -50,22 +50,22 @@ class Discussion(GuildTest):
         mid = old['message_id']
         self.assertEqual(self.wait(start, latest_incoming=True)[0]['message_id'], second)
         previous = self.position()
-        page = self.read(self.b, 'space-messages', **self.scope, page_size=1)
+        page = self.read(self.b, 'messages', **self.scope, page_size=1)
         self.assertEqual(page['items'][0]['message_id'], mid)
         self.call(self.b, 'leave-space', leave)
         away = self.send(self.a, 'away')['message_id']
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], 'mine')
         self.read(self.b, 'original-life', use_id=mid)
         for op, data in [('message', dict(message_id=first)), ('message-context', dict(message_id=mid)),
-                         ('space-messages', dict(self.scope, before=page['next_before'])), ('messages', dict(replies_to=mid))]:
+                         ('messages', dict(self.scope, before=page['next_before'])), ('messages', dict(replies_to=mid))]:
             self.reject('not_found', self.b, op, data, '')
         self.call(self.b, 'enter-space', self.scope, 'again')
         self.reject('stay_changed', self.b, 'leave-space', leave, 'stale')
         self.assertEqual(self.wait(previous)[0]['message_id'], away)
         self.assertFalse(self.wait(self.position()))
-        tail = self.read(self.b, 'space-messages', **self.scope, before=page['next_before'])
+        tail = self.read(self.b, 'messages', **self.scope, before=page['next_before'])
         self.assertEqual([m['message_id'] for m in tail['items']], [second, first])
-        self.assertEqual(self.read(self.b, 'space-messages', **self.scope, keyword='away')['items'][0]['message_id'], away)
+        self.assertEqual(self.read(self.b, 'messages', **self.scope, keyword='away')['items'][0]['message_id'], away)
         window = self.read(self.b, 'message-context', message_id=mid)
         self.assertEqual([m['message_id'] for m in window['items']], [first, second, mid, away])
         self.assertFalse(any('seq' in m for m in window['items']))
@@ -93,7 +93,7 @@ class Discussion(GuildTest):
         note = self.call(self.a, 'send', dict(self.scope, body='为后来者留空', roles=fields))
         key = ask(f"SELECT * FROM {address('M', note, 'message_id')}", scope=self.scope)
         stay = self.invite(self.b)
-        self.assertEqual(self.read(self.b, 'space-messages', **self.scope)['items'][0]['roles'], fields)
+        self.assertEqual(self.read(self.b, 'messages', **self.scope)['items'][0]['roles'], fields)
         self.send(self.b, address('M', note, 'message_id') + '（座位：4）')
         self.call(self.b, 'leave-space', dict(self.scope, membership_id=stay))
         self.reject('not_found', self.b, 'answers', key, '')

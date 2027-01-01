@@ -20,12 +20,17 @@ def history(call, ref, data):
         interiors.require_held(db, call.actor, ref)
         target, view = 'object_id', 'object_letters'
     else:
-        current(db, call.actor, ref)
-        target, view = 'space_id', 'space_letters'
+        if ref != call.actor:
+            current(db, call.actor, ref)
+        target, view = 'space_id', 'spatial_mail'
     where, args = filters(call, view)
-    sql, params = f'SELECT {LETTER} FROM {view} WHERE {target}=?' + where, (ref, *args)
+    gate, scope = f'{target}=?', (ref,)
+    if target == 'space_id':
+        gate += ' AND reader=?'
+        scope += (call.actor,)
+    sql, params = f'SELECT {LETTER} FROM {view} WHERE {gate}' + where, (*scope, *args)
     if before := data.get('before'):
-        if not db.execute(f'SELECT 1 FROM {view} WHERE {target}=? AND message_id=?', (ref, before)).fetchone():
+        if not db.execute(f'SELECT 1 FROM {view} WHERE {gate} AND message_id=?', (*scope, before)).fetchone():
             raise Problem(*MISSING_MESSAGE)
         sql += ' AND message_id<?'
         params += (before,)
@@ -216,12 +221,6 @@ def message(db, actor, data):
 
 def query(call):
     db, actor, action, data, page = call.db, call.actor, call.action, call.data, call.page
-    if action == 'space-message':
-        if item := message(db, actor, data):
-            return item
-        raise Problem(*MISSING_MESSAGE)
-    if action == 'space-messages':
-        return history(call, data['space_id'], data)
     if action == 'space':
         ref = data['space_id']
         space = current(db, actor, ref)

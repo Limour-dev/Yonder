@@ -45,7 +45,6 @@ PASSAGES = {
     'create-space': ('membership_id', 'authority_id'),
 }
 MOVES = {
-    'give-object': ('member_id',),
     'take-object': ('space_id', 'message_id'),
     'refuse-object': ('message_id', 'recipient_id', 'pending_return'),
     'create-object': (),
@@ -59,7 +58,7 @@ MOVES = {
 
 
 Act = shape('Act', r.Read, event_id=r.ID, actor_id=r.ID, at=r.Time,
-            doc='Your own act at the recorded instant, not current custody, access or presence.')
+            doc='An act you participated in at the recorded instant, not current custody, access or presence.')
 Joint = shape('Joint', Act, view=Literal['together'], action=Literal['together'], event_ids=list[r.ID],
               doc='The committed sequence. Open each event_id separately for its result.')
 Effect = shape('Effect', Act, together_id=NotRequired[r.ID])
@@ -111,18 +110,36 @@ def read(call, reader, action, **filters):
     return dict(view=action, **result)
 
 
-def own_act(call, ref, action):
-    row = call.db.execute('''SELECT created_at,receipt_id,result FROM events WHERE id=? AND actor=?
-                             UNION ALL SELECT created_at,id,result FROM receipts WHERE id=? AND actor=? AND action=?''',
-                          (ref, call.actor, ref, call.actor, ACTION['together'])).fetchone()
+def participant_act(call, ref, action):
+    row = call.db.execute('''SELECT created_at,receipt_id,result,actor FROM events WHERE id=?
+                             UNION ALL SELECT created_at,id,result,actor FROM receipts WHERE id=? AND actor=? AND action=?''',
+                          (ref, ref, call.actor, ACTION['together'])).fetchone()
     if not row:
         raise Problem(*MISSING)
-    at, key, result = row
+    at, key, result, actor = row
     data = json.loads(result)
-    act = dict(action=action, actor_id=call.actor, event_id=ref, at=at)
+    act = dict(action=action, actor_id=actor, event_id=ref, at=at)
+    if actor != call.actor:
+        # Only the named act, never siblings, payer, a private location or the
+        # issuer's other possessions. Later custody alone is not participation.
+        if action in ('grant-entry', 'transfer-grant', 'send'):
+            participant = data.get('member_id') == call.actor
+        elif action in ('take-object', 'fix-object', 'refuse-object', 'unfix-object'):
+            participant = call.actor in (data.get('recipient_id'), data.get('issuer')) or call.db.execute('''
+                SELECT 1 FROM events p WHERE p.actor=?1 AND p.id=(
+                    SELECT e.id FROM events e WHERE e.sequence<(SELECT sequence FROM events WHERE id=?2)
+                    AND ((e.action=?3 AND ?4 IN (SELECT value FROM json_each(e.result,'$.object_ids')))
+                        OR (e.action=?5 AND e.result->>'object_id'=?4)) ORDER BY e.sequence DESC LIMIT 1)''',
+                (call.actor, ref, ACTION['send'], data['object_id'], ACTION['fix-object'])).fetchone()
+        else:
+            participant = False
+        if not participant:
+            raise Problem(*MISSING)
+        if action == 'unfix-object':
+            data.pop('space_id', None)
     if action == 'together':
         return dict(act, view='together', event_ids=data['event_ids'])
-    if key != ref:
+    if key != ref and actor == call.actor:
         act['together_id'] = key
     if action == 'confirm-delivery':
         paid = call.db.execute('SELECT reference FROM transfers WHERE event_id=? AND kind=? ORDER BY seq',
@@ -150,7 +167,7 @@ def movement(call, act, data):
         if not item.keys() & {'message_id', 'space_id', 'outside'}:
             from .store import destination_at
             item['space_id'] = destination_at(call.db, act['event_id'])
-    if action in ('create-object', 'open-interior', 'fix-object', 'invite'):
+    if act['actor_id'] == call.actor and action in ('create-object', 'open-interior', 'fix-object', 'invite'):
         costs = call.db.execute('SELECT source,amount_g FROM transfers WHERE event_id=?', (act['event_id'],))
         item['cost_g'] = 0
         for source, amount in costs:
@@ -202,7 +219,9 @@ def event(call, ref, action, parent, actor):
     elif action == 'fulfil-promise':
         return read(call, promises.query, 'promise', promise_id=parent, delivery_id=ref)
     elif action == 'send' and call.db.execute(
-            'SELECT 1 FROM space_letters WHERE message_id=?', (ref,)).fetchone():
+            '''SELECT 1 FROM deliveries d JOIN events e ON e.id=d.message_id WHERE d.message_id=?
+               AND (d.sender<>? OR json_type(e.result,'$.object_ids') IS NULL OR d.stream IN
+                    (SELECT space_id FROM spaces))''', (ref, call.actor)).fetchone():
         return read(call, social.query, 'message', message_id=ref)
     elif call.db.execute('SELECT 1 FROM selections WHERE event_id=?', (ref,)).fetchone():
         return read(call, profiles.edition, 'story', event_id=ref)
@@ -211,8 +230,9 @@ def event(call, ref, action, parent, actor):
     elif actor == call.actor and action in ('accuse', 'support', 'clear-accusations'):
         result = own_act_data(call, ref)
         return dict(result, view='accusation', action=action)
-    elif actor == call.actor and (action in PASSAGES or action in MOVES or action in ('send', 'together', 'confirm-delivery')):
-        return own_act(call, ref, action)
+    elif action in PASSAGES or action in MOVES or action == 'send' or (
+            actor == call.actor and action in ('together', 'confirm-delivery')):
+        return participant_act(call, ref, action)
     else:
         # A beneficiary can see their own postings, not the reviewer's other decisions.
         return read(call, economy.query, 'history', **call.data)
@@ -229,7 +249,7 @@ def query(call):
     row = call.db.execute('SELECT action,object_id,actor FROM events WHERE id=?', (ref,)).fetchone()
     if not row and 'event_id' in call.data and call.db.execute(
             'SELECT 1 FROM receipts WHERE id=? AND actor=? AND action=?', (ref, call.actor, ACTION['together'])).fetchone():
-        return own_act(call, ref, 'together')
+        return participant_act(call, ref, 'together')
     action = ACTIONS[row['action']] if row else None
     parent = row['object_id'] if row else None
     try:

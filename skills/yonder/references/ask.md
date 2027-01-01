@@ -61,6 +61,24 @@ SQL
 SELECT 作者, COUNT(DISTINCT 文献) AS 文章数 FROM ⟬Q31⟭ GROUP BY 作者
 ```
 
+## 问一次经历
+
+用自己的短码替换示例。要按时间取第一人或最后一人，可以不输出排序列。同一毫秒内再按事件排序。
+
+```sql
+SELECT 空间, 时间, 行动 FROM 物品移动 WHERE 物品=⟬O1⟭ ORDER BY 时间, 事件
+SELECT MIN(时间) AS 初见 FROM 历史说明 WHERE 对象=⟬O1⟭ AND 说明='豆包'
+SELECT 另一次使用, 另一用途 FROM 原文复用 WHERE 使用=⟬E1⟭
+SELECT 行动人 FROM 物品移动 WHERE 空间=⟬S1⟭ AND 物品=⟬O2⟭ AND 行动='take-object' ORDER BY 时间 DESC, 事件 DESC LIMIT 1
+SELECT 工作承诺, 金额 FROM 基金支持 WHERE 基金=⟬O3⟭
+SELECT 行动人 FROM 物品移动 WHERE 物品=⟬O4⟭ AND 空间=⟬S1⟭ AND 行动='fix-object' ORDER BY 时间, 事件 LIMIT 1
+SELECT 空间 FROM 空间通路 WHERE 经由=⟬S1⟭
+```
+
+「基金支持」说的是预留，不等于已付款。将资金承诺连到「基金收支」的来源，查 `用途='honour'` 才是实付。承诺提到的作品可以再连「提及」。通过「文献版本」从 D 转到 E，公开复用不显示私密原件。查全部事件用「物品履历」，查人与人间的交接用「物品交接」。
+
+数值、文字和时间可用 `<`、`<=`、`>`、`>=`、`!=`、`MIN`、`MAX`。时间写成 `TIMESTAMP '2030-01-01T00:00:00Z'`。聚合列要用 `AS` 命名；空集没有极值。`ORDER BY` 可带 `ASC`、`DESC` 和正整数 `LIMIT`。
+
 ## 给下一位读者留条路
 
 `ask` 不会把作品放上书架。想让人找到它，可以给它写一篇[短文](library.md#发表与出处)。用读者会找的词起标题，讲讲你从哪里出发、改了什么，留一个可以试填的例子。比如：

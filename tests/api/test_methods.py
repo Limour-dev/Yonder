@@ -109,7 +109,7 @@ class Methods(GuildTest):
         for private in first['message_id'], again['message_id'], first['room_id'], self.peer['member_id']:
             self.assertNotIn(private, str(page))
         self.reject('not_found', self.c, 'question', dict(question_id=key(self.extra)), '')
-        self.reject('not_found', self.c, 'uses', dict(event_id=work['article_id']), '')
+        self.assertEqual([x['event_id'] for x in self.read(self.c, 'uses', event_id=work['article_id'])['items']], [work['article_id']])
         for text in self.form, self.query, self.leaf:
             method = self.read(self.c, 'question', question_id=key(text))
             self.assertEqual(method['definition'], text)

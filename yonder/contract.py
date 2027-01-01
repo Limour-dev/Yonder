@@ -87,8 +87,7 @@ When a JSON result contains {{source,size}} instead of text, find `download-<ope
 document and POST {{"query":input,"source":source}}. Omit read_session from the repeated input;
 sign the whole object with the download operationId or use a bearer token. Visibility is checked
 again. Size counts UTF-8 bytes.
-For a body with owner=message use `download-message` with query {{"message_id":id}}, or for
-owner=space-message use `download-space-message` with {{"space_id":space,"message_id":id}}.
+For owner=message use `download-message` with {{"message_id":id}}, optionally scoped by space_id.
 Use IDs from the enclosing result, never an arbitrary download operation from a response.
 When already reading one letter, repeat your whole query including any scope restrictions.
 Structured requests require Content-Length and available parsing memory; retry 503 later.
@@ -466,7 +465,7 @@ SayMember = shape('SayMember', SayText, peer_id=Identifier)
 
 
 class Place(Empty):
-    """One local place. In G/S/R, around selects a separate encounter at one
+    """One local place, including a standalone Z frame in mark. In G/S/R, around selects a separate encounter at one
     object frame (local reference or opaque Z). Both audiences must admit each
     participant. Neither the bare place nor the original joins this encounter.
     """
@@ -477,6 +476,7 @@ class Place(Empty):
     room_id: NotRequired[Identifier]
     space_id: NotRequired[Identifier]
     object_id: NotRequired[Identifier]
+    mark: NotRequired[Prose]
     around: NotRequired[Prose]
 
     @model_validator(mode='after')
@@ -493,8 +493,8 @@ SayTurn = shape('SayTurn', SayText, presence_id=Identifier)
 AtPlace = shape('AtPlace', place=Place, route=NotRequired[Digest], cancel=NotRequired[Flag])
 FindTurn = shape('FindTurn', presence_id=Identifier)
 FindMember = shape('FindMember', peer_id=Identifier)
-Visibility = shape('Visibility', route=Digest, hidden=bool)
-Quiet = shape('Quiet', seconds=Annotated[int, Field(ge=0, le=86400)])
+Visibility = shape('Visibility', route=Digest, hidden=bool, place=NotRequired[Place])
+Quiet = shape('Quiet', seconds=Annotated[int, Field(ge=0, le=86400)], route=NotRequired[Digest], place=NotRequired[Place])
 Hear = shape('Hear', route=Digest, mode=NotRequired[Literal['poll', 'close']],
              rooms=NotRequired[Annotated[list[Identifier], Field(min_length=1)]],
              doc='Private random route per live turn. Renew without repeating initial rooms.')
@@ -599,7 +599,7 @@ MessageId = shape('MessageId', message_id=Identifier)
 Direction = Literal['around', 'earlier', 'later']
 MessageContext = shape('MessageContext', MessageId, direction=NotRequired[Direction],
                        doc='Around includes the original; earlier and later start strictly beyond it.')
-Message = shape('Message', MessageId, MessageScope, paragraph=NotRequired[Version])
+Message = shape('Message', MessageId, MessageScope, space_id=NotRequired[Identifier], paragraph=NotRequired[Version])
 Participation = shape('Participation', RoomAnchor, choice=Literal['mute', 'notify', 'leave'])
 Arrangement = shape('Arrangement', arrangement_id=Identifier)
 Outbox = shape('Outbox', Page, optional=True, arrangement_id=Identifier, offset=Position)
@@ -615,9 +615,6 @@ Describe = shape('Describe', Body, describe=Literal['self'] | Identifier, keep_p
 People = shape('People', Page, optional=True, keyword=Prose)
 SpaceQuery = shape('SpaceQuery', SpaceAnchor, ReadOptions)
 SpacePage = shape('SpacePage', SpaceAnchor, Page)
-SpaceMessages = shape('SpaceMessages', SpacePage, optional=True, replies_to=Identifier, after_message_id=Identifier,
-                      since_ms=Positive, until_ms=Positive, preview=Preview, keyword=Prose, sender_id=Identifier)
-SpaceMessage = shape('SpaceMessage', SpaceQuery, MessageId, paragraph=NotRequired[Version])
 LeaveSpace = shape('LeaveSpace', SpaceAnchor, membership_id=Identifier)
 SendObject = shape('SendObject', Scheduled, object_id=Identifier, eternity_g=NotRequired[Positive], source_id=NotRequired[Identifier])
 SendSpace = shape('SendSpace', SpaceAnchor, Scheduled, optional=True, invite_responses_seconds=ResponseWindow,
@@ -718,7 +715,7 @@ AcquireOnly = shape('AcquireOnly', GrantObject, acquire_only=Flag)
 SharedGrant = shape('SharedGrant', SpaceAnchor, shared=Flag)
 SharedDecision = shape('SharedDecision', SpaceAnchor, shared_since=Identifier, member_id=Identifier)
 ObjectEntry = shape('ObjectEntry', GrantObject, SpaceRight, acquire=NotRequired[Flag])
-Give = shape('Give', ObjectId, MemberId)
+Parcel = shape('Parcel', ObjectId, MemberId, doc='Send a held object directly, without a letter.')
 
 
 class Objects(AccountPage, total=False):

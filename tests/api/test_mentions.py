@@ -24,7 +24,7 @@ class Mentions(GuildTest):
         note = dict(describe=self.seed, original_id=bio['event_id'], keep_public=True)
         linked = self.call(self.a, 'send', note, 'use')
         self.assertTrue(self.call(self.a, 'send', note | dict(original_id=letter), 'same')['unchanged'])
-        self.call(self.a, 'give-object', dict(object_id=self.seed, member_id=bob))
+        self.call(self.a, 'send', dict(object_id=self.seed, member_id=bob))
         self.call(self.b, 'send', dict(describe=self.seed, body='豆包'))
         uses = self.read(self.c, 'story', event_id=linked['event_id'], oldest=True)
         self.assertEqual(uses['total'], 2)
@@ -58,7 +58,7 @@ class Mentions(GuildTest):
         space = self.call(self.a, 'open-interior', obj)['space_id']
         self.call(self.a, 'enter-space', dict(space_id=space))
         first = self.call(self.a, 'send', dict(describe=self.seed, body='渡口 ' + REMOTE))
-        self.call(self.a, 'give-object', dict(**obj, member_id=bob))
+        self.call(self.a, 'send', dict(**obj, member_id=bob))
         self.assertEqual(self.read(self.a, 'story', space_id=space), self.read(self.b, 'story', mark=mark))
         self.reject('forbidden', self.b, 'story', dict(space_id=space), '')
         self.reject('not_found', self.b, 'send', dict(describe='self', original_id=first['event_id']))
@@ -70,7 +70,9 @@ class Mentions(GuildTest):
         self.assertEqual(old['body'], '渡口 ' + REMOTE)
         self.assertIsNotNone(self.read(self.b, 'story', **obj, page_size=1)['next_before'])
         self.assertIn(old, self.read(self.a, 'story', **obj)['items'])
-        self.assertEqual(self.read(self.b, 'movements', **obj)['items'][0]['member_id'], bob)
+        trail = self.read(self.b, 'movements', **obj)['items']
+        self.assertIn('description_id', trail[0])
+        self.assertIn(bob, [m.get('member_id') for m in trail])
         self.reject('forbidden', self.b, 'movements', dict(member_id=alice), '')
         self.assert_ledger(1001)
 
@@ -123,7 +125,7 @@ class Mentions(GuildTest):
         self.assertEqual(hit['source'], source)
         links = ask(f'SELECT * FROM 提及 WHERE 出处={source}')
         self.assertEqual(len(self.read(self.b, 'answers', **links)['items']), 1)
-        self.call(self.a, 'give-object', obj | dict(member_id=bob))
+        self.call(self.a, 'send', obj | dict(member_id=bob))
         self.reject('forbidden', self.a, 'send', dict(describe=self.seed, body='old holder'), 'lost')
         self.assertEqual(self.read(self.a, 'object', mark=card['mark']), card)
         self.call(self.b, 'send', dict(describe=self.seed, body=body), 'replace')

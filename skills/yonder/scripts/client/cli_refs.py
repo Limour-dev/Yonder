@@ -38,9 +38,15 @@ def members(target, data):
 def meeting(target, action, data):
     """Only the place selects a credential. A focus never turns a room into a call."""
     places = ('guild_id', 'space_id', 'room_id')
-    field = next((k for k in (*places, 'article_id', 'draft_id', 'promise_id') if k in data), None)
-    if 'around' in data:
-        if field not in places or 'hidden' in data:
+    field = next((k for k in (*places, 'article_id', 'draft_id', 'promise_id', 'object_id') if k in data), None)
+    if 'meeting_mark' in data:
+        obj, suffix = AddressBook().resolve(data.pop('meeting_mark'))
+        if obj.kind != 'Z' or suffix or field not in (None, 'guild_id') or 'around' in data:
+            raise InvalidRequest('invalid_place', '请指定独立标记 Z 和所在公会。')
+        data.pop('guild_id', None)
+        data['place'] = {'mark': obj.frame('')}
+    elif 'around' in data:
+        if field not in places:
             raise InvalidRequest('invalid_place', '请用 G、S 或 R 指定在哪里相遇。')
         obj, suffix = AddressBook().resolve(data.pop('around'))
         obj = obj.citation

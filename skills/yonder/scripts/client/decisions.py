@@ -181,7 +181,7 @@ def _member_request(form):
         request.update(action='write-draft')
         if 'space_access' in request:
             request['space_access'] = [r for r in request['space_access'].split() if r != 'none']
-    elif operation == 'send-content':
+    elif operation in ('send-content', 'give-object'):
         request.update(action='send')
     elif operation == 'invite-through':
         request.update(action='grant-entry', right='invite')

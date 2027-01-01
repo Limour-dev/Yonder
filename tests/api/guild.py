@@ -99,7 +99,7 @@ class GuildTest(unittest.TestCase):
         self.seed = self.call(self.host, 'create-object')['object_id']
         reserve = min(10**15, self.read(self.host, 'wallet')['available_g'] // 2)
         self.call(self.host, 'deposit-g', dict(object_id=self.seed, amount_g=reserve))
-        self.call(self.host, 'give-object', dict(object_id=self.seed, member_id=self.alice))
+        self.call(self.host, 'send', dict(object_id=self.seed, member_id=self.alice), 'seed')
         self.call(self.b, 'join', self.invitation())
         if self.personal:
             self.now = NOW
@@ -151,6 +151,8 @@ class GuildTest(unittest.TestCase):
     def call(self, actor, op, data=None, key='test'):
         if op == 'scan':
             return expire_due(self.path, clock=lambda: self.now).processed
+        if op == 'send' and data and data.keys() == {'object_id', 'member_id'} and key == 'test':
+            key = 'parcel:test'
         return invoke(self.path, actor, op, data or {}, f'{op}:{key}' if key == 'test' else key,
                       clock=lambda: self.now, connection=self.checkout())
 
@@ -167,7 +169,7 @@ class GuildTest(unittest.TestCase):
             self.call(self.host, 'invite', dict(invite_hash=digest(code)), secrets.token_hex(8))
             return dict(invite=code)
         token = self.call(self.host, 'create-object', {}, secrets.token_hex(8))['object_id']
-        self.call(self.host, 'give-object', dict(object_id=token, member_id=self.alice), secrets.token_hex(8))
+        self.call(self.host, 'send', dict(object_id=token, member_id=self.alice), secrets.token_hex(8))
         self.call(self.a, 'invite', dict(invite_hash=digest(code), source_id=self.seed, object_id=token), secrets.token_hex(8))
         return dict(invite=code)
 

@@ -35,13 +35,13 @@ class References(GuildTest):
         origin = f"{letter['node_id']}:{letter['guild_id']}"
         body = f"\0{{V:{origin}:{promise['promise_id']}}} \0{{M:{origin}:{mid}:I1}} \0{{M:{origin}:{mid}:L3}}"
         note = self.call(self.a, 'send', dict(audience, body=body), 'note')
-        self.assertEqual(self.read(self.a, 'space-message', space_id=space, message_id=note['message_id'])['body'], body)
-        self.assertEqual(self.read(self.a, 'space-message', space_id=space, message_id=mid, paragraph=2)['body'], '- second')
+        self.assertEqual(self.read(self.a, 'message', space_id=space, message_id=note['message_id'])['body'], body)
+        self.assertEqual(self.read(self.a, 'message', space_id=space, message_id=mid, paragraph=2)['body'], '- second')
         other = self.call(self.a, 'create-space', dict(title='Elsewhere'), 'other')['space_id']
         opened = self.read(self.a, 'message', message_id=mid, paragraph=2)
         self.assertEqual((opened['space_id'], opened['body']), (space, '- second'))
         self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
-        self.reject('not_found', self.a, 'space-message', dict(message_id=mid, space_id=other), '')
+        self.reject('not_found', self.a, 'message', dict(message_id=mid, space_id=other), '')
         self.call(self.a, 'send', dict(public=True, body=body))
         self.call(self.a, 'send', dict(audience, space_id=other, body=body), 'cross')
         self.reject('not_found', self.b, 'message', dict(message_id=mid), '')

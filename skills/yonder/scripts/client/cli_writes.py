@@ -152,7 +152,7 @@ def delivery_fields(action, data):
     elif action == 'publish-profile':
         data = data.copy()
         data['describe'] = data.pop('object_id', 'self')
-    return ('send' if action in SEND_FORMS else action), data
+    return ('send' if action in SEND_FORMS or action == 'give-object' else action), data
 
 
 def deliver(send, member, action, data, key, source=None):

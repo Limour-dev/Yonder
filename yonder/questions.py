@@ -454,7 +454,7 @@ class Snapshot:
         if len(plans) != len(self.program):
             raise Problem(*INVALID)
         # CQ retractions and address merges prove set equivalence, not multiplicity.
-        if (not execution or any(plans)) and any(q.counts for q in self.program):
+        if (not execution or any(plans)) and any(q.boundary for q in self.program):
             raise Problem(*INVALID)
         earlier = []
         for template, targets in zip(self.program, plans):
@@ -550,12 +550,17 @@ class Snapshot:
         literals, groups = relations.bind(data)
         head = graph.select(cq.parse(data['sql']), table)
         graph.tests = [(literal(a), literal(b), part) for a, b, part in graph.tests]
-        if graph.counts:
+        graph.comparisons = [(literal(a), op, literal(b), kind) for a, op, b, kind in graph.comparisons]
+        if graph.aggregate:
             # Bindings constrain the resulting answers, never the input to a count.
             graph.head = head
             self.program.append(graph)
             outer = cq.Query(self.origin, graph.key)
             head = outer.include(len(self.program) - 1, graph)
+            indices = dict(zip(graph.head.values(), head.values()))
+            outer.order = [(indices[i], direction) for i, direction in graph.order]
+            outer.top = graph.top
+            graph.order, graph.top = [], None
             graph = outer
         for pair in literals:
             name, value = pair['name'], pair['value']

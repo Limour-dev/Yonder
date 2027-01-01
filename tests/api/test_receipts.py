@@ -11,7 +11,7 @@ class Receipts(GuildTest):
 
     def test_citing_an_act_preserves_the_address_not_authority_or_truth(self):
         bob = self.read(self.b, 'me')['member_id']
-        given = self.call(self.a, 'give-object', dict(object_id=self.seed, member_id=bob))
+        given = self.call(self.a, 'send', dict(object_id=self.seed, member_id=bob))
         frame = f"\0{{E:{given['node_id']}:{given['guild_id']}:{given['event_id']}}}"
         words = '我付过钱了。' + frame
         claim = self.call(self.a, 'make-promise', dict(statement=words))
@@ -27,8 +27,8 @@ class Receipts(GuildTest):
         self.call(self.b, 'send', dict(public=True, body=f'{table}（往事：{frame}）'))
         note, = self.read(self.a, 'answers', **ask(f'SELECT * FROM {table} WHERE 往事={frame}'))['items']
         self.assertEqual(note['claims'][0]['author_id'], bob)
-        self.reject('not_found', self.b, 'receipt', dict(event_id=given['event_id']), '')
-        self.assertEqual(self.read(self.a, 'receipt', event_id=given['event_id'])['action'], 'give-object')
+        self.assertEqual(self.read(self.b, 'receipt', event_id=given['event_id'])['object_ids'], [self.seed])
+        self.assertEqual(self.read(self.a, 'receipt', event_id=given['event_id'])['action'], 'send')
 
     def test_a_passage_is_not_a_visit_or_the_power_to_make_another_grant(self):
         room = self.call(self.a, 'open-interior', dict(object_id=self.seed, title='private'))
@@ -39,7 +39,7 @@ class Receipts(GuildTest):
         card = dict(object_id=self.call(self.a, 'create-object')['object_id'])
         invite = self.call(self.a, 'grant-entry', dict(space, **card, acquire=True))
         who = dict(member_id=self.read(self.b, 'me')['member_id'])
-        self.call(self.a, 'give-object', card | who)
+        self.call(self.a, 'send', card | who)
         handoff = self.call(self.a, 'transfer-grant', space | who)
         redeemed = self.call(self.b, 'enter-space', dict(space, **card, acquire_only=True))
         seen = self.read(self.b, 'receipt', event_id=redeemed['event_id'])

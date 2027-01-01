@@ -21,10 +21,17 @@ LIMIT = ('resource_unavailable', 'query exceeds this node’s evaluation budget'
 # Only a frame or a named logical view can introduce a relation. No SQLite dialect fallback.
 SQL = Lark(r'''
     ?start: query ";"?
-    query: "select"i "distinct"i? outputs "from"i source join* ["where"i conditions] [grouping]
+    query: "select"i "distinct"i? outputs "from"i source join* ["where"i conditions] [grouping] [ordering]
+    ordering: _ORDER_BY sort ("," sort)* ["limit"i TOP]
+    sort: column [DIRECTION]
+    TOP: /[1-9][0-9]{0,17}/
+    DIRECTION: "asc"i | "desc"i
+    _ORDER_BY.1: /order\s+by\b/i
     outputs: item ("," item)*
     item: "*" | NAME "." "*" -> star | column ["as"i NAME]
         | _COUNT "(" ("*" | "distinct"i column) ")" "as"i NAME -> count
+        | EXTREME "(" column ")" "as"i NAME -> extreme
+    EXTREME.1: /(?:min|max)(?=\s*\()/i
     grouping: _GROUP_BY column ("," column)*
     _COUNT.1: /count(?=\s*\()/i
     _GROUP_BY.1: /group\s+by\b/i
@@ -32,8 +39,10 @@ SQL = Lark(r'''
     join: "inner"i? "join"i source "on"i conditions
     conditions: predicate ("and"i predicate)*
     ?predicate: term "=" term -> equal
+              | term OP term -> comparison
               | column "in"i "(" query ")" -> member
               | "(" conditions ")"
+    OP: "<=" | ">=" | "!=" | "<>" | "<" | ">"
     ?term: column | FRAME | STRING | NUMBER | "timestamp"i STRING -> stamp
     column: NAME ["." NAME]
     FRAME: /\x00\{[^\x00{}]+\}/
@@ -77,12 +86,24 @@ class Query:
         self.head = {}
         self.group_by = []
         self.counts = {}  # Fresh output column -> distinct input column, or None for every match.
+        self.extrema = {}
+        self.comparisons = []
+        self.order = []
+        self.top = None
+
+    @property
+    def aggregate(self):
+        return bool(self.counts or self.extrema)
+
+    @property
+    def boundary(self):
+        return bool(self.aggregate or self.comparisons or self.order)
 
     def reserve(self, *, atoms=0, fields=0, tests=0):
         # Estimated working set of expanded occurrences, including column
         # maps, integers, equality tuples and temporary lookup tables.
         size = (512 * (len(self.atoms) + atoms) + 160 * (len(self.kinds) + fields)
-                + 96 * (len(self.tests) + tests))
+                + 96 * (len(self.tests) + len(self.comparisons) + tests))
         if size > 12 << 20:
             raise Problem(*LIMIT)
 
@@ -106,7 +127,7 @@ class Query:
     def schema(self):
         return {name: self.kinds[i] for name, i in self.head.items()}
 
-    def compare(self, left, right, *, fill=False):
+    def compare(self, left, right, *, fill=False, op='='):
         def kind(term):
             if isinstance(term, int):
                 return self.kinds[term]
@@ -117,6 +138,12 @@ class Query:
         a, b = kind(left), kind(right)
         if not compatible(a, b):
             raise Problem(*INVALID)
+        if op != '=':
+            if op not in ('!=', '<>') and (a != b or a not in statements.SCALARS):
+                raise Problem(*INVALID)
+            self.reserve(tests=1)
+            self.comparisons.append((left, op, right, a))
+            return
         # Unlocated bindings include parts. SQL equality is always exact.
         parts = fill and left in self.located and b in LOCATED and (
             isinstance(right, int) or not reference(right).locator)
@@ -125,8 +152,9 @@ class Query:
 
     def select(self, tree, resolve, *, nested=False):
         outputs, first, *rest = tree.children
-        counting = any(item.data == 'count' for item in outputs.children)
-        if counting and nested:
+        counting = any(item.data in ('count', 'extreme') for item in outputs.children)
+        ordering = rest.pop() if rest and rest[-1].data == 'ordering' else None
+        if (counting or ordering) and nested:
             raise Problem(*INVALID)
         tables = {}
 
@@ -157,6 +185,10 @@ class Query:
                 for child in node.children:
                     where(child)
                 return
+            if node.data == 'comparison':
+                a, op, b = node.children
+                self.compare(term(a), term(b), op=str(op))
+                return
             a, b = node.children
             if node.data == 'member':
                 # Flattening IN preserves existence, not the number of matches.
@@ -182,12 +214,20 @@ class Query:
             where(clause)
         head = {}
         for item in outputs.children:
-            if item.data == 'count':
+            if item.data in ('count', 'extreme'):
                 *argument, alias = item.children
                 index = len(self.kinds)
                 self.reserve(fields=1)
-                self.counts[index] = term(argument[0]) if argument else None
-                self.kinds.append('number')
+                if item.data == 'count':
+                    self.counts[index] = term(argument[0]) if argument else None
+                    self.kinds.append('number')
+                else:
+                    function, column = argument
+                    col = term(column)
+                    if self.kinds[col] not in statements.SCALARS:
+                        raise Problem(*INVALID)
+                    self.extrema[index] = (function.lower(), col)
+                    self.kinds.append(self.kinds[col])
                 pairs = [(str(alias), index)]
             elif item.data == 'star':
                 alias = str(item.children[0])
@@ -203,21 +243,35 @@ class Query:
                 if name in head or not name.isidentifier():
                     raise Problem(*INVALID)
                 head[name] = index
-        if counting and set(head.values()) - self.counts.keys() - set(self.group_by):
+        if counting and set(head.values()) - self.counts.keys() - self.extrema.keys() - set(self.group_by):
             raise Problem(*INVALID)
+        if ordering:
+            for sort in ordering.children:
+                if isinstance(sort, str):
+                    self.top = int(sort)
+                    continue
+                column, *direction = sort.children
+                name = str(column.children[-1])
+                index = head[name] if len(column.children) == 1 and name in head else term(column)
+                if counting and index not in head.values():
+                    raise Problem(*INVALID)
+                self.order.append((index, direction[0].upper() if direction else 'ASC'))
         return head
 
     def outline(self):
         return dict(sources=[a.predicate for a in self.atoms], widths=[len(a.columns) for a in self.atoms],
                     head=list(self.head.values()), kinds=list(self.schema().values()),
-                    **(dict(group_by=self.group_by, counts=list(self.counts.values())) if self.counts else {}),
+                    **(dict(group_by=self.group_by, counts=list(self.counts.values())) if self.aggregate else {}),
+                    **(dict(extrema=[[i, fn, c] for i, (fn, c) in self.extrema.items()]) if self.extrema else {}),
+                    **(dict(comparisons=list(map(list, self.comparisons))) if self.comparisons else {}),
+                    **(dict(order=list(map(list, self.order)), top=self.top) if self.order else {}),
                     equal=[[a, b] for a, b, part in self.tests if not part],
                     parts=[[a, b] for a, b, part in self.tests if part])
 
     def instantiate(self, earlier):
         """Inline already verified children, freshening every occurrence independently."""
         # A count consumes whole answer sets, never inlined derivations.
-        if self.counts or all(isinstance(a.predicate, str) for a in self.atoms):
+        if self.boundary or all(isinstance(a.predicate, str) for a in self.atoms):
             return self
         result = Query(self.origin, self.key)
 
@@ -229,7 +283,7 @@ class Query:
 
         columns = {}
         for atom in self.atoms:
-            if isinstance(atom.predicate, str) or earlier[atom.predicate].counts:
+            if isinstance(atom.predicate, str) or earlier[atom.predicate].boundary:
                 output = copy(atom, self)
             else:
                 child = earlier[atom.predicate]

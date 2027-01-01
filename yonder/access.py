@@ -81,7 +81,7 @@ PUBLIC = {'publish-article', 'register-question'}
 def public_place(call, place):
     # A focus within a public place does not make it a private room. For a
     # meeting at an original, follow its actual audience, never just its ID.
-    if 'guild_id' in place or 'article_id' in place or public_audience(call, place.get('room_id')):
+    if place.keys() & {'guild_id', 'article_id', 'mark'} or public_audience(call, place.get('room_id')):
         return True
     if 'promise_id' in place:
         return call.db.execute('''SELECT 1 FROM promises WHERE promise_id=? AND (space_id IS NULL OR

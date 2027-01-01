@@ -92,9 +92,6 @@ def complete(route, action, data, status, result):
             code, raw = download(route, action, data, spec)
         elif owner == 'message' and field == 'body':
             code, raw = download(route, 'message', dict(message_id=item['message_id']), spec)
-        elif owner == 'space-message' and field == 'body':
-            query = dict(space_id=data['space_id'], message_id=item['message_id'])
-            code, raw = download(route, 'space-message', query, spec)
         else:
             raise ValueError('invalid original owner')
         if code != 200:

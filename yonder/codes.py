@@ -17,7 +17,7 @@ ACTIONS = {
     114: 'back-promise', 115: 'confirm-delivery', 116: 'unwatch-article',
     120: 'register-question',
     121: 'introduce', 122: 'meet', 123: 'decline-invite', 124: 'create-object',
-    126: 'give-object', 128: 'take-object',
+    128: 'take-object',
     129: 'refuse-object',
     130: 'open-interior', 131: 'grant-entry', 132: 'enter-space',
     133: 'fix-object', 134: 'unfix-object', 135: 'transfer-grant',

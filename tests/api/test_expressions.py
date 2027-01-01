@@ -80,7 +80,7 @@ class Expressions(GuildTest):
         self.assertIsNone(second['next_before'])
         self.assertEqual({x['body'] for x in first['items'] + second['items']}, {data['body'], '湖边'})
         self.assertEqual(self.read(self.a, 'receipt', event_id=answer['event_id'])['member_id'], self.peer)
-        self.reject('forbidden', new, 'give-object', dict(object_id=self.seed, member_id=self.read(self.a, 'me')['member_id']))
+        self.reject('forbidden', new, 'send', dict(object_id=self.seed, member_id=self.read(self.a, 'me')['member_id']))
         with store.connect(self.path) as db:
             self.assertFalse(db.execute('SELECT 1 FROM transfers WHERE event_id IN (SELECT event_id FROM answers_given)').fetchone())
             self.assertFalse(db.execute('SELECT 1 FROM promises').fetchone())

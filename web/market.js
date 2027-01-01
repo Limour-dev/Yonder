@@ -288,7 +288,7 @@ async function showObjects() {
         }, `将${label}放入 ${place}？到访者可取走它并行使其权利。`));
         button('交付', () => {
           const member_id = prompt('接收人的完整成员 ID');
-          if (member_id) objectWrite('give-object', {object_id, member_id}, `把${label}及全部支配权交给 ${member_id}？不可撤回。`);
+          if (member_id) objectWrite('send', {object_id, member_id}, `把${label}及全部支配权交给 ${member_id}？不可撤回。`);
         });
         if (!obj.space_id) button('开辟空间', () => {
           const title = prompt('空间名称（可留空）');

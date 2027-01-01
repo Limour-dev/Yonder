@@ -642,7 +642,7 @@ def message_detail(db, item, data, *, space=False):
 
 
 def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
-    owner = ('space-message' if space else 'message') if ref == 'message_id' else None
+    owner = 'message' if ref == 'message_id' else None
     if owner:
         row = db.execute("SELECT result->>'respond_until' FROM events WHERE id=?",
                          (item[ref],)).fetchone()

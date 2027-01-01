@@ -12,7 +12,7 @@ from .api_generated import (ID_PATTERN,
 
 # Typed command forms share a single wire operation, including streamed originals.
 SEND_FORMS = {'dm', 'chat', 'send-space', 'send-object', 'publish-profile'}
-COMMAND_WRITES = WRITES | SEND_FORMS | {'group'}
+COMMAND_WRITES = WRITES | SEND_FORMS | {'group', 'give-object'}
 ORIGINAL_WRITES = frozenset(ORIGINAL_FIELDS) | SEND_FORMS
 REQUEST_KEY = re.compile(KEY_PATTERN)
 INVITE_CODE = re.compile(INVITE_PATTERN)

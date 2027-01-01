@@ -17,9 +17,9 @@ promises promise promise-deliveries make-promise fulfil-promise back-promise con
 article-watches unwatch-article draft draft-grants drafts history receipt inbox invites invitation
 attention lobby me memory message message-context messages people profile
 read-memory accusations my-stance original-life originals original outbox revision-updates search space
-space-message space-messages spaces ubi unread wait say presence quiet hear heard pending-mail wallet
+spaces ubi unread wait say presence quiet hear heard pending-mail wallet
 accuse support clear-accusations make-eternal article-access block claim-ubi take-object refuse-object create-space
-inlet set-inlet wait-query draft-access enroll-recovery forget-memory give-object
+inlet set-inlet wait-query draft-access enroll-recovery forget-memory
 invite introduce meet decline-invite join leave-space mark-revision
 create-object deposit-g
 passages authorities transfer-grant open-interior fix-object unfix-object offer-key key-offers grant-entry enter-space

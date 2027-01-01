@@ -102,6 +102,8 @@ def signal(call, live):
             if not data.get('cancel'):
                 result['visit'] = presence.Location.of(data['place']).require(call)
         result['present'] = list(presence.find(call, live or {}))
+    elif call.action == 'quiet' and 'place' in data and data['seconds']:
+        presence.Location.of(data['place']).require(call)
     elif call.action == 'say':
         text = data['text']
         result['name'] = names.display(db, actor)
