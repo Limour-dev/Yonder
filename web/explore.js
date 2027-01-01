@@ -46,6 +46,11 @@ function address(kind, id, part) {
   return `⟬${kind}${id}${part ? ':' + part : ''}⟭`;
 }
 
+export function correspond(id) {
+  const letter = text('button','写信联系');
+  letter.onclick = () => $('newDm').dispatchEvent(new CustomEvent('writeTo',{detail:id}));
+  return letter;
+}
 export function doorway(label, kind, id, part) {
   const button = text('button', label, 'quiet doorway');
   button.type = 'button';
@@ -172,7 +177,12 @@ export async function inspect(kind, id, badge, part) {
   if (date) line.append(text('small', new Date(date).toLocaleString()));
   if (kind === 'M') line.append(text('span', item.public ? '公屏' : item.space_id ? '空间留言' : '仅原会话', 'tag'));
   if (item.space_id) line.append(text('small', `空间 ${item.space_id}`));
-  if (kind === 'U') line.append(text('small', `成员 ID · ${id}`));
+  if (kind === 'U') {
+    dialog.classList.add('parchment','passport');
+    details.append(text('small', `成员 ID · ${id}`));
+    line.append(correspond(id));
+  }
+  if (kind === 'V') dialog.classList.add('parchment','contract');
   if (['D', 'V'].includes(kind)) line.append(nearby(dialog, {[field + '_id']: id}, title));
   dialog.append(details, line);
   dialog.append(kind === 'D' && !part ? articleBody(item.body) :

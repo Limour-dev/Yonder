@@ -83,7 +83,7 @@ body:has(#guild:not([hidden])) {
   footer { grid-column: 1 / -1; grid-row: -1; padding-inline: 16px; }
 }
 #guild > :is(section, .hall) { grid-area: content; min-width: 0; }
-#guild > :is(section:not(#conversations), .hall) { width: min(100% - 32px, 1024px); margin: 26px auto 0; }
+#guild > :where(section:not(#conversations), .hall) { width: min(100% - 32px, 1024px); margin: 26px auto 0; }
 .banner { grid-area: account; gap: 14px; padding: 0 14px; border: 0; border-radius: 0; background: var(--bar); box-shadow: none; }
 .banner > div { display: flex; align-items: center; gap: 10px; min-width: 0; }
 #name { margin: 0; font: 600 14px system-ui, sans-serif; max-width: 8em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

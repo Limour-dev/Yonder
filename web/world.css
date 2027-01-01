@@ -99,7 +99,7 @@ body:has(#stage) main {display:block}
 body:has(#stage) #guild {display:contents}
 #guild .banner,#guild nav,#square:not(.visiting)>* {display:none}
 #guild .hall:has(#square:not([hidden],.visiting)) {margin:0}
-#gate, #guild > :is(section:not(#conversations), .hall:has(#listing:not([hidden]),.visiting:not([hidden]))),#conversations,.navLinks {
+#gate, #guild > :where(section:not(#conversations), .hall:has(#listing:not([hidden]),.visiting:not([hidden]))),#conversations,.navLinks {
  position:fixed;z-index:3;inset:7% 0 auto;margin:0 auto;width:min(860px,93vw);max-height:86dvh;overflow:auto;padding:clamp(14px,3vw,36px);
  background:linear-gradient(145deg,#252b4a,#0f172e 75%);box-shadow:0 0 0 100vmax #03071daa,inset 0 0 0 4px #141d35,inset 0 0 0 5px #f3c77c38,0 12px 75px #010211;
  border-radius:16px;border:1px solid #ceaa70;animation:unfold .32s both;scrollbar-width:thin;
@@ -139,9 +139,9 @@ button:not(.quiet):hover {background-color:#526595}
 .travelSheet small {display:block;margin:1em auto}
 .travelSheet canvas {image-rendering:pixelated;width:115px}
 .miniature {image-rendering:pixelated;vertical-align:middle}
-.avatar .miniature {width:100%}
-.avatar {background:transparent}
-.bookHit .miniature,.libraryPage .miniature,.travelSheet button .miniature {width:54px;margin-right:.6em}
+ .avatar > .portraitIcon {display:block;width:100%;height:100%;margin:0;object-fit:contain}
+.avatar {background:transparent;overflow:hidden;flex:none;grid-template:100% / 100%}
+.bookHit > a > .volumeIcon,.libraryPage a > .volumeIcon,.travelSheet button > .relicIcon {width:54px;margin-right:.6em}
 .objectReader>.miniature {display:block;width:108px;margin:10px auto}
 .paper p {white-space:pre-line}
 .libraryPage {background:linear-gradient(#07082773,#0b1127db),url(./vault.webp) center/cover fixed;min-height:100dvh}

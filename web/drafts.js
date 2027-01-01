@@ -1,5 +1,6 @@
 // The shelf and the writing desk share addresses, never copies of someone else's text.
 import {$, text} from './ui.js';
+import {miniature, seed} from './miniature.js';
 import {api, full, member, proseInput, run, socialButton, write} from './runtime.js';
 import {passagePicker, pickMember, related, relatedPage} from './related.js';
 import {sheet, closeSheets} from './sheet.js';
@@ -35,6 +36,9 @@ function byline(draft) {
 
 function card(item, compareWith) {
   const box = text('article', '', 'entry panel');
+  box.classList.add('manuscript','parchment');
+  box.style.setProperty('--cloth', ['#70403d','#43365e','#2c5853'][seed(item.draft_id)%3]);
+  box.append(miniature(item.draft_id,'D'));
   box.append(byline(item), text('p', item.excerpt || item.preview), draftLink(item));
   if (compareWith && item.draft_id !== compareWith) box.append(compare(compareWith, item.draft_id));
   if (item.matched_paragraph) box.append(draftLink({draft_id: item.draft_id, paragraph: item.matched_paragraph}));
@@ -89,6 +93,7 @@ export async function openDraft({draft_id, paragraph}, origin) {
   const draft = await full('draft', {draft_id, paragraph: paragraph ?? undefined});
   if (!origin.isConnected || origin.closest('dialog:not([open])')) return;
   const dialog = sheet(label({draft_id, paragraph}));
+  dialog.classList.add('parchment','manuscript');
   const line = byline(draft);
   line.append(nearby(dialog, {draft_id}, label(draft)));
   const actions = text('div', '', 'trails');

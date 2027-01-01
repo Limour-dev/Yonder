@@ -76,6 +76,7 @@ export function revisionInbox(count) {
   $('talk').classList.toggle('hasRevisions', Boolean(count));
   $('talk').title = unread ? `修订来信 · ${unread}` : '修订来信';
   $('revisionCount').textContent = unread;
+  $('post').classList.toggle('revision', Boolean(count));
 }
 
 $('inboxRevisions').querySelector('button').onclick = () => run(async () => {

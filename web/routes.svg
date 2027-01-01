@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 400" preserveAspectRatio="none" fill="none" stroke="#ffda8d">
+ <defs>
+  <pattern id="sky" patternUnits="userSpaceOnUse" width="163" height="97">
+   <path d="M4 47h2m45 8h1M149 73h1M115 8h2M127 51h1m-20 15h1M86 17h1M12 16h1M52 90h1M70 82h2" stroke-width="1.6"/>
+   <path d="M24 23v12m-5-6h10M98 47v7m-4-4h8"/>
+  </pattern>
+ </defs>
+ <path d="M0 0H800V400H0Z" fill="url(#sky)" opacity=".6"/>
+ <g opacity=".37"><ellipse cx="400" cy="183" rx="306" ry="146"/><ellipse cx="400" cy="183" rx="300" ry="140" stroke-dasharray="1 5"/>
+ <circle cx="400" cy="168" r="86"/><circle cx="400" cy="168" r="94" stroke-dasharray="1 3"/>
+ <path d="M400 12V360M40 168H760M320 80L480 256M320 256L480 80"/></g>
+ <path d="M128 80Q320 48 400 168T672 88M400 168Q272 132 136 276T384 328Q558 328 664 260T400 168" stroke-width="2" stroke-dasharray="5 6"/>
+ <path d="M52 302L58 334L88 340L58 346L52 378L46 346L16 340L46 334Z"/><circle cx="52" cy="340" r="21"/>
+</svg>

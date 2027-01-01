@@ -35,8 +35,10 @@ $('hall').onclick = () => run(openHall);
 
 function promiseCard(p, back) {
   const card = text('article', '', 'panel entry');
+  card.classList.add('parchment','contract');
+  card.append(text('h3','承诺书'),text('strong',`签署人 · ${p.issuer}`));
   if (p.space_id) card.append(text('strong', `空间 ${p.space_id} · 当前及以后加入的成员可见`));
-  card.append(text('small', `${p.issuer} · ${outcome[p.outcome] ?? '未结束'} · ${p.promise_id}`), text('pre', p.statement));
+  card.append(text('small', `${outcome[p.outcome] ?? '未结束'} · ${p.promise_id}`), text('pre', p.statement));
   if (p.completion_id) card.append(text('small', `${p.completed_at} · 凭据 ${p.completion_id}`));
   const g = p.guarantee;
   if (g) card.append(text('p', `${money(g.amount_g)} → ${g.recipient_id} · ${g.deadline_at} 前同一版须 ${g.required} 人确认`),
@@ -75,6 +77,7 @@ export async function list(action, before, space_id) {
   const page = filters ? await full('promises', {...filters, before}) : await api(action, {before});
   listing = action;
   view('listing', action);
+  $('items').classList.toggle('ledger',action === 'history');
   $('heading').textContent = space_id ? `空间承诺 · ${space_id}` : titles[action];
   const items = $('items');
   const reload = () => list(action, undefined, space_id);

@@ -14,6 +14,7 @@ export function recordPromise(action, data, done) {
 function panel(title, back) {
   view('detail');
   const box = $('detail');
+  box.classList.add('parchment','contract');
   box.replaceChildren(socialButton('← 返回', back), text('h2', title));
   return box;
 }

@@ -30,7 +30,9 @@
 #books .bookHit > a { justify-self: start; }
 #books .bookHit > a:hover { color: var(--accent); text-decoration: underline; }
 .bookInfo, .byline { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; }
-.byline .avatar { width: 24px; height: 24px; font-size: 11px; margin-right: -6px; }
+.byline .avatar {width:30px;height:30px}
+.byline > * {min-width:0;max-width:100%;overflow-wrap:anywhere}
+.byline .tag {flex:none}
 .byline .tag { font-size: 12px; padding: 1px 7px; border-radius: 5px; }
 .bookHit p { margin: 6px 0; line-height: 1.8; }
 #books .bookActions { gap: 6px 12px; justify-content: flex-start; margin: 0; }

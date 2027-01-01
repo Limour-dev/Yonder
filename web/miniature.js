@@ -15,7 +15,7 @@ export function epithet(id, type) {
 }
 export function miniature(id, type) {
   const canvas = document.createElement('canvas');
-  canvas.className = 'miniature';
+  canvas.className = 'miniature ' + (type === 'U' ? 'portraitIcon' : type === 'D' ? 'volumeIcon' : 'relicIcon');
   canvas.width = canvas.height = 40;
   const ctx = canvas.getContext('2d');
   const n = seed(id), hue = hues[(n >>> 8) % hues.length];

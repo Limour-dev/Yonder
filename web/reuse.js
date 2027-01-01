@@ -225,6 +225,7 @@ function signature(scope = {}) {
 
 export function newPromise(scope, done) {
   const dialog = sheet('写下承诺');
+  dialog.classList.add('parchment','contract');
   const here = readingHere();
   const input = text('textarea', '');
   input.setAttribute('aria-label', '承诺正文');

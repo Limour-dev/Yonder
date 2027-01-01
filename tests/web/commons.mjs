@@ -1,6 +1,61 @@
 import {test} from 'node:test';
 import {trial, until} from './trial.mjs';
 
+test('A book, its author, private desk and the anchored board are reachable from the courtyard', async t => {
+  const {cli, guild, root, login, click, evaluate, check, viewport} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '65'], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  const author = cli(['join', '沿着北岸散步的旅人', `${root}/B.invite`]).member_id;
+  const id = cli(['publish-article', '北岸的风'], '寻找一起研究潮汐的同伴').article_id;
+  const obj = cli(['create-object'], '', 'A');
+  const decoy = cli(['open-interior', obj.object_id, '--title', '告示栏'], '', 'A');
+  await login('A');
+  await click('#archive');
+  await check(`visible('study') && !visible('books')`);
+  await click('#shelves');
+  await check(`q('books').classList.contains('shelved') && !visible('articleKeyword')`);
+  await click('#arrange');
+  for (const width of [1280, 360]) {
+    await viewport(width);
+    await check(`(() => {
+      const face = document.querySelector('#articles .avatar');
+      const image = face.firstChild.getBoundingClientRect(), bounds = face.getBoundingClientRect();
+      return image.width > 0 && image.width <= bounds.width && image.bottom <= bounds.bottom &&
+        image.top >= bounds.top && q('books').scrollWidth <= q('books').clientWidth;
+    })()`);
+  }
+  await click('#articles a');
+  await click('#reader .doorway');
+  await click('dialog[open] .byline button');
+  await check(`visible('recipient') && q('recipient').value === '${author}'`);
+  await click('#dismiss');
+  await click('#post');
+  await check(`visible('letters') && !visible('thread') && !visible('compose')`);
+  await click('#bundles');
+  await check(`visible('newGroup') && !visible('newInlet')`);
+  await click('#tube');
+  await check(`visible('visitInlet') && visible('newInlet')`);
+  await click('#dismiss');
+  await click('#board');
+  await check(`visible('postNotice') && !q('boardAddress').textContent.includes('${decoy.space_id}')`);
+  await click('#postNotice');
+  await evaluate(`document.querySelector('dialog[open] textarea').value='⟬D${id}⟭'`);
+  await click('dialog[open]>button');
+  await check(`q('notices').textContent.includes('潮汐')`);
+  await click('.pin');
+  await click('.unpin .doorway');
+  await check(`document.querySelector('dialog[open]:last-child').textContent.includes('潮汐')`);
+  await click('dialog[open]:last-child .sheetHead button');
+  await click('.unpin .sheetHead button');
+  await click('#boardHall');
+  await click('#hallBoard');
+  await check(`q('notices').textContent.includes('潮汐')`);
+  await click('.pin');
+  await click('.unpin > button:last-child');
+  await check(`!q('notices').querySelector('.pin')`);
+});
+
 test('An invitation quotes the guild rate before charging the wallet', async t => {
   const {cli, guild, login, click, check, evaluate} = await trial(t, ['--ubi-daily', '7']);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

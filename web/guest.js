@@ -1,6 +1,7 @@
 // The guest page never loads credentials or starts the member client.
 import {$, text} from './ui.js';
 import {miniature} from './miniature.js';
+import {bindSpine} from './spine.js';
 import {articleBody, copyLink} from './reader.js';
 import {PATHS} from './api-generated.js';
 import {HOME, LIBRARY, apiOrigin, articlePath, currentArticle, libraryURL, preferred} from './guild.js';
@@ -51,12 +52,15 @@ async function catalogue() {
   search.elements.q.value = fields.q ?? '';
   if (Object.keys(fields).length !== params.size) throw Error('duplicate field', {cause: 400});
   const {items, next_before} = await query('catalogue', fields);
+  results.classList.toggle('shelved',!fields.q);
+  $('guestLabel').hidden = !!fields.q;
   results.replaceChildren();
   for (const item of items) {
     const entry = text('article', '', 'panel entry');
     const link = text('a', item.title || '无题');
     link.href = linkTo(articlePath(item.article_id));
     link.dir = 'auto';
+    if (!fields.q) bindSpine(entry,link,item,$('guestLabel'));
     link.prepend(miniature(item.article_id,'D'));
     entry.append(link, published(item));
     results.append(entry);
@@ -74,7 +78,7 @@ async function article() {
   $('back').hidden = false;
   const article_id = currentArticle();
   const body = await query('article', {article_id});
-  const panel = text('article', '', 'panel box');
+  const panel = text('article', '', 'panel box parchment');
   const heading = text('h1', `文献 ${article_id}`);
   heading.dir = 'auto';
   const share = text('p', '任何人都能阅读、保存或转发。');

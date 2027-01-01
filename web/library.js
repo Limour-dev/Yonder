@@ -1,6 +1,7 @@
 // Signed member catalogue, single-article reads and publication.
-import {$, avatar, text} from './ui.js';
+import {$, avatar, editable, text} from './ui.js';
 import {miniature} from './miniature.js';
+import {bindSpine} from './spine.js';
 import {active, api, finish, full, member, proseInput, run, sessionOrigin, socialButton, write} from './runtime.js';
 import {LIBRARY, articlePath, currentArticle, libraryURL} from './guild.js';
 import {navigate, view} from './account.js';
@@ -85,6 +86,7 @@ function articleHit(item) {
   const actions = text('div', '', 'row bookActions');
   actions.append(socialButton('阅读全文', () => readArticle(item.article_id)));
   const title = memberLink(item.title || '无题', articlePath(item.article_id), () => readArticle(item.article_id));
+  bindSpine(card,title,item,$('spineLabel'));
   title.prepend(miniature(item.article_id,'D'));
   const info = text('div', '', 'bookInfo');
   info.append(byline(item));
@@ -128,27 +130,46 @@ async function readArticle(article_id) {
   if (!item) return missingArticle;
   const card = text('article', '', 'panel entry paper');
   document.title = `${item.title || '无题'} · Yonder`;
-  card.append(memberLink('← 返回书目', LIBRARY, () => restoreCatalogue(catalogueKey)));
+  const plate = text('section','','bookplate');
+  const back = memberLink('← 返回书目', LIBRARY, () => restoreCatalogue(catalogueKey));
+  plate.append(back);
   const content = articleContent(item);
   const line = byline(item);
   line.append(doorway('作者档案', 'U', item.author), nearby(reader, {article_id}, item.title || '无题'));
-  content.querySelector('small').replaceWith(line, text('small', `文献 ${article_id}`));
-  card.append(content);
+  content.querySelector('small').remove();
+  const ribbon = text('button','藏书票','ribbon');
+  ribbon.onclick = () => line.querySelector('.doorway').click();
+  plate.append(text('small','✦　星 海 藏 书　·　壹'),miniature(article_id,'D'),line,text('small', `文献 ${article_id}`));
+  content.prepend(ribbon);
+  content.append(text('small','✦　贰　✦'));
+  card.classList.add('parchment');
+  card.append(plate,content);
   const hit = $('articles').querySelector(`.bookHit[data-article="${article_id}"]`);
   hit?.querySelector('.byline').replaceWith(byline(item));
   const actions = text('div', '', 'row bookActions');
   const cite = text('button', '引用并写文献');
   cite.onclick = () => editArticle(article_id);
   actions.append(cite, copyLink(libraryURL(path, sessionOrigin())));
-  card.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
+  plate.append(text('small', item.guest_readable ? '任何人都能凭链接阅读或保存。' : '复制链接不会开放游客阅读。'));
+  const copy = text('button','复制全文');
+  copy.onclick = async () => {
+    try { await navigator.clipboard.writeText(editable(item.body)); copy.textContent = '已复制全文'; }
+    catch { copy.textContent = '请选取正文复制'; }
+  };
+  if (typeof item.body === 'string') actions.append(copy);
   actions.append(mentions('D', article_id), await watch(article_id));
   if (item.author === member) actions.append(guestButton(item));
   offerOriginal(actions, 'article', item);
-  card.append(actions, passages(item));
+  plate.append(actions);
+  card.append(passages(item));
+  const close = text('button','合上书本');
+  close.onclick = () => back.click();
+  card.append(close);
   if (item.roles) card.append(text('small', item.roles.map(r => `${r.name}:${r.kind}`).join(' · ')));
   for (const link of item.relations) card.append(revisionSource(link));
   for (const source of item.draft_sources) card.append(text('small', '手稿出处'), draftLink(source));
   show(card);
+  bookmark = {article_id,top:$('books').scrollTop};
 }
 $('findArticle').onsubmit = event => {
   event.preventDefault();
@@ -165,6 +186,37 @@ function openLibrary() {
   $('articleQuestion').replaceChildren();
 }
 
+let bookmark;
+$('books').addEventListener('scroll', () => {
+  if (bookmark && !$('books').hidden && !reader.hidden && form.hidden && $('draftForm').hidden) bookmark.top = $('books').scrollTop;
+});
+export async function resume() {
+  if (!bookmark) return browse(false);
+  const {article_id,top} = bookmark;
+  openLibrary();
+  const message = await readArticle(article_id);
+  if (!message) $('books').scrollTop = top;
+  return message;
+}
+export function writing() {
+  openLibrary();
+  $('newDraft').click();
+}
+function arrange(index) {
+  $('books').classList.toggle('shelved',!index);
+  $('arrange').textContent = index ? '书架' : '目录柜';
+  $('spineLabel').textContent = '轻触书脊，查看书名与作者';
+}
+$('arrange').onclick = () => {
+  const index = $('books').classList.contains('shelved');
+  arrange(index);
+  const page = catalogues.get(catalogueKey);
+  if (page) page.filters.index = index;
+  if (index) $('articleKeyword').focus();
+};
+export function browse(index) {
+  return findArticles({index});
+}
 // Keep just query positions in this document. Going back always rechecks the server.
 const catalogues = new Map();
 let catalogueKey = null, sequence = 0;
@@ -182,8 +234,9 @@ export function restoreLibrary() {
   return readArticle(id);
 }
 
-async function findArticles({scope = 'all', keyword} = {}, before, key = ++sequence) {
-  const filters = {scope, keyword};
+async function findArticles({scope = 'all', keyword, index = true} = {}, before, key = ++sequence) {
+  const filters = {scope, keyword, index};
+  arrange(index);
   catalogueKey = key;
   catalogues.set(key, {filters, before});
   if (catalogues.size > 64) catalogues.delete(catalogues.keys().next().value);
@@ -201,7 +254,7 @@ async function findArticles({scope = 'all', keyword} = {}, before, key = ++seque
   $('moreArticles').textContent = '更多文献';
   $('moreArticles').hidden = !page.next_before;
   $('moreArticles').onclick = () => run(() => findArticles(filters, page.next_before));
-  $('findArticles').scrollIntoView({block: 'nearest'});
+  $('books').scrollTop = 0;
 }
 $('library').onclick = () => run(() => findArticles());
 $('findArticles').onsubmit = event => {

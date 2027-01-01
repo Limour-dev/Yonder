@@ -1,12 +1,13 @@
 import {$, avatar, editable, prose, text} from './ui.js';
-import {active, api, full, hold, member, notice, pending, preview, proseInput, readingHere, remember, run, socialButton, write} from './runtime.js';
+import {active, api, chatRead, full, hold, member, notice, pending, preview, proseInput, readingHere, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {refreshAccount, view} from './account.js';
 import {ID_PATTERN} from './api-generated.js';
 import {doorway, mentions} from './explore.js';
 import {offerOriginal} from './reuse.js';
-import {sheet} from './sheet.js';
+import {sheet, closeSheets} from './sheet.js';
+import {seed} from './miniature.js';
 import {relatedPage} from './related.js';
 import {ask} from './questions.js';
 import {revisionInbox} from './revisions.js';
@@ -19,6 +20,7 @@ function showUnread(count) {
   $('talk').textContent = count ? `消息（${count} 未读）` : '消息';
   $('mail').querySelector('i').hidden = !count;
   $('mailLabel').textContent = count ? '新来信' : '信箱';
+  $('post').classList.toggle('lit',Boolean(count));
 }
 
 const messageTime = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '2-digit'});
@@ -26,6 +28,7 @@ const messageTime = new Intl.DateTimeFormat('zh-CN', {hour: '2-digit', minute: '
 function chatLine(item, room) {
   const {sender, name, sent_at, body, preview, truncated, message_id} = item;
   const line = text('div', '', 'chatLine');
+  line.classList.toggle('sent',sender === member);
   const meta = text('div', '', 'messageMeta');
   const author = text('button', name, 'quiet author');
   author.prepend(avatar(sender, name));
@@ -167,9 +170,10 @@ function chatLine(item, room) {
 
 function profileCard(item) {
   const {member_id, name, bio, bio_preview, bio_updated_at, object_id, mark} = item;
-  const card = text('article', '', 'panel entry');
-  card.append(avatar(member_id));
-  card.append(text('strong', name), text('small', member_id));
+  const card = text('article', '', 'panel entry parchment passport');
+  const plate = text('details','');
+  plate.append(text('summary','身份铭牌'),text('small',member_id));
+  card.append(avatar(member_id), text('strong', name), plate);
   if (mark) card.append(text('small', `唯一物 ${object_id} · 标记 ⟬${mark}⟭`));
   if (bio_updated_at) {
     card.append(text('small', `成员自述 · 更新于 ${new Date(bio_updated_at).toLocaleString()}，不代表认证或本次承诺`));
@@ -297,14 +301,78 @@ function roomTitle(room) {
   return `私聊 · ${member_id}${name && name !== member_id ? ` · ${name}` : ''}`;
 }
 
+const desk = $('roomList');
+// Only visible bundles need a postmark. Read one header, never the letter body,
+// and cancel the request as soon as its drawer or the desk closes.
+const stamps = new Map();
+function clearStamps() {
+  for (const request of stamps.values()) request.abort();
+  stamps.clear();
+  visibleBundles.disconnect();
+}
+const visibleBundles = new IntersectionObserver(entries => {
+  for (const {target, isIntersecting} of entries) {
+    stamps.get(target)?.abort();
+    stamps.delete(target);
+    if (!isIntersecting || $('conversations').hidden || !target.isConnected || !desk.classList.contains('open')) continue;
+    const request = new AbortController();
+    stamps.set(target,request);
+    const query = {room_id:target.dataset.room,headers_only:true,page_size:1};
+    chatRead('messages',query,request.signal).then(({items}) => {
+      if (request.signal.aborted || !items.length) return;
+      const sent = items[0].sent_at;
+      const mark = text('time',new Date(sent).toLocaleString());
+      mark.dateTime = sent;
+      mark.title = '最近一封';
+      target.querySelector('.roomInfo').append(mark);
+      visibleBundles.unobserve(target);
+    }).catch(() => { /* The bundle remains usable without a date. */ }).finally(() => {
+      if (stamps.get(target) === request) stamps.delete(target);
+    });
+  }
+});
+$('guild').addEventListener('view',clearStamps);
+function postmarks() {
+  clearStamps();
+  if (desk.classList.contains('open')) {
+    for (const bundle of $('inbox').children) {
+      if (!bundle.querySelector('time')) visibleBundles.observe(bundle);
+    }
+  }
+}
+function tray(id) {
+  desk.dataset.tray = id;
+  $('trayTitle').textContent = {letters:'私人来信', bundles:'伙伴传阅簿', drawer:'历史信件', tube:'星邮信筒'}[id];
+  for (const button of desk.querySelectorAll('.deskTools button')) button.setAttribute('aria-pressed',button.id === id);
+  $('letterBox').scrollTop = 0;
+}
+for (const id of ['letters','bundles','drawer','tube']) $(id).onclick = () => tray(id);
+export async function openDesk() {
+  view('conversations');
+  desk.classList.add('open');
+  $('closeRooms').hidden = true;
+  $('compose').hidden = true;
+  $('audience').replaceChildren();
+  $('conversations').scrollTop = 0;
+  $('moreRooms').hidden = true;
+  delete desk.dataset.current;
+  $('inbox').replaceChildren();
+  tray('letters');
+  await inbox();
+}
 $('showRooms').onclick = () => {
-  $('roomList').classList.add('open');
+  desk.classList.add('open');
+  $('closeRooms').hidden = false;
+  tray('drawer');
+  postmarks();
   $('closeRooms').focus();
 };
 $('closeRooms').onclick = () => {
-  $('roomList').classList.remove('open');
+  desk.classList.remove('open');
+  clearStamps();
   $('showRooms').focus();
 };
+
 
 function showMembers(open) {
   $('roomDetails').hidden = !open;
@@ -320,19 +388,19 @@ function roomHeading(kind, title, room) {
   list.querySelector('[aria-current="true"]')?.removeAttribute('aria-current');
   const current = id ? [...$('inbox').children].find(button => button.dataset.room === id) : $(list.dataset.current);
   current?.setAttribute('aria-current', 'true');
-  const icon = {public: 'hash', dm: 'chat', group: 'people'}[kind];
-  $('roomIcon').setAttribute('href', `./chat.svg#${icon}`);
+  $('conversations').dataset.kind = kind;
+  $('conversations').scrollTop = 0;
   const heading = $('roomName');
   heading.title = title;
   if (kind === 'dm' && id) {
     const peer = room.members.find(m => m.member_id !== member);
     heading.replaceChildren(text('bdi', peer.name), text('small', peer.member_id));
   } else heading.textContent = title;
-  $('chatBody').placeholder = id ? `发送消息到 ${title}` : kind === 'public' ? '发送消息到 # 公屏' : '写下第一条私聊消息…';
+  $('chatBody').placeholder = kind === 'public' ? '发送消息到 # 公屏' : !id ? '见字如晤…' : kind === 'dm' ? '写一封回信…' : '写入传阅簿…';
   $('latest').hidden = !room;
   $('showMembers').hidden = !id;
   $('roomDetails').classList.toggle('members', Boolean(id));
-  showMembers(!id || matchMedia('(min-width: 1000px)').matches);
+  showMembers(!id || !!room?.left || !!room?.inlet_id);
   const audience = $('audience');
   audience.replaceChildren();
   if (!id) return;
@@ -385,8 +453,12 @@ function roomButton(button, room) {
   info.append(label, text('small', group ? `来信 · ${room.history_policy}` : peer.member_id));
   button.title = roomTitle(room);
   button.replaceChildren(avatar(group ? room.room_id : peer.member_id, name), info);
+  button.dataset.kind = group ? 'group' : 'dm';
+  const wax = seed(room.room_id);
+  button.style.setProperty('--wax', ['#923037','#284672','#286059','#753d60'][wax%4]);
+  button.dataset.seal = ['✦','☽','✧','❖'][wax>>>12 & 3];
   if (room.unread) {
-    const badge = text('span', room.unread, 'unreadBadge');
+    const badge = text('span', `未拆 · ${room.unread}`, 'unreadBadge');
     badge.setAttribute('aria-label', `${room.unread} 未读`);
     button.append(badge);
   }
@@ -414,6 +486,7 @@ async function inbox(before) {
   }
   $('moreRooms').hidden = !page.next_before;
   $('moreRooms').onclick = () => run(() => inbox(page.next_before));
+  postmarks();
 }
 
 function mention(item, passage = '') {
@@ -441,7 +514,7 @@ function composer(action, {room_id, recipient = ''} = {}) {
   $('inviteReplies').hidden = action !== 'send' || !!recipient;
   $('recipient').required = action === 'dm';
   $('recipient').value = recipient;
-  $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '发送私聊' : '发送到本会话';
+  $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '寄出私信' : recipient ? '回信' : '传阅';
   const insert = ref => {
     const input = $('chatBody');
     input.setRangeText(ref, input.selectionStart, input.selectionEnd, 'end');
@@ -492,6 +565,8 @@ function composer(action, {room_id, recipient = ''} = {}) {
         if (receipt.undelivered) return `未寄出：${receipt.undelivered}`;
         if (!receipt.message_id) return `已直接交付 · ${receipt.event_id}`;
         await Promise.all([thread(action === 'chat' ? null : receipt.room_id), inbox()]);
+        $('sendMessage').classList.add('delivered');
+        $('sendMessage').onanimationend = () => $('sendMessage').classList.remove('delivered');
       });
     });
   };
@@ -499,7 +574,7 @@ function composer(action, {room_id, recipient = ''} = {}) {
 
 async function newConversation(kind, recipient = '') {
   composer(kind, {recipient});
-  roomHeading(kind, kind === 'group' ? '新建群聊' : '发起私聊');
+  roomHeading(kind, kind === 'group' ? '新建群聊' : '写一封私信');
   $('audience').textContent = kind === 'group' ? '加入同伴。名单对全群可见，成员可退出后续交谈。'
     : '请核对成员 ID，不要使用昵称。';
   await inbox();
@@ -620,6 +695,10 @@ function renderThread(page, {unread, before}) {
   if (!unread) scrollToLatest();
 }
 $('newDm').onclick = () => run(() => newConversation('dm'));
+$('newDm').addEventListener('writeTo', ({detail}) => run(() => {
+  closeSheets();
+  return newConversation('dm',detail);
+}));
 $('outbox').onclick = () => run(async () => {
   const list = text('div', '', 'stack');
   sheet('待投安排').append(list);
@@ -683,5 +762,5 @@ $('talk').onclick = $('openChat').onclick = () => run(async () => {
   scrollToLatest();
   await Promise.all([inbox(), thread(null)]);
 });
-$('publicRoom').onclick = () => run(() => thread(null));
+$('publicRoom').onclick = $('openChat').onclick;
 $('inboxRefresh').onclick = () => run(() => inbox());

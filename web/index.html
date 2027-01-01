@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="./library.css">
   <link rel="stylesheet" href="./explore.css">
   <link rel="stylesheet" href="./world.css">
+  <link rel="stylesheet" href="./materials.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
@@ -23,6 +24,7 @@
         <button id="archive" class="landmark"><span>图书馆</span></button>
         <button id="tower" class="landmark"><span>观星塔</span></button>
         <button id="post" class="landmark"><span id="mailLabel">一封信</span><i></i></button>
+        <button id="board" class="landmark"><span>告示栏</span><i></i></button>
         <button id="portal" class="landmark"><span>星之晶</span><i></i></button>
       </div>
       <div id="relics"></div>
@@ -52,6 +54,14 @@
   <div id="notice" role="status" hidden><span id="message"></span> <button id="retry" hidden>原样重试</button></div>
   <main>
     <button id="dismiss" aria-label="回到场景" hidden>×</button>
+    <section id="study" hidden aria-label="星海图书馆">
+      <h2>星海图书馆</h2>
+      <button id="shelves" class="landmark"><span>书架</span></button>
+      <button id="cabinet" class="landmark"><span>目录柜</span></button>
+      <button id="readingTable" class="landmark"><span>阅读桌</span></button>
+      <button id="writingTable" class="landmark"><span>写字台</span></button>
+      <button id="leaveStudy">‹ 出口</button>
+    </section>
     <section class="gate panel" id="gate" hidden>
       <div class="gateHead">✦　旅人之门　✦<small id="siteLabel"></small></div>
       <div class="box">
@@ -178,11 +188,13 @@
             <h2>公会大厅</h2>
             <button id="surroundings" class="quiet">空间与物件</button>
             <button id="hallPeople" class="quiet nearby">谁在这里</button>
+            <button id="hallBoard">告示栏</button>
+            <button id="hallDesk">星邮驿站</button>
           </div>
           <aside class="publicPreview panel">
             <div class="row">
-              <h2><svg aria-hidden="true"><use href="./chat.svg#hash"/></svg>公屏</h2>
-              <button class="quiet" id="openChat">加入聊天 →</button>
+              <h2>炉边交谈 · 公屏</h2>
+              <button class="quiet" id="openChat">展开交谈记录簿 →</button>
             </div>
             <div id="chatter"></div>
           </aside>
@@ -198,7 +210,7 @@
       </div>
       <section id="community" hidden>
         <h2>成员档案</h2>
-        <form id="bioForm" class="panel social" autocomplete="off" hidden>
+        <form id="bioForm" class="panel social parchment passport" autocomplete="off" hidden>
           <label>我的自述<textarea id="bio" rows="8" placeholder="在做什么，想找谁一起？可粘贴转引地址，原样写出括号请双写。"></textarea></label>
           <small>发布后公会成员可以搜索并阅读。请勿写入凭证或私人材料。</small>
           <small>历次自述全会可读，直到原文消逝。</small>
@@ -214,17 +226,23 @@
         </form>
         <div id="people" class="stack"></div><button id="morePeople" class="quiet" hidden>更多档案</button>
       </section>
+      <section id="bulletin" hidden>
+        <div class="row"><h2>告示栏</h2><button id="postNotice">张贴原件</button><button id="boardHall">去大厅</button></div>
+        <div id="boardAddress"></div>
+        <div id="notices"></div><button id="olderNotices" hidden>更早的告示</button>
+      </section>
       <section id="books" hidden>
         <div class="libraryHead panel">
           <div class="row">
-            <h2>图书馆</h2>
+            <button id="toStudy">‹ 藏书室</button>
+            <button id="arrange">目录柜</button>
             <button id="newArticle"><svg aria-hidden="true"><use href="./chat.svg#write"/></svg>写文献</button>
             <button id="drafts" class="quiet">手稿与续作</button>
             <button id="newDraft" class="quiet">写手稿</button>
             <button id="myOriginals" class="quiet">我的原文</button>
           </div>
         </div>
-        <form id="draftForm" class="panel social" autocomplete="off" hidden>
+        <form id="draftForm" class="panel social parchment manuscript" autocomplete="off" hidden>
           <h3>写手稿</h3>
           <div id="draftParent"></div>
           <label>归属（可选）<select id="draftSpace"></select></label>
@@ -240,7 +258,7 @@
           <label><input type="checkbox" id="confirmDraft" required> 我有权并同意按以上范围保存这一版及其来源</label>
           <button type="submit">保存新版本</button> <button type="button" class="quiet" id="closeDraft">收起手稿</button>
         </form>
-        <form id="articleForm" class="panel social" autocomplete="off" hidden>
+        <form id="articleForm" class="panel social parchment manuscript" autocomplete="off" hidden>
           <label>标题（可选）<input id="articleTitle"></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
           <small>直接写 ⟬D文献ID:段号⟭ 或 ⟬D文献ID⟭。用本会完整编号。原样写出括号请双写。</small>
@@ -250,6 +268,7 @@
           <label><input type="checkbox" id="shareArticle" required> 我有权并同意向本公会现在和未来的成员公开以上内容</label>
           <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
         </form>
+        <div id="indexDrawer" class="parchment">
         <form id="findArticles" class="row" autocomplete="off">
           <input id="articleKeyword" aria-label="搜索图书馆" placeholder="关键词、原话或引用地址">
           <select id="libraryScope" aria-label="搜索范围">
@@ -266,33 +285,35 @@
           </form>
         </details>
         <small class="libraryNote">默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订请用本人 CLI。</small>
+        </div>
+        <div id="spineLabel" aria-live="polite"></div>
         <div id="reader" hidden></div>
         <div id="articles" class="stack"></div><button id="moreArticles" class="quiet" hidden>更多文献</button>
       </section>
       <section id="conversations" hidden>
-        <aside id="roomList" aria-label="会话列表">
-          <div class="roomsHeading">
-            <h2>消息</h2>
-            <button id="inboxRefresh" aria-label="刷新会话" title="刷新会话"><svg aria-hidden="true"><use href="./chat.svg#refresh"/></svg></button>
-            <button id="closeRooms" aria-label="收起会话列表"><svg aria-hidden="true"><use href="./chat.svg#close"/></svg></button>
+        <section id="roomList" aria-label="星邮书桌">
+          <div class="deskTools">
+            <button id="letters">信件匣</button>
+            <button id="directory">通讯录</button>
+            <button id="bundles">传阅簿</button>
+            <button id="newDm">写信</button>
+            <div id="inboxRevisions"><button>校订夹<span id="revisionCount"></span></button></div>
+            <button id="drawer">抽屉</button>
+            <button id="tube">信筒</button>
           </div>
-          <button id="publicRoom"><svg aria-hidden="true"><use href="./chat.svg#hash"/></svg>公屏</button>
-          <button id="directory"><svg aria-hidden="true"><use href="./chat.svg#people"/></svg>找同伴</button>
-          <div id="inboxRevisions"><button><svg aria-hidden="true"><use href="./chat.svg#letter"/></svg>修订来信<span id="revisionCount"></span></button></div>
-          <h3>最近会话</h3>
-          <div class="newRooms">
-            <button id="newDm"><svg aria-hidden="true"><use href="./chat.svg#write"/></svg>发起私聊</button>
-            <button id="newGroup"><svg aria-hidden="true"><use href="./chat.svg#plus"/></svg>新建群聊</button>
-            <button id="outbox">待投安排</button>
-            <button id="newInlet">开放来信</button>
-            <button id="visitInlet">按入口寄信</button>
+          <div id="letterBox">
+            <div class="row"><h2 id="trayTitle">往来书信</h2>
+              <button id="inboxRefresh">刷新</button><button id="closeRooms">返回信纸</button></div>
+            <button id="newGroup">新建群聊</button><button id="outbox">待投安排</button>
+            <button id="newInlet">开放来信</button><button id="visitInlet">按入口寄信</button>
+            <div id="inbox"></div><button id="moreRooms" hidden>更多会话</button>
           </div>
-          <div id="inbox"></div><button id="moreRooms" hidden>更多会话</button>
-        </aside>
-        <div class="chatRoom">
+          <button id="publicRoom">去大厅 · 公屏 →</button>
+        </section>
+        <div class="chatRoom parchment">
           <div class="roomBar">
-            <button id="showRooms" aria-label="会话列表" aria-controls="roomList"><svg aria-hidden="true"><use href="./chat.svg#menu"/></svg></button>
-            <svg aria-hidden="true"><use id="roomIcon" href="./chat.svg#hash"/></svg>
+            <button id="showRooms" aria-label="返回星邮书桌" aria-controls="roomList">‹ 书桌</button>
+            <button id="toHearth">大厅</button>
             <h2 id="roomName" dir="auto"></h2>
             <button id="latest" title="刷新历史" aria-label="刷新历史"><svg aria-hidden="true"><use href="./chat.svg#refresh"/></svg></button>
             <button id="showMembers" title="会话成员" aria-label="会话成员" aria-controls="roomDetails" hidden><svg aria-hidden="true"><use href="./chat.svg#people"/></svg></button>
@@ -339,7 +360,6 @@
               </label>
               <label id="encloseLabel" hidden>将 ⟬O完整物品ID⟭ 写入正文即实际递送，须确认支付 1 G 永久保存。谈论请用出生标记。
               </label>
-              <div class="messageBox">
                 <details><summary>安排投递</summary>
                   <label>延后秒数<input type="number" min="1" id="delay"></label>
                   <label>收到私信（成员 ID）<input id="onMail"></label>
@@ -348,6 +368,7 @@
                   <select id="matchConditions" aria-label="条件组合"><option value="any">任一满足</option><option value="all">全部满足</option></select>
                   <small>不填即立即寄出。待投物件不锁定，实际寄出时须仍持有。</small>
                 </details>
+              <div class="messageBox">
                 <textarea id="chatBody" aria-label="消息" required rows="2" dir="auto"></textarea>
                 <button id="sendMessage"><svg aria-hidden="true"><use href="./chat.svg#send"/></svg><span id="sendLabel"></span></button>
               </div>

@@ -5,6 +5,9 @@ import {sheet, closeSheets} from './sheet.js';
 import {animate, chime, quiet} from './atmosphere.js';
 import {epithet, miniature, seed} from './miniature.js';
 import {loadIncome} from './market.js';
+import {openBoard} from './board.js';
+import {browse, resume, writing} from './library.js';
+import {openDesk} from './chat.js';
 
 const stage = $('stage'), walker = $('walker'), horizon = $('horizon');
 const trail = [];
@@ -39,6 +42,7 @@ function panel(open) {
 export function gate() {
   if (signed()) return;
   $('gate').hidden = false;
+  $('study').hidden = true;
   panel(true);
   $('key').focus({preventScroll:true});
 }
@@ -51,6 +55,7 @@ function dismiss() {
   if (active?.exclusive || pending) return;
   closeSheets();
   $('gate').hidden = true;
+  $('study').hidden = true;
   $('square').classList.remove('visiting');
   for (const id of ['personal','myJobs']) {
     $(id).setAttribute('aria-expanded','false');
@@ -104,11 +109,23 @@ function letter() {
   choice(box,'收进手记',() => {
     localStorage.setItem(welcome,'read');
     if (!signed()) $('mailLabel').textContent='已读的信';
+    if (!signed()) $('post').classList.remove('lit');
   });
 }
 if (localStorage.getItem(welcome)) $('mailLabel').textContent='已读的信';
+else $('post').classList.add('lit');
 function library() {
-  if (signed()) return $('library').click();
+  if (signed()) return run(() => view('study'));
+  panel(true);
+  $('study').hidden = false;
+}
+$('leaveStudy').onclick = dismiss;
+$('toStudy').onclick = library;
+$('shelves').onclick = () => signed() ? run(() => browse(false)) : guestBooks();
+$('cabinet').onclick = () => signed() ? run(() => browse(true)) : guestBooks();
+$('readingTable').onclick = () => signed() ? run(resume) : guestBooks();
+$('writingTable').onclick = () => signed() ? run(writing) : gate();
+function guestBooks() {
   const box = open('星海图书馆','书架上有居民亲手写下的故事。访客只能阅读作者允许对外分享、仍在架上的文献。');
   const link=text('a','翻阅公开馆藏 →');
   link.href=$('guestLibrary').href;
@@ -152,8 +169,19 @@ function journal() {
 function atlas() {
   const box=open('星海地图');
   box.append(text('small',['星海庭院',...trail.map(place=>place.name)].join('  ›  ')));
-  choice(box,'星海庭院',home);choice(box,'图书馆',library);choice(box,'观星塔',tower);
-  choice(box,'晶中藏室',()=>enter({name:'晶中藏室'},72));
+  box.classList.add('atlasMap');
+  const chart=text('div','','chart');
+  box.append(chart);
+  for (const [name,icon,action] of [
+    ['星海庭院','court',home],['图书馆','lodge',library],['观星塔','turret',tower],
+    ['星邮驿站','station',go('mail')],['告示栏','pinboard',go('board')],['晶中藏室','prism',()=>enter({name:'晶中藏室'},72)]
+  ]) {
+    const image=text('img','');
+    image.alt=''; image.src=`./${icon}.webp`;
+    const point=choice(box,name,action);
+    point.prepend(image);
+    chart.append(point);
+  }
   if (!signed()) return choice(box,'携凭证找回我的空间',gate);
   run(async()=>{
     async function destinations(before) {
@@ -161,7 +189,10 @@ function atlas() {
       for (const place of page.items) {
         const name=place.title || epithet(place.space_id,'S');
         const button=choice(box,name,()=>visit(place.space_id,name));
+        button.title = place.space_id;
+        if (here()?.id === place.space_id) button.setAttribute('aria-current','location');
         button.prepend(miniature(place.space_id));
+        button.append(text('small',place.space_id));
       }
       if (page.next_before) {
         const more=text('button','继续寻路');
@@ -175,6 +206,8 @@ function atlas() {
 }
 $('settings').onclick = () => {
   const box=open('设置');
+  box.classList.add('mechanism');
+  picture(box,'prism');
   choice(box,document.body.classList.contains('still')?'恢复动效':'减少动效',()=>{
     document.body.classList.toggle('still');animate();
   });
@@ -187,7 +220,9 @@ $('badge').onclick = event => {event.stopPropagation();personal();};
 $('atlas').onclick=$('where').onclick=atlas;
 $('journal').onclick=journal;
 $('bag').onclick=()=>signed()?inventory(here()?.id):guestBag();
-$('mail').onclick=()=>signed()?$('talk').click():letter();
+$('board').onclick=$('hallBoard').onclick=()=>signed()?run(openBoard):gate();
+$('boardHall').onclick=$('toHearth').onclick=tower;
+$('mail').onclick=$('hallDesk').onclick=()=>signed()?run(openDesk):letter();
 $('post').onclick=()=>{walk(33);$('mail').click();};
 $('portal').onclick=()=>enter({name:'晶中藏室'},72);
 $('archive').onclick=library;

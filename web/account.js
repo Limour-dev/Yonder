@@ -41,7 +41,7 @@ function view(id, listing) {
   $('market').hidden = id !== 'market';
   $('freedom').classList.remove('active');
   $('pageStatus').hidden = true;
-  for (const section of ['square', 'listing', 'detail', 'community', 'books', 'conversations']) $(section).hidden = section !== id;
+  for (const section of ['square', 'listing', 'detail', 'community', 'books', 'study', 'bulletin', 'conversations']) $(section).hidden = section !== id;
   $('talk').classList.toggle('active', id === 'conversations' || id === 'community');
   $('library').classList.toggle('active', id === 'books');
   $('hall').classList.toggle('active', id === 'square');
@@ -61,6 +61,9 @@ async function refreshAccount() {
 function renderAccount(me, funds) {
   const name = !me.name || me.name === me.member_id ? epithet(me.member_id,'U') : me.name;
   $('name').textContent = name;
+  const banner = $('personalLinks').querySelector('.banner');
+  banner.querySelector('canvas')?.remove();
+  banner.prepend(miniature(me.member_id,'U'));
   $('badge').replaceChildren(miniature(me.member_id,'U'),text('bdi', name),text('strong','✦ '+money(funds.available_g)));
   $('outstanding').textContent = `未结束 ${me.outstanding_promises}（含空间）`;
   $('invite').hidden = $('invites').hidden = false;
