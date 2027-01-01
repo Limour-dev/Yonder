@@ -5,6 +5,8 @@ from .store import FORBIDDEN, Problem, object_mark
 from .transaction import Source
 
 
+from .codes import ACTION
+
 def inside(db, actor, space):
     row = db.execute('''SELECT interior_of FROM spaces JOIN space_members USING(space_id)
                         WHERE member_id=? AND space_id=?''', (actor, space)).fetchone()
@@ -317,11 +319,28 @@ def move(call, event):
             raise Problem('invalid_recipient', 'choose another resident')
         moved = db.execute('UPDATE custody SET holder=?,changed_event=? WHERE id=? AND holder=?', (peer, event, obj, actor))
     elif letter is not None:
+        row = db.execute('''SELECT m.sender,e.action FROM custody o JOIN letters m USING(message_id)
+            JOIN streams r ON r.id=m.room_id JOIN events e ON e.id=o.changed_event
+            WHERE o.id=? AND o.message_id=? AND r.kind=1 AND ? IN (r.dm_low_id,r.dm_high_id)''',
+                         (obj, letter, actor)).fetchone()
+        if not row or (row['action'] == ACTION['refuse-object']) != (actor == row['sender']):
+            raise Problem(*FORBIDDEN)
         peer = actor
-        moved = db.execute('''UPDATE custody SET holder=?1,message_id=NULL,changed_event=?4 WHERE id=?2 AND message_id=?3
-            AND EXISTS (SELECT 1 FROM letters m JOIN streams r ON r.id=m.room_id
-                        WHERE m.message_id=?3 AND r.kind=1 AND m.sender<>?1 AND ?1 IN (r.dm_low_id,r.dm_high_id))''',
-                           (actor, obj, letter, event))
+        if call.action == 'refuse-object':
+            if actor == row['sender']:
+                raise Problem(*FORBIDDEN)
+            peer = row['sender']
+            data = data | dict(recipient_id=peer)
+            try:
+                check_parent(db, obj, peer)
+            except Problem as exc:
+                if exc.code != 'containment_cycle':
+                    raise
+                # The return right changes now. Never put a resident inside their own hands.
+                db.execute('UPDATE custody SET changed_event=? WHERE id=?', (event, obj))
+                return obj, data | dict(pending_return=True)
+        moved = db.execute('UPDATE custody SET holder=?,message_id=NULL,changed_event=? WHERE id=? AND message_id=?',
+                           (peer, event, obj, letter))
     else:
         inside(db, actor, space)
         (place if call.action == 'place-object' else take)(db, actor, obj, space, event)

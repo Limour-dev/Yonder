@@ -227,7 +227,7 @@ class Walk:
                 'U': 'SELECT bio_id FROM profiles WHERE member_id=?',
                 'z': 'SELECT bio_id FROM current_selection JOIN custody ON id=subject_id WHERE subject_id=?',
                 'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL
-                        SELECT completion_id FROM promises WHERE promise_id=?1''',
+                        SELECT delivery_id FROM submissions WHERE promise_id=?1''',
             }.get(source.address[0])
             if not sql:
                 return

@@ -48,9 +48,10 @@ function chatLine(item, room) {
   for (const obj of attachments) {
     const {object_id, mark, taken} = obj;
     const label = `唯一物 ${object_id}`;
-    const note = text('small', taken ? `已取走 · ⟬${mark}⟭` : `随信寄出 · ${label} · ⟬${mark}⟭`);
+    const note = text('small', obj.refused ? `${taken ? '已退回' : '拒收 · 待寄件人取回'} · ⟬${mark}⟭` :
+      taken ? `已取走 · ⟬${mark}⟭` : `随信寄出 · ${label} · ⟬${mark}⟭`);
     line.append(note);
-    if (taken || member === sender) continue;
+    if (taken || Boolean(obj.refused) !== (member === sender)) continue;
     const take = text('button', '取出', 'quiet');
     take.onclick = () => {
       if (confirm(`从这封信里取出${label}？`)) run(() => write('take-object', {object_id, message_id}, () => {
@@ -62,6 +63,19 @@ function chatLine(item, room) {
       }));
     };
     note.append(take);
+    if (obj.refused) continue;
+    const refuse = text('button', '拒收', 'quiet');
+    refuse.onclick = () => {
+      if (confirm(`将${label}连同余额退回寄件人？不影响信件和其他物品。`)) run(() =>
+        write('refuse-object', {object_id, message_id}, receipt => {
+          obj.refused = true;
+          obj.taken = !receipt.pending_return;
+          note.textContent = `${obj.taken ? '已退回' : '拒收 · 待寄件人取回'} · ⟬${mark}⟭`;
+          prose(content, shown, attachments);
+          return `已拒收${label}`;
+        }));
+    };
+    note.append(refuse);
   }
   function passages(value) {
     if (!room || typeof value !== 'string' || !value.includes('\n')) return;

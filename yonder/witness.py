@@ -79,6 +79,7 @@ MOVES = {
     'give-object': ('member_id',),
     'place-object': ('space_id',),
     'take-object': ('space_id', 'message_id'),
+    'refuse-object': ('message_id', 'recipient_id', 'pending_return'),
     'create-object': (),
     'open-interior': ('space_id', 'authority_id'),
     'fix-object': ('space_id', 'key_id', 'place'),
@@ -135,6 +136,7 @@ class Movement(Effect, r.Marked):
     member_id: NotRequired[r.ID]
     space_id: NotRequired[r.ID]
     message_id: NotRequired[r.ID]
+    pending_return: NotRequired[bool]
     authority_id: NotRequired[r.ID]
     key_id: NotRequired[r.ID]
     place: NotRequired[bool]
@@ -148,7 +150,7 @@ class Movement(Effect, r.Marked):
     outside: NotRequired[bool]
 
 
-class Parcel(Act):
+class Parcel(Effect):
     """Objects enclosed at dispatch, not a claim that the recipient collected them."""
     view: Literal['parcel']
     action: Literal['send']
@@ -240,7 +242,7 @@ def movement(call, act, data):
     mark = object_mark(call.guild['node_id'], call.guild['guild_id'], obj)
     item = dict(act, view='movement', object_id=obj, mark=mark)
     item.update({k: data[k] for k in MOVES[action] if k in data})
-    if action in ('place-object', 'take-object', 'fix-object', 'unfix-object', 'invite'):
+    if action in ('place-object', 'take-object', 'fix-object', 'invite'):
         if not item.keys() & {'message_id', 'space_id', 'outside'}:
             from .store import destination_at
             item['space_id'] = destination_at(call.db, act['event_id'])
@@ -278,6 +280,10 @@ def responses(call, message):
     return page
 
 
+def own_act_data(call, ref):
+    at, data = call.db.execute('SELECT created_at,result FROM events WHERE id=? AND actor=?', (ref, call.actor)).fetchone()
+    return call.origin | json.loads(data) | dict(event_id=ref, at=at)
+
 def event(call, ref, action, parent, actor):
     if action == 'respond':
         return dict(view='response', **response(call, ref))
@@ -289,11 +295,10 @@ def event(call, ref, action, parent, actor):
         return read(call, objects.query, 'key-offers', release_id=ref)
     if action == 'make-promise':
         return read(call, promises.query, 'promise', promise_id=ref)
-    elif action in ('fulfil-promise', 'withdraw-promise'):
-        item = read(call, promises.query, 'promise', promise_id=parent)
-        if item['completion_id'] != ref:
-            raise Problem(*MISSING)
-        return item
+    elif action == 'fulfil-promise':
+        return read(call, promises.query, 'promise', promise_id=parent, delivery_id=ref)
+    elif action == 'withdraw-promise':
+        return read(call, promises.query, 'promise', promise_id=parent)
     elif action == 'send' and call.db.execute(
             'SELECT 1 FROM space_letters WHERE message_id=?', (ref,)).fetchone():
         return read(call, social.query, 'message', message_id=ref)
@@ -302,8 +307,8 @@ def event(call, ref, action, parent, actor):
     elif action is None:
         raise Problem(*MISSING)
     elif actor == call.actor and action in ('accuse', 'support', 'clear-accusations'):
-        receipt, = call.db.execute('SELECT result FROM receipts WHERE id=?', (ref,)).fetchone()
-        return dict(json.loads(receipt), view='accusation', action=action)
+        result = own_act_data(call, ref)
+        return dict(result, view='accusation', action=action)
     elif actor == call.actor and (action in PASSAGES or action in MOVES or action in ('send', 'together', 'confirm-delivery')):
         return own_act(call, ref, action)
     else:

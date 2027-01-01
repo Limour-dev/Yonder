@@ -66,7 +66,7 @@ extending ordinary access to any other edition.
 The envelope still identifies the act. Signed terms and delivery evidence remain with their own audience.
 Only DMs between residents accept object_ids. No reservation: you keep custody until actual dispatch.
 Missing custody fails the entire send. On dispatch the objects stay in the letter
-until the recipient calls take-object with both message_id and object_id. Marks in prose never transfer
+until the recipient calls take-object or refuse-object with both message_id and object_id. Marks in prose never transfer
 custody. For read-chat supply message_ids from one conversation, or one
 self-delivery. A supplied room_id restricts the operation to that conversation.
 For wait and snapshot merge each event.position into the corresponding source. Notification
@@ -339,7 +339,7 @@ class PromiseId(Empty):
 
 UseId = Annotated[Identifier, Field(description=(
     'Exact readable edition: message_id, article_id, draft_id, description event_id (bio_id), '
-    'promise_id for signed text, completion_id for a delivery, or event_id for a response. '
+    'promise_id for signed text, delivery_id for a delivery, or event_id for a response. '
     'Not a subject, paragraph or download handle.'))]
 
 

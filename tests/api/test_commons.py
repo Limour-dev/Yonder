@@ -31,27 +31,28 @@ class Commons(GuildTest):
         self.assertFalse(self.read(self.a, 'promises')['items'])
         self.assert_ledger(12000)
 
-    def test_waking_queue_follows_current_membership_even_across_pages(self):
+    def test_waking_queue_survives_departure_even_across_pages(self):
         space = self.call(self.a, 'create-space', dict(title='studio'))['space_id']
         secret = self.call(self.a, 'make-promise', dict(statement='studio', space_id=space))
         self.call(self.b, 'make-promise', dict(statement='not mine'))
         self.call(self.a, 'make-promise', dict(statement='public'), 'hall')
         mine = dict(personal='issued', outstanding=True)
-        self.assertEqual(len(self.read(self.a, 'promises', **mine)['items']), 1)
+        self.assertEqual(len(self.read(self.a, 'promises', **mine)['items']), 2)
         self.assertEqual(self.read(self.a, 'attention')['outstanding_promises'], 2)
-        query = dict(mine, include_spaces=True, page_size=1)
+        query = dict(mine, page_size=1)
         first = self.read(self.a, 'promises', **query)
         self.assertEqual(first['items'][0]['statement'], 'public')
         later = query | dict(before=first['next_before'])
         item, = self.read(self.a, 'promises', **later)['items']
         self.assertEqual(item['promise_id'], secret['promise_id'])
-        self.reject('invalid_fields', self.a, 'promises', query | dict(space_id=space), '')
-        self.reject('invalid_fields', self.a, 'promises', dict(include_spaces=True), '')
+        self.assertEqual(self.read(self.a, 'promises', **mine, space_id=space)['items'], [item])
         self.call(self.a, 'leave-space', dict(space_id=space, membership_id=space))
-        self.assertFalse(self.read(self.a, 'promises', **later)['items'])
+        self.assertEqual(self.read(self.a, 'promises', **later)['items'], [item])
+        self.assertEqual(self.read(self.a, 'attention')['outstanding_promises'], 2)
+        self.call(self.a, 'withdraw-promise', dict(promise_id=secret['promise_id']))
         self.assertEqual(self.read(self.a, 'attention')['outstanding_promises'], 1)
 
-    def test_withdrawn_work_ends_review_invitation_not_reservation(self):
+    def test_withdrawn_work_returns_unused_reservation(self):
         work = self.call(self.b, 'make-promise', dict(statement='map'))['promise_id']
         terms = dict(statement='check', amount_g=25, work_id=work, recipient_id=self.bob,
                      reviewer_ids=[self.alice], duration_seconds=60)
@@ -64,8 +65,8 @@ class Commons(GuildTest):
                     dict(promise_ids=[ref], delivery_id=withdrawal['event_id']))
         self.reject('state_changed', self.a, 'back-promise', terms, 'after-withdrawal')
         self.assertFalse(self.read(self.a, 'promises', personal='review')['items'])
-        self.assertIsNone(self.read(self.a, 'promise', promise_id=ref)['outcome'])
-        self.assert_assets(self.a, 975, frozen=25, escrow=25, reserved=25)
+        self.assertEqual(self.read(self.a, 'promise', promise_id=ref)['outcome'], 'refunded')
+        self.assert_assets(self.a, 1000)
         self.assert_ledger(12000)
 
     def test_backing_delivered_work_still_requires_unanimous_review(self):
@@ -76,7 +77,9 @@ class Commons(GuildTest):
         original = dict(promise_id=work, body='the map')
         self.reject('forbidden', self.a, 'fulfil-promise', original)
         delivery = self.call(self.b, 'fulfil-promise', original)['event_id']
-        self.reject('state_changed', self.b, 'fulfil-promise', original | dict(body='a revision'), 'revision')
+        revision = self.call(self.b, 'fulfil-promise', original | dict(body='a revision'), 'revision')
+        self.assertEqual(self.read(self.a, 'receipt', event_id=delivery)['delivery'], 'the map')
+        self.assertEqual(self.read(self.a, 'promise', promise_id=work)['delivery_id'], revision['event_id'])
         self.reject('state_changed', self.b, 'withdraw-promise', dict(promise_id=work))
 
         terms = dict(statement='Check the map', amount_g=25, work_id=work, recipient_id=self.bob,
@@ -131,7 +134,7 @@ class Commons(GuildTest):
         partial = self.read(self.a, 'promise', promise_id=other)
         self.assertIsNone(partial['completed_at'])
         self.assertEqual(partial['guarantee']['confirmations'],
-                         [dict(member_id=david, event_id=signed['event_id'], at=signed['at'])])
+                         [dict(delivery_id=delivery, member_id=david, event_id=signed['event_id'], at=signed['at'])])
         self.assertFalse(self.read(self.c, 'promises', personal='review')['items'])
         invitation, = self.read(self.a, 'promises', personal='review')['items']
         self.assertEqual(invitation['delivery_id'], delivery)

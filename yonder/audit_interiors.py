@@ -253,7 +253,11 @@ class Interiors:
                 self.arrive(actor, ref, at)
                 require(data['membership_id'] == event, 'arrival')
         else:
-            self.inside(actor, ref)
+            if action == 'fix-object':
+                self.inside(actor, ref)
+            elif 'space_id' not in data:
+                kind, ref = self.objects[obj][1]
+                require(kind == 'space', 'remote release location')
             placing = data.get('place', False)
             if placing:
                 require(action == 'fix-object', 'atomic fixing')
@@ -276,8 +280,42 @@ class Interiors:
                 self.ledger.relocate(obj, None, ('space', ref))
         require(store.request_digest(request) == fingerprint, 'interior request')
 
+    def parents(self):
+        for (member, space), (stay, _) in self.stays.items():
+            if (space, stay) in self.residences:
+                yield member, space
+        for space, (container, _, _) in self.places.items():
+            yield space, container
+        for obj, (holder, location) in self.objects.items():
+            if holder:
+                yield obj, holder
+            elif isinstance(location, tuple) and location[0] in ('space', 'attached'):
+                yield obj, location[1]
+
+    def contains(self, obj, resident):
+        parents = {}
+        for child, parent in self.parents():
+            parents.setdefault(child, []).append(parent)
+        seen, todo = set(), [resident]
+        while todo:
+            node = todo.pop()
+            if node == obj:
+                return True
+            if node not in seen:
+                seen.add(node)
+                todo.extend(parents.get(node, ()))
+        return False
+
     def check(self):
         db = self.ledger.db
+        from graphlib import CycleError, TopologicalSorter
+        graph = TopologicalSorter()
+        for child, parent in self.parents():
+            graph.add(child, parent)
+        try:
+            graph.prepare()
+        except CycleError:
+            require(False, 'containment cycle')
         require(self.keys == dict(db.execute('SELECT object_id,key_id FROM fastenings')), 'fastenings')
         offers = {(event, key, *pair) for key, choices in self.offers.items() for pair, event in choices.items()}
         require(offers == set(map(tuple, db.execute('SELECT * FROM key_offers'))), 'key offers')

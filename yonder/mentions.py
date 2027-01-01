@@ -75,7 +75,7 @@ SIGNATURES = """SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, N
            FROM promises JOIN events e ON e.id=promise_id WHERE promise_id={event} AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'delivery', issuer, e.created_at, NULL, NULL
            FROM events e JOIN promises ON promise_id=e.object_id
-           WHERE e.id={event} AND completion_id=e.id AND delivery_bytes IS NOT NULL AND space_id IS {space}"""
+           WHERE e.id={event} AND EXISTS (SELECT 1 FROM submissions WHERE delivery_id=e.id) AND space_id IS {space}"""
 SPACE = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at written_at,
                   NULL title, NULL inline FROM space_letters
            WHERE message_id={event} AND space_id={space}"""

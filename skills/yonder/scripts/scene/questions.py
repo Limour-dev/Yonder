@@ -12,7 +12,7 @@ TITLES = {
 }
 FILTER_NAMES = {
     'scope': '范围', 'targets': '提及', 'focus': '对象', 'keyword': '关键词', 'personal': '与我的关系',
-    'outstanding': '尚未结束', 'include_spaces': '包括所在空间', 'subject_promise_id': '引据',
+    'outstanding': '尚未结束', 'subject_promise_id': '引据',
     'object_id': '唯一物', 'event_id': '用过同一份原文', 'oldest': '从最早开始',
     'kind': '类型',
     'reuse': '复用自己的整份原文',

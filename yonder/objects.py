@@ -89,7 +89,13 @@ def release(call, obj, key, space, event):
 def fastening(call, event):
     db, actor, data = call.db, call.actor, call.data
     obj, space = data['object_id'], data.get('space_id', call.guild['entry_s'])
-    interiors.inside(db, actor, space)
+    if call.action == 'unfix-object':
+        # The key authorizes release, not a visit or knowledge of the location.
+        if 'space_id' not in data:
+            location = db.execute('SELECT space_id FROM custody WHERE id=?', (obj,)).fetchone()
+            space = location and location[0]
+    else:
+        interiors.inside(db, actor, space)
     placing = data.get('place', False)
     location = 'holder' if placing else 'space_id'
     row = db.execute(f'''SELECT key_id FROM custody LEFT JOIN fastenings ON id=object_id
@@ -227,14 +233,12 @@ def key_offers(call):
             FROM events e LEFT JOIN key_offers k ON k.release_id=e.id
             LEFT JOIN events t ON t.action IN ({ACTION['unfix-object']},{ACTION['withdraw-key']}) AND json_extract(t.result,'$.release_id')=e.id
             WHERE e.id=?1 AND e.action={ACTION['offer-key']} AND (e.actor=?2 OR t.actor=?2 OR
-                (k.peer_id=?2 AND EXISTS (SELECT 1 FROM custody o JOIN space_members s USING(space_id)
-                                         WHERE o.id=e.object_id AND s.member_id=?2))) LIMIT ?''',
+                k.peer_id=?2) LIMIT ?''',
             (call.data['release_id'], call.actor))
     return call.page(call.db, '''SELECT k.release_id seq,k.*,e.actor issuer,f.object_id,'live' state
         FROM key_offers k JOIN events e ON e.id=k.release_id JOIN fastenings f USING(key_id)
         WHERE (k.key_id IN (SELECT id FROM custody WHERE holder=?1) OR
-              (k.peer_id=?1 AND EXISTS (SELECT 1 FROM custody o JOIN space_members s USING(space_id)
-                                       WHERE o.id=f.object_id AND s.member_id=?1)))
+              k.peer_id=?1)
         AND (?2=0 OR k.release_id<?2) ORDER BY k.release_id DESC LIMIT ?''', (call.actor, call.data['before']))
 
 
@@ -248,6 +252,7 @@ def movements(call, subject):
     else:
         # A fastening can move just the key. Letters may move several subjects at once.
         moved = f'''(action IN ({ACTION['give-object']},{ACTION['place-object']},{ACTION['take-object']},
+                    {ACTION['refuse-object']},
                     {ACTION['invite']},{ACTION['revoke-invite']},{ACTION['decline-invite']},{ACTION['join']})
                     AND result->>'object_id'=?2)
             OR (action ={ACTION['create-object']} AND id=?2)

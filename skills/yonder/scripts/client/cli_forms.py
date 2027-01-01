@@ -70,11 +70,11 @@ COMMANDS = {
     'ask': Command('留下问题', {'公会': ('G', 'place'), '查询': ('text', 'sql')}, '把 SELECT 和条件交给公会检查；保存问题，不执行查询。'),
     'make-promise': Command('签署承诺', {'对象': ('GSV', 'target'), '声明': ('text', 'statement')}, '以本人身份签署；与对象同范围可见，引据承诺会留下出处。', results=dict(承诺='promise_id')),
     'withdraw-promise': Command('撤回承诺', {'承诺': ('V', 'promise_id')}, '原签名仍可查阅。'),
-    'fulfil-promise': Command('交付', {'承诺': ('V', 'promise_id'), '正文': ('text', 'body')}, '一次性交付，不可修改。', '交付', results=dict(交付凭据='event_id')),
+    'fulfil-promise': Command('交付', {'承诺': ('V', 'promise_id'), '正文': ('text', 'body')}, '追加交付并声明履行。旧版仍有凭据，不代表验收。', '交付', results=dict(交付凭据='event_id')),
     'confirm-delivery': Command('确认交付', {'交付凭据': ('E', 'delivery_id'), '资金承诺': ('V', 'promise_ids')}, '不可撤销；最后一份确认会立即付款。', '确认交付'),
     'create-object': Command('创造唯一物', {'公会': ('G', 'guild_id')}, '从自己的钱包消耗 1 G，得到一件唯一物。', '创造', results=dict(物品='object_id')),
     'give-object': Command('交付唯一物', {'物品': ('O', 'object_id'), '接收人': ('U', 'member_id')}, '移交随身物，连同余额、钥匙等附带的能力。不能自行取回。', '交付物品', results=dict(物品='object_id')),
-    'unfix-object': Command('凭同意解开交付', {'物品': ('O', 'object_id'), '空间': ('S', 'space_id'), '同意': ('E', 'release_id'), '接收人': ('U', 'recipient_id')}, '须在场。使用这一次同意，物品连同钥匙和附带的能力一起交出。', '解开交付', results=dict(物品='object_id')),
+    'unfix-object': Command('凭同意解开交付', {'物品': ('O', 'object_id'), '空间': ('S', 'space_id'), '同意': ('E', 'release_id'), '接收人': ('U', 'recipient_id')}, '无需在场。使用这一次同意，物品连同钥匙和附带的能力一起交出。', '解开交付', results=dict(物品='object_id')),
     'invite': Command('邀请居住', {'空间': ('S', 'space_id'), '物品': ('O', 'object_id')}, '本人付三日积累，寄存随身物。持信者可领取并进入，凭据须私下交付。', '邀请', results=dict(邀请='invite_id')),
     'invite-through': Command('按在场授权邀请', {'空间': ('S', 'space_id'), '来处': ('S', 'via_space_id')}, '允许来处的现在和未来在场者发出进入邀请。可撤回，不收回已取得的资格。', '赋予'),
     'register-question': Command('发表定义', {'公会': ('G', 'guild_id'), '源码': ('text', 'definition')}, '以本人名义公开 Q 或 C 定义，不实施、不公开答案；原文会消逝。', '公开'),
@@ -88,12 +88,14 @@ COMMANDS = {
     'deposit-g': Command('存入唯一物', {'物品': ('O', 'object_id'), '金额': ('number', 'amount_g')}, '自己的 G 存入随身物，不能直接取回。', '存入', results=dict(物品='object_id')),
     'move-g': Command('物间转存', {'来源': ('O', 'source_id'), '物品': ('O', 'object_id'), '金额': ('number', 'amount_g')}, '两件物品都须持有。', '转存', results=dict(物品='object_id')),
     'place-object': Command('放置唯一物', {'物品': ('O', 'object_id'), '空间': ('S', 'space_id')}, '放入所在空间，他人可取走。', '放置'),
-    'back-promise': Command('出资保障', {'工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '全公会可见。立即从自己的钱包划出资金保管；期限内全体确认后付款，否则退回。', '出资', results=dict(承诺='promise_id')),
-    'back-from-object': Command('从物品出资保障', {'来源': ('O', 'source_id'), '工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '全公会可见。从随身物锁定 G；期限内全体确认后付款，否则退回原物。', '出资', results=dict(承诺='promise_id')),
+    'back-promise': Command('出资保障', {'工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '沿用工作受众，确认人可读约定和交付。立即从自己的钱包划出资金保管；期限内全体确认后付款，否则退回。', '出资', results=dict(承诺='promise_id')),
+    'back-from-object': Command('从物品出资保障', {'来源': ('O', 'source_id'), '工作承诺': ('V', 'work_id'), '受益人': ('U', 'recipient_id'), '声明': ('text', 'statement'), '金额': ('number', 'amount_g'), '期限秒': ('number', 'duration_seconds'), '确认人': ('U', 'reviewer_ids')}, '沿用工作受众，确认人可读约定和交付。从随身物锁定 G；期限内全体确认后付款，否则退回原物。', '出资', results=dict(承诺='promise_id')),
     'read-chat': Command('标为已读', {'信件': ('M', 'message_ids')}, '只标读所列信件。'),
 }
 
-JOINT = frozenset({'create-object', 'deposit-g', 'move-g', 'place-object', 'give-object', 'unfix-object', 'grant-entry', 'confirm-delivery'})
+# Local preparation (secret invitation files, saved questions, composed letters)
+# cannot be replaced by a bare wire step.
+JOINT = frozenset(COMMANDS) - {'invite', 'ask', 'dm', 'chat', 'describe-object', 'send', 'solicit', 'deliver'}
 INVALID = ('invalid_form', '请核对命令定义、角色、值的类型和所属公会；不可重复填写。')
 
 
@@ -520,9 +522,9 @@ class Steps(Original):
                 kind = brief.TYPE[self.output(source)]
                 if source[0] >= i or role not in form.vacant or not form.accepts(role, kind):
                     raise InvalidRequest('invalid_link', f'请把较早一步的 {kind} 接到类型相合的空角色。')
-                if self.joint(source[0]) and (form.operation not in ('deposit-g', 'move-g', 'place-object') or
-                        role != '物品' or not all(j in self.joined for j in range(source[0] + 1, i + 1))):
-                    raise InvalidRequest('invalid_link', '一起办时只能引用同组较早创造的物品。')
+                if self.joint(source[0]) and (not form.definition.roles[role][1].endswith(('_id', '_ids')) or
+                        not all(j in self.joined for j in range(source[0] + 1, i + 1))):
+                    raise InvalidRequest('invalid_link', '请将同组较早的回执接入地址角色。')
             if name := self.roles.get(slot):
                 kind, key = form.definition.roles[role]
                 binding = kind, multiple(key), form.fixed.get(role), form.sources.get(role), source
@@ -531,7 +533,7 @@ class Steps(Original):
 
     def output(self, slot):
         i, name = slot
-        if 0 <= i < len(self.forms) and (not self.joint(i) or self.forms[i].operation in ('create-object', 'deposit-g', 'move-g')):
+        if 0 <= i < len(self.forms):
             if key := self.forms[i].definition.results.get(name):
                 return key
         raise InvalidRequest('invalid_link', '请核对结果名；一起办的各项没有单独回执。')

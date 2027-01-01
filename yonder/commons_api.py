@@ -27,6 +27,7 @@ class Back(Signature):
     work_id: q.Identifier
     recipient_id: q.Identifier
     reviewer_ids: q.Identifiers
+    required: NotRequired[Annotated[q.Positive, Field(description='Distinct approvals on the same delivery. Omit for all.')]]
     amount_g: q.Version
     duration_seconds: q.Duration
 
@@ -36,43 +37,16 @@ class Confirm(q.Empty):
     promise_ids: q.Identifiers
 
 
-class HandOver(q.Give):
-    action: Literal['give-object']
-
-
-class Release(q.Deliver):
-    action: Literal['unfix-object']
-
-
-class Admit(q.PersonalEntry):
-    action: Literal['grant-entry']
-
-
-class Pay(Confirm):
-    """All listed reservations must pay now, not just record an approval."""
-    action: Literal['confirm-delivery']
-
-
-class Mint(q.Empty):
-    action: Literal['create-object']
-
-
-class Allocate(q.Payment):
-    action: Literal['deposit-g']
-    source_id: NotRequired[q.Identifier]
-    object_step: q.Positive
-
-
-class Place(q.SpaceAnchor):
-    action: Literal['place-object']
-    object_step: q.Positive
-
-
-Step = Annotated[HandOver | Release | Admit | Pay | Mint | Allocate | Place, Field(discriminator='action')]
-
-
 class Together(q.Empty):
-    steps: Annotated[list[Step], Field(min_length=2)]
+    """Each step is action plus the ordinary wire fields. Replace any *_id with
+    *_step: N or *_step: {step: N, field: 'key_id'} to use an earlier receipt.
+    On confirm-delivery, require_paid=true makes settlement a commit condition.
+    """
+    steps: Annotated[list[dict[str, object]], Field(min_length=2, json_schema_extra={
+        'items': {'type': 'object', 'required': ['action'], 'properties': {
+            'action': {'type': 'string', 'description': 'Name of the ordinary immediate write operation.'}
+        }}
+    })]
 
 
 class JointReceipt(r.Receipt):
@@ -80,11 +54,21 @@ class JointReceipt(r.Receipt):
 
 
 class PromiseQuery(PromiseId, q.ReadOptions):
+    delivery_id: NotRequired[q.Identifier]
+
+
+class Versions(PromiseId, q.Page):
     pass
+
+
+class VersionInfo(r.Projection):
+    delivery_id: r.ID
+    at: r.Time
+    delivery_bytes: int
 
 
 class Deliver(PromiseId, q.Body):
-    pass
+    partial: NotRequired[q.Flag]
 
 
 class PromisePage(q.Page, total=False):
@@ -94,15 +78,9 @@ class PromisePage(q.Page, total=False):
     outstanding: q.Flag
 
 
-class OwnSignatures(q.Page):
-    """Read your signatures across all audiences you can still reach."""
-    personal: Literal['issued']
-    include_spaces: q.Flag
-    outstanding: NotRequired[q.Flag]
-
-
 class PromiseReceipt(r.Receipt):
     promise_id: r.ID
+    partial: NotRequired[bool]
     text_digest: NotRequired[q.Digest]  # Private evidence for a delivery signed by original_id.
 
 
@@ -111,6 +89,7 @@ class Backed(PromiseReceipt):
     amount_g: int
     recipient_id: r.ID
     reviewer_ids: list[r.ID]
+    required: NotRequired[int]
     deadline_at: r.Time
     work_id: r.ID
     duration_seconds: int
@@ -123,6 +102,7 @@ class Confirmed(r.Receipt):
 
 
 class Confirmation(r.Projection):
+    delivery_id: r.ID
     member_id: r.ID
     event_id: r.ID
     at: r.Time
@@ -133,6 +113,7 @@ class Guarantee(r.Projection):
     amount_g: int
     recipient_id: r.ID
     reviewer_ids: list[r.ID]
+    required: int
     confirmations: list[Confirmation]
     deadline_at: r.Time
     duration_seconds: int
@@ -149,7 +130,7 @@ class Declaration(r.Projection):
     completed_at: r.Time | None
     outcome: Literal['fulfilled', 'withdrawn', 'paid', 'refunded'] | None
     guarantee: NotRequired[Guarantee]
-    delivery_id: NotRequired[r.ID]  # Only when reviewing a guarantee with an actual delivery.
+    delivery_id: NotRequired[r.ID]
 
 
 class PromiseResult(Declaration, r.Read):

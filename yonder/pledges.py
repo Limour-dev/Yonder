@@ -1,5 +1,5 @@
 """Lock G for an explicitly approved delivery. Return it to its exact origin."""
-from . import objects, promises
+from . import objects, promises, spaces
 from .codes import ACTION
 from .common import deadline_after, encode
 from .outages import tick
@@ -7,11 +7,11 @@ from .promises import CHANGED, MISSING
 from .store import FORBIDDEN, Problem, transfer, uid
 
 
-def public_work(call):
-    """Delivery does not prevent new backing. Withdrawal does."""
+def eligible_work(call):
     work = promises.visible(call, call.data['work_id'])
-    if (work['space_id'] is not None or work['action'] != ACTION['make-promise']
-            or work['closing'] == ACTION['withdraw-promise']):
+    # Nominating new readers requires board access, not merely a prior nomination.
+    spaces.board(call, work['space_id'])
+    if work['action'] != ACTION['make-promise'] or work['closing'] == ACTION['withdraw-promise']:
         raise Problem(*CHANGED)
     if work['issuer'] != call.data['recipient_id'] or work['issuer'] == call.actor:
         raise Problem('invalid_fields', 'name the other resident who signed the work promise')
@@ -20,7 +20,9 @@ def public_work(call):
 
 def reserve(call, event):
     db, data, actor = call.db, call.data, call.actor
-    work = public_work(call)
+    work = eligible_work(call)
+    if data.get('required', 1) > len(data['reviewer_ids']):
+        raise Problem('invalid_fields', 'choose a reachable review threshold')
     for reviewer in data['reviewer_ids']:
         if not db.execute('SELECT 1 FROM members WHERE id=?', (reviewer,)).fetchone():
             raise Problem(*MISSING)
@@ -32,8 +34,8 @@ def reserve(call, event):
     transfer(db, event, 'reserve', event, source, event, amount, actor=actor)
     db.execute('INSERT INTO commitments VALUES (?,?,?,?,?,?,?)',
                (event, work['promise_id'], amount, deadline, call.now, source, work['issuer']))
-    db.executemany('INSERT INTO consents VALUES (?,?,NULL)', ((event, member) for member in data['reviewer_ids']))
-    result = {k: data[k] for k in ('work_id', 'amount_g', 'recipient_id', 'reviewer_ids', 'duration_seconds')}
+    db.executemany('INSERT INTO consents VALUES (?,?)', ((event, member) for member in data['reviewer_ids']))
+    result = {k: data[k] for k in ('work_id', 'amount_g', 'recipient_id', 'reviewer_ids', 'duration_seconds', 'required') if k in data}
     if source != actor:
         result['source_id'] = source
     return event, result | dict(promise_id=event, deadline_at=deadline)
@@ -45,30 +47,36 @@ def settle(db, ref, event, kind, destination, amount, actor):
     db.execute('UPDATE promises SET completion_id=? WHERE promise_id=?', (event, ref))
 
 
+def release_unused(call, work, event):
+    # Even a single instalment remains reviewable. Only future submissions cease.
+    if call.db.execute('SELECT 1 FROM submissions WHERE promise_id=?', (work,)).fetchone():
+        return
+    rows = call.db.execute('''SELECT promise_id,origin,amount_g FROM commitments
+                              WHERE work_id=? ORDER BY promise_id''', (work,)).fetchall()
+    for ref, origin, amount in rows:
+        settle(call.db, ref, event, 'release', origin, amount, call.actor)
+
+
 def reviewable(call, ref, service_time):
-    """The deadline uses service time; delivery and previous approvals use UTC."""
-    row = call.db.execute('''SELECT w.issuer recipient, r.amount_g, r.deadline_at, r.last_at, e.created_at delivered_at
-                             FROM commitments r JOIN promises w ON w.promise_id=r.work_id
-                             JOIN events e ON e.id=w.completion_id
-                             WHERE r.promise_id=? AND w.completion_id=? AND w.delivery_bytes IS NOT NULL''',
-                          (ref, call.data['delivery_id'])).fetchone()
+    row = call.db.execute('''SELECT r.*,e.created_at delivered_at,
+                                coalesce(t.result->>'required',json_array_length(t.result,'$.reviewer_ids')) threshold
+                             FROM commitments r JOIN events t ON t.id=r.promise_id
+                             JOIN submissions d ON d.promise_id=r.work_id JOIN events e ON e.id=d.delivery_id
+                             WHERE r.promise_id=? AND d.delivery_id=?''', (ref, call.data['delivery_id'])).fetchone()
     if not row or service_time >= row['deadline_at'] or call.now < max(row['last_at'], row['delivered_at']):
         raise Problem(*CHANGED)
     return row
 
 
 def record_confirmation(call, event, ref):
-    """Only a named reviewer with an unused invitation can sign, once per reservation."""
-    changed = call.db.execute('''UPDATE consents SET confirmation_id=?
-                                 WHERE promise_id=? AND member_id=? AND confirmation_id IS NULL''',
-                              (event, ref, call.actor))
+    delivery = call.data['delivery_id']
+    changed = call.db.execute('''INSERT INTO approvals SELECT promise_id,member_id,?,? FROM consents
+                                 WHERE promise_id=? AND member_id=? ON CONFLICT DO NOTHING''',
+                              (delivery, event, ref, call.actor))
     if not changed.rowcount:
         raise Problem(*FORBIDDEN)
-
-
-def unanimous(db, ref):
-    pending = db.execute('SELECT 1 FROM consents WHERE promise_id=? AND confirmation_id IS NULL', (ref,))
-    return pending.fetchone() is None
+    return call.db.execute('SELECT count(*) FROM approvals WHERE promise_id=? AND delivery_id=?',
+                           (ref, delivery)).fetchone()[0]
 
 
 def confirm(call, event):
@@ -77,8 +85,7 @@ def confirm(call, event):
     paid = []
     for ref in data['promise_ids']:
         reservation = reviewable(call, ref, service_time)
-        record_confirmation(call, event, ref)
-        if not unanimous(db, ref):
+        if record_confirmation(call, event, ref) < reservation['threshold']:
             db.execute('UPDATE commitments SET last_at=? WHERE promise_id=?', (call.now, ref))
             continue
         settle(db, ref, event, 'honour', reservation['recipient'], reservation['amount_g'], call.actor)
@@ -87,6 +94,10 @@ def confirm(call, event):
 
 
 def mutate(call, event):
+    if call.action == 'withdraw-promise':
+        ref, receipt = promises.mutate(call, event)
+        release_unused(call, ref, event)
+        return ref, receipt
     if call.action == 'back-promise':
         return reserve(call, event)
     return confirm(call, event)

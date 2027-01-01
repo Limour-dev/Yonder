@@ -18,32 +18,9 @@ PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise'
 ACCUSATIONS = ('accuse', 'support', 'clear-accusations')
 ACTIONS = audit_interiors.ACTIONS + PROMISES + ACCUSATIONS + (
     'create-subject', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
-    'decline-invite', 'create-object', 'deposit-g', 'give-object', 'take-object', 'place-object', 'together',
+    'decline-invite', 'create-object', 'deposit-g', 'give-object', 'take-object', 'refuse-object', 'place-object', 'together',
     'make-eternal',
 )
-
-
-def joint_step(action, data):
-    """Recover the signed sequence from the individual receipts, not from a second copy."""
-    if action == 'create-object':
-        return dict(action=action)
-    if action in ('deposit-g', 'place-object'):
-        key = 'amount_g' if action == 'deposit-g' else 'space_id'
-        step = dict(action=action, object_step=data['object_step'], **{key: data[key]})
-        if 'source_id' in data:
-            step['source_id'] = data['source_id']
-        return step
-    if action == 'confirm-delivery':
-        require(data['promise_ids'] == data['paid_ids'], 'joint settlement')
-        fields = ('delivery_id', 'promise_ids')
-    elif action == 'unfix-object':
-        fields = ('object_id', 'recipient_id', *(k for k in ('space_id', 'release_id') if k in data))
-    elif action == 'grant-entry':
-        fields = ('space_id', 'member_id')
-    else:
-        require(action == 'give-object', 'unexpected joint act')
-        fields = ('object_id', 'member_id')
-    return dict(action=action, **{k: data[k] for k in fields})
 
 
 @dataclass
@@ -187,12 +164,7 @@ class Replay:
                 require((action == 'create-subject' and obj == self.host) or
                         (action == 'claim-ubi' and actor == self.host), 'prehistory authority')
             if operation == codes.ACTION['together']:
-                step = joint_step(action, data)
-                step.pop('action')
-                if 'object_step' in step:
-                    del step['object_step']
-                    step['object_id'] = data['object_id']
-                fingerprint = store.request_digest(step)
+                fingerprint, = self.db.execute('SELECT fingerprint FROM joint_inputs WHERE event_id=?', (event,)).fetchone()
             if action == 'claim-ubi':
                 require(fingerprint == store.request_digest(dict(amount_g=data['amount_g'])), 'income request')
             if action in PROMISES:
@@ -385,7 +357,7 @@ class Replay:
                 self.move('deposit', event, source, obj, data['amount_g'])
             else:
                 request = dict(object_id=obj)
-                expected = None if action == 'take-object' else actor
+                expected = None if action in ('take-object', 'refuse-object') else actor
                 deposit = None
                 if action in ('place-object', 'take-object') and 'message_id' not in data:
                     ref = data.get('space_id', self.interiors.entry)
@@ -396,14 +368,23 @@ class Replay:
                         deposit = ('space', ref)
                         key = self.interiors.keys.get(obj)
                         require(not key or self.objects[key] == (None, ('attached', obj)), 'fixed object')
-                if action == 'take-object' and 'message_id' in data:
-                    mid = request['message_id'] = data['message_id']
-                    deposit = ('mail', mid)
-                    require(self.db.execute('''SELECT 1 FROM letters m JOIN streams r ON r.id=m.room_id
-                        WHERE m.message_id=? AND m.sender<>? AND ? IN (r.dm_low_id,r.dm_high_id)''',
-                        (mid, actor, actor)).fetchone(), 'mail recipient')
-                require(self.objects[obj] == (expected, deposit), 'object custody')
                 recipient = actor if action == 'take-object' else None
+                if 'message_id' in data:
+                    mid = request['message_id'] = data['message_id']
+                    sender, = self.db.execute('''SELECT m.sender FROM letters m JOIN streams r ON r.id=m.room_id
+                        WHERE m.message_id=? AND r.kind=1 AND ? IN (r.dm_low_id,r.dm_high_id)''', (mid, actor)).fetchone()
+                    deposit = ('mail' if actor != sender else 'return', mid)
+                    if action == 'refuse-object':
+                        require(actor != sender == data['recipient_id'], 'mail recipient')
+                        recipient = sender
+                        require(self.interiors.contains(obj, sender) == data.get('pending_return', False),
+                                'return containment')
+                        if data.get('pending_return'):
+                            require(self.objects[obj] == (None, deposit), 'return custody')
+                            self.relocate(obj, None, ('return', mid))
+                            require(fingerprint == store.request_digest(request), 'refusal request')
+                            return
+                require(self.objects[obj] == (expected, deposit), 'object custody')
                 if action == 'give-object':
                     recipient = request['member_id'] = data['member_id']
                     require(actor != recipient in self.members, 'recipient')
@@ -426,6 +407,8 @@ class Replay:
             location = row['deposit']
             for column, kind in (('message_id', 'mail'), ('space_id', 'space'), ('attached_to', 'attached')):
                 if row[column] is not None:
+                    if kind == 'mail' and self.db.execute('SELECT action FROM events WHERE id=?', (self.changes[row['id']],)).fetchone()[0] == codes.ACTION['refuse-object']:
+                        kind = 'return'
                     location = kind, row[column]
             actual[row['id']] = row['holder'], location
         require(self.objects == actual, 'custody')
@@ -454,8 +437,9 @@ def check_credentials(db):
     expected = {}
     current = {}
     for actor, signer, code, obj, at, fingerprint, receipt in db.execute('''
-            SELECT e.actor,e.credential_id,e.action,e.object_id,e.created_at,r.request_hash,e.result
-            FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id ORDER BY e.sequence'''):
+            SELECT e.actor,e.credential_id,e.action,e.object_id,e.created_at,coalesce(j.fingerprint,r.request_hash),e.result
+            FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id LEFT JOIN joint_inputs j ON j.event_id=e.id
+            ORDER BY e.sequence'''):
         require(code in codes.ACTIONS, 'unknown event action')
         action = codes.ACTIONS[code]
         system = action in ('expire-promise', 'create-subject', 'open-stream')
@@ -512,13 +496,35 @@ def check_history(db):
                 (data['event_id'], data['at']) == (ref, at), 'joint events')
         steps = []
         for i, (seq, step, event, who, signer, when, code, fact) in enumerate(rows):
-            require((seq, step, who, signer, when) == (rows[0][0] + i, i, actor, rows[0][4], at), 'joint order')
-            steps.append(joint_step(codes.ACTIONS[code], json.loads(fact)))
-            if 'object_step' in steps[-1]:
-                source = steps[-1]['object_step']
-                require(1 <= source <= i and steps[source - 1]['action'] in ('create-object', 'deposit-g') and
-                        json.loads(rows[source - 1]['result'])['object_id'] == json.loads(fact)['object_id'], 'joint product')
-        require(fingerprint == store.request_digest(dict(steps=steps)), 'joint request')
+            # A first letter can open its stream between two signed steps. No
+            # unrelated event, even at the same clock tick, may intervene.
+            expected = rows[i - 1][0] + 1 if i else seq
+            if seq == expected + 1 and code == codes.ACTION['send']:
+                require(db.execute('''SELECT 1 FROM events e JOIN letters d ON d.room_id=e.id
+                    WHERE e.sequence=? AND e.action=? AND e.created_at=? AND d.message_id=?''',
+                    (expected, codes.ACTION['open-stream'], at, event)).fetchone(), 'joint stream')
+                expected += 1
+            require((seq, step, who, signer, when) == (expected, i, actor, rows[0][4], at), 'joint order')
+            fields, links, proof = db.execute('SELECT fingerprint,bindings,proof FROM joint_inputs WHERE event_id=?',
+                                              (event,)).fetchone()
+            bindings = json.loads(links)
+            action = codes.ACTIONS[code]
+            receipt = {k: data[k] for k in ('node_id', 'guild_id', 'policy', 'currency')}
+            receipt.update(json.loads(fact), event_id=event, at=at)
+            require(proof == store.request_digest([fingerprint.hex(), i, event, action, fields.hex(), bindings, receipt]),
+                    'joint request')
+            if bindings.pop('require_paid', False):
+                require(action == 'confirm-delivery' and receipt['promise_ids'] == receipt['paid_ids'], 'joint settlement')
+            for target, (source, key, value) in bindings.items():
+                require(1 <= source <= i and key.endswith('_id') and steps[source - 1][key] == value,
+                        'joint product')
+                name, _, pos = target.partition(':')
+                if name in receipt:
+                    actual = receipt[name][int(pos)] if pos else receipt[name]
+                    require(actual == value, 'joint binding')
+            steps.append(receipt)
+    require(not db.execute('''SELECT 1 FROM joint_inputs j JOIN events e ON e.id=j.event_id
+        WHERE e.receipt_id IS NULL OR e.receipt_id=e.id LIMIT 1''').fetchone(), 'orphan step')
     require(not db.execute('''SELECT 1 FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id
         WHERE e.created_at NOT BETWEEN 1 AND 253402300799999 OR e.action=140 OR
         (e.actor IS NOT NULL AND (e.actor IS NOT r.actor OR e.created_at IS NOT r.created_at OR

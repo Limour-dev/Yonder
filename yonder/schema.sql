@@ -7,7 +7,7 @@ CREATE TABLE world (
     high_water INTEGER NOT NULL CHECK(high_water>=0),
     currency INTEGER NOT NULL CHECK (currency=0), -- G
     policy INTEGER NOT NULL CHECK (policy=2),
-    contract_rules INTEGER NOT NULL CHECK (contract_rules=1), -- settlement-v1
+    contract_rules INTEGER NOT NULL CHECK (contract_rules=2),
     opened_at INTEGER NOT NULL CHECK(opened_at>=created_at),
     daily_g INTEGER NOT NULL CHECK (daily_g > 0),
     unclaimed_cap_g INTEGER NOT NULL CHECK (unclaimed_cap_g > 0),
@@ -116,7 +116,7 @@ CREATE TABLE events (
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
         action IN (19,20,31,41,42,47,49,52,54,62,64,65,69,70,71,72,83,88,89,
                    91,92,93,94,95,100,109,110,111,114,115,116,
-                   120,121,122,123,124,126,127,128,130,131,132,133,134,135,136,137,138,
+                   120,121,122,123,124,126,127,128,129,130,131,132,133,134,135,136,137,138,
                    139,141,142,143,144,146,147,148,151,150,152,153,154,155)
     ),
     receipt_id INTEGER,
@@ -145,6 +145,16 @@ CREATE TRIGGER primary_birth AFTER INSERT ON events WHEN NEW.action<>148 BEGIN
         ELSE 'E' END,NEW.id;
 END;
 CREATE INDEX actor_history ON events(actor,sequence);
+CREATE UNIQUE INDEX returned_parcel ON events(object_id,json_extract(result,'$.message_id')) WHERE action=129;
+-- Bind resolved subrequests without retaining the private prose of a group.
+CREATE TABLE joint_inputs (
+    event_id INTEGER PRIMARY KEY REFERENCES events(id),
+    fingerprint BLOB NOT NULL CHECK(length(fingerprint)=32),
+    bindings TEXT NOT NULL CHECK(json_valid(bindings)),
+    proof BLOB NOT NULL CHECK(length(proof)=32)
+) STRICT;
+CREATE TRIGGER joint_immutable BEFORE UPDATE ON joint_inputs BEGIN SELECT RAISE(ABORT,'immutable step'); END;
+CREATE TRIGGER joint_retain BEFORE DELETE ON joint_inputs BEGIN SELECT RAISE(ABORT,'immutable step'); END;
 CREATE INDEX authority_changes ON events(object_id,id) WHERE action=135;
 CREATE INDEX authority_signatures ON events(object_id,actor,id) WHERE action=135;
 CREATE UNIQUE INDEX invitation_events ON events(object_id) WHERE action=19;
@@ -397,8 +407,7 @@ CREATE TABLE promises (
     statement_bytes INTEGER NOT NULL CHECK(statement_bytes>0),
     text_digest TEXT,
     inherited_space INTEGER NOT NULL CHECK(inherited_space IN (0,1)),
-    completion_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    delivery_bytes INTEGER
+    completion_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 CREATE INDEX by_issuer ON promises(issuer,promise_id);
 CREATE INDEX by_subject ON promises(subject_promise_id,promise_id);
@@ -419,15 +428,38 @@ CREATE INDEX locked ON commitments(origin,amount_g);
 CREATE TABLE consents (
     promise_id INTEGER NOT NULL REFERENCES promises(promise_id),
     member_id INTEGER NOT NULL REFERENCES identities(id),
-    confirmation_id INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     PRIMARY KEY(promise_id,member_id)
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX pending_review ON consents(member_id,promise_id) WHERE confirmation_id IS NULL;
--- A nomination is not consent. V is the terms version. Only the signed event
--- naming that V and the precise delivery expresses assent.
-CREATE TRIGGER single_consent BEFORE UPDATE ON consents WHEN OLD.confirmation_id IS NOT NULL
-    OR NEW.promise_id<>OLD.promise_id OR NEW.member_id<>OLD.member_id
-BEGIN SELECT RAISE(ABORT,'immutable consent'); END;
+CREATE INDEX pending_review ON consents(member_id,promise_id);
+-- A party can see exactly these signatures. No transitive rights through citations.
+CREATE VIEW parties AS
+    SELECT promise_id,issuer member_id FROM promises
+    UNION ALL SELECT promise_id,member_id FROM consents
+    UNION ALL SELECT p.promise_id,w.issuer FROM promises p JOIN promises w ON w.promise_id=p.subject_promise_id
+        WHERE EXISTS (SELECT 1 FROM consents WHERE promise_id=p.promise_id)
+    UNION ALL SELECT p.subject_promise_id,p.issuer FROM promises p
+        WHERE EXISTS (SELECT 1 FROM consents WHERE promise_id=p.promise_id)
+    UNION ALL SELECT p.subject_promise_id,r.member_id FROM promises p JOIN consents r USING(promise_id);
+CREATE TABLE submissions (
+    delivery_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    promise_id INTEGER NOT NULL REFERENCES promises(promise_id),
+    delivery_bytes INTEGER NOT NULL CHECK(delivery_bytes>0)
+) STRICT;
+CREATE INDEX versions ON submissions(promise_id,delivery_id);
+CREATE TABLE approvals (
+    promise_id INTEGER NOT NULL,
+    member_id INTEGER NOT NULL,
+    delivery_id INTEGER NOT NULL REFERENCES submissions(delivery_id),
+    confirmation_id INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY(promise_id,member_id) REFERENCES consents(promise_id,member_id),
+    PRIMARY KEY(promise_id,delivery_id,member_id)
+) STRICT, WITHOUT ROWID;
+CREATE TRIGGER single_consent BEFORE UPDATE ON consents BEGIN SELECT RAISE(ABORT,'immutable nomination'); END;
+CREATE TRIGGER retain_nomination BEFORE DELETE ON consents BEGIN SELECT RAISE(ABORT,'immutable nomination'); END;
+CREATE TRIGGER immutable_vote BEFORE UPDATE ON approvals BEGIN SELECT RAISE(ABORT,'immutable consent'); END;
+CREATE TRIGGER retain_vote BEFORE DELETE ON approvals BEGIN SELECT RAISE(ABORT,'immutable consent'); END;
+CREATE TRIGGER immutable_version BEFORE UPDATE ON submissions BEGIN SELECT RAISE(ABORT,'immutable delivery'); END;
+CREATE TRIGGER retain_version BEFORE DELETE ON submissions BEGIN SELECT RAISE(ABORT,'immutable delivery'); END;
 
 CREATE TRIGGER immutable_signature BEFORE UPDATE OF promise_id,issuer,space_id,
     subject_promise_id,statement_bytes,text_digest,inherited_space ON promises

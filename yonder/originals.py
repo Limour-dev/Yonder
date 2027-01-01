@@ -65,7 +65,7 @@ def record(call, event, digest, receipt):
         terms.pop(field, None)
         if 'original_id' not in terms:
             if field == 'body':
-                size, = db.execute('SELECT delivery_bytes FROM promises WHERE promise_id=?', (terms['promise_id'],)).fetchone()
+                size, = db.execute('SELECT delivery_bytes FROM submissions WHERE delivery_id=?', (event,)).fetchone()
             else:
                 size, = db.execute('SELECT statement_bytes FROM promises WHERE promise_id=?', (event,)).fetchone()
             terms[field] = size

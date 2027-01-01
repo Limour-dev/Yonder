@@ -66,7 +66,7 @@ class Question:
 def local_only(action, data):
     place = data.get('scope', 'guild')
     return (action not in PUBLIC or place != 'guild' and 'article_id' not in place
-            or bool(data.keys() & {'draft_id', 'space_id', 'include_spaces', 'personal'})
+            or bool(data.keys() & {'draft_id', 'space_id', 'personal'})
             or any(frames(data, 'MF')))
 
 

@@ -54,6 +54,7 @@ FORMS = {
     'inlet': Form('inlet'), 'set-inlet': Form('create inlet'), 'withdraw-reader': Form('withdraw reader'),
     'write-draft': Form('create draft'), 'deposit-g': Form('deposit'), 'create-object': Form('create object'),
     'take-object': Form('take object'), 'place-object': Form('place object'), 'give-object': Form('give object'),
+    'refuse-object': Form('refuse object'), 'promise-deliveries': Form('deliveries', 'V'),
     'open-interior': Form('open interior'), 'fix-object': Form('fix object'), 'unfix-object': Form('unfix object'),
     'offer-key': Form('offer key'), 'withdraw-key': Form('withdraw key'), 'key-offers': Form('list key-offers'),
     'grant-entry': Form('grant entry', 'S'), 'enter-space': Form('enter', 'S'),

@@ -39,6 +39,7 @@ def pages(commands, *, skill=False):
                               ('displays', 'references on display in a visited space'),
                               ('authorities', 'where you can grant entry, and how'),
                               ('promises', 'signed declarations and guarantees'),
+                              ('promise-deliveries', 'delivery versions, newest first'),
                               ('messages', 'public history, a room, or my DM with a member'),
                               ('inbox', 'my DMs and groups with unread counts, plus separate revision counts'),
                               ('pending-mail', 'only conversations with unread mail, without rosters'),
@@ -99,12 +100,12 @@ def pages(commands, *, skill=False):
             page.add_argument('refs', nargs='+', metavar='⟬D5⟭')
             page.add_argument('--in', dest='within', action='append', metavar='⟬G1⟭', default=argparse.SUPPRESS,
                               help='one guild, space, room or article; otherwise use the common native audience')
+        if action == 'promise-deliveries':
+            page.add_argument('promise_id')
         if action == 'promises':
             promise_refs(page, skill=skill)
             page.add_argument('--personal', choices=['issued', 'beneficiary', 'review'], default=argparse.SUPPRESS)
             page.add_argument('--outstanding', action='store_true', default=argparse.SUPPRESS)
-            page.add_argument('--include-spaces', action='store_true', default=argparse.SUPPRESS,
-                              help='with --personal issued: your own signatures in the hall and all current spaces')
         if action == 'pending-mail':
             page.add_argument('--kind', choices=('dm', 'group'), default=argparse.SUPPRESS)
         if action == 'objects':

@@ -109,15 +109,18 @@ test('A ticket at the door lets a guest visit without a permanent grant', async 
   if (!guest.ticket || entry.object_id !== object_id) throw Error('the passage must stay on the ticket');
 });
 
-test('Only an explicit personal view brings space work back to the desk', async t => {
+test('Personal views retain private work after departure without publishing it', async t => {
   const {cli, guild, login, click, check} = await trial(t);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   const space = cli(['create-space', 'Studio'], '', 'A').space_id;
   cli(['make-promise', 'Studio review', '--space-id', space], '', 'A');
+  cli(['leave-space', space, '--membership-id', space], '', 'A');
   await login('A');
   await click('#myJobs');
   await click('#promises');
-  await check(`q('heading').textContent === '我的公开承诺' && !q('items').textContent.includes('Studio')`);
+  await check(`q('heading').textContent === '我的承诺' && q('items').textContent.includes('Studio')`);
+  await click('#publicPromises');
+  await check(`!q('items').textContent.includes('Studio')`);
   await click('#outstanding');
   await check(`q('items').textContent.includes('Studio review') && q('items').textContent.includes('${space}')`);
 });
@@ -149,6 +152,8 @@ test('Only the recipient can take an object from a letter and send it back', asy
   const [back, first] = cli(['messages', room_id], '', 'A').items;
   if (!first.attachments[0].taken || back.attachments[0].object_id !== object_id || back.attachments[0].taken)
     throw Error('the second deposit must not refill the original');
+  skill(['refuse', 'object', star, '--from', `M:${node_id}:${guild_id}:${back.message_id}`]);
+  if (!cli(['objects']).items.some(o => o.object_id === object_id)) throw Error('the returned object must remain intact');
 });
 
 test('A mark in a letter can be quoted without inventing a local target', async t => {

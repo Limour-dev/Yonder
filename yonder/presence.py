@@ -87,7 +87,7 @@ def require_original(call, field, ref):
     if field == 'draft_id':
         manuscripts.require(db, actor, ref)
     elif field == 'promise_id':
-        promises.visible(call, ref)
+        spaces.board(call, promises.visible(call, ref)['space_id'])
     elif field != 'article_id' or not db.execute('SELECT 1 FROM events WHERE id=? AND action=?',
                                                 (ref, ACTION['publish-article'])).fetchone():
         raise Problem('not_found', 'choose a visible place', 404)

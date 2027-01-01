@@ -61,7 +61,7 @@ class Together(GuildTest):
         ids = [self.call(self.a, 'back-promise', dict(terms, amount_g=i, reviewer_ids=reviewers), str(i))['promise_id']
                for i, reviewers in [(4, [self.bob]), (6, [self.alice, self.bob])]]
         delivery = self.call(self.c, 'fulfil-promise', dict(promise_id=work, body='原稿'))['event_id']
-        return dict(action='confirm-delivery', delivery_id=delivery, promise_ids=ids)
+        return dict(action='confirm-delivery', delivery_id=delivery, promise_ids=ids, require_paid=True)
 
     def test_key_and_joint_payment_or_neither(self):
         pay = self.reservations()
@@ -151,7 +151,7 @@ class Together(GuildTest):
         with store.connect(self.path, readonly=True) as db:
             self.assertFalse(db.execute('SELECT 1 FROM events WHERE receipt_id<>id').fetchone())
         for extra in [dict(actor=self.alice, **grant), dict(action='together', steps=[grant, self.give]),
-                      dict(action='unfix-object', object_id=self.book), dict(action='claim-ubi', amount_g=1)]:
+                      dict(action='rotate'), dict(action='wallet'), dict(action='claim-ubi', amount_g=1, actor=self.bob)]:
             self.reject('invalid_fields', self.a, 'together', dict(steps=[grant, extra]))
         self.reject('invalid_key', self.a, 'together', dict(steps=[grant, self.give]), '@1:0')
         request = dict(steps=[grant, self.give])

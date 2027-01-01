@@ -218,7 +218,7 @@ def nearby(reader, address, suffix, *, scope=None):
     if kind == 'G':
         path('我收藏的问法', f'yonder list pins {focus.whole}')
         offer('未读修订', 'revision-updates')
-        offer('我尚未结束的承诺', 'promises', personal='issued', outstanding=True, include_spaces=True)
+        offer('我尚未结束的承诺', 'promises', personal='issued', outstanding=True)
         offer('命令目录', 'choices')
         offer('等我确认的邀请', 'promises', personal='review')
         offer('等待我确认的交付', 'reviews')

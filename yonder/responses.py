@@ -330,6 +330,7 @@ class MessageIdentity(Projection):
 
 class Attachment(Marked):
     taken: bool
+    refused: NotRequired[bool]
 
 
 class Message(MessageIdentity, total=False):
@@ -1002,6 +1003,7 @@ class ObjectReceipt(Receipt, Marked):
     take: NotRequired[bool]
     title: NotRequired[str]
     message_id: NotRequired[ID]
+    pending_return: NotRequired[bool]
     member_id: NotRequired[ID]
     source_id: NotRequired[ID]
     amount_g: NotRequired[int]

@@ -190,7 +190,8 @@ def check_position(db, ref):
         sql = {
             'U': 'SELECT 1 FROM profiles WHERE member_id=? AND bio_id=?',
             'z': 'SELECT 1 FROM current_selection JOIN custody ON id=subject_id WHERE subject_id=? AND bio_id=?',
-            'V': 'SELECT 1 FROM promises WHERE promise_id=? AND ? IN (promise_id,completion_id)',
+            'V': '''SELECT 1 FROM promises WHERE promise_id=? AND ? IN (promise_id,completion_id)
+                    UNION SELECT 1 FROM submissions WHERE promise_id=?1 AND delivery_id=?2''',
         }[kind]
         if not db.execute(sql, (target, event)).fetchone():
             raise Problem(*INVALID)

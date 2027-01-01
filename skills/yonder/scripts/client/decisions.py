@@ -42,15 +42,22 @@ def now(form, pairs, visit=None):
             raise InvalidRequest('confirmation_required', '请先填完并核对整组，再逐项确认：确认=' + form.consent + " '!'")
         steps = []
         for i, part in enumerate(form.forms[:form.first_end]):
-            source = form.links.get((i, '物品')) if part.operation in ('deposit-g', 'move-g', 'place-object') else None
-            if (part.vacant - ({'物品'} if source else set()) or part.sources or
-                    (part.operation in ('deposit-g', 'move-g', 'place-object') and not source)):
+            links = {role: origin for (pos, role), origin in form.links.items() if pos == i}
+            if part.vacant - links.keys() or part.sources:
                 raise InvalidRequest('incomplete_command', '请先填写或选定每一项，核对新 C 后再实施。')
             step = _member_request(bind_actor(part, visit))
             del step['key']
             step.pop('guild_id', None)
-            if source:
-                step['object_step'] = source[0] + 1
+            for role, source in links.items():
+                target = part.definition.roles[role][1]
+                field = form.output(source)
+                n = source[0] + 1
+                if target.endswith('_ids'):
+                    step[target] = [dict(step=n, field=field)]
+                else:
+                    step[target.removesuffix('_id') + '_step'] = n if target == field else dict(step=n, field=field)
+            if step['action'] == 'confirm-delivery':
+                step['require_paid'] = True
             steps.append(step)
         return dict(action='together', key=None, steps=steps)
     if isinstance(form, Steps):

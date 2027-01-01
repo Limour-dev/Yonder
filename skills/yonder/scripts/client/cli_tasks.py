@@ -1,7 +1,16 @@
 """A signature and a reservation are different acts."""
 import argparse
+import json
 
+from .common import unique_fields
 from .cli_refs import promise_refs
+
+
+def steps(text):
+    value = json.loads(text, object_pairs_hook=unique_fields)
+    if not isinstance(value, list) or not all(isinstance(s, dict) and isinstance(s.get('action'), str) for s in value):
+        raise argparse.ArgumentTypeError('expected a JSON array of signed actions')
+    return value
 
 
 def discovery(commands, *, skill=False):
@@ -11,11 +20,16 @@ def discovery(commands, *, skill=False):
             parser.add_argument(arg)
         return parser
 
-    command('promise', 'promise_id')
+    if not skill:
+        command('together', help='atomic immediate writes; one actor and retry key').add_argument(
+            'steps', type=steps, help='JSON array of action objects. Use *_step for prior IDs; require_paid for settlement.')
+    command('promise', 'promise_id').add_argument('--edition', dest='delivery_id')
     command('withdraw-promise', 'promise_id')
-    command('fulfil-promise', 'promise_id', help='declare fulfilment; immutable delivery on stdin')
+    command('fulfil-promise', 'promise_id', help='append an immutable delivery on stdin').add_argument(
+        '--partial', action='store_true', help='submit without declaring fulfilment')
     sign = command('make-promise', help='sign this exact declaration; no transfer')
-    back = command('back-promise', 'work_id', 'recipient_id', help='reserve G until unanimous review or expiry')
+    back = command('back-promise', 'work_id', 'recipient_id', help='lock G for an explicitly approved delivery')
+    back.add_argument('--required', type=int, help='approvals on one version, default all reviewers')
     for parser in (sign, back):
         text = parser.add_mutually_exclusive_group()
         text.add_argument('statement', nargs='?', help='complete statement; omit to read stdin')

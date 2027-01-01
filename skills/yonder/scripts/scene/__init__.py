@@ -110,6 +110,9 @@ def lines(action, r):
         return
     if action == 'promise':
         yield from board.original(r)
+    elif action == 'promise-deliveries':
+        for item in r['items']:
+            yield f"交付 {item['delivery_id']} · {item['at']}"
     elif action == 'promises':
         yield from board.page(r)
     elif action in board.RECEIPTS:
@@ -334,6 +337,9 @@ def lines(action, r):
             yield f"正在{'居住于' if r.get('reside') else '访问'} {r['space_id']}"
         if r['acquired']:
             yield '今后可凭本人进入，这次邀请已用过，物件仍在身上。'
+    elif action == 'refuse-object':
+        state = '待寄件人取回' if r.get('pending_return') else '已退回'
+        yield f"已拒收 {r['object_id']} · {state} · 凭据 {r['event_id']}"
     elif action in ('create-object', 'deposit-g', 'give-object', 'place-object', 'take-object',
                     'open-interior', 'fix-object', 'unfix-object'):
         yield f"唯一物 {r['object_id']}　标记 {r['mark']}　凭据 {r['event_id']}"

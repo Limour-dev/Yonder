@@ -4,6 +4,7 @@ import {view, renderAccount, refreshAccount} from './account.js';
 import {ID_PATTERN} from './api-generated.js';
 import {newPromise} from './reuse.js';
 import {doorway} from './explore.js';
+import {list} from './listings.js';
 
 $('freedom').onclick = () => run(freedom);
 async function freedom() {
@@ -251,6 +252,7 @@ async function showObjects() {
     }
     if (space.can_grant) grantControls(exterior, space_id);
     exterior.append(socialButton('在这里签署承诺', () => newPromise({space_id}, refreshAccount)));
+    exterior.append(socialButton('这里的承诺', () => list('promises', undefined, space_id)));
     box.append(exterior);
   }
   for (const held of space_id ? [true, false] : [true]) {

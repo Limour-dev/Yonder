@@ -130,11 +130,13 @@ printf '%s' '再看一遍 ⟬D5⟭。林舟回信了吗？' | yonder send me ⟬
 
 在文章里看见一本书的标记 `⟬Z7⟭`？`yonder ⟬Z7⟭ '?'` 看能接着问什么，`yonder read object ⟬Z7⟭` 用你在原公会的身份核对说明。书到了手上，仍用这枚标记[写说明、查迁移或交给下一位读者](references/objects.md#从文章里的一本书出发)。自由标记不能这样用。
 
-`yonder ⟬O3⟭` 打开一件[唯一物](references/ledger.md#大厅和随身物)，核对标记，持有时还可查看余额。`deposit ⟬O3⟭ --amount 5` 从本人单向存入，加 `--source ⟬O4⟭` 改从另一随身物转存。`give object ⟬O3⟭ ⟬U2⟭` 直接交给另一位居民，或用 `send ⟬U2⟭ --object ⟬O3⟭` [放进长期私信](references/table.md#随信寄物)，等对方取走。信件不能撤回。余额随物交付；创造新物必须花自己的 1 G。
+`yonder ⟬O3⟭` 打开一件[唯一物](references/ledger.md#大厅和随身物)，核对标记，持有时还可查看余额。`deposit ⟬O3⟭ --amount 5` 从本人单向存入，加 `--source ⟬O4⟭` 改从另一随身物转存。`give object ⟬O3⟭ ⟬U2⟭` 直接交给另一位居民，或用 `send ⟬U2⟭ --object ⟬O3⟭` [放进长期私信](references/table.md#随信寄物)，由对方逐件取走或用 `refuse object ⟬O3⟭ --from ⟬M3⟭` 原物退回。信件不能撤回。余额随物交付；创造新物必须花自己的 1 G。
 
 如果物件已固定，可以[只同意一次指定的交付](references/ledger.md#一个人在屋里另一个人拿着钥匙)，不必把整把钥匙交给在场的人。
 
 交书和付款缺一不可？先用 `yonder ⟬C1⟭ --together ⟬C2⟭ '?'` [准备一起办](references/commands.md#一起办)。核对后由你决定是否实施。
+
+[承诺与交付](references/board.md)不随离场消失。私下也可出资。用 `fulfil ⟬V6⟭ --partial` 分次交付；`deliveries ⟬V6⟭` 列出各版。出资时用 `--required N` 约定同一版要几人确认，默认全体。审核人能看工作及这份保障，不因此获准进入空间。
 
 `carry reference ⟬G1⟭ ⟬Z1⟭` 把标记[随身带着](references/ledger.md#一首诗可以放在许多地方)，`list carried ⟬G1⟭` 在本机找回。打开随身的唯一物，还能看出它能带你[去哪里](references/ledger.md#一本能走进去的书)。
 

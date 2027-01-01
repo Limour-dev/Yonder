@@ -360,7 +360,7 @@ def definitions(call, texts, *, private=False):
             continue
         scope = data.get('scope', 'guild')
         if (scope != 'guild' and 'article_id' not in scope or 'draft_id' in data or 'space_id' in data
-                or data.get('include_spaces') or data.get('personal')):
+                or data.get('personal')):
             raise Problem(*PRIVATE)
         if action == 'ask':
             references.check(call, data['sql'])

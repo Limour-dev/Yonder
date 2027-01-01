@@ -10,7 +10,7 @@ CREATE TABLE transfers (
     destination_kind TEXT NOT NULL,
     destination INTEGER REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     amount_g INTEGER NOT NULL CHECK(amount_g BETWEEN 1 AND 3000000000000000),
-    CHECK ((actor_u IS NULL) = (kind=19)),
+    CHECK (actor_u IS NOT NULL OR kind=19),
     CHECK ((source IS NULL) = (source_kind='TIME')),
     CHECK ((destination IS NULL) = (destination_kind='USED')),
     CHECK (source IS NOT destination),
@@ -18,7 +18,8 @@ CREATE TABLE transfers (
     CHECK ((kind=7 AND source_kind='TIME' AND destination_kind='U' AND destination IS actor_u) OR
            (kind=26 AND source_kind IN ('U','O') AND destination_kind='O') OR
            (kind=20 AND source_kind='U' AND destination_kind='USED' AND amount_g=1) OR
-           (kind IN (21,22,23,24,25) AND source_kind IN ('U','O') AND destination_kind='USED') OR
+           (kind IN (22,23,24) AND source_kind='U' AND destination_kind='USED') OR
+           (kind IN (21,25) AND source_kind IN ('U','O') AND destination_kind='USED') OR
            (kind=17 AND source_kind IN ('U','O') AND destination_kind='V' AND destination IS reference) OR
            (kind IN (18,19) AND source_kind='V' AND source IS reference AND
               (destination_kind='U' OR (kind=19 AND destination_kind='O')))),
@@ -51,7 +52,9 @@ CREATE TRIGGER posting BEFORE INSERT ON transfers BEGIN
         (SELECT 1 FROM custody WHERE id=NEW.destination AND holder=NEW.actor_u);
     SELECT RAISE(ABORT,'settlement mismatch') WHERE NEW.source_kind='V' AND NOT EXISTS
         (SELECT 1 FROM commitments c WHERE c.promise_id=NEW.source AND c.amount_g=NEW.amount_g AND
-         ((NEW.kind=18 AND c.recipient=NEW.destination) OR (NEW.kind=19 AND c.origin=NEW.destination)));
+         ((NEW.kind=18 AND c.recipient=NEW.destination) OR (NEW.kind=19 AND c.origin=NEW.destination AND
+          (NEW.actor_u IS NULL OR (NEW.actor_u=c.recipient AND NOT EXISTS
+              (SELECT 1 FROM submissions WHERE promise_id=c.work_id))))));
 END;
 CREATE TRIGGER project AFTER INSERT ON transfers BEGIN
     INSERT INTO balances SELECT NEW.source, '0' WHERE NEW.source IS NOT NULL ON CONFLICT DO NOTHING;
@@ -63,7 +66,7 @@ CREATE TRIGGER authorize_postings AFTER INSERT ON events BEGIN
     SELECT RAISE(ABORT,'posting authority') FROM transfers WHERE event_id=NEW.id AND
         (actor_u IS NOT NEW.actor OR NOT CASE kind
          WHEN 7 THEN NEW.action=41 WHEN 17 THEN NEW.action=114 WHEN 18 THEN NEW.action=115
-         WHEN 19 THEN NEW.action=100 WHEN 20 THEN NEW.action IN (19,124,130,133)
+         WHEN 19 THEN NEW.action IN (100,110) WHEN 20 THEN NEW.action IN (19,124,130,133)
          WHEN 21 THEN NEW.action=19 WHEN 22 THEN NEW.action=141 WHEN 23 THEN NEW.action=142
          WHEN 24 THEN NEW.action=143 WHEN 25 THEN NEW.action=144 WHEN 26 THEN NEW.action=151 END);
 END;

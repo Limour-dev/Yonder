@@ -106,9 +106,10 @@ READABLE = manuscripts.FOR_READER + f''',
             {VISIBLE_DESCRIPTION.format(actor='?1')} AND c.event_id=?2
         UNION ALL SELECT 'draft',draft_id,body_bytes,author_id FROM readable_drafts WHERE draft_id=?2
         UNION ALL SELECT 'signature',promise_id,statement_bytes,issuer FROM promises WHERE promise_id=?2
-            AND (space_id IS NULL OR space_id IN stays)
-        UNION ALL SELECT 'delivery',promise_id,delivery_bytes,issuer FROM promises WHERE promise_id=(SELECT object_id FROM named)
-            AND completion_id=?2 AND (space_id IS NULL OR space_id IN stays)
+            AND (space_id IS NULL OR space_id IN stays OR EXISTS (SELECT 1 FROM parties WHERE promise_id=?2 AND member_id=?1))
+        UNION ALL SELECT 'delivery',p.promise_id,delivery_bytes,issuer FROM promises p JOIN submissions USING(promise_id)
+            WHERE delivery_id=?2 AND (space_id IS NULL OR space_id IN stays OR EXISTS
+                (SELECT 1 FROM parties WHERE promise_id=p.promise_id AND member_id=?1))
         UNION ALL SELECT 'response',p.message_id,b.body_bytes,b.member_id
             {READABLE_RESPONSE.format(actor='?1', now='?3')} AND b.event_id=?2
     ) SELECT id event_id,created_at at,kind,record_id,size FROM named CROSS JOIN prose WHERE size IS NOT NULL'''
@@ -241,48 +242,90 @@ def authenticated(model, result, description, *, target=None):
 
 def together(call, event):
     """One decision, ordinary effects. Only the outer call can replay or commit."""
-    ids, products = [], {}
-    for step in call.data['steps']:
+    from pydantic import ValidationError
+    from .common import encode, hex_id
+    from .store import request_digest
+
+    outer = request_digest(call.data).hex()
+    products = []
+    invalid = ('invalid_fields', 'use ordinary immediate writes and earlier result identifiers')
+    for index, step in enumerate(call.data['steps']):
         fields = step.copy()
-        action = fields.pop('action')
-        op = OPERATIONS[action]
-        source = fields.pop('object_step', None)
-        if source is not None:
-            if source not in products:
-                raise Problem('invalid_fields', 'object_step must name an earlier object creation')
-            fields['object_id'] = products[source]
-        part = replace(call, action=action, data=fields, receipt_id=event, step=len(ids))
+        action = fields.pop('action', None)
+        op = OPERATIONS.get(action) if isinstance(action, str) else None
+        if not op or not op.writing or op.target or action in ('together', 'join', 'meet', 'decline-invite'):
+            raise Problem(*invalid)
+        bindings = {}
+        if action == 'confirm-delivery' and 'require_paid' in fields:
+            if fields.pop('require_paid') is not True:
+                raise Problem(*invalid)
+            bindings['require_paid'] = True
+
+        def resolve(source, target):
+            if type(source) is int:
+                source = dict(step=source, field=target)
+            if not isinstance(source, dict) or source.keys() != {'step', 'field'}:
+                raise Problem(*invalid)
+            n, key = source['step'], source['field']
+            if type(n) is not int or not 1 <= n <= index or not isinstance(key, str) or not key.endswith('_id'):
+                raise Problem(*invalid)
+            value = products[n - 1].get(key)
+            if type(value) is not int:
+                raise Problem(*invalid)
+            return n, key, value
+
+        for name in list(fields):
+            if name.endswith('_step'):
+                target = name.removesuffix('_step') + '_id'
+                if target in fields:
+                    raise Problem(*invalid)
+                binding = resolve(fields.pop(name), target)
+                fields[target] = hex_id(binding[2])
+                bindings[target] = binding
+            elif name.endswith('_ids') and isinstance(fields[name], list):
+                values = fields[name] = fields[name].copy()
+                for j, item in enumerate(values):
+                    if isinstance(item, dict):
+                        binding = resolve(item, name[:-1])
+                        values[j] = hex_id(binding[2])
+                        bindings[f'{name}:{j}'] = binding
+        model = q.adapter(op.domain_input)
+        try:
+            validated = model.validate_python(fields)
+        except ValidationError:
+            raise Problem(*invalid) from None
+        if op.validate:
+            op.validate(action, validated, call.key)
+        part = replace(call, action=action, data=model.dump_python(validated), receipt_id=event, step=index)
+        if op.defer and delivery.scheduled(part):
+            raise Problem(*invalid)
         access.authorize(part)
         access.check_activity(part)
+        digest = request_digest(part.data)
         if op.check:
             op.check(part)
-        def perform(current, fact):
-            target, result = op.handler(current, fact)
-            return target, result if source is None else result | dict(object_step=source)
-
-        receipt = part.complete(uid(call.db), None, perform)
-        if action in ('create-object', 'deposit-g'):
-            products[len(ids) + 1] = receipt['object_id']
-        if action == 'confirm-delivery' and receipt['paid_ids'] != fields['promise_ids']:
+        fact = uid(call.db)
+        receipt = part.complete(fact, digest, op.handler)
+        if bindings.get('require_paid') and receipt['paid_ids'] != part.data['promise_ids']:
             raise Problem('not_settled', 'each named reservation must pay now; nothing committed', 409)
-        ids.append(receipt['event_id'])
-    return event, dict(event_ids=ids)
-
+        proof = request_digest([outer, index, fact, action, digest.hex(), bindings, receipt])
+        call.db.execute('INSERT INTO joint_inputs VALUES (?,?,?,?)', (fact, digest, encode(bindings).decode(), proof))
+        products.append(receipt)
+    return event, dict(event_ids=[r['event_id'] for r in products])
 
 OPERATIONS = {
     'make-promise': prose(promises, c.Declare, c.PromiseReceipt,
                           'Witness your exact statement. A subject promise fixes the audience. Without a subject, choose space_id or omit it for the hall. No financial effect.', field='statement'),
-    'promises': read(promises, c.PromisePage | c.OwnSignatures, r.Page[c.Declaration],
-                     'List declarations for a subject promise, in a space, or in the hall by default. Scopes must agree. For your signatures across audiences, use personal=issued with include_spaces=true. '
-                     'Beneficiary includes completed guarantees. Review lists unconfirmed invitations until withdrawal or deadline. '
-                     'Set outstanding=true to omit completed declarations.', download=True, paged=True),
-    'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read signed text, financial guarantees and any delivery.', download=True),
-    'withdraw-promise': write(promises, c.PromiseId, c.PromiseReceipt, 'Withdraw your open personal declaration, never a protected reservation.'),
-    'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Declare fulfilment with one immutable delivery. This is not approval.'),
-    'back-promise': prose(pledges, c.Back, c.Backed, 'Reserve available G from yourself or a held object (source_id) for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own original. No duty imposed on reviewers.', field='statement'),
+    'promises': read(promises, c.PromisePage, r.Page[c.Declaration],
+                     'List declarations in a space or the hall, or follow a subject. Personal lists cover all audiences unless scoped. Review shows the latest still-unconfirmed delivery or a pending invitation.', download=True, paged=True),
+    'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read terms and latest submission, or select an exact delivery_id.', download=True),
+    'promise-deliveries': read(promises, c.Versions, r.Page[c.VersionInfo], 'List immutable versions newest first.'),
+    'withdraw-promise': write(pledges, c.PromiseId, c.PromiseReceipt, 'Withdraw an open declaration. Existing submissions remain reviewable; otherwise release holds to their exact origins.'),
+    'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Append a submission. Unless partial=true, declare fulfilment. Supplements never change the original completion or imply acceptance.'),
+    'back-promise': prose(pledges, c.Back, c.Backed, 'Lock personal or held object G for another signer. Named reviewers can read this guarantee and work including deliveries. Pay on required distinct approvals of one version before deadline; default all.', field='statement'),
     'confirm-delivery': write(pledges, c.Confirm, c.Confirmed, 'Irrevocably approve this delivery against exactly the named reservations. Last confirmation pays each immediately.'),
     'together': Operation(Access.WRITE, together, c.Together, c.JointReceipt,
-                          'Apply these acts of one resident in order in one transaction. object_step is the one-based position of an earlier creation or allocation in the group. Every confirmation must pay all named reservations now. Returns individual event_ids in order. Retry the entire request with the same key.'),
+                          'One actor, one key, ordinary immediate writes in order. Replace *_id with *_step: N (one-based) or {step:N,field:"key_id"}. A list of IDs can contain the same reference objects. On confirmation set require_paid:true to abort unless all named holds pay.'),
     'me': read(dashboard, q.Me, r.SelfProfile, 'Read your identity and preferences. Request personal counts with with_queues.'),
     'attention': read(dashboard, q.ReadOptions, r.Attention, 'Count unread DMs and outstanding promises.'),
     'desk': read(dashboard, q.ReadOptions | q.DeskWithContext, r.Desk,
@@ -436,13 +479,14 @@ OPERATIONS = {
     'fix-object': write(objects, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. With place=true, place and fix atomically.'),
     'offer-key': write(objects, q.OfferKey, r.ObjectReceipt, 'Offer your held key for one exact delivery by a named resident. No transfer yet. Moving the key ends all its offers.'),
     'withdraw-key': write(objects, q.KeyOffer, r.ObjectReceipt, 'Withdraw one live offer of your key.'),
-    'key-offers': read(objects, q.Page, r.Page[r.KeyOffer], 'Your live offers and those addressed to you for objects where you are present.'),
-    'unfix-object': write(objects, q.Unfix | q.Deliver, r.ObjectReceipt, 'Release here, optionally taking or delivering directly. For delivery use your key or an exact release_id.'),
+    'key-offers': read(objects, q.Page, r.Page[r.KeyOffer], 'Your live offers and those addressed to you, without revealing the location.'),
+    'unfix-object': write(objects, q.Unfix | q.Deliver, r.ObjectReceipt, 'Use your key or an exact delivery authorization, even remotely. An optional space_id constrains the location.'),
     'create-object': write(objects, q.Empty, r.ObjectReceipt, 'Consume 1 of your own G to create a unique object.'),
     'deposit-g': write(objects, q.Deposit, r.ObjectReceipt, 'Deposit into a held object from yourself or another held source_id. No direct withdrawal.'),
     'give-object': write(objects, q.Give, r.ObjectReceipt, 'Transfer exclusive possession including any spending authority.'),
     'place-object': write(objects, q.ObjectAtSpace, r.ObjectReceipt, 'Leave in a visited space, default hall.'),
     'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from a visited space (default hall) or a received letter.'),
+    'refuse-object': write(objects, q.TakeLetter, r.ObjectReceipt, 'Return one uncollected object intact. If the sender resides inside it, only the sender can collect after leaving.'),
 
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,
                           'Find visible turns. A route records a visit for up to 30 minutes or changes visibility for this turn.'),

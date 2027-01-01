@@ -25,8 +25,9 @@ def visible(db, actor, ref, origin):
             WHERE d.draft_id=?2 AND (e.actor=?1 OR EXISTS(SELECT 1 FROM live_grants WHERE resource=?2
                 AND permission='read' AND (subject IS NULL OR subject IN (?1,m.space_id))))''', (actor, key)).fetchone()
     if kind == 'V':
-        return db.execute('''SELECT 1 FROM promises WHERE promise_id=?2 AND (issuer=?1 OR space_id IS NULL OR space_id IN
-            (SELECT space_id FROM space_members WHERE member_id=?1))''', (actor, key)).fetchone()
+        return db.execute('''SELECT 1 FROM promises WHERE promise_id=?2 AND (space_id IS NULL OR space_id IN
+            (SELECT space_id FROM space_members WHERE member_id=?1) OR EXISTS
+            (SELECT 1 FROM parties WHERE promise_id=?2 AND member_id=?1))''', (actor, key)).fetchone()
     if kind == 'O':
         return db.execute('SELECT 1 FROM custody WHERE id=?', (key,)).fetchone()
     if kind == 'C':

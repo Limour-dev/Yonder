@@ -5,10 +5,10 @@ from .social import messages
 
 
 def queue(summary):
-    line = f"未结束承诺 {summary['outstanding_promises']}（含当前空间）"
+    line = f"未结束承诺 {summary['outstanding_promises']}（含已离开的空间）"
     guild = summary.get('guild_id')
     if guild and guild.startswith('⟬'):
-        line += f' · list promises {guild} --personal issued --outstanding --include-spaces'
+        line += f' · list promises {guild} --personal issued --outstanding'
     return line
 
 

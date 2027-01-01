@@ -72,12 +72,13 @@ def describe(db, item):
     """The signed envelope fixes what was sent; only current custody determines what remains."""
     mid = item['message_id']
     rows = db.execute('''SELECT o.id,
-            o.message_id IS NOT d.message_id, g.node_id, g.guild_id
+            o.message_id IS NOT d.message_id, g.node_id, g.guild_id,
+            EXISTS (SELECT 1 FROM events WHERE action=129 AND object_id=o.id AND json_extract(result,'$.message_id')=d.message_id)
         FROM deliveries d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN custody o ON o.id=j.value
         CROSS JOIN world g WHERE d.message_id=? ORDER BY j.key''', (mid,))
-    attachments = [dict(object_id=obj, taken=bool(taken),
-                        mark=object_mark(node, guild, obj))
-                   for obj, taken, node, guild in rows]
+    attachments = [dict(object_id=obj, taken=bool(taken), mark=object_mark(node, guild, obj),
+                        **({'refused': True} if refused else {}))
+                   for obj, taken, node, guild, refused in rows]
     if attachments:
         item['attachments'] = attachments
 

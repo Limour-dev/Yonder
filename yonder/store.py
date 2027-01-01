@@ -15,7 +15,7 @@ DB_NAME = 'guild.sqlite3'
 MAX_G = 10**15  # technical bound, also exact in JSON consumers using binary64
 DAILY_G, UNCLAIMED_CAP_G = 10, 300
 INCOME_POLICY = 2
-CONTRACT_RULES = 1
+CONTRACT_RULES = 2
 
 
 TIME, USED = 'TIME', 'USED'

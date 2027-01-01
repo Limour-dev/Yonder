@@ -12,7 +12,8 @@ def audience(r):
 
 def terms(g):
     yield f"公会保障：{g['amount_g']} G · 受益人 {g['recipient_id']} · 确认截止 {g['deadline_at']}"
-    yield '须全部确认：' + '、'.join(g['reviewer_ids'])
+    n = g.get('required', len(g['reviewer_ids']))
+    yield f'同一版须 {n} 人确认：' + '、'.join(g['reviewer_ids'])
 
 
 def guarantee(r):
@@ -22,20 +23,16 @@ def guarantee(r):
         work += ' · 交付凭据 ' + delivery
     yield work
     yield from terms(g)
-    confirmed = set()
     for review in g['confirmations']:
-        confirmed.add(review['member_id'])
-        yield f"已确认：{review['member_id']} · 凭据 {review['event_id']} · {review['at']}"
+        yield f"已确认：{review['member_id']} · 交付 {review['delivery_id']} · 凭据 {review['event_id']} · {review['at']}"
 
     # Neither the deadline nor a complete set of signatures is a payment receipt.
     if outcome := r.get('outcome'):
         label = {'paid': '已付款', 'refunded': '已退回'}[outcome]
         yield f"{label} · 凭据 {r['completion_id']} · {r['completed_at']}"
         yield f"核账 list history {r['completion_id']}"
-    elif not confirmed:
+    elif not g['confirmations']:
         yield '尚无人确认。'
-    elif remaining := [who for who in g['reviewer_ids'] if who not in confirmed]:
-        yield '尚未确认：' + '、'.join(remaining)
 
 
 def promise(r, ref):
@@ -48,11 +45,12 @@ def promise(r, ref):
     if subject := r.get('subject_promise_id'):
         yield '引用的承诺 ' + subject
     if r.get('outcome') == 'fulfilled':
-        yield f"签署人已交付，不代表验收 · 交付凭据 {r['completion_id']} · {r['completed_at']}"
-        if 'delivery' in r:
-            yield passage(r, 'delivery')
+        yield f"签署人已声明履行，不代表验收 · 凭据 {r['completion_id']} · {r['completed_at']}"
     elif r.get('outcome') == 'withdrawn':
         yield f"已撤回 · 凭据 {r['completion_id']} · {r['completed_at']}"
+    if 'delivery' in r:
+        yield f"交付凭据 {r['delivery_id']}"
+        yield passage(r, 'delivery')
 
 
 def original(r):
