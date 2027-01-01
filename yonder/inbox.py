@@ -2,7 +2,7 @@
 import hashlib
 import json
 
-from . import correspondence, mailbox, originals
+from . import correspondence, originals
 from . import post
 from .parameters import page_size
 from .rooms import MESSAGES, MESSAGE_FIELDS, ROOMS, membership, message, roster
@@ -11,15 +11,13 @@ from .store import public_stream, Problem
 # The same unread window backs both context and its lightweight prefetch.
 DM_UNREAD_WINDOW = 20
 
-# Event IDs never repeat, including after the memory mailbox is discarded.
 PENDING = '''SELECT m.room_id, iif(r.kind=1,'dm','group') kind, count(*) unread,
                     min(m.message_id) first_message_id, max(m.message_id) last_unread_id
              FROM unread_mail m JOIN streams r ON r.id=m.room_id WHERE m.member_id=?'''
 
 
 def deliveries(db, actor, after, exclude, limit):
-    # Page by the oldest unseen delivery. A later expiry must never move
-    # an unreported room behind the cursor. Collapse only within this window.
+    # Page by oldest unseen delivery. Collapse rooms only within this window.
     rows = db.execute('''WITH pending AS (
                           SELECT m.room_id,m.message_id FROM unread_mail m JOIN streams r ON r.id=m.room_id
                           WHERE m.member_id=? AND r.kind=1 AND m.message_id>?
@@ -57,7 +55,7 @@ def dm_summary(db, actor):
 
 
 def last_self(db, actor):
-    return db.execute(f'SELECT max(message_id) FROM ({post.sealed(db)}) WHERE unread', (actor,)).fetchone()[0]
+    return db.execute(f'SELECT max(message_id) FROM ({post.ARCHIVE}) WHERE unread', (actor,)).fetchone()[0]
 
 
 def snapshot(db, actor, now, data):
@@ -163,8 +161,6 @@ def dm_context(db, actor, room_id, now, *, after=0, through=None, prefetch=False
 def query(call):
     db, actor, action, data, page = call.db, call.actor, call.action, call.data, call.page
     before = data.get('before', 0)
-    if action == 'mail-window':
-        return dict(member_id=actor, mail_epoch=mailbox.epoch(db, actor))
     if action == 'pending-mail':
         sql, params = PENDING, [actor]
         if before:

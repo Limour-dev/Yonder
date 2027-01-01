@@ -106,7 +106,6 @@ PLACES = {
         'profile': '读对方的自述和简卡。即使没写自述，同会成员也能看到可用 G、入会时长和最近的公屏留言。',
         'publish-profile': '向全会公开。给 G 写自己的自述，替换旧页；给 O 写随身物的说明，署名随物保留，下一位持有人能改。正文来自标准输入或 --original。',
         'hide-profile': '给 G 撤下自己的自述，简卡仍可见；给 O 撤下随身物当前的说明。',
-        'set-dm-retention': 'temporary 临时、persistent 长期。任一方选择临时即生效；改自述不改变此选择。me 查自己的偏好。',
     }),
     'board': ('承诺与交付', Trail('协作 签署 交付 托管', '填写做法不是签署。交付不代表验收。',
                          ('看承诺', 'promises ⟬G1⟭', 'promise'), ('谁又引用了它', 'promises ⟬V6⟭')), {
@@ -373,7 +372,7 @@ NOTES = {
     '--outstanding': '只看未结束的声明。', '--personal': 'issued 我签署的；beneficiary 我可受益的；review 邀我确认的，不代表已承诺审查。',
     '--evidence': '逐条列出可见依据，不合并相同答案。',
     '--save-only': '只验证并保存问题，不执行查询。条件仍会交给公会验证。',
-    '--original': '复用自己写的、尚未消逝的整份持久原文（如 ⟬M8⟭、⟬F3⟭、⟬D5⟭、⟬V6⟭ 或说明凭据 ⟬E4⟭），不再输入正文。核对新受众；不附带原信封、权限或签名。',
+    '--original': '复用自己写的、尚未消逝的整份原文（如 ⟬M8⟭、⟬F3⟭、⟬D5⟭、⟬V6⟭ 或说明凭据 ⟬E4⟭），不再输入正文。核对新受众；不附带原信封、权限或签名。',
     '--enclose': '为这封信新附问法或命令的定义（⟬Q2⟭ 或 ⟬C4⟭，可重复），可与 --original 同用。',
     '--amount': '金额，单位为 G，须为正整数。',
     '--reviewer': '指定确认人。可重复，全部同意才支付。',
@@ -393,7 +392,6 @@ NOTES = {
     '--on-mail': '收到指定成员下一封私信时投递。可与时间或修订条件任选先到者。',
     '--unless-mail': '与 --after 合用，若此前收到指定成员的私信就取消。',
     '--on-revision': '文章出现修订时投递。',
-    '--temporary': '仅自寄或两人私信。投递后只在内存保留至多一天，也可能提前消失。',
     '--mailbox': '按时间看往来信件，含密封信；也可用 list mail ⟬G1⟭。',
     '--self': '只看寄给自己的信。',
     '--unread': '只看未读来信。',
@@ -535,7 +533,7 @@ def result_has(args, *keys):
 # These actions address the guild itself. Register the destination before
 # free text (even a title that looks like an object is still only a title).
 GUILD_ACTIONS = frozenset('''me wake wallet inbox attention desk invite batch chat create-space
-    set-dm-retention publish-article enroll-recovery ubi claim-ubi accusations objects passages
+    publish-article enroll-recovery ubi claim-ubi accusations objects passages
     authorities key-offers create-object pending-mail spaces people
     revision-updates article-watches invites memory-keygen'''.split())
 
@@ -887,12 +885,11 @@ class GuildParser(argparse.ArgumentParser):
             lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述和标签',
                           '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明，署名随物保留',
                           option_line(self.pages['publish-profile']._option_string_actions['--keep-public'], 'publish-profile'),
-                          '原文可从标准输入写，也可用 --original ⟬M8⟭ 复用自己写的持久原文。'])
+                          '原文可从标准输入写，也可用 --original ⟬M8⟭ 复用自己写的原文。'])
         options = self.pages['dm']._option_string_actions
         lines.extend(['  yonder send me ⟬G1⟭　本机加密，默认静静留在自己的信箱里',
                       '信件发出后不能撤回。正文从标准输入读。提及原件，把短码写进正文。', option_line(options['--literal'], 'dm'),
-                      option_line(options['--temporary'], 'dm'), '',
-                      '条件投递（自寄、私信或固定群）：先到先投一次。条件对邮局可见，待投信在节点重启后丢失。'])
+                      '', '条件投递（自寄、私信或固定群）：先到先投一次。邮局保存待投信和条件，投递时重新核对资格。'])
         for flag in ('--after', '--on-mail', '--unless-mail', '--on-revision'):
             lines.append(option_line(options[flag], 'dm'))
         if not to_self:

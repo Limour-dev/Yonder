@@ -67,7 +67,6 @@ def resolve(db, ref):
     return ref
 
 
-# Keep indexed lookups on the original address, including in the live mailbox.
 TARGET = '''kind=?1 AND node_id=?2 AND guild_id=?3 AND object_id IN (
     SELECT ?4 UNION ALL SELECT alias_id FROM question_aliases, world
     WHERE ?1='Q' AND node_id=?2 AND guild_id=?3 AND question_id=?4)'''
@@ -173,7 +172,7 @@ class Stored(NamedTuple):
         # Every reader can already resolve the complete private packet. A room is
         # fixed; in a space even one later arrival (including a return) matters.
         if room is not None:
-            return db.execute('SELECT 1 FROM main.letters WHERE message_id=? AND room_id=?',
+            return db.execute('SELECT 1 FROM letters WHERE message_id=? AND room_id=?',
                               (self.root, room)).fetchone()
         if space is not None:
             return db.execute('''SELECT 1 FROM deliveries m WHERE message_id=? AND stream=?
@@ -285,7 +284,6 @@ def index(db, event, source, buffer):
     """Record positions and measure the compact UTF-8 value before allocating its BLOB."""
     offset = 0
     cache = {}
-    table = db.schema + '.object_addresses'
     declarations = Declarations(db, event)
     for raw, ref in segments(iter(lambda: source.read(buffer), b'')):
         if ref:
@@ -293,10 +291,10 @@ def index(db, event, source, buffer):
             if address not in cache:
                 if len(cache) >= 2048:
                     cache.clear()
-                db.execute(f'INSERT OR IGNORE INTO {table} VALUES(NULL,?,?,?,?)', address)
-                cache[address], = db.execute(f'''SELECT id FROM {table}
+                db.execute('INSERT OR IGNORE INTO object_addresses VALUES(NULL,?,?,?,?)', address)
+                cache[address], = db.execute('''SELECT id FROM object_addresses
                     WHERE kind=? AND node_id=? AND guild_id=? AND object_id=?''', address).fetchone()
-            db.execute(f'''INSERT INTO {db.schema}.original_references
+            db.execute('''INSERT INTO original_references
                            (event_id,offset,address_id,paragraph,selection) VALUES(?,?,?,?,?)''',
                        (event, offset, cache[address],
                         locator if isinstance(locator, int) else None,

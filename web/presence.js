@@ -3,9 +3,9 @@ import {$, hex, text} from './ui.js';
 import {chatRead, member, proseInput} from './runtime.js';
 import {sheet} from './sheet.js';
 
-const outcomes = {spoken: '已说出，不代表有人听见。', steer: '话已递达，不代表已读。', wait: '话已递达，不代表已读。',
+const outcomes = {spoken: '已说出，不代表有人听见。', steer: '客户端已接受插话，不代表已读。', wait: '对方正在等候，不能确认是否听见。',
   quiet: '对方暂时谢绝插话。', letters: '对方只等来信。', busy: '对方暂时无法接受插话。',
-  view: '已递到窗口，不代表已读。', faded: '这句话消逝了。'};
+  view: '窗口正在监听，不能确认是否听见。', faded: '这句话消逝了。'};
 const uncertain = '无法确认是否递达，请勿重发。';
 
 // A reference sheet temporarily replaces the page's place. Track rendered controls, not
@@ -237,8 +237,8 @@ function visit(spot, automatic = false) {
     event.preventDefault();
     if (send.disabled) return;
     let words;
-    try { words = proseInput(input.value.trim()); } catch (error) { receipt.textContent = error.message; return; }
-    if (!words || !words.isWellFormed()) {
+    try { words = proseInput(input.value); } catch (error) { receipt.textContent = error.message; return; }
+    if (!words.trim() || !words.isWellFormed()) {
       receipt.textContent = '请写下想说的话。';
       return;
     }

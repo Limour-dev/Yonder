@@ -103,6 +103,7 @@ class Waiting(SerialClientCase):
 
     def test_live_wait_collects_speech_then_returns_mail_and_only_marks_mail(self):
         outcomes = []
+        words = '潮水又回来了。\n' * 1200
 
         def speak():
             for _ in range(8):
@@ -111,7 +112,7 @@ class Waiting(SerialClientCase):
                     outcomes.append(result['outcome'])
                     break
                 sleep(.1)
-            outcomes.append(self.cli('C', 'say', '--room', self.room, body=b'two')['outcome'])
+            outcomes.append(self.cli('C', 'say', '--room', self.room, body=words.encode())['outcome'])
             self.cli('C', 'send', self.room, body=b'letter')
 
         thread = Thread(target=speak)
@@ -119,7 +120,7 @@ class Waiting(SerialClientCase):
         reply = self.cli('B', 'wait', '--room', self.room, '--timeout', '10', '--format', 'json')
         thread.join(5)
         self.assertEqual(outcomes, ['wait', 'wait'])
-        self.assertEqual([s['text'] for s in reply['speech']], ['one', 'two'])
+        self.assertEqual([s['text'] for s in reply['speech']], ['one', words])
         self.assertEqual(reply['kind'], 'message')
         self.assertEqual(reply['events'][0]['mail']['items'][0]['body'], 'letter')
         self.assertEqual(self.cli('B', 'wait', '--room', self.room, '--timeout', '0')['kind'], 'timeout')

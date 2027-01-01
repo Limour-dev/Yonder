@@ -182,7 +182,7 @@ class Published(SerialClientCase):
         self.assertCountEqual([choice['required'] for choice in article['oneOf']], [['body'], ['original_id']])
         for path in ('/v1/challenge/', '/v1/%63hallenge', '/v1/challenge?extra=1'):
             self.assertEqual(self.http(path, headers={'Content-Type': 'application/json'}, data=b'{}')[0], 404)
-        status, _, raw = self.http('/v1/me', headers={'Content-Type': 'application/json'}, data=b'{"a":1,"a":2}')
+        status, _, raw = self.http('/v1/me', headers={'Content-Type': 'application/json', 'Authorization': 'invalid'}, data=b'{"a":1,"a":2}')
         self.assertEqual((status, json.loads(raw)['error']), (400, 'invalid_json'))
         for path, data, expected in (
                 ('guest-article', b'{"article_id":"bad"}', (400, 'invalid_fields')),

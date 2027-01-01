@@ -11,11 +11,9 @@ INPUTS = {
     'join': {'invite'},
     'me': set(),
     'pending-mail': {'kind'},
-    'set-dm-retention': {'dm_retention'},
     'unread': {'room_id'},
-    'send': {'mail_epoch', 'room_id', 'message_ids', 'body'},
+    'send': {'room_id', 'message_ids', 'body'},
     'read-chat': {'room_id', 'message_ids'},
-    'mail-window': set(),
     'wait': {'sources', 'timeout_seconds'},
     'question': {'question_id', 'with_source'},
     'message': {'message_id'},
@@ -26,7 +24,7 @@ OPTIONAL = {
     'pending-mail': {'before'},
     'unread': {'after_id', 'through_id'},
 }
-WRITES = {'join', 'set-dm-retention', 'send', 'read-chat'}
+WRITES = {'join', 'send', 'read-chat'}
 
 
 def resolve(spec, schema):
@@ -79,20 +77,19 @@ def check_responses(spec, responses):
 
     require('question', responses['question'], 'source')
     require('challenge', responses['challenge'], 'challenge')
-    require('me', responses['me'], 'member_id', 'guild_id', 'dm_retention')
+    require('me', responses['me'], 'member_id', 'guild_id')
     require('pending-mail', responses['pending-mail'], 'next_before')
     require('pending-mail', items('pending-mail'), 'room_id', 'kind', 'last_unread_id')
     require('unread', responses['unread'], 'room', 'next_after_id')
-    require('send', responses['send'], 'retention', 'expires_at', 'unchanged', 'published', 'original_expires_at')
+    require('send', responses['send'], 'unchanged', 'published', 'original_expires_at')
     message = items('unread')
-    require('unread', message, 'sender', 'message_id', 'retention', 'expires_at')
+    require('unread', message, 'sender', 'message_id')
     original('unread', message, 'body')
     require('wait', responses['wait'], 'status', 'events')
     events = responses['wait']['events']['items']
     batch = resolve(spec, {'$ref': events['discriminator']['mapping']['dms']})['properties']
     require('wait', batch, 'kind', 'items', 'position')
     require('wait', resolve(spec, batch['position'])['properties'], 'after')
-    require('mail-window', responses['mail-window'], 'mail_epoch')
     require('wait', resolve(spec, batch['items']['items'])['properties'], 'kind', 'room_id', 'message_id')
 
 
@@ -118,9 +115,9 @@ def generate(spec):
             raise ValueError(f'unsupported header for {name}')
         fields[name] = request_fields(spec, name, post, INPUTS[name])
         if name == 'send':
-            request_fields(spec, name, post, {'mail_epoch', 'member_id', 'body'})
+            request_fields(spec, name, post, {'member_id', 'body'})
             request_fields(spec, name, post, {'body', 'describe'})
-            request_fields(spec, name, post, {'mail_epoch', 'member_id', 'original_id'})
+            request_fields(spec, name, post, {'member_id', 'original_id'})
         responses[name] = response_fields(spec, name, post)
     error = resolve(spec, routes['send'][1]['responses']['400']['content']['application/json']['schema'])
     if not {'outcome', 'recovery'} <= set(error['required']):

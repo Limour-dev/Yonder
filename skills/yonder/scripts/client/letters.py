@@ -20,7 +20,6 @@ class Correspondence:
     on_sender_id: str | None = None
     unless_sender_id: str | None = None
     on_article_id: str | None = None
-    temporary: bool | None = None
     message_ids: tuple[str, ...] = ()
     object_ids: tuple[str, ...] = ()
     resolve_through_id: str | None = None

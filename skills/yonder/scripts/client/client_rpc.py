@@ -1,4 +1,4 @@
-"""Replay only fenced mail or durable writes, with the original identity, data and key."""
+"""Replay writes only with the original identity, data and key."""
 from codecs import getincrementaldecoder
 from secrets import randbits
 from tempfile import TemporaryFile
@@ -117,12 +117,8 @@ def exchange(port, origin, public, identity, action, data, key, **options):
     if action in ('say', 'presence', 'hear', 'heard', 'quiet'):
         return attempt(15)  # Live only: never repeat a possibly accepted interruption.
     read = not key and (action in READ_ACTIONS or action.startswith('download-'))
-    # Both upload transports rewind the same staged original. Never ask for
-    # another window or reserve a second delivery while confirming this one.
-    letter = action == 'send' and key and bool(data.keys() & {'inlet_id', 'public', 'space_id', 'describe', 'mail_epoch'})
-    replayable = letter or (key and action in WRITES and action not in {
-        'send', 'resolve-chat', 'read-chat',
-        'join', 'rotate', 'recover'})
+    # Both upload transports rewind the same staged original.
+    replayable = key and action in WRITES and action not in {'join', 'rotate', 'recover'}
     uncertain = False
     deadline = monotonic() + 15
     try:
@@ -145,9 +141,9 @@ def exchange(port, origin, public, identity, action, data, key, **options):
     if remaining <= 0:
         raise TimeoutError
     status, result = attempt(remaining)
-    if uncertain and status != 200 and result.get('error') != 'receipt_lost':
+    if uncertain and status != 200:
         # A refusal on the second connection says nothing about the first.
-        return 1, dict(error='delivery_unconfirmed' if letter else 'write_unconfirmed', outcome='unknown')
+        return 1, dict(error='delivery_unconfirmed' if action == 'send' else 'write_unconfirmed', outcome='unknown')
     return status, result
 
 

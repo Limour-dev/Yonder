@@ -331,7 +331,7 @@ def with_enclosures(write):
         if 'enclosures' in call.data:
             db = call.db
             roles = prepared.data['_enclosed'] | prepared.data['_commands']
-            db.executemany(f'''INSERT INTO {db.schema}.enclosures(question_id,message_id,definition,roles)
+            db.executemany('''INSERT INTO main.enclosures(question_id,message_id,definition,roles)
                                VALUES (?,?,?,?)''',
                            [(key, event, text, json.dumps(roles[key])) for text in call.data['enclosures']
                             if (key := identity(text)) in roles])

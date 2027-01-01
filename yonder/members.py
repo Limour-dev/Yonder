@@ -27,9 +27,6 @@ def query(call):
 
 def mutate_authenticated(call, event):
     db, actor, action, data, now = call.db, call.actor, call.action, call.data, call.now
-    if action == 'set-dm-retention':
-        db.execute('UPDATE identities SET dm_retention=? WHERE id=?', (data['dm_retention'], actor))
-        return actor, data
     if action == 'join':
         admission = admit(call, event)
         return actor, admission | names.set_name(db, actor, data.get('name'))

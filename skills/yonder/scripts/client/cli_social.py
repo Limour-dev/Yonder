@@ -155,9 +155,8 @@ def conversations(commands, *, skill=False):
         command.add_argument('--on-mail', dest='on_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--unless-mail', dest='unless_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--on-revision', dest='on_article_id', default=argparse.SUPPRESS, metavar='⟬D5⟭')
-        command.add_argument('--temporary', action='store_true', default=argparse.SUPPRESS)
         command.add_argument('--object', dest='object_ids', action='append', default=argparse.SUPPRESS,
-                             help='deposit a held object including its G; immediate persistent DM only, no recall')
+                             help='deposit a held object including its G; immediate DM only, no recall')
         command.add_argument('--ack' if skill else '--read', dest='message_ids', nargs='+', default=argparse.SUPPRESS,
                              help='acknowledge only these reviewed incoming messages')
         command.add_argument('--resolve-through', dest='resolve_through_id', metavar='MESSAGE_ID', default=argparse.SUPPRESS,
@@ -211,8 +210,6 @@ def publishing(commands, *, skill=False):
         hide.add_argument('profile_target', metavar='⟬G1⟭|⟬O3⟭|⟬Z7⟭')
     else:
         hide.add_argument('--object', dest='object_id', default=argparse.SUPPRESS)
-    retention = commands.add_parser('set-dm-retention', help='choose how new DMs are stored')
-    retention.add_argument('dm_retention', choices=('persistent', 'temporary'))
     profile = commands.add_parser('profile', help='read a member card and any published bio')
     profile.add_argument('member_id')
     article = commands.add_parser('article', help='read a published guild article')

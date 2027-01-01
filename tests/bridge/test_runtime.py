@@ -71,10 +71,8 @@ class Letters(unittest.IsolatedAsyncioTestCase):
         with TemporaryDirectory() as root:
             async with Client.create_or_open(Path(root), 'https://station.test') as client:
                 challenge = httpx.Response(200, json={'challenge': 'a' * 64})
-                window = httpx.Response(200, json={'mail_epoch': 'b' * 64})
                 receipt = httpx.Response(200, json={'event_id': '1' * 16})
-                responses = [challenge, window, challenge, httpx.ReadError('lost'), challenge, receipt,
-                             challenge, window, challenge, receipt]
+                responses = [challenge, httpx.ReadError('lost'), challenge, receipt, challenge, receipt]
                 with patch.object(client._http, 'post', side_effect=responses) as post, patch.object(client._http, 'put', post):
                     for _ in range(2):
                         result = await client.dm('2' * 16, 'hello')
@@ -90,10 +88,9 @@ class Letters(unittest.IsolatedAsyncioTestCase):
             async with Client.create_or_open(Path(root), 'https://station.test') as client:
                 letter = runtime.Letter(client, '1' * 16, {'message_id': '2' * 16}, 'hello')
                 receipts = ({}, [], {'event_id': '0' * 16}, {'event_id': 'bad'})
-                for i, receipt in enumerate(receipts):
+                for receipt in receipts:
                     challenge = httpx.Response(200, json={'challenge': 'a' * 64})
-                    responses = [] if i else [challenge, httpx.Response(200, json={'mail_epoch': 'b' * 64})]
-                    responses.extend([challenge, httpx.Response(200, json=receipt)])
+                    responses = [challenge, httpx.Response(200, json=receipt)]
                     with patch.object(client._http, 'post', side_effect=responses), self.assertRaises(runtime.TransportError):
                         await letter.reply('ok')
                     self.assertFalse(letter.handled)

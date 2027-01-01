@@ -3,14 +3,13 @@
 import asyncio
 from collections import Counter
 from dataclasses import dataclass, replace
-from io import BytesIO
 import os
 import shutil
 from tempfile import TemporaryFile
 
 from cryptography.exceptions import InvalidTag
 
-from . import access, mailbox, originals, rpc
+from . import access, originals, rpc
 from .channels import Channels
 from .common import epoch_ms
 from .domains import Access, Invocation
@@ -33,15 +32,15 @@ class Member:
 def preflight(reader, intent: Intent):
     """Check upload admission only. The write must authenticate again after streaming."""
     with reader() as db:
-        mailbox.snapshot(db)
+        db.execute('BEGIN')
         now = epoch_ms(utc_now())
         actor, credential, registered = access.authenticate(db, access.fingerprint(intent.handle), intent.action, now)
         guild = dict(db.execute('SELECT * FROM setting').fetchone())
         call = Call(db, actor, credential, registered, guild, now, intent.action, intent.prepare(), intent.key)
         access.authorize(call)
-        if mailbox.receipt(db, call.receipt_scope) is None:
+        if call.prior() is None:
             access.check_activity(call)
-        return actor, mailbox.private_upload(db, intent.action, intent.data)
+        return actor
 
 
 async def signature(auth, nonce, action, data, key):
@@ -79,7 +78,7 @@ class Endpoints:
 
     async def upload(self, action, request, data, member, stream, decryptor=None):
         intent = Intent(member.handle, action, data, member.key)
-        actor, private = await asyncio.to_thread(preflight, self.reader, intent)
+        actor = await asyncio.to_thread(preflight, self.reader, intent)
         # One worker and several buffers per stream. Keep workers available for
         # authentication and reads, and leave slots for other members.
         slots = max(2, min(32, (os.process_cpu_count() or 1) + 4) // 2)
@@ -89,16 +88,12 @@ class Endpoints:
         self.uploads[actor] += 1
         cost = size = 0
         try:
-            with (BytesIO() if private else TemporaryFile(dir=self.directory)) as file:
+            with TemporaryFile(dir=self.directory) as file:
                 paragraphs = 0
                 async for block in stream:
                     if decryptor is not None:
                         block = decryptor.update(block)
                     size += len(block)
-                    if private:
-                        request.state.claim(len(block))
-                        file.write(block)
-                        continue
                     if action in ('publish-article', 'write-draft'):
                         paragraphs += block.count(b'\n') + block.count(b'\r')
                     # Existing temp bytes are already charged to free disk. Allow
@@ -191,6 +186,6 @@ class Endpoints:
             return reply
 
         lifetime = self.sessions.remaining(token) if token else None
-        result = await self.waits.poll(request, intent.data, snapshot, token=token, lifetime=lifetime)
+        result = await self.waits.poll(request, intent.data, snapshot, token=token, lifetime=lifetime, claim=request.state.claim)
         check_session()  # Poll cleanup can yield after the final snapshot.
         return result

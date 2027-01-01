@@ -1,4 +1,4 @@
-CREATE TABLE main.object_addresses (
+CREATE TABLE object_addresses (
     id INTEGER PRIMARY KEY,
     kind TEXT NOT NULL CHECK(length(kind)=1),
     node_id INTEGER NOT NULL CHECK(node_id>0),
@@ -6,7 +6,7 @@ CREATE TABLE main.object_addresses (
     object_id INTEGER NOT NULL CHECK(object_id>0),
     UNIQUE(kind,node_id,guild_id,object_id)
 ) STRICT;
-CREATE TABLE main.original_references (
+CREATE TABLE original_references (
     event_id INTEGER NOT NULL,
     offset INTEGER NOT NULL CHECK(offset>=0),
     address_id INTEGER NOT NULL REFERENCES object_addresses(id),
@@ -14,9 +14,9 @@ CREATE TABLE main.original_references (
     selection TEXT CHECK(selection IS NULL OR paragraph IS NULL),
     UNIQUE(event_id,offset)
 ) STRICT;
-CREATE INDEX main.by_target ON original_references(address_id,event_id);
+CREATE INDEX by_target ON original_references(address_id,event_id);
 -- Each role names a byte offset in the original's reference index, not a second copy of the address.
-CREATE TABLE main.claims (
+CREATE TABLE claims (
     event_id INTEGER NOT NULL,
     offset INTEGER NOT NULL,
     definition_id INTEGER NOT NULL CHECK(definition_id>0),
@@ -24,16 +24,14 @@ CREATE TABLE main.claims (
     PRIMARY KEY(event_id,offset),
     FOREIGN KEY(event_id,offset) REFERENCES original_references(event_id,offset) ON DELETE CASCADE
 ) STRICT, WITHOUT ROWID;
-CREATE INDEX main.by_definition ON claims(definition_id,event_id,offset);
-CREATE VIEW main.mentions AS SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,selection
-    FROM original_references JOIN object_addresses ON id=address_id;
-CREATE TRIGGER main.remove_mentions AFTER DELETE ON originals BEGIN
+CREATE INDEX by_definition ON claims(definition_id,event_id,offset);
+CREATE TRIGGER remove_mentions AFTER DELETE ON originals BEGIN
     DELETE FROM original_references WHERE event_id=OLD.event_id;
 END;
-CREATE TRIGGER main.release_address AFTER DELETE ON original_references BEGIN
+CREATE TRIGGER release_address AFTER DELETE ON original_references BEGIN
     DELETE FROM object_addresses WHERE id=OLD.address_id AND NOT EXISTS (
         SELECT 1 FROM original_references WHERE address_id=OLD.address_id);
 END;
-CREATE TRIGGER main.fixed_address BEFORE UPDATE ON object_addresses BEGIN
+CREATE TRIGGER fixed_address BEFORE UPDATE ON object_addresses BEGIN
     SELECT RAISE(ABORT,'immutable address');
 END;

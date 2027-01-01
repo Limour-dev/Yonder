@@ -10,11 +10,10 @@ from tempfile import TemporaryFile
 from typing import BinaryIO
 
 from .addresses import WrongOrigin
-from .brief import private_database
 from . import cli_request, enclosures, text_refs
 from .question import frames
 from .cli_request import InvalidRequest
-from .common import BLOCK, SEALED_PREFIX, SEND_FORMS, encode, original_field, valid_id
+from .common import BLOCK, SEALED_PREFIX, SEND_FORMS, original_field
 from .receipts import CACHE_ERROR, Pending, finish, reservation
 
 
@@ -94,18 +93,6 @@ def spool_sealed(source, first, stream, expected):
         raise InvalidRequest('invalid_ciphertext', 'restore the original sealed file and SHA-256 from seal; nothing sent') from None
 
 
-def delivery_window(path, key, window):
-    # Follow the member, not a particular listener port or signing credential.
-    guild, member = window['guild_id'], window['member_id']
-    epoch = window['mail_epoch']
-    if (not valid_id(guild) or not valid_id(member) or not isinstance(epoch, str)
-            or len(epoch) != 64 or not all(c in '0123456789abcdef' for c in epoch)):
-        raise ValueError('invalid mail window')
-    intent = hashlib.sha256(encode([guild, member, key])).digest()
-    with private_database(path) as db:
-        db.execute('CREATE TABLE IF NOT EXISTS windows (intent BLOB PRIMARY KEY, epoch TEXT NOT NULL)')
-        db.execute('INSERT OR IGNORE INTO windows VALUES (?,?)', (intent, epoch))
-        return db.execute('SELECT epoch FROM windows WHERE intent=?', (intent,)).fetchone()[0]
 
 
 def enclosure(code):
@@ -130,17 +117,7 @@ def dispatch(session, action, data, key, original=None, *, pending=None):
         refs.update(original.references)
     if refs:
         data = enclosures.prepare(session, action, data, refs, key, pending, original.size if original else None)
-    send, member = session.send, session.member
-    if action == 'send' and data.keys() & {'member_id', 'room_id'}:
-        # Automatic, explicit and batch keys all pin the epoch before the first write.
-        status, window = send(member, 'mail-window', {}, '')
-        if status != 200:
-            return status, window
-        if 'member_id' in data and data['member_id'] == window.get('member_id') and 'memory_id' not in data:
-            raise InvalidRequest('invalid_fields', '自寄请用 send me 单独加密。')
-        path = session.paths.home / 'writes.sqlite3'
-        data = dict(data, mail_epoch=delivery_window(path, key, window))
-    return deliver(send, member, action, data, key, original.source if original else None)
+    return deliver(session.send, session.member, action, data, key, original.source if original else None)
 
 
 def expand_fields(action, data, target):

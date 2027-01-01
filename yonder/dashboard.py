@@ -26,12 +26,11 @@ def query(call):
         return dict(member_id=actor, dm_unread=mail.count, dm_state=mail.state,
                     outstanding_promises=promises.outstanding(db, actor))
     if action == 'me':
-        visitor = db.execute('SELECT dm_retention FROM identities WHERE id=? AND admitted IS NULL', (actor,)).fetchone()
+        visitor = db.execute('SELECT 1 FROM identities WHERE id=? AND admitted IS NULL', (actor,)).fetchone()
         if visitor:
-            return dict(member_id=actor, visitor=True, credential_id=call.credential, name=actor, dm_retention=visitor[0])
+            return dict(member_id=actor, visitor=True, credential_id=call.credential, name=actor)
         info = account(db, actor, now) if data.get('with_queues') else identity(db, actor)
         info['credential_id'] = call.credential
-        info['dm_retention'], = db.execute('SELECT dm_retention FROM members WHERE id=?', (actor,)).fetchone()
         recovery = db.execute('SELECT id FROM credentials WHERE member_id=? AND purpose=1 AND revoked_at IS NULL',
                               (actor,)).fetchone()
         if recovery:

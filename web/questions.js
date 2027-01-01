@@ -1,6 +1,6 @@
 // A question is a recipe, not the page of answers a particular reader saw.
 import {hex, text} from './ui.js';
-import {api, localOrigin, mailEpoch, proseInput, run, socialButton, write} from './runtime.js';
+import {api, localOrigin, proseInput, run, socialButton, write} from './runtime.js';
 import {sheet} from './sheet.js';
 import {carry, pickMember, relatedPage} from './related.js';
 import {ID_PATTERN} from './api-generated.js';
@@ -77,9 +77,8 @@ function share(panel, result, role, definitions, draft, mentions) {
     run(async () => {
       if (note.value.includes('\0') || !body.isWellFormed()) throw Error('请核对附言中的字符。');
       if (!confirm(`将问题（${role || '完整记录'}）和附言私信寄给 ${member_id}？`)) return;
-      const mail_epoch = await mailEpoch();
       if (!mail.isConnected || mail.closest('dialog:not([open])')) return;
-      return write('send', {member_id, body, mail_epoch, enclosures: definitions.length ? definitions : undefined}, receipt => {
+      return write('send', {member_id, body, enclosures: definitions.length ? definitions : undefined}, receipt => {
         mail.reset();
         mail.hidden = true;
         return `问题已寄给 ${member_id} · 收据 ${receipt.event_id}`;

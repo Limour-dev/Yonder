@@ -140,7 +140,6 @@ def candidates(db, target, ceiling, single):
         if single <= ceiling:
             yield single
         return
-    # by_target serves both permanent and temporary originals through the same view.
     sql = f'''SELECT DISTINCT event_id FROM mentions WHERE {references.TARGET}
               AND event_id<=? ORDER BY event_id DESC'''
     for event, in db.execute(sql, (*target.address, ceiling)):

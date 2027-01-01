@@ -103,7 +103,10 @@ def lines(action, r):
         else:
             yield '这份原文已永恒。'
     if r.get('queued'):
-        yield '已交邮局等候条件，尚未送达。节点重启会丢失待投信。'
+        yield '已交邮局等候条件，尚未送达。投递时会重新核对资格。'
+        return
+    if r.get('undelivered'):
+        yield '未投递：' + r['undelivered']
         return
     if action == 'promise':
         yield from board.original(r)
@@ -129,8 +132,6 @@ def lines(action, r):
                 yield f"{person(r)} · 尚未加入 {r['guild_id']}"
                 return
             yield f"已登录 · {person(r)}　{r['guild_id']}　公会:成员 {r['owner']}　节点 {r['node']}"
-            if 'dm_retention' in r:
-                yield '我的私信保存偏好　' + ('临时' if r['dm_retention'] == 'temporary' else '长期（对方可选临时）')
             if not r.get('account'):
                 return
         else:
@@ -372,10 +373,6 @@ def lines(action, r):
     elif action == 'resolve-chat':
         yield from resolved(r)
         yield '未改变已读位置。'
-        if r.get('retention') == 'temporary':
-            yield '临时结束标记，随末信消失。'
-    elif action == 'set-dm-retention':
-        yield '新私信　' + ('临时保存，重启或空间不足可提前消失' if r['dm_retention'] == 'temporary' else '长期保存，除非对方选择临时')
     elif action == 'pending-mail':
         if not r['items']:
             yield '没有未读的私信或群聊。'
@@ -555,8 +552,6 @@ def render(action, result, *, detail=False):
         if result['failed']:
             if action == 'read':
                 parts.append('未读到的原件，请按各项提示核对。')
-            elif any(entry['result'].get('error') == 'receipt_lost' for entry in result['items']):
-                parts.append('有信件的原回执无法核实，请先与对方核对，不要自动补发。')
             else:
                 parts.append('部分操作失败。请核对各项结果。原批次可接续，不要另发已确认的项。')
         return '\n'.join(parts)

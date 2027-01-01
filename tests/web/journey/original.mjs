@@ -162,7 +162,7 @@ test('A private use chooses its own recipient; denied or stale reads cannot star
   await evaluate(`window.confirmLetter = page().lastChild; confirmLetter.addEventListener('click', () => confirmLetter.click(), {once:true})`);
   await choose('寄出私信');
   await check(`writes.length === 1 && writes[0].data.original_id === '${promise_id}' && writes[0].data.member_id === '${recipient}' &&
-    Object.keys(writes[0].data).sort().join() === 'mail_epoch,member_id,original_id' && page().querySelectorAll('.useHistory .byline').length === 2`);
+    Object.keys(writes[0].data).sort().join() === 'member_id,original_id' && page().querySelectorAll('.useHistory .byline').length === 2`);
   await click('dialog[open] .sheetHead button');
   await evaluate(`window.normal = fetch; window.fetch = (url, init) => url.endsWith('/uses') ?
     new Response(JSON.stringify({error:'forbidden',outcome:'rejected'}),{status:403}) : normal(url,init)`);

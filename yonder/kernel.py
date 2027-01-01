@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import json
 import sqlite3
 
-from . import mailbox, originals
+from . import originals
 from .codes import ACTION
 from .common import encode, epoch_ms
 from .outages import project
@@ -28,9 +28,10 @@ class Call:
     receipt_id: int | None = None
     step: int = 0
 
-    @property
-    def receipt_scope(self):
-        return self.actor, ACTION[self.action], self.key
+    def prior(self):
+        return self.db.execute('''SELECT action,request_hash,result FROM receipts WHERE actor=?1 AND request_key=?2
+            UNION ALL SELECT ?3,request_hash,result FROM outbox WHERE actor=?1 AND request_key=?2''',
+                               (self.actor, self.key, ACTION['send'])).fetchone()
 
     @property
     def origin(self):
@@ -47,11 +48,18 @@ class Call:
     def complete(self, event, digest, write):
         """Run the write and bind its receipt to the request before projecting live fields."""
         obj, receipt = write(self, event)
-        if self.db.schema == 'main':
-            receipt.pop('roles', None)  # An expiring expression signature, not a permanent replay field.
+        receipt.pop('roles', None)  # An expiring expression signature, not a permanent replay field.
         receipt.update(self.reuse_notice())
         result = self.origin | receipt | {'event_id': event, 'at': self.now}
-        mailbox.record(self, event, digest, obj, encode(result).decode(), encode(receipt).decode())
+        action = ACTION[self.action]
+        if self.receipt_id is None:
+            self.db.execute('INSERT INTO receipts VALUES (?,?,?,?,?,?,?)',
+                            (event, self.actor, action, self.key, digest, self.now, encode(result).decode()))
+        if self.action != 'together':
+            self.db.execute('''INSERT INTO events(id,actor,credential_id,action,receipt_id,step,object_id,created_at,result)
+                               VALUES (?,?,?,?,?,?,?,?,?)''',
+                            (event, self.actor, self.credential, action, self.receipt_id or event, self.step,
+                             obj, self.now, encode(receipt).decode()))
         originals.record(self, event, digest, receipt)
         return result
 
@@ -74,7 +82,7 @@ def invoke(intent, connection, *, access, clock, on_commit, live):
         if op.writing:
             db = Transaction(db, on_commit)
         else:
-            mailbox.snapshot(db)
+            db.execute('BEGIN')
         now = epoch_ms(clock())
         originals.bind(connection_db, clock, now)
         actor, credential, registered = access.authenticate(db, fingerprint, intent.action, now)
@@ -111,7 +119,7 @@ def _record(call, intent, access):
         call.data[op.upload] = upload.file
     else:
         request_hash = request_digest(call.data)
-    prior = mailbox.receipt(db, call.receipt_scope)
+    prior = call.prior()
     if prior:
         if prior['action'] != ACTION[call.action] or prior['request_hash'] != request_hash:
             raise Problem('idempotency_conflict', 'restore original input or use a new key', 409)

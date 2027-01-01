@@ -53,7 +53,7 @@ test('A hall visit follows the page, not a sheet, and can be declined or ended',
     document.querySelector('dialog[open] textarea').value = '你在读什么？'`);
   await b.click('dialog[open] form button');
   await waitFor(a, `document.querySelector('.interruption:popover-open')?.textContent.includes('你在读什么？')`);
-  await waitFor(b, `document.querySelector('dialog[open] form small').textContent.includes('递达')`);
+  await waitFor(b, `document.querySelector('dialog[open] form small').textContent.includes('接受插话')`);
   await a.click('.interruption button');
   await a.click('#online');
   await waitFor(a, `!document.querySelector('.trails').inert`);
@@ -149,7 +149,8 @@ test('Web, CLI, Skill and simulated host: collaborate, deliver and resume offlin
     await click('#dmSay summary');
     await evaluate(`q('myNote').value = 'private-waiting'`);
     await click('#shareNote');
-    await until(async () => (await evaluate(`q('myNote').value === ''`)).value);
+    await until(async () => (await evaluate(`q('message').textContent.includes('消逝')`)).value);
+    await check(`q('myNote').value === 'private-waiting'`);
     assert.equal(worker(['wait', room, '--timeout', '0']).kind, 'timeout');
     await evaluate(`const sendOnce = window.fetch;
       window.fetch = (url, init) => {

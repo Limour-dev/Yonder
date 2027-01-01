@@ -1,6 +1,5 @@
 """Message history and atomic delivery to an authorized conversation."""
 
-import json
 
 from . import correspondence, inlets, mailbox, originals, post, profiles, references, spaces, statements
 from .common import deadline_after
@@ -70,7 +69,7 @@ def conversation(db, actor, room_id):
 
 
 def message_context(call):
-    """Only a readable original can anchor a window. Never pivot on a retired envelope."""
+    """Only a readable original can anchor a window."""
     db, actor, mid = call.db, call.actor, call.data['message_id']
     direction = call.data.get('direction', 'around')
     if window := spaces.message_context(db, actor, mid, direction):
@@ -167,8 +166,6 @@ def search(db, rows, keyword, limit, headers, preview):
 
 
 def receipt_view(call, result):
-    if call.action in ('resolve-chat', 'read-chat'):
-        result.update(mailbox.lifetime(call.db, result['event_id']))
     if 'resolution_id' in result:
         room = result['room_id']
         membership(call.db, call.actor, room)
@@ -212,11 +209,6 @@ def check_letter(call, room_id, peer):
     if peer is not None:
         correspondence.require_open(call.db, call.actor, peer)
     references.check(call, call.data['body'], room_id)
-    if call.data.get('temporary'):
-        if peer is None or not call.db.mailbox:
-            raise Problem('invalid_fields', 'temporary delivery requires a live private mailbox')
-        return True
-    return False
 
 
 def dispatch(call, event):
@@ -238,14 +230,11 @@ def dispatch(call, event):
     if peer is None and not inlets.visible(db, actor, room_id):
         # A submitter cannot use reference validation to probe the private archive.
         references.check(call, data['body'])
-        temporary = False
     else:
-        temporary = check_letter(call, room_id, peer)
-    if peer is not None:
-        mailbox.address(db, room_id, temporary=temporary)
+        check_letter(call, room_id, peer)
     if 'object_ids' in data:
-        if peer is None or db.schema != 'main':
-            raise Problem('invalid_fields', 'objects require a persistent direct message')
+        if peer is None:
+            raise Problem('invalid_fields', 'objects require a direct message')
         if not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
             raise Problem('invalid_recipient', 'choose another resident')
 
@@ -264,7 +253,6 @@ def dispatch(call, event):
     if 'object_ids' in data:
         mailbox.enclose(db, event, actor, data)
         receipt['object_ids'] = data['object_ids']
-    receipt.update(mailbox.delivery(db, call.now))
     if boundary is not None:
         receipt.update(close_round(call, room_id, boundary, event))
     if read_seq is not None:
@@ -274,10 +262,7 @@ def dispatch(call, event):
 
 def append_letter(call, room_id, event, recipient):
     db = call.db
-    # A read cursor may outlive the last temporary envelope after a restart.
-    seq, = db.execute('''SELECT max(coalesce((SELECT seq FROM letters WHERE room_id=?1 ORDER BY seq DESC LIMIT 1),0),
-                                    coalesce((SELECT max(position) FROM reading WHERE stream=?1 AND state='cursor'),0))+1''',
-                      (room_id,)).fetchone()
+    seq, = db.execute('SELECT coalesce(max(seq),0)+1 FROM letters WHERE room_id=?', (room_id,)).fetchone()
     size = originals.save(db, event, call.data['body'])
     mailbox.store(db, room_id, seq, event, call.actor, size, call.now, recipient)
     return seq
@@ -316,13 +301,8 @@ def read_chat(call):
         if len(ids) == 1 and (marked := post.mark(call, ids[0])):
             return marked
         data = dict(data, room_id=message_room(db, actor, ids[0]))
-    room, peer = audience(db, actor, data, call.now)
+    room, _ = audience(db, actor, data, call.now)
     room_id = room['room_id']
-    if peer is not None:
-        # A standalone acknowledgement of temporary mail has a temporary receipt.
-        live = db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE room_id=? AND message_id IN
-            (SELECT value FROM json_each(?))''', (room_id, json.dumps(data['message_ids']))).fetchone()
-        mailbox.address(db, room_id, temporary=live)
     return room_id, dict(room_id=room_id, read_seq=acknowledge(call, room))
 
 

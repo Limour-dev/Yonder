@@ -35,8 +35,6 @@ class Outgoing(unittest.TestCase):
         self.sent = []
 
     def send(self, member, action, data, key, **options):
-        if action == 'mail-window':
-            return 200, dict(guild_id='1' * 16, member_id='2' * 16, mail_epoch='a' * 64)
         if source := options.get('source'):
             source.seek(0)
             data = dict(data, body=source.read().decode())
@@ -67,7 +65,7 @@ class Outgoing(unittest.TestCase):
         original = dict(room_id='5' * 16, message_ids=['4' * 16], resolve_through_id='4' * 16,
                         after_seconds=60, unless_sender_id='6' * 16)
         letter.post(self.session, 'once', [])
-        self.assertEqual(self.sent, [('send', original | dict(body='reply', mail_epoch='a' * 64), 'once')])
+        self.assertEqual(self.sent, [('send', original | dict(body='reply'), 'once')])
         self.assertEqual(letter.to.fields(), original)
 
     def test_inspecting_a_first_letter_cannot_change_its_retry_identity(self):
@@ -242,7 +240,7 @@ class Writes(SkillCase):
         sent = []
 
         def disconnect(*request, **options):
-            if request[-3] in ('mail-window', 'me'):
+            if request[-3] == 'me':
                 return original(*request, **options)
             sent.append(request[-1])
             if not before:
@@ -326,7 +324,7 @@ class Writes(SkillCase):
         def disconnect(port, member, action, data, key, *args, **kwargs):
             response = request(port, member, action, data, key, *args, **kwargs)
             if action == 'send':
-                sent.append((key, data['mail_epoch']))
+                sent.append((key, data.copy()))
                 if len(sent) == 1:
                     self.assertEqual(response[0], 200)
                     raise TransportError('direct', ConnectionResetError())
@@ -370,25 +368,25 @@ class Writes(SkillCase):
         self.assertEqual((error['status'], error['outcome']), ('uncertain', 'unknown'))
         self.assertIn('请勿重复插话', error['hint'])
 
-    def test_changed_guild_after_me_never_receives_the_letter(self):
+    def test_wrong_guild_never_receives_the_letter(self):
         peer = self.cli('B', '--brief', 'me')['member_id']
         send = client_rpc.send
 
         def changed(*args, **options):
             status, reply = send(*args, **options)
-            if args[4] == 'mail-window':
+            if args[4] == 'me':
                 reply['guild_id'] = f"{int(reply['guild_id'], 16) ^ 1:016x}"
             return status, reply
 
         with patch.object(client_rpc, 'send', side_effect=changed) as calls:
             self.cli('A', 'dm', peer, body=b'private', error='wrong_reference_origin')
-        self.assertEqual([c.args[4] for c in calls.call_args_list], ['me', 'mail-window'])
+        self.assertEqual([c.args[4] for c in calls.call_args_list], ['me'])
 
     def test_unconfirmed_mail_stops_without_suggesting_a_resend(self):
         peer = self.cli('B', '--brief', 'me')['member_id']
         check = client_rpc.request
         def refuse(port, member, action, *args, **kwargs):
-            if action in ('me', 'mail-window'):
+            if action == 'me':
                 return check(port, member, action, *args, **kwargs)
             return 408, dict(error='timeout', recovery='retry', outcome='unknown')
 
@@ -396,7 +394,7 @@ class Writes(SkillCase):
             reply = self.skill_command('--home', self.root / 'A', '--port', self.port,
                                        'send', peer, '--format', 'json', body=b'hello')
         self.assertNotEqual(reply.returncode, 0)
-        self.assertEqual(sum(c.args[2] != 'me' for c in request.call_args_list), 3)
+        self.assertEqual(sum(c.args[2] != 'me' for c in request.call_args_list), 2)
         error = json.loads(reply.stderr)
         self.assertEqual(error['status'], 'uncertain')
         self.assertEqual(set(error), {'status', 'error', 'hint'})

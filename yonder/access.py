@@ -129,10 +129,10 @@ def visitor(call):
     action, data = call.action, call.data
     if action == 'presence' and 'hidden' in data:
         return  # A contact can hide their own return address, not browse the guild.
-    if action not in {'join', 'meet', 'decline-invite', 'me', 'attention', 'mail-window', 'send',
+    if action not in {'join', 'meet', 'decline-invite', 'me', 'attention', 'send',
                       'messages', 'message', 'message-context', 'profile', 'pending-mail', 'inbox', 'unread', 'read-chat',
                       'block', 'unblock', 'positions', 'snapshot', 'wait', 'hear', 'heard', 'quiet', 'say',
-                      'rotate', 'set-dm-retention', 'resolve-chat'} or data.get('with_account'):
+                      'rotate', 'resolve-chat'} or data.get('with_account'):
         raise Problem(*FORBIDDEN)
     if data.get('public') or 'inlet_id' in data or data.get('room_id') == public_stream(call.db) or 'public' in data.get('baseline', ()) or any(
             s['kind'] not in ('room', 'unread', 'resolution', 'dm_state', 'dms', 'self') for s in data.get('sources', ())):
@@ -142,7 +142,7 @@ def visitor(call):
     if action in ('message', 'message-context') and not call.db.execute('''SELECT 1 FROM letters m JOIN readers p USING(room_id)
             WHERE m.message_id=? AND p.member_id=?''', (data['message_id'], call.actor)).fetchone():
         raise Problem(*FORBIDDEN)
-    if action == 'send' and ('mail_epoch' not in data or data.keys() & {
+    if action == 'send' and (not data.keys() & {'room_id', 'member_id'} or data.keys() & {
             'after_seconds', 'on_article_id', 'on_sender_id', 'unless_sender_id', 'enclosures', 'object_ids'}):
         raise Problem(*FORBIDDEN)
     peer = data.get('member_id', data.get('peer_id'))

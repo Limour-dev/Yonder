@@ -273,7 +273,7 @@ def move(call, event):
     elif letter is not None:
         peer = actor
         moved = db.execute('''UPDATE custody SET holder=?1,message_id=NULL,changed_event=?4 WHERE id=?2 AND message_id=?3
-            AND EXISTS (SELECT 1 FROM main.letters m JOIN streams r ON r.id=m.room_id
+            AND EXISTS (SELECT 1 FROM letters m JOIN streams r ON r.id=m.room_id
                         WHERE m.message_id=?3 AND r.kind=1 AND m.sender<>?1 AND ?1 IN (r.dm_low_id,r.dm_high_id))''',
                            (actor, obj, letter, event))
     else:

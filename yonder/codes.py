@@ -12,7 +12,7 @@ ACTIONS = {
     69: 'revoke-recovery', 70: 'rotate', 71: 'save-memory', 72: 'send',
     83: 'watch-article', 88: 'mark-revision', 89: 'article-access',
     91: 'block', 92: 'unblock', 93: 'write-draft', 94: 'draft-access',
-    95: 'resolve-chat', 99: 'set-dm-retention', 100: 'expire-promise',
+    95: 'resolve-chat', 100: 'expire-promise',
     109: 'make-promise', 110: 'withdraw-promise', 111: 'fulfil-promise',
     114: 'back-promise', 115: 'confirm-delivery', 116: 'unwatch-article',
     120: 'register-question',

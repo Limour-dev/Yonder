@@ -70,8 +70,6 @@ class GuildTest(unittest.TestCase):
     def call(self, actor, op, data=None, key='test'):
         if op == 'scan':
             return expire_due(self.path, clock=lambda: self.now).processed
-        if op == 'send' and data.keys() & {'room_id', 'member_id'}:
-            data = dict(data, mail_epoch=self.read(actor, 'mail-window')['mail_epoch'])
         result = invoke(self.path, actor, op, data or {}, f'{op}:{key}' if key == 'test' else key, clock=lambda: self.now)
         return result
 

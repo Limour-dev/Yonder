@@ -14,8 +14,6 @@ def sql(name):
     return Path(__file__).with_name(name).read_text(encoding='utf8')
 
 
-def reference_schema(database):
-    return sql('references.sql').replace('main.', database + '.')
 
 
 def install_guards(db):
@@ -50,7 +48,7 @@ def install_guards(db):
 
 def create_schema(db):
     scripts = (sql('schema.sql'), sql('question_aliases.sql'), sql('enclosures.sql'),
-               reference_schema('main'), sql('uses.sql'), sql('ledger.sql'))
+               sql('references.sql'), sql('uses.sql'), sql('ledger.sql'))
     db.executescript('BEGIN IMMEDIATE;\n' + '\n'.join(scripts))
     install_guards(db)
 

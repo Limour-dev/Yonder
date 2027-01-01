@@ -32,22 +32,18 @@ def interests(data, member, stream=None):
     return keys
 
 
-def room_watermark(db, room, kind, after):
+def room_watermark(db, room, after):
     """Validate a subscription position; never use a room sequence as its cursor."""
     if after == 'start':
         return 0
-    if kind == 'dm':
-        # Temporary envelopes disappear. Their IDs still postdate both members.
-        if after <= db.execute('SELECT dm_high_id FROM streams WHERE id=?', (room,)).fetchone()[0]:
-            raise Problem(*LOST)
-    elif not db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, after)).fetchone():
+    if not db.execute('SELECT 1 FROM letters WHERE room_id=? AND message_id=?', (room, after)).fetchone():
         raise Problem(*LOST)
     return after
 
 
 def next_message(db, actor, room, after, latest, kind='public'):
     sql = 'SELECT message_id FROM letters WHERE room_id=? AND message_id>?'
-    params = (room, room_watermark(db, room, kind, after))
+    params = (room, room_watermark(db, room, after))
     if kind != 'dm':
         sql += ' AND sender NOT IN (SELECT sender FROM blocked WHERE member_id=?)'
         params += (actor,)
@@ -175,7 +171,7 @@ def notice(call, source):
         room = source['room_id']
         member = rooms.membership(db, actor, room)
         if kind == 'unread':
-            position = room_watermark(db, room, member['kind'], after)
+            position = room_watermark(db, room, after)
             return inbox.notice(db, actor, member, position)
         if message := next_message(db, actor, room, after, source.get('latest_incoming'), member['kind']):
             return dict(kind=member['kind'], room_id=room, message_id=message, position=dict(after=message))

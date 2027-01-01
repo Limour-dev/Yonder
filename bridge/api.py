@@ -2,18 +2,16 @@
 SCHEME = 'Yonder1'
 DOMAIN = 'yonder:request:v1'
 ID_PATTERN = '^[0-7][0-9a-f]{15}$'
-WRITES = ('join', 'read-chat', 'send', 'set-dm-retention')
+WRITES = ('join', 'read-chat', 'send')
 WAIT_SECONDS = 2147483647
 PATHS = {
     'challenge': '/v1/challenge',
     'join': '/v1/join',
     'me': '/v1/me',
     'pending-mail': '/v1/pending-mail',
-    'set-dm-retention': '/v1/set-dm-retention',
     'unread': '/v1/unread',
     'send': '/v1/send',
     'read-chat': '/v1/read-chat',
-    'mail-window': '/v1/mail-window',
     'wait': '/v1/wait',
     'question': '/v1/question',
     'message': '/v1/message',

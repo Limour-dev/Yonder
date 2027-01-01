@@ -92,12 +92,12 @@ class Invocation:
 
 
 # Point checks on the named edition, never on its potentially inaccessible root.
-# The public room has no participant rows. main.letters excludes temporary and sealed mail.
+# The public room has no participant rows. Sealed notes are not reusable.
 READABLE = manuscripts.FOR_READER + f''',
     stays AS (SELECT space_id FROM space_members WHERE member_id=?1),
     named AS (SELECT id,object_id,created_at,actor FROM events WHERE id=?2),
     prose(kind,record_id,size,writer) AS (
-        SELECT 'message',message_id,body_bytes,sender FROM main.letters WHERE message_id=?2
+        SELECT 'message',message_id,body_bytes,sender FROM letters WHERE message_id=?2
             AND EXISTS (SELECT 1 FROM readers p WHERE p.room_id=letters.room_id AND member_id=?1)
         UNION ALL SELECT 'message',message_id,body_bytes,sender FROM discussion WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'article',article_id,body_bytes,author FROM published WHERE article_id=?2
@@ -119,11 +119,11 @@ AUTHORED = READABLE + ' AND actor=?1 AND writer=?1'
 def authored(call, event_id, *, history=False):
     row = call.db.execute(AUTHORED, (call.actor, event_id, call.now)).fetchone()
     if not row or not history and not originals.reusable(call.db, event_id, call.now):
-        raise Problem('not_found', 'choose your own readable persistent original', 404)
+        raise Problem('not_found', 'choose your own readable original', 404)
     return references.Stored(event_id, row['size'], originals.root(call.db, event_id))
 
 
-def resolve_text(call, field):
+def resolve_text(call, field='body'):
     if source := call.data.get('original_id'):
         call.data[field] = authored(call, source)
 
@@ -148,7 +148,7 @@ def lifetime(call):
     # Never follow a subject to its latest edition, or a root to another audience.
     db, use = call.db, call.data['use_id']
     edition = db.execute(READABLE, (call.actor, use, call.now)).fetchone()
-    missing = ('not_found', 'choose a readable persistent original', 404)
+    missing = ('not_found', 'choose a readable original', 404)
     if not edition:
         raise Problem(*missing)
     root = originals.root(db, use)
@@ -181,9 +181,6 @@ def make_eternal(call, event):
     return root, call.data | dict(compact_bytes=life['compact_bytes'], eternal=True)
 
 
-def check_dispatch(call):
-    delivery.check_epoch(call)
-    resolve_text(call, 'body')
 
 
 def read(owner, model, result, description, *, download=False, check=None, paged=False):
@@ -254,7 +251,7 @@ OPERATIONS = {
     'promise': read(promises, c.PromiseQuery, c.PromiseResult, 'Read signed text, financial guarantees and any delivery.', download=True),
     'withdraw-promise': write(promises, c.PromiseId, c.PromiseReceipt, 'Withdraw your open personal declaration, never a protected reservation.'),
     'fulfil-promise': prose(promises, c.Deliver, c.PromiseReceipt, 'Declare fulfilment with one immutable delivery. This is not approval.'),
-    'back-promise': prose(pledges, c.Back, c.Backed, 'Reserve available G from yourself or a held object (source_id) for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own persistent original. No duty imposed on reviewers.', field='statement'),
+    'back-promise': prose(pledges, c.Back, c.Backed, 'Reserve available G from yourself or a held object (source_id) for a public promise by recipient_id. Pay only on unanimous explicit confirmation before the service deadline, otherwise refund. Sign new text or your own original. No duty imposed on reviewers.', field='statement'),
     'confirm-delivery': write(pledges, c.Confirm, c.Confirmed, 'Irrevocably approve this delivery against exactly the named reservations. Last confirmation pays each immediately.'),
     'together': Operation(Access.WRITE, together, c.Together, c.JointReceipt,
                           'Apply these acts of one resident in order in one transaction. object_step is the one-based position of an earlier creation or allocation in the group. Every confirmation must pay all named reservations now. Returns individual event_ids in order. Retry the entire request with the same key.'),
@@ -312,19 +309,17 @@ OPERATIONS = {
     'read-memory': read(memory, q.ReadMemory, r.MemoryResult, 'Read your ciphertext by memory ID.', download=True),
     'save-memory': write(memory, q.SaveMemory, r.MemoryReceipt, 'Store client-encrypted ciphertext. Use memory_id as key. Never send the secret.', upload='ciphertext'),
     'forget-memory': write(memory, q.MemoryId, r.MemoryReceipt, 'Forget a ciphertext. Use forget:memory_id as key.'),
-    'mail-window': read(inbox, q.ReadOptions, r.MailWindow, 'Capture mail_epoch once per new private delivery intent. Preserve it with the key across retries, even after a restart.'),
     'set-inlet': write(inlets, q.InletRule, r.EditionReceipt, 'Create an inlet or replace its current version. Old letters retain their edition.'),
     'withdraw-reader': write(inlets, q.WithdrawReader, r.EditionReceipt, 'Withdraw an individual grant to this edition.'),
     'inlet': read(inlets, q.Inlet, r.InletPreview, 'Review the current edition before sending. Dynamic readers include future arrivals.'),
     'send': Operation(Access.WRITE, questions.with_enclosures(social.send),
                       q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendSpace | q.Describe,
                       r.Dispatch,
-                      'Deliver to a reviewed inlet_id, public=true, a space_id at its roster version, or a member_id or room_id '
-                      '(the last two require mail_epoch from mail-window; stop on receipt_lost). '
+                      'Deliver to a reviewed inlet_id, public=true, a space_id at its roster version, a member_id or a room_id. '
                       'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
                       'Or replace a guild-visible description: describe="self" or a directly held object ID. '
                       'Only keep_public=true keeps this edition guild-readable after replacement or withdrawal.',
-                      upload='body', check=check_dispatch, defer=delivery.defer, receipt_view=social.receipt_view),
+                      upload='body', check=resolve_text, defer=delivery.defer, receipt_view=social.receipt_view),
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
@@ -335,8 +330,6 @@ OPERATIONS = {
     'block': write(social, q.MemberId, r.Block, 'Stop new DMs in both directions. Keep existing mail and read positions. Mute this sender in public and group notifications.'),
     'unblock': write(social, q.MemberId, r.Block, 'Remove your block. New DMs require neither party to block the other. No redelivery.'),
     'read-chat': write(social, q.ReadChat, r.RoomReceipt, 'Acknowledge incoming letters by ID without retrieving their contents.'),
-    'set-dm-retention': authenticated(q.DMRetention, r.RetentionReceipt,
-                                      'Set your preference independently of your profile. If either participant chooses temporary, new DMs and receipts remain in memory for at most 24 hours, subject to eviction and restart. Messages mentioning temporary letters stay temporary.'),
     'hide-profile': write(profiles, q.HideProfile, r.Publication,
                           'Withdraw the current description of yourself or a directly held object. Past editions remain readable by their authors.'),
     'people': read(profiles, q.People, r.Page[r.DirectoryEntry], 'Browse current self-descriptions or search by nickname and current self-description.', check=references.check_keyword),
@@ -364,7 +357,7 @@ OPERATIONS = {
     'original-life': Operation(Access.READ, original_life, q.OriginalLife, r.Lifetime,
                                'Ordinary originals fade 30 days after birth. Reuse never resets the clock. '
                                'Only eternal originals have no expiry. Signed evidence survives separately '
-                               'without extending reuse rights. Temporary and sealed mail excluded.'),
+                               'without extending reuse rights. Sealed mail excluded.'),
     'make-eternal': Operation(Access.WRITE, make_eternal, q.MakeEternal, r.EternalReceipt,
                               'Irreversibly spend 1 G from yourself or a held source_id for the original behind this exact readable use_id. '
                               'No publication, ownership or future reading rights. Already eternal: no charge.'),
@@ -421,7 +414,7 @@ OPERATIONS = {
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,
                           'Find visible turns. A route records a visit for up to 30 minutes or changes visibility for this turn.'),
     'say': Operation(Access.SIGNAL, wait_sources.signal, q.SayRoom | q.SayMember | q.SayTurn | q.SayHere, r.Signal,
-                     'Sign once with empty key. Speak now, never retry uncertain delivery. Wait and steer mean accepted, not read.'),
+                     'Sign once with empty key. No history or redelivery. Spoken discloses no listeners. Wait/view mean a live poll accepted the words, not that its response arrived. Steer means client acceptance, not reading. Never retry an uncertain interruption.'),
     'quiet': Operation(Access.SIGNAL, wait_sources.signal, q.Quiet, r.Signal,
                        'Decline passive interruptions on this node for seconds; zero resumes.'),
     'hear': Operation(Access.SIGNAL, wait_sources.signal, q.Hear, r.Signal,

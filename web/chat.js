@@ -1,5 +1,5 @@
 import {$, avatar, editable, prose, text} from './ui.js';
-import {active, api, full, hold, mailEpoch, member, notice, pending, preview, proseInput, readingHere, remember, run, socialButton, write} from './runtime.js';
+import {active, api, full, hold, member, notice, pending, preview, proseInput, readingHere, remember, run, socialButton, write} from './runtime.js';
 import {stopChat, watchChat} from './live-chat.js';
 import {articleBody} from './reader.js';
 import {refreshAccount, view} from './account.js';
@@ -457,7 +457,6 @@ function composer(action, {room_id, recipient = ''} = {}) {
       if (!confirm(`把 ${data.object_ids.join('、')} 寄给 ${data.member_id || recipient}？发出后无法取回。物品的余额也会随物交出。`)) return;
     }
     run(async () => {
-      if (!data.public) data.mail_epoch = await mailEpoch();
       data.body = proseInput(data.body);
       return write('send', data, async receipt => {
         $('chatBody').value = '';
@@ -525,11 +524,11 @@ function renderThread(page, {unread, before}) {
     if (peer) {
       $('dmSay').hidden = false;
       $('shareNote').onclick = () => run(async () => {
-        const text = $('myNote').value.trim();
-        if (!text) return '请写下想说的话。';
+        const text = $('myNote').value;
+        if (!text.trim()) return '请写下想说的话。';
         const {outcome, seconds} = await api('say', {room_id, text});
-        if ($('myNote').value.trim() === text) $('myNote').value = '';
-        return ({wait: '对方正在等候，话已递达。', view: '已递到私聊窗口。', steer: '已插话，不代表已读。',
+        if (['wait', 'view', 'steer'].includes(outcome) && $('myNote').value === text) $('myNote').value = '';
+        return ({wait: '对方正在等候，不能确认是否听见。', view: '私聊窗口正在监听，不能确认是否听见。', steer: '客户端已接受插话，不代表已读。',
           quiet: '对方暂时谢绝插话。', busy: '对方暂时无法接受插话。', letters: '对方只等来信。',
           faded: '这句话消逝了。'}[outcome] ?? '递达不确定，请勿重发。') +
           (seconds ? ` 剩余 ${seconds} 秒` : '');

@@ -4,8 +4,7 @@ from .common import COMMAND_WRITES, encode, fields
 
 
 def uncertain(status, result):
-    return (status in (1, 408) or status >= 500 or result.get('outcome') == 'unknown'
-            or result.get('error') == 'receipt_lost')
+    return status in (1, 408) or status >= 500 or result.get('outcome') == 'unknown'
 
 
 def waiting(result):
@@ -26,7 +25,7 @@ def waiting(result):
 
 
 def identity(action, result):
-    out = fields(result, 'member_id name dm_retention')
+    out = fields(result, 'member_id name')
     out.update(authenticated=True, mode='active')
     if result.get('account'):
         out.update(fields(result, 'credential_id recovery_id'))
@@ -108,12 +107,11 @@ def structured(action, status, result):
     if result.get('search_action') and action not in ('mentions', 'messages', 'people'):
         return answers(result, 'conditions')
     if write:
-        out = fields(result, 'queued sealed remaining_seconds resolution_id message_count '
+        out = fields(result, 'queued undelivered sealed remaining_seconds resolution_id message_count '
                      'newer_mail object_id authority_id key_id release_id recipient_id peer_id issuer cost_g draft_id article_id promise_id '
                      'event_ids delivery_id watch_id paid_ids state published keep_public expires_at original_expires_at respond_until')
         out.update(fields(result, 'outcome seconds'))
-        out.update(status='uncertain' if result.get('outcome') == 'unknown' else 'completed',
-                   durable=not result.get('queued') and action in COMMAND_WRITES and result.get('retention') != 'temporary')
+        out['status'] = 'uncertain' if result.get('outcome') == 'unknown' else 'completed'
         for key in ('message', 'room', 'space'):
             if key + '_id' in result:
                 out[key] = result[key + '_id']

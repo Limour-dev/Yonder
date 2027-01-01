@@ -909,7 +909,6 @@ class Business(SkillCase):
         obj, mark = (re.search(rf'⟬{kind}\d+⟭', star)[0] for kind in 'OZ')
         peer = self.cli('B', '--brief', 'me')['member_id']
         body = f'那颗星星 {obj}，送给你。再看一眼 {mark}。'.encode()
-        self.view('send', peer, '--object', obj, '--temporary', body=body, failed=True)
         self.view('send', peer, '--object', obj, body=body)
         self.home = self.root / 'B'
         mid = re.search(r'⟬M\d+⟭', self.view('list', 'mail', self.guild_code))[0]
@@ -1917,7 +1916,7 @@ class Business(SkillCase):
         guild = self.guild_code
         peer = self.cli('B', '--brief', 'me')['member_id']
         role = read('ask', '--in', guild, '--save-only', body='SELECT * FROM citations')['answer_roles'][0]
-        message = read('send', peer, '--temporary', body=f'翻到这里\n- {role}')['message']
+        message = read('send', peer, body=f'翻到这里\n- {role}')['message']
         self.home = self.root / 'B'
         self.assertIn('list methods ' + message, self.view(message))
         docs = read('list', 'articles', guild)['answer_roles'][0]
@@ -1929,8 +1928,8 @@ class Business(SkillCase):
         self.assertFalse(read(path['ref'])['items'])
         self.stop()
         self.start(self.guild)
-        self.view('list', 'methods', message, failed=True)
-        self.view(path['ref'], failed=True)
+        self.assertEqual(read('list', 'methods', message, '--for', docs)['items'], [path])
+        self.assertFalse(read(path['ref'])['items'])
 
     def test_collect_a_role_from_a_letter_then_ask_from_a_book_or_a_whole_column(self):
         def read(*args, body='', mode=()):
@@ -1943,7 +1942,7 @@ class Business(SkillCase):
         peer = self.cli('B', '--brief', 'me')['member_id']
         sql = 'SELECT a.文献 AS 左篇, b.文献 AS 右篇, a.所引文献 AS 出处 FROM citations a JOIN citations b ON a.所引文献 = b.所引文献'
         q = read('ask', '--in', guild, '--save-only', body=sql)['question_id']
-        message = read('send', peer, '--temporary', body=q)['message']
+        message = read('send', peer, body=q)['message']
         seed, paper = [re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, title, body=b'paper'))[0]
                        for title in ('旧记', '闲谈')]
         self.home = self.root / 'B'
@@ -1980,8 +1979,8 @@ class Business(SkillCase):
         self.stop()
         self.start(self.guild)
         self.home = self.root / 'B'
-        self.view(q, '?', failed=True)
-        self.view(future, failed=True)
+        self.assertEqual(paths(docs)['共同出处']['via'], alias)
+        self.assertIn(later, self.view(future))
         with patch('skills.yonder.scripts.client.client_rpc.send', side_effect=AssertionError('offline')):
             self.assertTrue(read('pin', alias, '--off')['removed'])
             self.assertFalse(read('pin', left, '--off')['removed'])
@@ -2369,12 +2368,12 @@ class Business(SkillCase):
             return json.loads(self.view(*args, '--format', 'json', body=body))
 
         me = call('me', self.guild_code)
-        self.assertEqual(set(me), {'authenticated', 'mode', 'member_id', 'name', 'dm_retention'})
+        self.assertEqual(set(me), {'authenticated', 'mode', 'member_id', 'name'})
         self.assertEqual(me['mode'], 'active')
         self.assertIn('credential_id', call('me', self.guild_code, '--account'))
 
         sent = call('send', self.cli('B', '--brief', 'me')['member_id'], body=b'question')
-        self.assertEqual(set(sent), {'status', 'durable', 'room', 'message'})
+        self.assertEqual(set(sent), {'status', 'room', 'message'})
         room = sent['room']
         inbox = self.cli('B', 'inbox')['items'][0]['room_id']
         peer = self.cli('B', '--brief', 'me')['member_id']
@@ -2499,17 +2498,15 @@ class Business(SkillCase):
         sender = re.search(r'⟬U\d+⟭', incoming)[0]
         original = re.search(r'⟬M\d+⟭', incoming)[0]
         note = f'# Tides\n\nCompare {original} with the first reading.'
-        own = re.search(r'⟬M\d+⟭', self.view('send', 'me', guild, '--temporary', body=note.encode()))[0]
+        own = re.search(r'⟬M\d+⟭', self.view('send', 'me', guild, body=note.encode()))[0]
         page = ('list', 'mail', guild, '--limit', '1', '--keyword', 'tide')
         first = self.view(*page)
         self.assertIn(own, first)
-        self.assertIn('临时信', first)
         self.assertIn('--next', first)
         self.assertIn(original, self.view(*page, '--next'))
         self.assertIn(own, self.view('list', 'mail', guild, '--keyword', original, '--headers-only'))
         outline = self.view(own, '--outline')
         self.assertIn('目录', outline)
-        self.assertIn('临时信', outline)
         self.assertNotIn('Compare', outline)
         line = own[:-1] + ':L3⟭'
         excerpt = self.view(line)
@@ -2524,8 +2521,6 @@ class Business(SkillCase):
 
     def test_private_mail_without_a_profile(self):
         peer = self.cli('B', 'me')['member_id']
-        self.cli('B', 'set-dm-retention', 'temporary')
-        self.assertEqual(self.cli('B', 'me')['dm_retention'], 'temporary')
         sent = self.cli('A', 'dm', peer, body=b'letter')
         item, = self.cli('B', 'pending-mail', '--kind', 'dm')['items']
         self.assertEqual(item['room_id'], sent['room_id'])
@@ -2580,12 +2575,11 @@ class Business(SkillCase):
         undo = receipt.split('解除用 ')[1].strip()
         self.assertIn('已解除', self.view(*undo.split()))
 
-    def test_temporary_round_receipts(self):
-        self.cli('B', 'set-dm-retention', 'temporary')
+    def test_close_round_receipt(self):
         sent = self.cli('A', 'dm', self.b, body=b'question')
         last = self.cli('B', '--brief', 'send', sent['room_id'], body=b'answer')
         end = json.loads(self.view('close', 'round', last['message_id'], '--format', 'json'))
-        self.assertFalse(end['durable'])
+        self.assertEqual(end['message_count'], 2)
 
     def test_collaboration(self):
         def call(who, *args, body=b''):

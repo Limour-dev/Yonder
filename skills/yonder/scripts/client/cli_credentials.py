@@ -6,7 +6,7 @@ from .identity import Member, password
 
 
 def membership(result, refs, *, account):
-    keys = ('member_id', 'name', 'guild_id', 'node_id', 'dm_retention', 'visitor')
+    keys = ('member_id', 'name', 'guild_id', 'node_id', 'visitor')
     if account:
         keys += ('credential_id', 'recovery_id')
     records = {k: result[k] for k in keys if k in result}

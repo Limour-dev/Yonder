@@ -336,10 +336,10 @@ class Replay:
             require(fingerprint == store.request_digest(request), 'invitation request')
         elif action == 'send':
             row = self.db.execute('''SELECT dm_low_id,dm_high_id,m.body_bytes,d.header,d.parcel_proof,x.source_id
-                FROM main.letters m JOIN streams r ON r.id=m.room_id JOIN deliveries d USING(message_id)
+                FROM letters m JOIN streams r ON r.id=m.room_id JOIN deliveries d USING(message_id)
                 JOIN expressions x ON x.event_id=m.message_id JOIN original_lives l USING(root_id)
                 WHERE m.message_id=? AND m.sender=? AND m.room_id=? AND r.kind=1''', (event, actor, obj)).fetchone()
-            require(row and actor in row[:2] and set(row[:2]) <= self.members and data['retention'] == 'persistent'
+            require(row and actor in row[:2] and set(row[:2]) <= self.members
                     and obj == data['room_id'] and event == data['message_id'] and data['object_ids'], 'mail audience')
             request = json.loads(row['header'])['parcel']
             recipient = row[1] if actor == row[0] else row[0]
@@ -399,7 +399,7 @@ class Replay:
                 if action == 'take-object' and 'message_id' in data:
                     mid = request['message_id'] = data['message_id']
                     deposit = ('mail', mid)
-                    require(self.db.execute('''SELECT 1 FROM main.letters m JOIN streams r ON r.id=m.room_id
+                    require(self.db.execute('''SELECT 1 FROM letters m JOIN streams r ON r.id=m.room_id
                         WHERE m.message_id=? AND m.sender<>? AND ? IN (r.dm_low_id,r.dm_high_id)''',
                         (mid, actor, actor)).fetchone(), 'mail recipient')
                 require(self.objects[obj] == (expected, deposit), 'object custody')
@@ -572,7 +572,8 @@ def check_births(db):
             AND g.permission='read' AND i.created_event=g.granted_event) AND (g.issuer_u IS NOT x.author OR
             x.audience IS NOT CASE g.permission WHEN 'guest' THEN 'public' ELSE 'grant' END) LIMIT 1''').fetchone(), 'expression grant')
     require(not db.execute('''SELECT 1 FROM world WHERE high_water < max(
-        (SELECT max(id) FROM entities), coalesce((SELECT max(id) FROM receipts),0))''').fetchone(), 'allocation fence')
+        (SELECT max(id) FROM entities), coalesce((SELECT max(id) FROM receipts),0),
+        coalesce((SELECT max(id) FROM outbox),0))''').fetchone(), 'allocation fence')
     require(not db.execute('''SELECT 1 FROM credentials c JOIN entities x USING(id) JOIN events e ON e.id=x.birth_event
         WHERE c.created_at<>e.created_at OR (e.action=148 AND c.member_id<>e.id) OR
         (e.action<>148 AND (e.action NOT IN (47,65,70) OR e.object_id<>c.id)) LIMIT 1''').fetchone(), 'credential birth')

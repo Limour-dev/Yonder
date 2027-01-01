@@ -143,7 +143,7 @@ def request(data, output):
         if action == 'set-name':
             data.pop('clear', None)
         if action == 'publish-profile' and data.keys() & {
-                'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id', 'temporary',
+                'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id',
                 'object_ids', 'message_ids', 'resolve_through_id', 'version'}:
             raise cli_request.InvalidRequest('invalid_fields', '公开说明不接受投递条件、附件或名单版本。')
         root = data.pop('resident', None)
@@ -536,7 +536,7 @@ def execute(data, output, roll, first_reply):
     if expression and (steps := expression.get('continuation')) and reply[0] == 200:
         # The first write has succeeded. A local failure must not turn it into a retry.
         receipt = reply[1]
-        if not receipt.get('queued') and receipt.get('outcome') != 'unknown':
+        if not (receipt.get('queued') or receipt.get('undelivered')) and receipt.get('outcome') != 'unknown':
             try:
                 following = steps.rest(receipt)
                 result[1]['next_command'] = cli_forms.keep(session.reader(local=True).notes, following)
@@ -606,9 +606,9 @@ def perform(encounter, key, literal, select):
         return send(member, action, data, '')
     if action == 'say':
         route = session.marks.turn
-        text = read_input(sys.stdin.buffer).decode().strip()
+        text = read_input(sys.stdin.buffer).decode()
         expanded = text_refs.expand(text)
-        if not text:
+        if not text.strip():
             return 400, dict(error='invalid_say', hint='请写下想说的话')
         if route:
             data['route'] = route

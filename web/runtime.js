@@ -168,12 +168,6 @@ function api(action, data = {}) {
   return request(action, data);
 }
 
-// Capture once per private delivery, never inside a receipt retry.
-export async function mailEpoch() {
-  const {member_id, mail_epoch} = await api('mail-window');
-  if (member_id !== member || !mail_epoch) throw Error('请重新核对寄信身份。');
-  return mail_epoch;
-}
 export async function full(action, data) {
   const op = active;
   const read = (name, query) => {
@@ -200,7 +194,7 @@ async function request(action, data, key, upload) {
   if (response.status === 429) throw Error('请求过于频繁，请稍后原样重试');
   if (response.status >= 500) throw Error('服务暂不可用，请稍后重试');
   if (!response.ok) {
-    if (key && (result.error === 'receipt_lost' || (!pending?.uncertain && result.outcome === 'rejected'))) pending = null;
+    if (key && !pending?.uncertain && result.outcome === 'rejected') pending = null;
     if (response.status === 401) {
       pages.clear();
       if (op.preview && !$('pageStatus').hidden) closePreview();

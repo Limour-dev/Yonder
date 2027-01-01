@@ -7,7 +7,7 @@ from functools import lru_cache
 import json
 import re
 
-from . import mailbox, parameters, references, statements
+from . import parameters, references, statements
 from .codes import ACTION
 from .common import DAY_MS, encode, epoch_ms
 from .store import Problem, connect, request_digest, utc_now
@@ -55,7 +55,7 @@ def leave(call, event, destination, audience):
 def record(call, event, digest, receipt):
     """Finish the original in the same transaction as its event and receipt."""
     db = call.db
-    if db.schema != 'main' or receipt.get('sealed'):
+    if receipt.get('sealed'):
         return
     signed = ACTION[call.action] in SIGNED
     signature = None
@@ -76,7 +76,7 @@ def record(call, event, digest, receipt):
         db.execute('UPDATE deliveries SET parcel_proof=? WHERE message_id=?', (proof, event))
     if 'original_id' not in call.data and (signed or 'body' in call.data or 'definitions' in call.data and call.action == 'register-question'):
         db.execute('''INSERT INTO original_lives(root_id,born,size_bytes,release_at)
-                      SELECT event_id,?,length(content),? FROM main.originals WHERE event_id=?''',
+                      SELECT event_id,?,length(content),? FROM originals WHERE event_id=?''',
                    (call.now, expiry(call.now), event))
     if signed or call.action in ('send', 'respond') and 'body' in call.data and 'describe' not in call.data:
         destination, = db.execute('SELECT object_id FROM events WHERE id=?', (event,)).fetchone()
@@ -118,8 +118,6 @@ def available(db, event, now, *, evidence=False):
         # Independent stores can serve their own readers, never supply reusable prose.
         if not evidence or original != event:
             return False
-        if db.mailbox and db.execute('SELECT 1 FROM live.receipts WHERE id=?', (event,)).fetchone():
-            return True
         return bool(db.execute('SELECT 1 FROM memories WHERE event_id=?', (event,)).fetchone())
     born, state = row
     if state in ('clearing', 'gone'):
@@ -128,20 +126,18 @@ def available(db, event, now, *, evidence=False):
 
 
 def install(db):
-    # Mailbox connections compose these views with their own shorter-lived store.
-    if not db.mailbox and not hasattr(db, 'text_views'):
+    if not hasattr(db, 'text_views'):
         db.text_views = True
         for name in ('mentions', 'text_claims'):
             db.execute(f'CREATE TEMP VIEW {name} AS SELECT * FROM main.{name} WHERE text_available(event_id)')
         db.execute('CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id)')
+        db.execute('CREATE TEMP VIEW definitions AS SELECT * FROM main.spellings WHERE text_available(root_id)')
+        db.execute('''CREATE TEMP VIEW questions AS SELECT question_id,definition,roles FROM definitions d
+                      WHERE NOT EXISTS(SELECT 1 FROM question_aliases WHERE alias_id=d.question_id) GROUP BY question_id''')
 
 
 def bind(db, clock, now):
     """One snapshot for prose, search and relational inference. Never cache across calls."""
-    if not hasattr(db, 'text_clock'):
-        db.execute('CREATE TEMP VIEW definitions AS SELECT * FROM main.spellings WHERE text_available(root_id)')
-        db.execute('''CREATE TEMP VIEW questions AS SELECT question_id,definition,roles FROM definitions d
-                      WHERE NOT EXISTS(SELECT 1 FROM question_aliases WHERE alias_id=d.question_id) GROUP BY question_id''')
     db.text_clock = clock
     check = lru_cache(maxsize=256)(lambda event: available(db, event, now, evidence=True))
     db.create_function('text_available', 1, check)
@@ -247,7 +243,6 @@ class Source:
     """A stream bound to a store and a wire length, not a live database snapshot."""
     span: Span
     size: int
-    mailbox: str | None = None
     clock: object = utc_now
     guest: bool = False
     reader: int | None = None
@@ -257,23 +252,20 @@ class Source:
         check_stream(db, self.span.event, self.clock)
         if self.guest and not db.execute('SELECT 1 FROM guest_shelf WHERE article_id=?', (self.span.event,)).fetchone():
             raise Problem(*UNAVAILABLE)
-        if self.visibility and not self.mailbox:
+        if self.visibility:
             if db.execute('SELECT 1 FROM expressions WHERE event_id=?', (self.span.event,)).fetchone():
                 if not db.execute(self.visibility, (self.reader, self.span.event, epoch_ms(self.clock()))).fetchone():
                     raise Problem(*UNAVAILABLE)
 
     def chunks(self, directory):
         # Never hold a SQLite snapshot across network I/O. Recheck visibility
-        # each time, including eviction of a live envelope and grant withdrawal.
+        # before each read, including grant withdrawal.
         offset = self.span.start
         end = offset + self.span.size
         sent = 0
         while offset < end:
             with connect(directory, readonly=True) as db:
-                if self.mailbox:
-                    mailbox.attach(db, self.mailbox)
-                    bind(db, self.clock, epoch_ms(self.clock()))
-                mailbox.snapshot(db)
+                db.execute('BEGIN')
                 self.authorize(db)
                 size = parameters.STREAM_CHUNK_BYTES
                 raw = portion(db, self.span.event, end, offset, max(4, size)).encode()
@@ -309,7 +301,7 @@ def project(db, result, wanted=None, *, reader=None, visibility=None):
     if wanted is not None:
         for span in _visible(result):
             if span.name == wanted and not faded(db, span.event):
-                return Source(span, span.wire_size(db), mailbox.original_store(db, span.event), db.text_clock,
+                return Source(span, span.wire_size(db), db.text_clock,
                               reader=reader, visibility=visibility)
         raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
     # Avoid a second trip for short notes, but never expand an entire inbox of large texts.
@@ -382,8 +374,7 @@ def verified_digest(data, field, upload):
 
 
 def open_text(db, event):
-    schema = 'live' if mailbox.original_store(db, event) else 'main'
-    return db.blobopen('originals', 'content', root(db, event), readonly=True, name=schema)
+    return db.blobopen('originals', 'content', root(db, event), readonly=True)
 
 
 def chunks(db, event):
@@ -446,17 +437,13 @@ def same_words(db, event, body):
 
 def save(db, event, body):
     if isinstance(body, references.Stored):
-        if db.schema != 'main':
-            raise Problem('invalid_fields', 'reuse requires a complete persistent original')
         return body.size
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     buffer = parameters.STREAM_CHUNK_BYTES
     size, framed = references.index(db, event, source, buffer)
-    if db.schema == 'live' and size > db.mailbox_bytes:
-        raise Problem(*mailbox.FULL)
-    db.execute(f'INSERT INTO {db.schema}.originals VALUES (?,zeroblob(?))', (event, size))
+    db.execute('INSERT INTO originals VALUES (?,zeroblob(?))', (event, size))
     stream = iter(lambda: source.read(buffer), b'')
-    with db.blobopen('originals', 'content', event, name=db.schema) as blob:
+    with db.blobopen('originals', 'content', event) as blob:
         for raw in ((part for part, _ in references.segments(stream)) if framed else stream):
             blob.write(raw)
         if blob.tell() != size:
@@ -635,7 +622,7 @@ def message_detail(db, item, data, *, space=False):
 def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
     owner = ('space-message' if space else 'message') if ref == 'message_id' else None
     if owner:
-        row = db.execute(f"SELECT result->>'respond_until' FROM {statements.receipts(db)} WHERE id=?",
+        row = db.execute("SELECT result->>'respond_until' FROM events WHERE id=?",
                          (item[ref],)).fetchone()
         if roles := statements.work_roles(db, item[ref]):
             item['roles'] = roles

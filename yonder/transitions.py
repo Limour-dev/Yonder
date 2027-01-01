@@ -1,7 +1,7 @@
-"""Bounded maintenance for temporary mail, original texts and unearned reservations."""
+"""Bounded maintenance for due deliveries, original texts and unearned reservations."""
 from dataclasses import dataclass
 
-from . import delivery, domains, kernel, mailbox, originals, parameters, pledges
+from . import delivery, domains, kernel, originals, parameters, pledges
 from .common import epoch_ms
 from .outages import record, tick
 from .store import connect, utc_now
@@ -17,9 +17,9 @@ class ExpiryBatch:
 def expire_due(directory, *, clock=utc_now, connection=None, on_commit=None, outage_start=None):
     with (connection if connection is not None else connect(directory)) as db:
         connection = db
+        originals.install(connection)
         db = Transaction(db, on_commit)
         now = epoch_ms(clock())
-        mailbox.sweep(db, now)
         if outage_start is not None:
             record(db, outage_start, now)
         budget = parameters.EXPIRY_BATCH_SIZE

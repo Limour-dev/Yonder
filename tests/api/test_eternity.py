@@ -5,7 +5,7 @@ import sqlite3
 from threading import Event
 from unittest.mock import patch
 
-from yonder import audit, mailbox, originals, service, store
+from yonder import audit, originals, service, store
 from yonder.common import DAY_MS, epoch_ms, iso_time
 from .guild import GuildTest, NOW, key_hash
 from .queries import ask
@@ -216,7 +216,7 @@ class Eternity(GuildTest):
         for data in (dict(use_id=letter), dict(pay, cost_g=True), dict(pay, cost_g=2),
                      dict(pay, member_id=self.bean)):
             self.reject('invalid_fields', self.a, 'make-eternal', data)
-        with patch.object(mailbox, 'record', side_effect=sqlite3.OperationalError('interrupted')):
+        with patch.object(originals, 'record', side_effect=sqlite3.OperationalError('interrupted')):
             with self.assertRaises(sqlite3.OperationalError):
                 self.call(self.b, 'make-eternal', pay)
         self.assertFalse(self.life(self.b, letter)['eternal'])

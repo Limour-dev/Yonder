@@ -50,10 +50,6 @@ def receipt(data):
     return {'roles': data['roles']} if 'roles' in data else {}
 
 
-def receipts(db):
-    if db.mailbox:
-        return '(SELECT id,result FROM events UNION ALL SELECT id,result FROM live.receipts)'
-    return 'events'
 
 
 def work_roles(db, event):
@@ -71,7 +67,7 @@ def catalog(db, sources):
     rows = ["""SELECT article_id definition_id,r.roles,'D' kind FROM published
                JOIN role_signatures r ON r.event_id=article_id WHERE text_available(article_id)"""]
     # Start with readable messages, never a scan of private receipts. The same
-    # predicates hide expired mail and the letters from a previous stay.
+    # predicates hide faded prose and the letters from a previous stay.
     args = []
     for audience, table, column in (('room', 'letters', 'room_id'), ('membership', 'discussion', 'membership_id')):
         if sources.params.get(audience) is not None:
@@ -165,7 +161,7 @@ class Declarations:
             text = rest[value.end():]
         if ref or self.roles.keys() != self.bindings.keys():
             raise Problem(*INVALID)
-        self.db.execute(f'INSERT INTO {self.db.schema}.claims VALUES(?,?,?,?)',
+        self.db.execute('INSERT INTO claims VALUES(?,?,?,?)',
                         (self.event, self.at, self.head, json.dumps(self.bindings)))
         self.head = self.roles = None
         self.started = False

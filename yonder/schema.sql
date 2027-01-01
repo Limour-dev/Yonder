@@ -33,8 +33,7 @@ CREATE INDEX born ON entities(birth_event);
 CREATE TABLE identities (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     admitted INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    name TEXT,
-    dm_retention TEXT NOT NULL DEFAULT 'persistent' CHECK (dm_retention IN ('persistent','temporary'))
+    name TEXT
 ) STRICT;
 CREATE TRIGGER single_admission BEFORE UPDATE OF admitted ON identities WHEN OLD.admitted IS NOT NULL
 BEGIN SELECT RAISE(ABORT,'immutable admission'); END;
@@ -86,6 +85,22 @@ CREATE TABLE receipts (
     result TEXT NOT NULL CHECK(json_valid(result)),
     UNIQUE(actor,request_key), UNIQUE(id,actor)
 ) STRICT;
+-- A pending intent reserves the sender's key without creating a letter.
+-- A failed condition keeps only the replay proof, never the envelope.
+CREATE TABLE outbox (
+    id INTEGER PRIMARY KEY,
+    actor INTEGER NOT NULL,
+    credential INTEGER NOT NULL,
+    request_key TEXT NOT NULL,
+    request_hash BLOB NOT NULL CHECK(length(request_hash)=32),
+    result TEXT NOT NULL CHECK(json_valid(result)),
+    payload TEXT, due INTEGER, sender INTEGER, cancel INTEGER, article INTEGER, body BLOB,
+    UNIQUE(actor,request_key),
+    FOREIGN KEY(credential,actor) REFERENCES credentials(id,member_id)
+) STRICT;
+CREATE INDEX due_mail ON outbox(due) WHERE due IS NOT NULL;
+CREATE INDEX awaiting_sender ON outbox(actor,sender) WHERE sender IS NOT NULL;
+CREATE INDEX awaiting_revision ON outbox(article) WHERE article IS NOT NULL;
 CREATE TABLE events (
     sequence INTEGER PRIMARY KEY AUTOINCREMENT,
     id INTEGER NOT NULL UNIQUE REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
@@ -93,7 +108,7 @@ CREATE TABLE events (
     credential_id INTEGER,
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
         action IN (19,20,31,41,42,47,49,52,54,62,64,65,69,70,71,72,83,88,89,
-                   91,92,93,94,95,99,100,109,110,111,114,115,116,
+                   91,92,93,94,95,100,109,110,111,114,115,116,
                    120,121,122,123,124,126,127,128,130,131,132,133,134,135,136,137,138,
                    139,141,142,143,144,146,147,148,151,150,152,153)
     ),
@@ -361,13 +376,12 @@ CREATE TABLE reading (
     stream INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     position INTEGER NOT NULL DEFAULT 0,
     expression INTEGER NOT NULL DEFAULT 0,
-    state TEXT NOT NULL CHECK(state IN ('cursor','seen','closed','floor','blocked')),
+    state TEXT NOT NULL CHECK(state IN ('cursor','seen','closed','blocked')),
     boundary INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY(reader_u,stream,state,expression)
 ) STRICT, WITHOUT ROWID;
 CREATE UNIQUE INDEX single_closure ON reading(stream,position) WHERE state='closed';
 CREATE INDEX read_item ON reading(reader_u,expression) WHERE state='seen';
-CREATE INDEX stream_position ON reading(stream,state,position) WHERE state='cursor' OR state='floor';
 CREATE VIEW blocked AS SELECT reader_u member_id,stream sender FROM reading WHERE state='blocked';
 CREATE VIEW closures AS SELECT expression resolution_id,stream room_id,position seq,boundary after_seq FROM reading WHERE state='closed';
 CREATE VIEW seen AS SELECT expression message_id,reader_u member_id FROM reading WHERE state='seen';

@@ -13,17 +13,11 @@ ARCHIVE = f'''SELECT event_id message_id,owner sender, memory_id, e.created_at s
     size_bytes, e.action={ACTION['send']} AND e.object_id=e.id AND m.event_id NOT IN (
         SELECT object_id FROM events WHERE actor=?1 AND action={ACTION['read-chat']}) unread
     FROM memories m JOIN events e ON m.event_id=e.id WHERE owner=?1'''
-LIVE = ''' UNION ALL SELECT event_id,owner,memory_id,created_at,size_bytes,unread
-          FROM live.sealed_mail WHERE owner=?1'''
-
-
-def sealed(db):
-    return ARCHIVE + (LIVE if db.mailbox else '')
 
 
 def pending(db, actor):
     rows = db.execute(f'''SELECT message_id,sent_at,count(*) OVER () total
-                          FROM ({sealed(db)}) WHERE unread ORDER BY message_id LIMIT 5''', (actor,)).fetchall()
+                          FROM ({ARCHIVE}) WHERE unread ORDER BY message_id LIMIT 5''', (actor,)).fetchall()
     return (rows[0]['total'] if rows else 0,
             [dict(message_id=r['message_id'], sender=actor, sent_at=r['sent_at']) for r in rows])
 
@@ -34,7 +28,7 @@ def page(call):
         raise Problem('invalid_fields', 'search mailbox bodies locally')
     sql = f'''SELECT * FROM (
         SELECT message_id,sender,sent_at,memory_id,unread,size_bytes body_bytes,NULL room_id,sender peer_id
-        FROM ({sealed(db)})
+        FROM ({ARCHIVE})
         UNION ALL
         SELECT m.message_id,m.sender,m.sent_at,NULL,EXISTS(SELECT 1 FROM unread_mail u
             WHERE u.member_id=?1 AND u.message_id=m.message_id),m.body_bytes,m.room_id,
@@ -71,7 +65,7 @@ def prepare(db, item, headers=False):
 
 
 def lookup(db, actor, mid):
-    row = db.execute(f'SELECT * FROM ({sealed(db)}) WHERE message_id=?2', (actor, mid)).fetchone()
+    row = db.execute(f'SELECT * FROM ({ARCHIVE}) WHERE message_id=?2', (actor, mid)).fetchone()
     if row:
         item = dict(row)
         item['body_bytes'] = item.pop('size_bytes')
@@ -80,11 +74,8 @@ def lookup(db, actor, mid):
 
 def mark(call, mid):
     db, actor = call.db, call.actor
-    if not db.execute(f'SELECT 1 FROM ({sealed(db)}) WHERE message_id=?2', (actor, mid)).fetchone():
+    if not db.execute(f'SELECT 1 FROM ({ARCHIVE}) WHERE message_id=?2', (actor, mid)).fetchone():
         return None
-    mailbox.inherit(db, mid)
-    if db.schema == 'live':
-        db.execute('UPDATE live.sealed_mail SET unread=0 WHERE event_id=?', (mid,))
     db.changed(Source.UNREAD, actor)
     return mid, dict(message_id=mid)
 
@@ -100,17 +91,11 @@ def deliver(call, event, notify):
     db, actor, data = call.db, call.actor, call.data
     mid = data['memory_id']
     iv, size = frame(data['body'])
-    if db.execute(f'SELECT 1 FROM ({sealed(db)}) WHERE memory_id=?2', (actor, mid)).fetchone():
+    if db.execute(f'SELECT 1 FROM ({ARCHIVE}) WHERE memory_id=?2', (actor, mid)).fetchone():
         raise Problem('state_changed', 'duplicate envelope', 409)
-    if data.get('temporary'):
-        if not db.mailbox:
-            raise Problem('unavailable', 'temporary mail requires a running node', 503)
-        db.bind_mail('live')
-        db.execute('INSERT INTO live.sealed_mail VALUES (?,?,?,?,?,?)', (event, actor, mid, call.now, size, notify))
-    else:
-        db.execute('INSERT INTO memories(owner,memory_id,created_at,event_id,iv,size_bytes) VALUES (?,?,?,?,?,?)',
-                   (actor, mid, call.now // 1000, event, iv, size))
+    db.execute('INSERT INTO memories(owner,memory_id,created_at,event_id,iv,size_bytes) VALUES (?,?,?,?,?,?)',
+               (actor, mid, call.now // 1000, event, iv, size))
     originals.save(db, event, data['body'])
     if notify:
         db.changed(Source.UNREAD, actor)
-    return event if notify else actor, dict(message_id=event, sealed=True, **mailbox.delivery(db, call.now))
+    return event if notify else actor, dict(message_id=event, sealed=True)

@@ -21,9 +21,6 @@ def arguments():
     join.add_argument('origin')
     join.add_argument('invite', type=Path)
     join.add_argument('--name')
-    retention = commands.add_parser('set-dm-retention', help='set your own DM storage preference')
-    retention.add_argument('mode', choices=('persistent', 'temporary'))
-    retention.add_argument('--key')
     for name, help_text in [('publish', 'publish the text in PROFILE as your self-description'),
                             ('once', 'process pending private mail through each initial tail'),
                             ('serve', 'run the inbox handler and/or external listener')]:
@@ -68,7 +65,7 @@ async def main():
         async with Client.create_or_open(homes[0], args.origin) as client:
             return await client.call('join', data, 'bridge.join')
 
-    module = None if args.command == 'set-dm-retention' else load_module(parser, args)
+    module = load_module(parser, args)
     if len(homes) == 1:
         async with Client(homes[0]) as client:
             return await run_module(client, args, module)
@@ -106,8 +103,6 @@ async def main():
 
 
 async def run_module(client, args, module):
-    if args.command == 'set-dm-retention':
-        return await client.set_dm_retention(args.mode, key=args.key)
     if args.command == 'publish':
         return await client.publish(module.PROFILE, key=args.key)
     handler = getattr(module, 'handle', None)

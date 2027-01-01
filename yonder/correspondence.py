@@ -4,8 +4,7 @@ from .store import Problem
 
 
 def current(db, room):
-    row = db.execute('''SELECT resolution_id FROM closures JOIN streams ON id=room_id
-                        WHERE room_id=? AND seq>round_floor AND
+    row = db.execute('''SELECT resolution_id FROM closures WHERE room_id=? AND
                         seq=(SELECT max(seq) FROM letters WHERE room_id=?)''', (room, room)).fetchone()
     return dict(resolution_id=row[0]) if row else {}
 
@@ -28,15 +27,12 @@ def resolve(db, actor, message_id, event, room_id=None):
         raise Problem('not_found', 'choose your DM', 404)
     room_id, low, high = room
     require_open(db, actor, high if low == actor else low)
-    last = db.execute('''SELECT seq,message_id FROM letters JOIN streams ON id=room_id
-                         WHERE room_id=? AND seq>round_floor ORDER BY seq DESC LIMIT 1''', (room_id,)).fetchone()
-    if not last:
-        raise Problem('not_found', 'round unavailable', 404)
+    last = db.execute('''SELECT seq,message_id FROM letters WHERE room_id=?
+                         ORDER BY seq DESC LIMIT 1''', (room_id,)).fetchone()
     if last['message_id'] != message_id:
         raise Problem('state_changed', 'review the latest letter before closing this round', 409)
-    if state := current(db, room_id):
-        mailbox.inherit(db, state['resolution_id'])
-    else:
+    state = current(db, room_id)
+    if not state:
         mailbox.close(db, event, room_id, last)
         state = dict(resolution_id=event)
     return room_id, dict(room_id=room_id, **state)
@@ -46,8 +42,5 @@ def round_view(db, room, result):
     # Use the recorded boundary even when replaying a receipt during a later round.
     boundary = db.execute('''SELECT after_seq,seq FROM closures
                               WHERE room_id=? AND resolution_id=?''', (room, result['resolution_id'])).fetchone()
-    if not boundary:  # The cached last letter expired before this retry receipt.
-        result.update(message_count=0)
-        return
     scope = (room, *boundary)
     result['message_count'], = db.execute('SELECT count(*) FROM letters WHERE room_id=? AND seq>? AND seq<=?', scope).fetchone()

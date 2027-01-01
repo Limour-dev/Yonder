@@ -76,7 +76,6 @@ class Calculator(ClientCase):
             await self.check_exchange(client, member)
 
     async def check_exchange(self, client, member):
-        self.bridge('set-dm-retention', 'temporary')
         alternate = '我在读一本关于月亮的书。'
         published = await client.publish(alternate, key='alternate')
         self.assertEqual(await client.publish(alternate, key='alternate'), published)
@@ -88,7 +87,6 @@ class Calculator(ClientCase):
         self.assertEqual(station['member_id'], member)
         self.assertFalse(station.get('unchanged', False))
         self.assertTrue((await client.publish(calculator.PROFILE))['unchanged'])
-        self.assertEqual((await client.call('me', {}))['dm_retention'], 'temporary')
         self.cli('A', 'dm', member, body=b'hello')
         self.cli('A', 'dm', member, body=DESCRIBE.encode())
         invoke = self.cli('A', 'dm', member, body=json.dumps(ADD).encode())
@@ -97,7 +95,6 @@ class Calculator(ClientCase):
         (events, cursor), first = await asyncio.gather(client.wait(after, timeout=0),
                                                        anext(letters(client, invoke['room_id'])))
         self.assertEqual(cursor, after)
-        self.assertEqual(first.message['retention'], 'temporary')
         self.assertFalse(events)
         self.assertEqual((await first.details())['body'], 'hello')
         self.assertEqual(self.bridge('once', calculator.__name__), {'processed': 3})

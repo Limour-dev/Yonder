@@ -108,7 +108,6 @@ class Attention(Read):
 
 
 class Me(Read, Identity):
-    dm_retention: contract.Retention
     credential_id: ID
     recovery_id: NotRequired[ID | None]
 
@@ -118,7 +117,6 @@ class Visitor(Read):
     visitor: Literal[True]
     credential_id: ID
     name: DisplayName
-    dm_retention: contract.Retention
 
 
 class MeWithQueues(Me, Account):
@@ -342,8 +340,6 @@ class Message(MessageIdentity, total=False):
     unread: bool
     peer_id: ID
     paragraph: int
-    retention: contract.Retention
-    expires_at: Time
     match_offset: int
     room_id: ID
     name: DisplayName
@@ -427,12 +423,6 @@ class Messages(Overview, total=False):
 class Incoming(Message):
     """Full original unless a preview was requested and it was too long."""
     seq: int
-    retention: contract.Retention
-
-
-class MailWindow(Read):
-    member_id: ID
-    mail_epoch: Digest
 
 
 class Unread(Read):
@@ -459,8 +449,6 @@ class Inbox(Overview):
 
 
 class RoundView(Receipt, total=False):
-    retention: NotRequired[contract.Retention]
-    expires_at: NotRequired[Time]
     resolution_id: ID
     message_count: int
 
@@ -494,6 +482,7 @@ class Sent(RoundView):
     roles: NotRequired[contract.Roles]
     respond_until: NotRequired[Time]
     queued: NotRequired[bool]
+    undelivered: NotRequired[str]
     sealed: NotRequired[bool]
     newer_mail: NotRequired[bool]
     read_seq: NotRequired[int]
@@ -514,8 +503,6 @@ class RoomReceipt(RoundView):
     read_seq: NotRequired[int]
 
 
-class RetentionReceipt(Receipt):
-    dm_retention: contract.Retention
 
 
 class PendingRoom(Projection):

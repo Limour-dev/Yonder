@@ -10,7 +10,7 @@ from yonder import service
 from yonder.common import digest
 from yonder.secret_files import invite_code
 from yonder.domains import OPERATIONS
-from yonder.store import Problem
+from yonder.store import Problem, connect
 from yonder.transaction import Source
 from yonder.waiting import Listening, Route, Waits
 from yonder.writer import Writer
@@ -19,6 +19,13 @@ from .guild import GuildTest
 
 
 class Reader:
+    @property
+    def state(self):
+        return self
+
+    def claim(self, size):
+        pass
+
     async def receive(self):
         await asyncio.Future()
 
@@ -38,9 +45,6 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.writer.clock = lambda: self.now
         self.addCleanup(self.writer.shutdown)
 
-    async def window(self, actor):
-        result = await self.writer.run(service.invoke, actor, 'mail-window', {})
-        return result['mail_epoch']
 
     async def test_wait_deadline_limits_snapshot_invalidation(self):
         attempts = 0
@@ -83,14 +87,13 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
     async def test_wait_for_new_dm_without_knowing_the_room(self):
         peer = self.read(self.b, 'me')['member_id']
         poll = await self.park(self.b, sources=[dict(kind='dms', after='start')])
-        epoch = await self.window(self.a)
-        sent = await self.writer.run(service.invoke, self.a, 'send', dict(member_id=peer, body='hello', mail_epoch=epoch), 'first')
+        sent = await self.writer.run(service.invoke, self.a, 'send', dict(member_id=peer, body='hello'), 'first')
         batch, = (await asyncio.wait_for(poll, 3))['events']
         event, = batch['items']
         self.assertEqual(event, dict(kind='dm', room_id=int(sent['room_id'], 16), message_id=int(sent['message_id'], 16)))
         self.assertFalse(self.read(self.a, 'wait', timeout_seconds=0, sources=[dict(kind='dms', after='start')])['events'])
         poll = await self.park(self.b, sources=[dict(kind='dms', after=sent['message_id'])])
-        second = await self.writer.run(service.invoke, self.a, 'send', dict(room_id=sent['room_id'], body='next', mail_epoch=epoch), 'second')
+        second = await self.writer.run(service.invoke, self.a, 'send', dict(room_id=sent['room_id'], body='next'), 'second')
         batch, = (await asyncio.wait_for(poll, 3))['events']
         self.assertEqual(batch['items'][0]['message_id'], int(second['message_id'], 16))
 
@@ -540,6 +543,38 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(waits.offers)
 
 
+    async def test_live_words_leave_no_correspondence_or_offline_work(self):
+        peer = self.read(self.b, 'me')['member_id']
+        mark = self.read(self.a, 'object', object_id=self.seed)['mark']
+        words = ('海边的灯塔\0{' + mark + '}\n') * 300
+
+        def totals():
+            with connect(self.path, readonly=True) as db:
+                return [db.execute(f'SELECT count(*) FROM {table}').fetchone()[0] for table in (
+                    'audiences', 'deliveries', 'outbox', 'events', 'receipts', 'originals', 'original_lives',
+                    'original_references', 'claims', 'unread_mail')]
+
+        before = totals()
+        missed = await self.signal(self.a, 'say', peer_id=peer, text='offline')
+        self.assertEqual(missed['outcome'], 'faded')
+        hearing = asyncio.create_task(self.signal(self.b, 'hear', route='a' * 64))
+        await asyncio.sleep(0)
+        call = asyncio.create_task(self.signal(self.a, 'say', peer_id=peer, text=words))
+        offer = await asyncio.wait_for(hearing, 2)
+        self.assertEqual(offer['speech']['text'], words)
+        self.assertFalse(call.done())
+        await self.signal(self.b, 'heard', ticket=offer['ticket'], outcome='steer')
+        self.assertEqual((await call)['outcome'], 'steer')
+        self.assertEqual(totals(), before)
+
+    def test_listener_declines_whole_phrase_under_memory_pressure(self):
+        def exhausted(size):
+            raise Problem('resource_unavailable', 'busy', 503)
+
+        listener = Listening(1, 'listen', float('inf'), asyncio.Event(), claim=exhausted)
+        self.assertEqual(listener.accept(dict(text='x' * 8000), 0), 'busy')
+        self.assertFalse(listener.speech)
+
     async def test_live_speech_is_private_ordered_and_not_replayed(self):
         peer = self.read(self.b, 'me')['member_id']
         room = self.call(self.a, 'send', dict(member_id=peer, body='question'))['room_id']
@@ -589,7 +624,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             await self.writer.run(service.invoke, self.a, 'deposit-g', dict(object_id=self.seed, amount_g=1001), 'poor')
         self.assertFalse(self.batches)
         peer = self.read(self.b, 'me')['member_id']
-        data = dict(member_id=peer, body='private', mail_epoch=await self.window(self.a))
+        data = dict(member_id=peer, body='private')
         args = (service.invoke, self.a, 'send', data, 'mail')
         sent = await self.writer.run(*args)
         self.assertEqual(await self.writer.run(*args), sent)
@@ -602,7 +637,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         room, mid = sent['room_id'], sent['message_id']
         public = await self.park(self.b, sources=[dict(kind='public', after='start')])
         poll = await self.park(self.a, sources=[dict(kind='unread', room_id=room, after=mid)])
-        reply = dict(room_id=room, body='answer', mail_epoch=await self.window(self.b), message_ids=[mid])
+        reply = dict(room_id=room, body='answer', message_ids=[mid])
         await self.writer.run(service.invoke, self.b, 'send', reply, 'reply')
         result = await asyncio.wait_for(poll, 3)
         self.assertEqual(result['events'][0]['incoming_count'], 1)

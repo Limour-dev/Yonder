@@ -2,7 +2,7 @@
 from .common import fields
 
 
-SIGNATURE = 'message_id sender name sent_at respond_until roles retention attachments expires_at'
+SIGNATURE = 'message_id sender name sent_at respond_until roles attachments'
 PASSAGE = 'after_message_id items first last total_lines sections'
 OPENED = SIGNATURE + ' body body_preview paragraph ' + PASSAGE
 UNREAD = 'room items auto_read remaining next_after_id through_id skipped peer_id resolution_id'

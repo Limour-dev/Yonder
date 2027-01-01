@@ -325,24 +325,22 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((status, result['recovery']), (401, 'authenticate'))
             self.assertFalse(endpoints.waits.pending)
 
-    async def test_private_uploads_never_spool_plaintext(self):
+    async def test_private_upload_and_room_speech(self):
         from unittest.mock import patch
         from yonder.secret_files import invite_code
         code = invite_code()
         self.assertEqual((await self.post('invite', dict(source_id=self.token, object_id=self.token, invite_hash=sha256(code.encode()).hexdigest()), 'invite-dm'))[0], 200)
         with patch.object(self, 'key', mldsa.MLDSA65PrivateKey.generate()):
             _, peer = await self.post('join', dict(invite=code), 'join-dm')
-            self.assertEqual((await self.post('set-dm-retention', dict(dm_retention='temporary'), 'opt'))[0], 200)
         body = b'x' * 70000
         digest = sha256(body).hexdigest()
-        with patch('yonder.endpoints.TemporaryFile', side_effect=AssertionError('DM on disk')):
-            _, window = await self.post('mail-window', {})
-            data = dict(member_id=peer['member_id'], body=digest, mail_epoch=window['mail_epoch'])
-            status, sent = await self.put('send', data, 'ram', body)
-            self.assertEqual(status, 200)
-            status, _ = await self.put('send', dict(room_id=sent['room_id'], body=digest, mail_epoch=window['mail_epoch']), 'ram-reply', body)
-            self.assertEqual(status, 200)
-        note = dict(room_id=sent['room_id'], text='reading')
+        data = dict(member_id=peer['member_id'], body=digest)
+        status, sent = await self.put('send', data, 'letter', body)
+        self.assertEqual(status, 200)
+        self.assertEqual(await self.put('send', data, 'letter', body), (status, sent))
+        status, _ = await self.put('send', dict(room_id=sent['room_id'], body=digest), 'next', body)
+        self.assertEqual(status, 200)
+        note = dict(room_id=sent['room_id'], text='长话' * 5000)
         self.assertEqual((await self.post('say', note))[0], 200)
         self.assertEqual((await self.post('say', dict(message_id=sent['message_id'], text='reading')))[0], 400)
         self.assertEqual((await self.post('wait', note | dict(timeout_seconds=0)))[0], 400)

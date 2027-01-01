@@ -72,7 +72,6 @@ FORMS = {
     'resolve-chat': Form('close round', 'M'),
     'revoke-invite': Form('withdraw invite'), 'revoke-recovery': Form('withdraw recovery'),
     'enroll-recovery': Form('create recovery'), 'claim-ubi': Form('claim ubi'),
-    'set-dm-retention': Form('set dm-retention'),
     'memory-keygen': Form('create memory-key'), 'keygen': Form('create member-key'),
     'node-keygen': Form('create node-key'), 'verify-key': Form('verify key'), 'pin-node': Form('pin node'),
 }

@@ -48,16 +48,17 @@ class TwoClients(SerialClientCase):
         self.assertEqual(self.cli('B', 'send', '--describe', 'self', '--retry', 'first', body=original), first)
         self.assertEqual(request(self.port, reader, 'download-profile', new, '')[0], 404)
 
-    def test_private_retry_does_not_post_again_after_losing_the_receipt(self):
+    def test_private_retry_recovers_the_same_receipt_after_restart(self):
         peer = self.join_members('B')['B']
-        self.cli('B', 'set-dm-retention', 'temporary')
         args = ('dm', peer, '--retry', 'only-once')
-        self.assertEqual(self.cli('A', *args, body=b'private')['retention'], 'temporary')
+        original = self.cli('A', *args, body=b'private')
         self.stop()
         self.start(self.guild)
-        self.cli('B', 'set-dm-retention', 'persistent')
-        self.cli('A', *args, body=b'private', error='receipt_lost')
-        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 0)
+        self.assertEqual(self.cli('A', *args, body=b'private'), original)
+        self.assertEqual(self.cli('B', 'inbox')['total_unread'], 1)
+        letter, = self.cli('B', 'messages', '--mailbox')['items']
+        self.assertEqual(letter['message_id'], original['message_id'])
+        self.assertEqual(letter['body'], 'private')
 
     def test_meet_chat_and_resume_unread_after_restart(self):
         ids = self.join_members('B', 'C')

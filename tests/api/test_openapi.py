@@ -46,7 +46,7 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValidationError):
             request_model('messages').validate_python({'before': 0})
         model = request_model('send')
-        raw = dict(body='000000000000000a', room_id='000000000000000a', mail_epoch='b' * 64)
+        raw = dict(body='000000000000000a', room_id='000000000000000a')
         self.assertEqual(model.dump_python(model.validate_python(raw)), dict(raw, room_id=10))
 
     def test_signed_alternatives(self):
@@ -60,12 +60,12 @@ class Contract(unittest.TestCase):
                 access.validate_python(dict(article_id=identifier, **change))
         send = request_model('send')
         for target in ({'room_id': identifier}, {'member_id': identifier}):
-            data = dict(body='text', mail_epoch='a' * 64, **target)
+            data = dict(body='text', **target)
             self.assertEqual(send.validate_python(data), data)
         for target in (dict(describe='self'), dict(describe=identifier), dict(space_id=identifier, version=1)):
             data = dict(body='text', **target)
             self.assertEqual(send.validate_python(data), data)
-            for extra in (dict(public=True), dict(member_id=identifier, mail_epoch='a' * 64), dict(temporary=True)):
+            for extra in (dict(public=True), dict(member_id=identifier)):
                 with self.assertRaises(ValidationError):
                     send.validate_python(data | extra)
         for target in (dict(space_id=identifier), dict(describe='self', space_id=identifier, version=1)):
@@ -74,7 +74,7 @@ class Contract(unittest.TestCase):
         with self.assertRaises(ValidationError):
             send.validate_python({'body': 'text'})
         with self.assertRaises(ValidationError):
-            send.validate_python(dict(mail_epoch='a' * 64, room_id=identifier, body='text', message_ids=[identifier, identifier]))
+            send.validate_python(dict(room_id=identifier, body='text', message_ids=[identifier, identifier]))
 
 
     def test_original_queries_keep_their_own_anchors(self):

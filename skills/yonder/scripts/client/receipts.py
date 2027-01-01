@@ -179,7 +179,8 @@ class Slot:
     def confirm(self, result, receipts):
         with self.batch.journal() as (db, slots):
             forget_manifest(db, self.token)
-            slots[self.position] = {k: v for k, v in result.items() if k.endswith('_id') and valid_id(v)}
+            slots[self.position] = {k: v for k, v in result.items() if (k.endswith('_id') and valid_id(v))
+                                    or k in ('queued', 'undelivered')}
 
     def refuse(self, stale):
         with self.batch.journal() as (_, slots):
@@ -200,8 +201,6 @@ def finish(pending, status, result, receipts):
         if pending.resumed:
             result['resumed'] = True
         return status, result
-    if result.get('error') == 'receipt_lost':
-        return status, result | dict(hint='回执已不可核实，未重新投递。先与对方核对，不要换操作号补发。')
     if settle_refusal(pending, status, result):
         return status, result
     return status, result | dict(outcome='unknown', hint='仍不能确认结果，请先核对原件或流水，不要另发。')

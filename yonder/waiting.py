@@ -23,9 +23,16 @@ class Wake(asyncio.Event):
         super().clear()
 
 
+def reserve_voice(claim, speech):
+    # Charge the receiving request through serialization, even after the speaker
+    # has gone. Allow for Unicode, JSON escapes and the encrypted response.
+    claim(32 * len(speech['text']))
+
+
 class Listening:
-    def __init__(self, member, mode, deadline, wake, route=None):
+    def __init__(self, member, mode, deadline, wake, route=None, claim=None):
         self.route = route
+        self.claim = claim
         self.member, self.mode, self.deadline, self.wake = member, mode, deadline, wake
         self.limit = deadline
         if mode == 'listen':
@@ -39,6 +46,11 @@ class Listening:
             return 'letters'
         if len(self.speech) >= 16:
             return 'busy'
+        if self.claim:
+            try:
+                reserve_voice(self.claim, speech)
+            except Problem:
+                return 'busy'
         if not self.speech:
             self.limit = min(self.limit, now + 60)
         self.speech.append(speech)
@@ -251,6 +263,7 @@ class Waits:
                         for s in self.listeners.values()):
                     return dict(result, outcome='timeout')
                 if permitted and route.at(location, now) == delivery.listener and self.quiet.get(actor, 0) <= now:
+                    reserve_voice(reader.state.claim, speech)
                     return dict(result, outcome='offer', speech=speech)
                 return dict(result, outcome='timeout')
             ticket = delivery
@@ -264,6 +277,12 @@ class Waits:
                 if not ack.done():
                     ack.set_result(outcome)
                 return dict(result, outcome='timeout')
+            try:
+                reserve_voice(reader.state.claim, speech)
+            except Problem:
+                if not ack.done():
+                    ack.set_result('busy')
+                raise
             return dict(result, outcome='offer', ticket=ticket, speech=speech)
         finally:
             route.poll = None
@@ -320,7 +339,7 @@ class Waits:
         finally:
             del self.offers[ticket]
 
-    async def poll(self, reader, data, snapshot, *, token=None, lifetime=None):
+    async def poll(self, reader, data, snapshot, *, token=None, lifetime=None, claim=None):
         timeout = data['timeout_seconds']
         if not timeout:
             result = await snapshot()
@@ -352,7 +371,7 @@ class Waits:
                     self.admit(result['member_id'])
                     member = result['member_id']
                     subscribe(member, stream)
-                    listener = Listening(member, data.get('hearing'), deadline, signal, data.get('route'))
+                    listener = Listening(member, data.get('hearing'), deadline, signal, data.get('route'), claim)
                     self.listeners[signal] = listener
                     self.visit(member, listener.route, rooms)
                 listener.rooms = rooms

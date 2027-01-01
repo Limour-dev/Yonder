@@ -341,7 +341,7 @@ test('Readers meet before opening the roster, keep listening until navigation an
   await a.click('#reader .nearby');
   await waitFor(a, `document.querySelector('.voices').textContent.includes('是的')`);
   await waitFor(b, `!document.querySelector('dialog[open] form button').disabled`);
-  await b.check(`document.querySelector('dialog[open] form small').textContent.includes('递达')`);
+  await b.check(`document.querySelector('dialog[open] form small').textContent.includes('接受插话')`);
   await a.click('dialog[open] button');
   await a.click('#library');
   await waitFor(a, `window.left`);

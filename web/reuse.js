@@ -2,7 +2,7 @@
 // string are never substitutes for it. Only the guild can connect two uses.
 import {ID_PATTERN} from './api-generated.js';
 import {editable, text} from './ui.js';
-import {api, full, localOrigin, mailEpoch, member, pending, proseInput, readingHere, run, socialButton, write} from './runtime.js';
+import {api, full, localOrigin, member, pending, proseInput, readingHere, run, socialButton, write} from './runtime.js';
 import {pickMember, relatedPage} from './related.js';
 import {sheet} from './sheet.js';
 
@@ -20,7 +20,7 @@ const date = at => new Date(at).toLocaleString();
 export function offerOriginal(parent, kind, item) {
   const [author, event, at, field = 'body'] = editions[kind];
   const event_id = item[event];
-  if (!member || !id.test(event_id) || item.paragraph || item.retention === 'temporary' || item.expires_at) return;
+  if (!member || !id.test(event_id) || item.paragraph) return;
   const here = readingHere();
   const life = text('span', '', 'row lifetime');
   const check = socialButton('原文寿命', async () => {
@@ -49,7 +49,7 @@ export function offerOriginal(parent, kind, item) {
     const source = kind === 'message' ? await full('message', {message_id: event_id}) : item;
     if (!reading()) return;
     if (source?.[event] !== event_id || source[author] !== member || typeof source[field] !== 'string' ||
-        source.retention === 'temporary' || source.expires_at || source.paragraph) throw Error('请重新打开完整的非临时原文。');
+        source.paragraph) throw Error('请重新打开完整的原文。');
     const history = text('div', '', 'stack useHistory');
     await uses(history, event_id);
     if (!reading()) return;
@@ -146,9 +146,8 @@ function compose(original) {
       const recipient = await api('profile', {member_id, preview: true});
       if (!to.isConnected || to.value !== member_id) return;
       if (recipient && recipient.member_id !== member_id) throw Error('请重新核对收信人。');
-      const mail_epoch = await mailEpoch();
       if (!to.isConnected || to.value !== member_id) return;
-      review({action: 'send', data: {member_id, mail_epoch}, commit: '寄出私信',
+      review({action: 'send', data: {member_id}, commit: '寄出私信',
         target: `收信人 ${recipient?.name || ''} · ${member_id}`,
         effect: '只寄给此人，不签承诺。寄出后不能收回，保留期限按双方的私信设置。'});
     }));

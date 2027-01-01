@@ -110,8 +110,7 @@ READABLE_RESPONSE = ''' FROM response_readers p JOIN answers_given b USING(messa
 
 
 class Connection(sqlite3.Connection):
-    mailbox = None  # Only the node's live connections attach a temporary mailbox.
-    mailbox_budget = None  # Supplied only by the live writer.
+    """Connection-scoped schema fingerprint and original visibility functions."""
 
 
 @contextmanager

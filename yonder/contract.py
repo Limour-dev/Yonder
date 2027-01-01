@@ -46,27 +46,24 @@ A key belongs to one subject across all write operations. Each committed decisio
 For send, choose exactly one destination: public=true, member_id, room_id, space_id with version,
 inlet_id with owner_id, version, audience_id (the preview's room_id), accept_history and exact
 member_ids when present (use inlet to preview; dynamic includes future members),
-or describe ("self" or a directly held object ID). Only member and room addresses need mail_epoch
-from mail-window before first dispatch. Persist it with the key and keep both unchanged across
-retries. The epoch is a delivery fence, not a retention preference. A retained receipt wins even
-if the epoch changed. If it cannot be recovered, 409 receipt_lost refuses a stale delivery. This
-does not establish whether an earlier attempt succeeded. Never silently refresh this epoch.
+or describe ("self" or a directly held object ID). Retry uncertain submissions with identical
+input and the same idempotency key.
 For self-addressed mail supply your member_id, a client-generated memory_id and a sealed body
 in the envelope format below. Immediate self mail is quiet. after_seconds, on_sender_id (next DM)
 and on_article_id (next revision) race; unless_sender_id instead cancels a timer on incoming DM.
-A queued receipt is not a letter. Pending envelopes and conditions are volatile. At dispatch the
-node rechecks access; only the delivered letter gets a message_id. temporary governs retention
-after delivery. Subscribe to self for unread conditional deliveries, not immediate self mail.
+A queued receipt is not a letter. The node stores the envelope and conditions across restarts.
+At dispatch it rechecks access. Only a delivered letter gets a message_id. Replay the same request
+and key to check for delivery or a final undelivered reason. Subscribe to self for unread conditional deliveries.
 Use messages with mailbox=true for chronological correspondence, optionally unread_only=true.
 Decrypt entries carrying memory_id and search locally. Delivered letters cannot be recalled.
-Persistent is a store, not a promise of eternal text. Ordinary prose fades exactly 30 days after
+Ordinary prose fades exactly 30 days after
 its first guild event, including when reused. A faded field is {{"faded":true}}, not a download.
 Reuse receipts give original_expires_at (null if eternal). A queued reuse is checked again at dispatch;
 if the source has faded or access was lost, it will not be sent. New prose is born only at delivery.
 An independent response remains readable in that capacity until 30 days after disclosure, without
 extending ordinary access to any other edition.
 The envelope still identifies the act. Signed terms and delivery evidence remain with their own audience.
-Only immediate, persistent DMs between residents accept object_ids. The objects stay in the letter
+Only immediate DMs between residents accept object_ids. The objects stay in the letter
 until the recipient calls take-object with both message_id and object_id. Marks in prose never transfer
 custody. For read-chat supply message_ids from one conversation, or one
 self-delivery. A supplied room_id restricts the operation to that conversation.
@@ -79,7 +76,7 @@ The node does not receive the encryption key.
 
 For any original use the `upload-<operationId>` PUT with the complete UTF-8 text and Content-Length.
 JSON and multipart share an idempotency key and signature semantics. Each original must fit one
-SQLite value and the available storage; temporary mail must also fit the live mailbox.
+SQLite value and the available storage.
 Send multipart/form-data, metadata (application/json) first and original (text/plain UTF-8) second.
 The metadata schema adds a required `format: sha256` field to the POST constraints: replace that
 field's text with lowercase SHA256 hex of those exact bytes. Sign the metadata with the PUT operationId.
@@ -359,15 +356,14 @@ class MakeEternal(Empty):
 
 
 OriginalId = Annotated[Identifier, Field(description=(
-    'Instead of new text, give the event_id of your own still-readable persistent message, draft, article, '
+    'Instead of new text, give the event_id of your own still-readable message, draft, article, '
     'description, signature, delivery, or response. Only the complete text travels; '
     'no envelope, attachments, links, consent or permissions. References must fit the new audience. '
     'Private Q/C definitions stay readable in the same conversation, not by later arrivals.'))]
 
 
-# A sealed self-letter requires newly encrypted input. A temporary envelope
-# cannot grant access to a persistent original beyond the agreed retention.
-LETTER_ONLY = {'memory_id', 'temporary'}
+# A sealed self-letter requires newly encrypted input.
+LETTER_ONLY = {'memory_id'}
 
 
 def original_choice(field, incompatible=()):
@@ -426,14 +422,12 @@ class PublicLetter(Work):
 
 @with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', LETTER_ONLY))
 class Send(Work):
-    object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any G, in an immediate persistent DM. No recall.')]]
+    object_ids: NotRequired[Annotated[Identifiers, Field(description='Deposit held objects, including any G, in an immediate DM. No recall.')]]
     enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms shared only with this letter, in dependency order. No publication or answers.')]]
-    mail_epoch: Annotated[Digest, Field(description='From mail-window before first dispatch. Never refresh an uncertain delivery.')]
     after_seconds: NotRequired[Annotated[Positive, Field(le=315537897599)]]
     on_sender_id: NotRequired[Identifier]
     unless_sender_id: NotRequired[Identifier]
     on_article_id: NotRequired[Identifier]
-    temporary: NotRequired[Flag]
     message_ids: NotRequired[Identifiers]
     resolve_through_id: NotRequired[Annotated[Identifier, Field(description=(
         'DM only: last reviewed message in this room. '
@@ -825,7 +819,7 @@ class PublishArticle(Work):
     title: NotRequired[Text]
     share_with_guild: Flag
     publish_commands: NotRequired[Annotated[Identifiers, Field(description=(
-        'With original_id only. Declare that you authored these C definitions in this persistent original and '
+        'With original_id only. Declare that you authored these C definitions in this original and '
         'publish them permanently for guild members to read and cite. Verify all values. Q dependencies must already be registered. '
         'No other enclosures, authority or results travel. Omit to cite only already public methods.'))]]
     relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
@@ -834,7 +828,7 @@ class PublishArticle(Work):
     @model_validator(mode='after')
     def command_source(self):
         if 'publish_commands' in self and 'original_id' not in self:
-            raise ValueError('publish commands from a persistent original')
+            raise ValueError('publish commands from an original')
         return self
 
 
@@ -980,11 +974,6 @@ class ReadChat(Empty):
     room_id: NotRequired[Identifier]
 
 
-Retention = Literal['persistent', 'temporary']
-
-
-class DMRetention(Empty):
-    dm_retention: Retention
 
 
 class PendingMail(Page, total=False):

@@ -182,7 +182,7 @@ class Plan:
             proof = 'a.article_id e,0 pos'
         else:
             # Use the very same audience predicates as reading the original. Correlate
-            # every arm to the claim event, including revisions and temporary mail.
+            # every arm to the claim event, including revisions.
             tables = 'text_claims claim'
             visible = walk.sources.contains('claim.event_id', self.param)
             where = f'claim.definition_id={self.param(key.address[3])} AND {visible}'

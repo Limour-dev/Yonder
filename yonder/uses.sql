@@ -107,7 +107,6 @@ CREATE VIEW unread_links AS SELECT DISTINCT w.actor member_id,x.event_id revisio
 -- Keep the envelope identity for permission checks, pagination and stream handles.
 CREATE VIEW text_claims AS SELECT * FROM claims UNION ALL
     SELECT u.event_id,c.offset,c.definition_id,c.bindings FROM expressions u JOIN claims c ON c.event_id=u.root_id WHERE u.source_id IS NOT NULL;
-DROP VIEW mentions;
 CREATE VIEW mentions AS WITH positions AS (
     SELECT * FROM original_references UNION ALL
     SELECT u.event_id,r.offset,r.address_id,r.paragraph,r.selection
@@ -115,8 +114,7 @@ CREATE VIEW mentions AS WITH positions AS (
 ) SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,selection
     FROM positions JOIN object_addresses ON id=address_id;
 CREATE VIEW streams AS SELECT a.id,a.first_u dm_low_id,a.second_u dm_high_id,i.title,
-    CASE WHEN a.first_u IS NOT NULL THEN 1 ELSE 2 END kind,
-    coalesce((SELECT max(position) FROM reading WHERE state='floor' AND stream=a.id),0) round_floor
+    CASE WHEN a.first_u IS NOT NULL THEN 1 ELSE 2 END kind
     FROM audiences a LEFT JOIN inlets i ON i.audience_id=a.id;
 CREATE VIEW readers AS
     SELECT id room_id,first_u member_id FROM audiences WHERE first_u IS NOT NULL

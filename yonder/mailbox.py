@@ -1,155 +1,25 @@
-"""A bounded SQLite memory database held for the node's lifetime.
-
-The same transaction covers the permanent room/cursor and the temporary mail.
-Only service connections see the merged views. Backups and offline inspection
-see main alone. Never substitute a file if the memory VFS is unavailable.
-"""
+"""Letter delivery, custody and reading positions."""
 import json
-import secrets
-from hashlib import sha256
 
-from .common import DAY_MS
-from .schema import reference_schema
 from .store import Problem, object_mark
 from .transaction import Source
 
 
-FULL = ('resource_unavailable', 'not enough temporary mailbox space', 503)
-
-CONDITIONS = {'after_seconds', 'on_sender_id', 'unless_sender_id', 'on_article_id'}
-SCHEMA = '''
-PRAGMA live.page_size=2048; -- Keep the many small index roots within the temporary store's budget.
-CREATE TABLE live.generations (actor INTEGER PRIMARY KEY, nonce BLOB NOT NULL);
-CREATE TABLE live.receipts (
-    id INTEGER PRIMARY KEY, actor INTEGER, action INTEGER, request_key TEXT,
-    request_hash BLOB, result TEXT, expires_at INTEGER, UNIQUE(actor,action,request_key)
-);
-CREATE INDEX live.receipt_expiry ON receipts(expires_at);
-CREATE TABLE live.outbox (
-    id INTEGER PRIMARY KEY, actor INTEGER, credential INTEGER, action INTEGER, request_key TEXT,
-    request_hash BLOB, result TEXT, payload TEXT, due INTEGER, sender INTEGER, cancel INTEGER,
-    article INTEGER, body BLOB, UNIQUE(actor,action,request_key)
-);
-CREATE INDEX live.due ON outbox(due);
-CREATE INDEX live.awaiting ON outbox(actor,sender);
-CREATE INDEX live.revisions ON outbox(article);
-CREATE TABLE live.sealed_mail (
-    event_id INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    owner INTEGER, memory_id INTEGER, created_at INTEGER, size_bytes INTEGER, unread INTEGER,
-    UNIQUE(owner,memory_id)
-);
-CREATE TABLE live.deliveries (
-    room_id INTEGER, seq INTEGER, message_id INTEGER UNIQUE REFERENCES receipts(id)
-        ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    sender INTEGER, body_bytes INTEGER, sent_at INTEGER,
-    PRIMARY KEY(room_id,seq)
-);
-CREATE TABLE live.originals (
-    event_id INTEGER PRIMARY KEY REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    content BLOB NOT NULL
-);
-CREATE TABLE live.enclosures (
-    question_id INTEGER, message_id INTEGER, definition TEXT, roles TEXT,
-    PRIMARY KEY(question_id,message_id),
-    FOREIGN KEY(message_id) REFERENCES originals(event_id) ON DELETE CASCADE
-) WITHOUT ROWID;
-CREATE TABLE live.reading (
-    reader_u INTEGER,stream INTEGER,position INTEGER,expression INTEGER REFERENCES receipts(id) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,
-    state TEXT,boundary INTEGER, PRIMARY KEY(reader_u,stream,state,expression),
-    FOREIGN KEY(stream,position) REFERENCES deliveries(room_id,seq) ON DELETE CASCADE
-) WITHOUT ROWID;
-'''
-
-VIEWS = '''
-CREATE TEMP VIEW closures AS SELECT * FROM main.closures UNION ALL
-    SELECT expression,stream,position,boundary FROM live.reading WHERE state='closed';
-CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id) UNION ALL SELECT * FROM live.enclosures;
-CREATE TEMP VIEW role_signatures AS SELECT * FROM main.role_signatures UNION ALL
-    SELECT id,id,result->'roles' FROM live.receipts WHERE result->'roles' IS NOT NULL;
-CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions WHERE text_available(event_id) UNION ALL SELECT * FROM live.mentions;
-CREATE TEMP VIEW text_claims AS SELECT * FROM main.text_claims WHERE text_available(event_id) UNION ALL SELECT * FROM live.claims;
-CREATE TEMP VIEW letters AS SELECT * FROM main.letters UNION ALL SELECT * FROM live.deliveries;
-CREATE TEMP VIEW seen AS SELECT expression message_id,reader_u member_id FROM main.reading WHERE state='seen'
-    UNION ALL SELECT expression,reader_u FROM live.reading WHERE state='seen';
-CREATE TEMP VIEW unread_mail AS SELECT * FROM main.unread_mail UNION ALL
-    SELECT p.member_id,m.* FROM main.reader_progress p JOIN live.deliveries m USING(room_id)
-    WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
-        SELECT 1 FROM live.reading a WHERE a.expression=m.message_id AND a.reader_u=p.member_id AND state='seen');
-'''
-
-
-def epoch(db, actor):
-    """An opaque per-sender fence. No trace of a temporary intent survives a restart."""
-    row = db.mailbox and db.execute('SELECT nonce FROM live.generations WHERE actor=?', (actor,)).fetchone()
-    seed = row[0] if row else (db.mailbox or 'offline').encode()
-    return sha256(seed + actor.to_bytes(8)).hexdigest()
-
-
-def receipt(db, scope):
-    """One idempotency namespace for both stores."""
-    actor, _, key = scope
-    stores = ['main.receipts']
-    if db.mailbox:
-        stores.extend(('live.receipts', 'live.outbox'))
-    for table in stores:
-        prior = db.execute(f'SELECT action,request_hash,result FROM {table} WHERE actor=? AND request_key=?',
-                           (actor, key)).fetchone()
-        if prior:
-            return prior
-
-
 def arrived(db, recipient, sender, now):
     db.changed(Source.UNREAD, recipient)
-    if db.mailbox:
-        # Zero claims the condition for the next dispatch. A timer already due wins the race.
-        db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
-                      WHERE actor=? AND sender=? AND (due IS NULL OR due>?)''', (recipient, sender, now))
+    # Zero claims the condition. An already due timer wins the race.
+    db.execute('''UPDATE outbox SET due=0,sender=NULL,article=NULL
+                  WHERE actor=? AND sender=? AND (due IS NULL OR due>?)''', (recipient, sender, now))
 
 
 def revised(db, event):
-    if db.mailbox:
-        db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
-                      WHERE article IN (SELECT target FROM expression_links WHERE predicate='修订' AND expression=?)''', (event,))
-
-
-def snapshot(db):
-    db.execute('BEGIN')
-    if db.mailbox:
-        # Pin the rollback-journal snapshot before the main WAL snapshot.
-        db.execute('SELECT 1 FROM live.receipts LIMIT 1').fetchone()
-
-
-def inherit(db, event):
-    """All mail objects use their creation event's globally unique ID."""
-    live = db.mailbox and db.execute('SELECT 1 FROM live.receipts WHERE id=?', (event,)).fetchone()
-    db.bind_mail('live' if live else 'main')
-
-
-def delivery(db, now):
-    return retention(now + DAY_MS if db.schema == 'live' else None)
-
-
-def retention(expires_at=None):
-    if expires_at is None:
-        return {'retention': 'persistent'}
-    return {'retention': 'temporary', 'expires_at': expires_at}
-
-
-def address(db, room, *, temporary=False):
-    opted = db.execute('''SELECT 1 FROM streams r JOIN identities m ON m.id IN (r.dm_low_id,r.dm_high_id)
-                          WHERE r.id=? AND m.dm_retention='temporary' ''', (room,)).fetchone()
-    if opted and not db.mailbox:
-        raise Problem('unavailable', 'temporary mail requires a running node', 503)
-    db.bind_mail('live' if temporary or opted else 'main')
+    db.execute('''UPDATE outbox SET due=0,sender=NULL,article=NULL
+                  WHERE article IN (SELECT target FROM expression_links WHERE predicate='修订' AND expression=?)''', (event,))
 
 
 def store(db, room, seq, event, actor, size, now, recipient, version=None):
-    if db.schema == 'live':
-        retire(db, room, 'closures')
-        db.execute('INSERT INTO live.deliveries VALUES (?,?,?,?,?,?)', (room, seq, event, actor, size, now))
-    else:
-        db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
-                   (event, room, seq, recipient, version, actor, size, now))
+    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?,NULL,NULL)',
+               (event, room, seq, recipient, version, actor, size, now))
     db.changed(Source.ROOM, room)
 
 
@@ -168,9 +38,6 @@ def enclose(db, event, actor, data):
 def describe(db, item):
     """The signed envelope fixes what was sent; only current custody determines what remains."""
     mid = item['message_id']
-    item.update(lifetime(db, mid))
-    if item['retention'] == 'temporary':
-        return
     rows = db.execute('''SELECT o.id,
             o.message_id IS NOT d.message_id, g.node_id, g.guild_id
         FROM deliveries d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN custody o ON o.id=j.value
@@ -182,27 +49,10 @@ def describe(db, item):
         item['attachments'] = attachments
 
 
-def lifetime(db, event):
-    expiry = db.mailbox and db.execute('SELECT expires_at FROM live.receipts WHERE id=?', (event,)).fetchone()
-    return retention(expiry[0] if expiry else None)
-
-
-def retire(db, room, table):
-    """Remember only a boundary among permanent letters, never a temporary ID or count."""
-    db.execute(f'''INSERT OR REPLACE INTO main.reading(reader_u,stream,state,position)
-                   SELECT dm_low_id,id,'floor',max(seq) FROM streams JOIN main.{table} ON room_id=id
-                   WHERE id=? AND seq>round_floor GROUP BY id''', (room,))
-
-
 def close(db, event, room, last):
-    # Standalone closure belongs to the reviewed letter; a reply closes at its own position.
-    if last['message_id'] != event:
-        inherit(db, last['message_id'])
-    db.execute(f'''INSERT INTO {db.schema}.reading SELECT dm_low_id,id,?,?,'closed',
-                   max(round_floor,coalesce((SELECT max(seq) FROM closures WHERE room_id=id),0))
-                   FROM streams WHERE id=?''', (last['seq'], event, room))
-    if db.schema == 'live':
-        retire(db, room, 'letters')
+    db.execute('''INSERT INTO reading SELECT dm_low_id,id,?,?,'closed',
+                  coalesce((SELECT max(seq) FROM closures WHERE room_id=id),0)
+                  FROM streams WHERE id=?''', (last['seq'], event, room))
     db.changed(Source.ROOM, room)
 
 
@@ -214,25 +64,21 @@ def acknowledge(db, actor, room, ids):
                            WHERE m.room_id=? AND m.sender<>?''', (selected, room_id, actor)).fetchone()
     if count != len(ids):
         raise Problem('unread_changed', 'refresh the conversation and confirm incoming IDs', 409)
-    stores = ('main', 'live') if db.mailbox else ('main',)
-    for store in stores:
-        table = 'main.letters' if store == 'main' else 'live.deliveries'
-        db.execute(f'''INSERT OR IGNORE INTO {store}.reading
-                       SELECT ?,m.room_id,m.seq,m.message_id,'seen',0 FROM json_each(?) j JOIN {table} m ON m.message_id=j.value
-                       WHERE m.seq>?''', (actor, selected, previous))
+    db.execute('''INSERT OR IGNORE INTO reading
+                  SELECT ?,m.room_id,m.seq,m.message_id,'seen',0 FROM json_each(?) j JOIN letters m ON m.message_id=j.value
+                  WHERE m.seq>?''', (actor, selected, previous))
     cursor = acknowledged_through(db, room_id, actor, previous)
     if cursor > previous:
         db.execute("INSERT OR REPLACE INTO reading(reader_u,stream,state,position) VALUES (?,?,'cursor',?)",
                    (actor, room_id, cursor))
-        for store in stores:
-            db.execute(f"DELETE FROM {store}.reading WHERE reader_u=? AND stream=? AND state='seen' AND position<=?",
-                       (actor, room_id, cursor))
+        db.execute("DELETE FROM reading WHERE reader_u=? AND stream=? AND state='seen' AND position<=?",
+                   (actor, room_id, cursor))
     db.changed(Source.UNREAD, actor)
     return cursor
 
 
 def acknowledged_through(db, room_id, actor, previous):
-    """Fold marks from both stores up to the first outstanding delivery, not the room tail."""
+    """Fold marks up to the first outstanding delivery, not the room tail."""
     # A mute suppresses notification, not an outstanding read. It must not let a
     # later acknowledgement jump over a hidden letter that can return on unmute.
     gap, = db.execute('''SELECT min(seq) FROM letters m WHERE room_id=? AND sender<>? AND seq>?
@@ -242,93 +88,3 @@ def acknowledged_through(db, room_id, actor, previous):
                             WHERE m.room_id=? AND a.member_id=? AND m.seq>? AND m.seq<?''',
                          (previous, room_id, actor, previous, gap or (1 << 63) - 1)).fetchone()
     return cursor
-
-
-def private_upload(db, action, data):
-    """Spool only immutable non-DM audiences. Preferences can change before commit."""
-    if data.keys() & CONDITIONS:
-        return True
-    if action != 'send':
-        return False
-    if 'room_id' not in data:
-        return 'member_id' in data
-    known = db.execute('SELECT kind FROM streams WHERE id=?', (int(data['room_id'], 16),)).fetchone()
-    return not known or known[0] == 1
-
-
-def original_store(db, event):
-    if db.mailbox and db.execute('''SELECT 1 FROM live.deliveries WHERE message_id=?1 UNION ALL
-                                    SELECT 1 FROM live.sealed_mail WHERE event_id=?1''', (event,)).fetchone():
-        return db.mailbox
-
-
-def start(db):
-    uri = f'file:/yonder-{secrets.token_hex(16)}?vfs=memdb'
-    attach(db, uri, initialize=True)
-    return uri
-
-
-def attach(db, uri, *, initialize=False):
-    db.execute('ATTACH DATABASE ? AS live', (uri,))
-    if initialize:
-        db.executescript(SCHEMA + reference_schema('live'))
-    db.executescript(VIEWS)
-    db.mailbox = uri
-
-
-def evict(db, through):
-    for owner, in db.execute('SELECT DISTINCT owner FROM live.sealed_mail WHERE unread AND event_id<=?', (through,)):
-        db.changed(Source.UNREAD, owner)
-    rooms = db.execute('''SELECT DISTINCT m.room_id,p.member_id FROM live.deliveries m
-                          JOIN readers p USING(room_id) WHERE m.message_id<=? AND p.member_id<>m.sender''', (through,))
-    for room, reader in rooms:
-        db.changed(Source.ROOM, room)
-        db.changed(Source.UNREAD, reader)
-    # Rotate only affected senders, transactionally with the last available proof.
-    db.execute('''INSERT OR REPLACE INTO live.generations
-                  SELECT actor,randomblob(32) FROM live.receipts WHERE id<=? GROUP BY actor''', (through,))
-    db.execute('DELETE FROM live.receipts WHERE id<=?', (through,))
-
-
-def sweep(db, now):
-    # The single writer assigns increasing IDs and uses the node's guarded clock.
-    # Expire whole envelopes even when nobody is posting or checking the inbox.
-    if db.mailbox:
-        row = db.execute('''SELECT id FROM live.receipts WHERE expires_at<=?
-                            ORDER BY expires_at DESC, id DESC LIMIT 1''', (now,)).fetchone()
-        if row:
-            evict(db, row[0])
-
-
-def record(call, event, digest, obj, result, fact):
-    """A replay must have exactly the lifetime of its original operation."""
-    db, scope = call.db, call.receipt_scope
-    if db.schema == 'main':
-        actor, action, key = scope
-        receipt = call.receipt_id or event
-        if call.receipt_id is None:
-            db.execute('INSERT INTO receipts VALUES (?,?,?,?,?,?,?)', (receipt, *scope, digest, call.now, result))
-        if call.action != 'together':
-            db.execute('''INSERT INTO events(id,actor,credential_id,action,receipt_id,step,object_id,created_at,result)
-                          VALUES (?,?,?,?,?,?,?,?,?)''',
-                       (event, actor, call.credential, action, receipt, call.step, obj, call.now, fact))
-        return
-    db.execute('INSERT INTO live.receipts VALUES (?,?,?,?,?,?,?)',
-               (event, *scope, digest, result, call.now + DAY_MS))
-    enforce_budget(db, delivered=event)
-
-
-def enforce_budget(db, *, delivered=None):
-    """Only a delivery may displace older receipts. Never evict for a queued intent."""
-    page_size, = db.execute('PRAGMA live.page_size').fetchone()
-    while True:
-        pages, = db.execute('PRAGMA live.page_count').fetchone()
-        free, = db.execute('PRAGMA live.freelist_count').fetchone()
-        if (pages - free) * page_size <= db.mailbox_bytes:
-            return
-        if delivered is None:
-            raise Problem(*FULL)
-        oldest, = db.execute('SELECT min(id) FROM live.receipts').fetchone()
-        if oldest == delivered:  # Rollback restores all evictions if this envelope alone cannot fit.
-            raise Problem(*FULL)
-        evict(db, oldest)

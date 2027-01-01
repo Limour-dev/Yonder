@@ -635,7 +635,7 @@ class Steps(Original):
             raise brief.WrongOrigin
         saved = (self.forms[0].operation == 'ask' and receipt.get('saved_only') is True
                  and address_in(self.origin, receipt, 'question_id'))
-        if receipt.get('queued') or not (saved or valid_receipt(receipt)):
+        if receipt.get('queued') or receipt.get('undelivered') or not (saved or valid_receipt(receipt)):
             raise InvalidRequest(*INVALID)
         return self.section(self.first_end, len(self.forms), receipt)
 
