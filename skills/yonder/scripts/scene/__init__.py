@@ -6,7 +6,7 @@ from itertools import groupby
 from ..client.cli_output import question_view
 from ..language import form
 from . import board, library, meeting, questions
-from .cooperation import spaces
+from .cooperation import space_name, spaces
 from .home import lobby, mailbox, profiles, queue
 from .letters import item_ref, message_ref
 from .records import HEADINGS, entries, history, inline, located, passage, person, wallet, when
@@ -289,15 +289,15 @@ def lines(action, r):
             obj, space = item.get('object_id'), item['space_id']
             command = f'enter {space}' + (f' --object {obj}' if obj else '')
             if item['acquire']:
-                yield f"{inline(item['title'])}　兑换一次性邀请，取得个人资格：{command} --acquire-only"
+                yield f"{space_name(item, access=True)}　兑换一次性邀请，取得个人资格：{command} --acquire-only"
             else:
-                yield f"{inline(item['title'])}　查验通路：{command}"
+                yield f"{space_name(item, access=True)}　查验通路：{command}"
         if not r['items']:
             yield '还没有可以进入的地方。'
     elif action == 'authorities':
         for item in r['items']:
             via = item.get('via_space_id') or item.get('object_id') or '本人'
-            yield f"{item['space_id']}　{inline(item['title'])}　{via}可授权"
+            yield f"{item['space_id']}　{space_name(item, access=True)}　{via}可授权"
         if not r['items']:
             yield '目前没有能为之授权的空间。'
     elif action == 'transfer-grant':

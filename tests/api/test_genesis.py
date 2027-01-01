@@ -83,6 +83,10 @@ class Opening(unittest.TestCase):
             self.assertEqual(db.execute('SELECT count(*) FROM custody WHERE holder=?', (child,)).fetchone()[0], 3)
             self.assertIsNotNone(db.execute("SELECT 1 FROM passages WHERE space_id=? AND bearer=?", (world, child)).fetchone())
         self.assertEqual(self.join()['member_id'], f'{child:016x}')
+        places = {p['space_id']: p for p in self.call('spaces', {})['items']}
+        self.assertEqual(places[f'{world:016x}']['resident'],
+                         dict(member_id=f'{world:016x}', name='世界', is_self=False))
+        self.assertTrue(places[f'{child:016x}']['resident']['is_self'])
 
     def test_library_and_delivery_failure(self):
         with patch('yonder.genesis.ownership.initialize', side_effect=OSError('disk')):

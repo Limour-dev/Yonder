@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from . import interiors, originals, rooms
+from . import interiors, originals, rights, rooms
 from .store import Problem
 from .transaction import Source
 
@@ -225,10 +225,13 @@ def query(call):
     if action == 'space':
         ref = data['space_id']
         space = current(db, actor, ref)
+        rights.identify_residents(db, actor, [space])
         if ref != actor and (grant := personal_grant(db, actor, ref)):
             space['grant_id'] = grant
         return space | dict(member_ids=roster(db, ref), **interiors.describe(call, ref))
 
-    return page(db, '''SELECT space_id,title FROM accessible JOIN spaces USING(space_id)
+    result = page(db, '''SELECT space_id,title FROM accessible JOIN spaces USING(space_id)
         WHERE member_id=?1 AND (?2=0 OR space_id<?2) ORDER BY space_id DESC LIMIT ?''',
         (actor, data['before']), cursor='space_id')
+    rights.identify_residents(db, actor, result['items'])
+    return result

@@ -13,6 +13,12 @@ export function epithet(id, type) {
   const shape = type === 'U' ? '旅人' : type === 'S' ? '之境' : forms[n % forms.length];
   return colors[(n >>> 8) % colors.length] + motifs[n >>> 16 & 7] + shape;
 }
+export function spaceName({resident, space_id, title}, self = '我自己') {
+  if (!resident) return title || epithet(space_id, 'S');
+  if (resident.is_self) return self;
+  const name = resident.name === resident.member_id ? epithet(space_id, 'U') : resident.name;
+  return `${name}的内部`;
+}
 export function miniature(id, type) {
   const canvas = document.createElement('canvas');
   canvas.className = 'miniature ' + (type === 'U' ? 'portraitIcon' : type === 'D' ? 'volumeIcon' : 'relicIcon');

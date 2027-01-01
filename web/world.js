@@ -3,7 +3,7 @@ import {active, api, member, notice, pending, run} from './runtime.js';
 import {view} from './account.js';
 import {sheet, closeSheets} from './sheet.js';
 import {animate, chime, quiet} from './atmosphere.js';
-import {epithet, miniature, seed} from './miniature.js';
+import {epithet, miniature, seed, spaceName} from './miniature.js';
 import {loadIncome} from './market.js';
 import {openBoard} from './board.js';
 import {browse, resume, writing} from './library.js';
@@ -187,11 +187,11 @@ function atlas() {
     async function destinations(before) {
       const page=await api('spaces',{before});
       for (const place of page.items) {
-        const name=place.title || epithet(place.space_id,'S');
+        const name=spaceName(place);
         const button=choice(box,name,()=>visit(place.space_id,name));
         button.title = place.space_id;
         if (here()?.id === place.space_id) button.setAttribute('aria-current','location');
-        button.prepend(miniature(place.space_id));
+        button.prepend(miniature(place.space_id, place.resident ? 'U' : 'S'));
         button.append(text('small',place.space_id));
       }
       if (page.next_before) {

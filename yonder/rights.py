@@ -18,6 +18,19 @@ def require_payment(db, actor, source):
         raise Problem(*FORBIDDEN)
 
 
+def identify_residents(db, actor, places):
+    """Only annotate already-visible interiors, never enumerate the roster."""
+    if not places:
+        return
+    ids = [place['space_id'] for place in places]
+    slots = ','.join('?' for _ in ids)
+    residents = dict(db.execute(f'SELECT id,name FROM identities WHERE id IN ({slots})', ids))
+    for place in places:
+        ref = place['space_id']
+        if ref in residents:
+            place['resident'] = dict(member_id=ref, name=residents[ref] or ref, is_self=ref == actor)
+
+
 def personal(db, actor):
     db.execute("INSERT INTO spaces VALUES (?,'',?)", (actor, actor))
     for permission in ('enter', 'grant'):

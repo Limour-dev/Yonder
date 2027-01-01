@@ -88,6 +88,9 @@ test('A resident can claim income and put a funded object in the hall', async t 
   await click('#possessions textarea + button');
   await check(`q('message').textContent.includes('说明已公开')`);
   const hall = cli(['spaces'], '', 'A').items.at(-1).space_id;
+  await check(`Array.from(q('objectSpace').options).some(option => option.label === '我自己') &&
+    Array.from(q('objectSpace').options).some(option => option.value === '${hall}' && option.label === '世界的内部') &&
+    q('passages').textContent.includes('我的内部') && q('authorities').textContent.includes('我的内部')`);
   await evaluate(`q('objectSpace').value='${hall}'; q('objectSpace').dispatchEvent(new Event('change'))`);
   await until(async () => (await evaluate(`q('possessions').lastChild?.textContent.includes('${hall}')`)).value);
   await click('#possessions p button:nth-of-type(2)');

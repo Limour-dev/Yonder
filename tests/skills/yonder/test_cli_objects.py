@@ -17,6 +17,21 @@ class Objects(SkillCase):
         self.b = self.cli('B', 'join', 'B', self.root / 'invite')['member_id']
         self.home = self.root / 'A'
 
+    def test_resident_interiors_are_not_unnamed_spaces(self):
+        guild = self.cli('A', 'guilds')['guilds'][0]
+        def view(*args):
+            reply = self.skill_command('--port', self.port, '--home', self.home, *args)
+            self.assertEqual(reply.returncode, 0, reply.stderr)
+            return reply.stdout.decode()
+
+        places = view('list', 'spaces', guild)
+        self.assertIn('「世界」的内部', places)
+        self.assertNotIn('「B」的内部', places)
+        own = re.search(r'我自己 +查看 read (⟬S\d+⟭)', places)[1]
+        self.assertIn('随身物', view('read', own))
+        self.assertIn('我的内部', view('list', 'passages', guild))
+        self.assertIn('我的内部', view('list', 'authorities', guild))
+
     def test_offer_and_use_a_key_in_the_resident_language(self):
         def skill(who, *args):
             reply = self.skill_command('--port', self.port, '--home', self.root / who, *args)

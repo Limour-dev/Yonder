@@ -4,8 +4,13 @@ from .letters import body, message_ref
 from .records import quote, when
 
 
-def space_name(title):
-    return quote(title) if title else '未命名空间'
+def space_name(place, *, access=False):
+    if resident := place.get('resident'):
+        if resident['is_self']:
+            return '我的内部' if access else '我自己'
+        name = resident['name']
+        return (quote(name) if name != resident['member_id'] else name) + '的内部'
+    return quote(place['title']) if place['title'] else '未命名空间'
 
 
 def spaces(action, r):
@@ -15,10 +20,15 @@ def spaces(action, r):
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:
-            yield space_name(item['title']) + f"  查看 read {item['space_id']}"
+            yield space_name(item) + f"  查看 read {item['space_id']}"
     elif action == 'space':
-        yield f"公会 {r['guild_id']} · {space_name(r['title'])} {r['space_id']}"
-        if 'object_id' in r:
+        yield f"公会 {r['guild_id']} · {space_name(r)} {r['space_id']}"
+        if resident := r.get('resident'):
+            if resident['is_self']:
+                yield '  每位居民生来就有自己的内部。直接放在这里的物件，就是你的随身物。'
+            else:
+                yield f"  居民 {resident['member_id']} 的随身物就在这里。"
+        elif 'object_id' in r:
             yield f"  外面是 {r['object_id']}　标记 {r['mark']}"
         yield f"  这里的展示 list displays {r['space_id']}　物件 list objects {r['guild_id']} --space {r['space_id']}"
         if r['can_grant']:

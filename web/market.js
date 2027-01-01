@@ -1,5 +1,5 @@
 import {$, text, money, editable} from './ui.js';
-import {epithet, miniature} from './miniature.js';
+import {epithet, miniature, spaceName} from './miniature.js';
 import {transfer} from './cards.js';
 
 export {loadIncome};
@@ -116,7 +116,7 @@ async function loadObjects(preferred) {
   do {
     const page = await api('spaces', {before});
     for (const place of page.items) {
-      const name = place.space_id === page.member_id ? '我的内部' : place.title || epithet(place.space_id, 'S');
+      const name = spaceName(place);
       const option = new Option(`${name} · ${place.space_id}`, place.space_id);
       option.label = name;
       select.add(option);
@@ -128,9 +128,10 @@ async function loadObjects(preferred) {
   select.disabled = !inside.size;
   if (!inside.size) select.add(new Option('暂无可进入的空间', ''));
   select.onchange = () => run(showObjects);
-  await appendPage(passages, 'passages', {}, ({space_id, title, object_id, via_space_id, acquire}) => {
+  await appendPage(passages, 'passages', {}, place => {
+    const {space_id, object_id, via_space_id, acquire} = place;
     const via = object_id ? `凭物 ${object_id}` : via_space_id ? `经由 ${via_space_id}` : '直接通行';
-    const label = `${title || '无名空间'} · ${space_id}`;
+    const label = `${spaceName(place, '我的内部')} · ${space_id}`;
     const line = text('p', `${label} · ${via}${acquire ? '（使用后取得个人资格）' : ''}`);
     line.dataset.space = space_id;
     if (acquire) {
@@ -144,10 +145,11 @@ async function loadObjects(preferred) {
   if (!passages.childElementCount) passages.append(text('p', '还没有进入资格。可以给随身物开辟空间。'));
   const authorities = $('authorities');
   authorities.replaceChildren();
-  await appendPage(authorities, 'authorities', {}, ({space_id, title, object_id, via_space_id}) => {
+  await appendPage(authorities, 'authorities', {}, place => {
+    const {space_id, object_id, via_space_id} = place;
     const via = via_space_id ? `可进入者共享 · ${via_space_id}` : object_id ? `凭物 ${object_id}` : '本人';
-    const line = text('p', `${title || '无名空间'} · ${space_id} · ${via}`);
-    grantControls(line, space_id);
+    const line = text('p', `${spaceName(place, '我的内部')} · ${space_id} · ${via}`);
+    grantControls(line, place);
     transferControls(line, space_id, object_id, via_space_id);
     return line;
   });
@@ -155,7 +157,8 @@ async function loadObjects(preferred) {
   await showObjects();
 }
 
-function grantControls(node, space_id) {
+function grantControls(node, place) {
+  const {space_id, resident} = place;
   for (const [title, field, acquire] of [
     ['邀请居民', 'member_id'], ['制作钥匙', 'object_id'], ['制作一次性邀请', 'object_id', true]
   ]) {
@@ -165,7 +168,9 @@ function grantControls(node, space_id) {
       const id = prompt(person ? '授予永久进入资格的成员完整 ID' : '要赋予资格的随身物完整 ID');
       if (!id) return;
       const effect = person ? '本人随时可以进入' : acquire ? '使用一次后，持有人取得永久资格' : '持有人可反复凭物进入';
-      objectWrite('grant-entry', {space_id, [field]: id, acquire}, `赋予 ${id} 进入 ${space_id} 的资格？${effect}。`);
+      const warning = resident?.is_self ? '进入者能接触你的随身物，拿走未固定的物品，阅读这里留存的信。' : '';
+      objectWrite('grant-entry', {space_id, [field]: id, acquire},
+        `赋予 ${id} 进入${spaceName(place, '我的内部')} · ${space_id} 的资格？${effect}。${warning}`);
     };
     node.append(control);
   }
@@ -243,7 +248,9 @@ async function showObjects() {
   if (gallery.open && space_id) await showDisplays(space_id, place);
   if (space_id) {
     const space = await api('space', {space_id});
-    const exterior = text('section', `外面是${epithet(space.object_id)}`);
+    const exterior = text('section', space.resident?.is_self
+      ? '每位居民生来就有自己的内部。直接放在这里的物件，就是你的随身物。'
+      : space.resident ? `这里是${spaceName(space)}，可以接触这位居民的随身物。` : `外面是${epithet(space.object_id)}`);
     $('walkInside').hidden = false;
     $('walkInside').onclick = () => enterRoom(select.selectedOptions[0]);
     if (space.grant_id) {
@@ -252,7 +259,7 @@ async function showObjects() {
         `永久放弃 ${place} 的这份个人通行权？没有其他通路就无法再读来信或拿取物品。`);
       exterior.append(leave);
     }
-    if (space.can_grant) grantControls(exterior, space_id);
+    if (space.can_grant) grantControls(exterior, space);
     exterior.append(socialButton('在这里签署承诺', () => newPromise({space_id}, refreshAccount)));
     exterior.append(socialButton('这里的承诺', () => list('promises', undefined, space_id)));
     box.append(exterior);

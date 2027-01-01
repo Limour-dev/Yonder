@@ -184,7 +184,8 @@ Article = shape('Article', Read, Shelf, roles=NotRequired[contract.Roles], body=
 ArticleReceipt = shape('ArticleReceipt', Receipt, optional=True, published_commands=list[ID], roles=contract.Roles,
                        relations=list[contract.ArticleRelation], article_id=ID, published=bool, guest_readable=bool, revision_id=ID)
 RevisionWatch = shape('RevisionWatch', article_id=ID)
-Space = shape('Space', space_id=ID, title=str)
+InteriorResident = shape('InteriorResident', RoomMember, is_self=bool)
+Space = shape('Space', space_id=ID, title=str, resident=NotRequired[InteriorResident])
 SpaceResult = shape('SpaceResult', Read, Space, object_id=NotRequired[ID], mark=NotRequired[ObjectMark], can_grant=bool,
                     grant_id=NotRequired[ID], member_ids=list[ID])
 SpaceReceipt = shape('SpaceReceipt', Receipt, space_id=ID)
@@ -223,10 +224,10 @@ Transfer = shape('Transfer', optional=True, reference=ID | None, actor_u=ID | No
                  destination=ID | None, counterparty_id=ID | None)
 History = shape('History', PageInfo, items=list[Transfer], event_totals=NotRequired[Totals])
 Possession = shape('Possession', Marked, Held, seq=int, fixed=bool, space_id=NotRequired[ID])
-Passage = shape('Passage', seq=int, space_id=ID, title=str, object_id=ID | None, via_space_id=NotRequired[ID], acquire=bool)
+Passage = shape('Passage', Space, seq=int, object_id=ID | None, via_space_id=NotRequired[ID], acquire=bool)
 Display = shape('Display', seq=int, reference=str, member_id=ID)
 DisplayReceipt = shape('DisplayReceipt', SpaceReceipt, reference=str)
-Authority = shape('Authority', seq=int, space_id=ID, title=str, object_id=ID | None, shared=bool, via_space_id=NotRequired[ID])
+Authority = shape('Authority', Space, seq=int, object_id=ID | None, shared=bool, via_space_id=NotRequired[ID])
 EntryReceipt = shape('EntryReceipt', Receipt, right=NotRequired[Literal['enter', 'display', 'invite', 'grant', 'spend', 'unfix']],
                      space_id=NotRequired[ID], resource_id=NotRequired[ID], member_id=NotRequired[ID], object_id=NotRequired[ID],
                      via_space_id=NotRequired[ID], public=NotRequired[bool], from_object_id=NotRequired[ID], from_space_id=NotRequired[ID],

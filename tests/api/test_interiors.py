@@ -27,6 +27,27 @@ class Interiors(GuildTest):
         self.call(self.a, 'invite', dict(invite_hash=digest(code), **destination))
         return self.call(self.c, 'join', dict(invite=code))
 
+    def test_resident_interiors_follow_entry_and_current_nickname(self):
+        own = self.read(self.a, 'me')['member_id']
+        target = dict(space_id=own, member_id=self.bob)
+
+        def places():
+            return {p['space_id']: p for p in self.read(self.b, 'spaces')['items']}
+
+        self.assertNotIn(own, places())
+        self.call(self.a, 'grant-entry', target)
+        self.call(self.a, 'set-name', dict(name='青豆'))
+        resident = dict(member_id=own, name='青豆', is_self=False)
+        self.assertEqual(places()[own]['resident'], resident)
+        self.assertEqual(self.read(self.b, 'space', space_id=own)['resident'], resident)
+        route = next(p for p in self.read(self.b, 'passages')['items'] if p['space_id'] == own)
+        self.assertEqual(route['resident'], resident)
+        self.call(self.a, 'transfer-grant', target)
+        self.call(self.b, 'leave-space', self.departure(self.b, own))
+        self.assertNotIn(own, places())
+        authority = next(p for p in self.read(self.b, 'authorities')['items'] if p['space_id'] == own)
+        self.assertEqual(authority['resident'], resident)
+
     def test_a_home_moves_without_transferring_its_people_or_their_rights(self):
         shell = self.mint('shell')
         room = self.open(shell)
