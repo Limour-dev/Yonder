@@ -7,8 +7,7 @@ from .store import wallet
 
 def identity(db, actor):
     row = db.execute('''SELECT m.id member_id,coalesce(m.name,m.id) name,m.joined_at,i.issuer invited_by
-                        FROM members m JOIN participation p ON p.subject=m.id
-                        LEFT JOIN invitations i ON i.accepted_event=p.grant_event WHERE m.id=?''',
+                        FROM members m LEFT JOIN invitations i ON i.accepted_event=m.admitted WHERE m.id=?''',
                      (actor,)).fetchone()
     return dict(row)
 
@@ -27,7 +26,7 @@ def query(call):
         return dict(member_id=actor, dm_unread=mail.count, dm_state=mail.state,
                     outstanding_promises=promises.outstanding(db, actor))
     if action == 'me':
-        visitor = db.execute('SELECT dm_retention FROM identities WHERE id=? AND id NOT IN (SELECT subject FROM participation)', (actor,)).fetchone()
+        visitor = db.execute('SELECT dm_retention FROM identities WHERE id=? AND admitted IS NULL', (actor,)).fetchone()
         if visitor:
             return dict(member_id=actor, visitor=True, credential_id=call.credential, name=actor, dm_retention=visitor[0])
         info = account(db, actor, now) if data.get('with_queues') else identity(db, actor)

@@ -139,6 +139,32 @@ def dispatch(session, action, data, key, original=None, *, pending=None):
     return deliver(send, member, action, data, key, original.source if original else None)
 
 
+def expand_fields(action, data, target):
+    """Resolve attachments and prose after freezing the destination."""
+    for link in data.get('relations', ()):
+        target.expand(link, action)
+    if drafts := data.pop('draft_sources', None):
+        refs = [text_refs.parse_location(code) for code in drafts]
+        ids = dict(draft_ids=[base for base, _ in refs])
+        target.expand(ids)
+        field = 'citations' if action == 'write-draft' else 'draft_sources'
+        for draft, (_, suffix) in zip(ids['draft_ids'], refs, strict=True):
+            source = dict(draft_id=draft)
+            if suffix:
+                source['paragraph'] = int(suffix[1:])
+            elif action == 'write-draft':
+                raise cli_request.InvalidRequest('invalid_reference', '请用 ⟬F3:2⟭ 这样的短码指明手稿出处的段落。')
+            data.setdefault(field, []).append(source)
+    if action in ('place-reference', 'take-reference'):
+        data['reference'] = text_refs.expand(data.pop('display_ref'), references_only=True, placement=True)
+    if 'keyword' in data:
+        data['keyword'] = text_refs.expand(data['keyword'], private=bool(data.get('mailbox')), references_only=True)
+    literal = data.pop('literal', False)
+    if 'statement' in data:
+        data['statement'] = text_refs.expand(data['statement'], verbatim=literal)
+    return literal
+
+
 def delivery_fields(action, data):
     if action == 'chat':
         data = dict(data, public=True)

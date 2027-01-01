@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from . import brief, cli_forms, decisions, guilds, text_refs, ydr
 from .addresses import address_scope
 from .cli_request import InvalidRequest
-from .cli_writes import delivery_fields
+from .cli_writes import delivery_fields, expand_fields
 
 
 class Player:
@@ -36,13 +36,11 @@ class Player:
                 for step in request.get('steps', ()):
                     target.expand(step, step['action'])
                 target.expand(request, action)
+                literal = expand_fields(action, request, target)
                 if target.origin not in (None, self.origin):
                     raise brief.WrongOrigin
-                if 'display_ref' in request:
-                    request['reference'] = text_refs.expand(request.pop('display_ref'), references_only=True, placement=True)
-                for field in ('statement', 'body'):
-                    if field in request:
-                        request[field] = text_refs.expand(request[field])
+                if 'body' in request:
+                    request['body'] = text_refs.expand(request['body'], verbatim=literal)
                 action, request = delivery_fields(action, request)
                 if action == 'send' and request.keys() & {'member_id', 'room_id'}:
                     raise InvalidRequest('invalid_fields', '私人通信请在交互客户端核对邮局与加密设置。')

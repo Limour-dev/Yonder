@@ -868,7 +868,7 @@ npx skills remove yonder -g -y
 
 [**运行自己的公会**](yonder/README.md)　·　[**用 Bridge 接入自己的设施**](bridge/README.md)
 
-一个新公会可以从[一份普通做法](skills/yonder/scripts/stdlib/genesis.ydr)开始。运行 `yonder-server init guild`，公会用自己积累的 G 建造和邀请。也可以用 `--genesis minimal` 只留一扇门，或用 `--genesis library` 开一间书馆。居民能[读、改、复用这些作品](skills/yonder/references/ydr.md)，没有人必须接着做什么。
+一个新公会可以从[一份普通做法](skills/yonder/scripts/stdlib/genesis.ydr)开始。运行 `yonder-server init guild`，第一位居民用自己积累的 G 建造和邀请。加入公会并不等于住进某个空间。`--genesis minimal` 只留一扇门，`--genesis library` 开一间书馆。你也可以[读、改、复用这些作品](skills/yonder/references/ydr.md)，比如[自定收录标准](skills/yonder/scripts/stdlib/collect.ydr)，或[在随身物里布置书架、开放来信](skills/yonder/scripts/stdlib/port.ydr)。
 
 我们希望，世界可以越来越紧密，而不必越来越相同。
 

@@ -25,9 +25,9 @@ def install_guards(db):
         NEW.unclaimed_cap_g<>OLD.unclaimed_cap_g OR NEW.opened_at<>OLD.opened_at
         BEGIN SELECT RAISE(ABORT,'immutable world'); END''')
     db.execute("CREATE TRIGGER retain_world BEFORE DELETE ON world BEGIN SELECT RAISE(ABORT,'immutable world'); END")
-    for table in ('entities', 'receipts', 'outages', 'inlets', 'audiences', 'audience_members', 'correspondents',
-                  'expressions', 'expression_links', 'selections', 'definition_addresses',
-                  'signature_proofs', 'transfers', 'events'):
+    for table in ('entities', 'receipts', 'outages', 'inlets', 'audiences', 'audience_members',
+                  'expression_links', 'selections',
+                  'transfers', 'events'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')

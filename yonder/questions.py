@@ -215,23 +215,28 @@ def merge(call, proof):
     if rank_b < rank_a:
         left, right = right, left
     keep, retire = left['question_id'], right['question_id']
-    db.execute('UPDATE question_aliases SET question_id=? WHERE question_id=?', (keep, retire))
-    db.execute('INSERT INTO question_aliases VALUES (?,?)', (retire, keep))
+    db.execute('UPDATE definition_addresses SET canonical=? WHERE canonical=? OR question_id=?', (keep, retire, retire))
     return keep
 
 
-def share(db, key, root, text, roles):
+def share(db, key, root, text, roles, start=None):
     canonical(db, key, text)
-    db.execute('INSERT OR IGNORE INTO definition_addresses VALUES (?,?)', (key, sha256(text.encode()).digest()))
-    db.execute('INSERT OR IGNORE INTO main.definitions VALUES (?,?,?,?)', (key, root, text, json.dumps(roles)))
+    db.execute('INSERT OR IGNORE INTO definition_addresses(question_id,digest) VALUES (?,?)', (key, sha256(text.encode()).digest()))
+    end = None if start is None else start + len(text.encode())
+    db.execute('INSERT OR IGNORE INTO main.definitions VALUES (?,?,?,?,?)', (key, root, start, end, json.dumps(roles)))
 
 
-def module_source(texts):
-    lines = []
+def module_source(texts, index=None):
+    lines, offset = [], 0
     for text in texts:
         kind = 'C' if text.startswith('["command",') else 'Q'
         name = kind.lower() + format(identity(text), 'x')
-        lines.append(f'{kind} {name} = {text};')
+        prefix = f'{kind} {name} = '
+        if index is not None:
+            index[text] = offset + len(prefix)
+        line = prefix + text + ';'
+        lines.append(line)
+        offset += len(line.encode()) + 1
     return '\n'.join([*lines, 'return ' + name + ';', ''])
 
 
@@ -243,10 +248,13 @@ def mutate(call, event):
     if 'proof' in call.data:
         key = merge(call, call.data['proof'])
         return key, dict(question_id=key)
-    texts = call.data['definitions']
-    for key, text, roles in definitions(call, texts):
-        share(db, key, event, text, roles)
-    originals.save(db, event, module_source(dict.fromkeys(texts)))
+    # Index exactly the spellings checked, including any proved representative.
+    entries = list(definitions(call, call.data['definitions']))
+    positions = {}
+    source = module_source(dict.fromkeys(text for _, text, _ in entries), positions)
+    for key, text, roles in entries:
+        share(db, key, event, text, roles, positions[text])
+    originals.save(db, event, source)
     originals.express(call, event, 'D', call.guild['guild_id'], 'method')
     return key, dict(question_id=key)
 

@@ -30,6 +30,13 @@ class Methods(GuildTest):
     def frame(self, kind, text):
         return address(kind, self.peer | dict(question_id=key(text)), 'question_id')
 
+    def test_module_spelling_is_a_byte_range_even_across_utf8_blocks(self):
+        first = search('command', type='dm', values={'正文': '潮' * 45000})
+        second = search('search', keyword='窗外')
+        self.call(self.a, 'register-question', dict(definitions=[first, second]))
+        for text in first, second:
+            self.assertEqual(self.read(self.b, 'question', question_id=key(text))['definition'], text)
+
     def test_same_conversation_not_same_reader_or_same_bytes(self):
         first = self.call(self.a, 'send', self.to | self.content)
         source = dict(original_id=first['message_id'])

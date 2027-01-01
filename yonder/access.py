@@ -75,7 +75,7 @@ def public_place(call, place):
             (place['promise_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
     if 'draft_id' in place:
         return call.db.execute('''SELECT 1 FROM live_grants WHERE resource=?1 AND permission IN ('read','continue')
-            AND (subject=(SELECT home_s FROM world) OR (subject=?2 AND EXISTS
+            AND (subject IS NULL OR (subject=?2 AND EXISTS
             (SELECT 1 FROM space_members WHERE space_id=?2 AND member_id=?3)))''',
                                (place['draft_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
     return place.get('space_id', 0) == call.guild['entry_s']
@@ -100,7 +100,7 @@ def paused(call):
                 WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
         return 'share_with_guild' in data
     if action == 'grant-entry':
-        return not data.get('revoke') and data.get('via_space_id', 0) in (call.guild['home_s'], call.guild['entry_s'])
+        return not data.get('revoke') and data.get('via_space_id', 0) == call.guild['entry_s']
     if action == 'respond':
         return call.db.execute('SELECT 1 FROM response_readers WHERE message_id=? AND reader=? AND space_id=?',
                                (data['message_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
@@ -112,7 +112,7 @@ def paused(call):
         if data.get('place') and space == call.guild['entry_s']:
             return True
         # Never disclose whether an inaccessible object has a key.
-        return call.db.execute('''SELECT 1 FROM objects o JOIN space_members m ON m.space_id=? AND m.member_id=?
+        return call.db.execute('''SELECT 1 FROM custody o JOIN space_members m ON m.space_id=? AND m.member_id=?
             WHERE o.id=? AND CASE WHEN ? THEN o.holder=m.member_id ELSE o.space_id=m.space_id END
             AND NOT EXISTS (SELECT 1 FROM fastenings WHERE object_id=o.id)''',
             (space, call.actor, data['object_id'], data.get('place', False))).fetchone() is not None

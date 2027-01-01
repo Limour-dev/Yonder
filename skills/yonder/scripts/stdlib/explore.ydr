@@ -1,0 +1,19 @@
+# 每个单参数 Q 或 C 都是从这种事物出发的路径。只构造，不实施。
+Q 名册(此地: G) = people();
+Q 书架(此地: G) = search();
+Q 我是谁和可用余额(此地: G) = use("personal");
+Q 我持有的物品和储备(此地: G) = use("possessions");
+Q 我在哪里(此地: G) = use("explore-where");
+Q 我现在的权利(此地: G) = use("explore-rights");
+Q 能凭现有资格进入的空间(此地: G) = use("explore-passages");
+Q 我能陈列的地方(此地: G) = use("explore-displays");
+Q 可见的关系和角色(此地: G) = use("explore-roles");
+Q 谁在何处填了这些角色(此地: G) = use("explore-bindings");
+Q 这里的陈列(此地: S) = bind(use("explore-space-displays"), 空间=此地);
+Q 现在在场的人(此地: S) = bind(use("explore-space-members"), 空间=此地);
+C 在这里建造(此地: S) = bind(use("facility"), 地点=此地);
+Q 作者(这篇: D) = ask("SELECT * FROM 发表", 文献=这篇);
+Q 共同出处(这篇: D) = bind(use("common-source"), 左文献=这篇);
+Q 发表的文献(此人: U) = ask("SELECT * FROM 发表", 作者=此人);
+Q 引据(此约: V) = ask("SELECT 原承诺, 新承诺 FROM 引据", 原承诺=此约);
+return 名册(guild);

@@ -148,7 +148,7 @@ def addresses(body, block):
 # Only guild-wide kinds travel between guilds. A foreign address is the writer's
 # citation, never evidence of existence or an instruction to contact a host.
 PUBLIC = {
-    'z': 'SELECT 1 FROM objects WHERE id=target.value UNION ALL SELECT 1 FROM members WHERE id=target.value',
+    'z': 'SELECT 1 FROM custody WHERE id=target.value UNION ALL SELECT 1 FROM members WHERE id=target.value',
     'U': 'SELECT 1 FROM members WHERE id=target.value',
     'D': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['publish-article']}",
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',
@@ -196,7 +196,7 @@ def check_position(db, ref):
     if kind not in 'DM':  # These addresses already fix the event in from_frame.
         sql = {
             'U': 'SELECT 1 FROM profiles WHERE member_id=? AND bio_id=?',
-            'z': 'SELECT 1 FROM current_selection JOIN objects ON id=subject_id WHERE subject_id=? AND bio_id=?',
+            'z': 'SELECT 1 FROM current_selection JOIN custody ON id=subject_id WHERE subject_id=? AND bio_id=?',
             'V': 'SELECT 1 FROM promises WHERE promise_id=? AND ? IN (promise_id,completion_id)',
         }[kind]
         if not db.execute(sql, (target, event)).fetchone():

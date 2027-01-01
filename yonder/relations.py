@@ -30,7 +30,7 @@ IDENTITY = {
     '自身余额': View({'主体': 'U', '可用': 'text'}, '''SELECT m.id,m.id,coalesce(b.available,'0')
                   FROM members m LEFT JOIN balances b ON b.id=m.id WHERE m.id=:actor'''),
     '随身余额': View({'物品': 'O', '可用': 'text'}, '''SELECT o.id,o.id,coalesce(b.available,'0')
-                  FROM objects o LEFT JOIN balances b ON b.id=o.id WHERE o.holder=:actor'''),
+                  FROM custody o LEFT JOIN balances b ON b.id=o.id WHERE o.holder=:actor'''),
     '公会主体': View({'主体': 'U'}, 'SELECT host_u,host_u FROM world'),
     '公开主体': View({'主体': 'U'}, 'SELECT id,id FROM members'),
     '我的行动': View({'主体': 'U', '事件': 'E'},
@@ -225,7 +225,7 @@ class Walk:
             # An edited profile has a stable source but a different current event.
             sql = {
                 'U': 'SELECT bio_id FROM profiles WHERE member_id=?',
-                'z': 'SELECT bio_id FROM current_selection JOIN objects ON id=subject_id WHERE subject_id=?',
+                'z': 'SELECT bio_id FROM current_selection JOIN custody ON id=subject_id WHERE subject_id=?',
                 'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL
                         SELECT completion_id FROM promises WHERE promise_id=?1''',
             }.get(source.address[0])

@@ -98,7 +98,7 @@ def admit(call, invitation, event, obj):
 
 
 def require_held(db, actor, obj):
-    if not db.execute('SELECT 1 FROM objects WHERE id=? AND holder=?', (obj, actor)).fetchone():
+    if not db.execute('SELECT 1 FROM custody WHERE id=? AND holder=?', (obj, actor)).fetchone():
         raise Problem(*FORBIDDEN)
 
 
@@ -236,7 +236,7 @@ def query(call):
     result = call.page(call.db, '''SELECT p.seq,p.space_id,s.title,p.acquire,
             CASE WHEN origin.space_id IS NULL THEN nullif(p.bearer,?1) END object_id,origin.space_id via_space_id
         FROM passages p JOIN spaces s USING(space_id) LEFT JOIN spaces origin ON origin.space_id=p.bearer
-        WHERE (p.bearer=?1 OR p.bearer IN (SELECT id FROM objects WHERE holder=?1)
+        WHERE (p.bearer=?1 OR p.bearer IN (SELECT id FROM custody WHERE holder=?1)
                OR p.bearer IN (SELECT space_id FROM stays WHERE member_id=?1 AND left_event IS NULL))
         AND (?2=0 OR p.seq<?2) AND (?3 IS NULL OR p.bearer=?3) ORDER BY p.seq DESC LIMIT ?''', args)
     for row in result['items']:

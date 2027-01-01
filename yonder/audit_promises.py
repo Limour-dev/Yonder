@@ -104,7 +104,7 @@ class PromiseReplay:
             require(data['paid_ids'] == paid, 'approval consequences')
         field = 'body' if 'body' in request else 'statement' if 'statement' in request else None
         if action in ('make-promise', 'back-promise', 'fulfil-promise'):
-            proof = book.db.execute('SELECT proof FROM signature_proofs WHERE event_id=?', (event,)).fetchone()
+            proof = book.db.execute('SELECT proof FROM expressions WHERE event_id=?', (event,)).fetchone()
             require(proof and proof[0] == store.request_digest([event, fingerprint.hex(), request]), 'signature proof')
             if faded and field:
                 return

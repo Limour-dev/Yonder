@@ -33,9 +33,7 @@ def bilateral(db, actor, peer, now):
         return existing
     stream = uid(db)
     db.execute("INSERT INTO events(id,action,object_id,created_at,result) VALUES (?,150,?,?,'{}')", (stream, stream, now))
-    db.execute("INSERT INTO audiences VALUES (?,'fixed',NULL,NULL)", (stream,))
-    db.executemany('INSERT INTO audience_members VALUES (?,?)', ((stream, u) for u in pair))
-    db.execute('INSERT INTO correspondents VALUES (?,?,?)', (stream, *pair))
+    db.execute("INSERT INTO audiences(id,history_policy,first_u,second_u) VALUES (?,'fixed',?,?)", (stream, *pair))
     return stream
 
 def message_room(db, actor, mid):
@@ -53,7 +51,7 @@ def dm_peer(db, room, actor):
 
 def find_dm(db, actor, peer):
     pair = sorted((actor, peer))
-    row = db.execute('SELECT stream FROM correspondents WHERE first_u=? AND second_u=?', pair).fetchone()
+    row = db.execute('SELECT id FROM audiences WHERE first_u=? AND second_u=?', pair).fetchone()
     return pair, row[0] if row else None
 
 

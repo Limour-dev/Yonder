@@ -4,7 +4,7 @@ from .store import Problem
 SUBJECTS = '''SELECT ?1 UNION ALL SELECT id FROM custody WHERE holder=?1
     UNION ALL SELECT space_id FROM stays WHERE member_id=?1 AND left_event IS NULL'''
 EFFECTIVE = f'SELECT * FROM live_grants WHERE subject IN ({SUBJECTS})'
-MANAGED = f'SELECT space_id,title,authority_id FROM spaces WHERE space_id<>(SELECT home_s FROM world) AND authority_id IN ({SUBJECTS})'
+MANAGED = f'SELECT space_id,title,authority_id FROM spaces WHERE authority_id IN ({SUBJECTS})'
 KNOWN = f'''SELECT space_id FROM ({MANAGED}) UNION SELECT resource FROM ({EFFECTIVE}) WHERE permission='enter'
     UNION SELECT space_id FROM stays WHERE member_id=?1 AND left_event IS NULL'''
 

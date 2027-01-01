@@ -48,7 +48,7 @@ class Opening(unittest.TestCase):
             self.call('send', dict(public=True, body='无入口'), 'test')
 
     def test_resident_reuses_facility_and_opens_another_library(self):
-        initialize(self.path, parameters={'储备': 6, '厅名': '河岸'}, clock=lambda: self.now)
+        initialize(self.path, unclaimed_cap_g=30, parameters={'储备': 6, '厅名': '河岸'}, clock=lambda: self.now)
         joined = self.join()
         self.now += DAY_MS
         self.call('claim-ubi', dict(amount_g=10), 'one')
@@ -69,6 +69,8 @@ class Opening(unittest.TestCase):
         self.assertEqual(self.call('wallet', {})['available_g'], 7)
         self.assertEqual(len(self.call('displays', dict(space_id=receipt['space_id']))['items']), 1)
         with store.connect(self.path) as db:
+            self.assertEqual([r[0] for r in db.execute('SELECT amount_g FROM transfers WHERE kind=7 ORDER BY seq')],
+                             [30, 30, 30, 10, 10])
             self.assertEqual(db.execute('SELECT count(DISTINCT owner_u) FROM inlets').fetchone()[0], 2)
             self.assertEqual(db.execute('SELECT count(*) FROM fastenings').fetchone()[0], 2)
             self.assertEqual(db.execute('SELECT count(*) FROM spaces WHERE title IN (\'河岸\',\'小院\',\'雨棚\')').fetchone()[0], 3)
@@ -102,7 +104,7 @@ class Opening(unittest.TestCase):
             initialize(self.path)
         self.join()
         with store.connect(self.path) as db:
-            self.assertEqual({r[0] for r in db.execute('SELECT title FROM spaces')}, {'', '潮汐书馆', '阅览室'})
+            self.assertEqual({r[0] for r in db.execute('SELECT title FROM spaces')}, {'潮汐书馆', '阅览室'})
             self.assertEqual({r[0][2] for r in db.execute('SELECT reference FROM placements')}, {'Q', 'C'})
             self.assertEqual(db.execute('SELECT count(*) FROM invitations').fetchone()[0], 1)
             self.assertEqual(db.execute('SELECT count(*) FROM transfers WHERE kind=7').fetchone()[0], 1)

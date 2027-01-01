@@ -43,7 +43,7 @@ def offer_key(call, event):
     db, actor, data = call.db, call.actor, call.data
     if call.action == 'withdraw-key':
         row = db.execute('''DELETE FROM key_offers WHERE release_id=? AND key_id IN
-                            (SELECT id FROM objects WHERE holder=?) RETURNING key_id''',
+                            (SELECT id FROM custody WHERE holder=?) RETURNING key_id''',
                          (data['release_id'], actor)).fetchone()
         if not row:
             raise Problem(*FORBIDDEN)
@@ -52,7 +52,7 @@ def offer_key(call, event):
 
     obj, key = data['object_id'], data['key_id']
     peer, recipient = data['peer_id'], data['recipient_id']
-    if peer == actor or not db.execute('''SELECT 1 FROM fastenings f JOIN objects k ON k.id=f.key_id
+    if peer == actor or not db.execute('''SELECT 1 FROM fastenings f JOIN custody k ON k.id=f.key_id
             WHERE f.object_id=? AND k.id=? AND k.holder=? AND ? IN (SELECT id FROM members)
             AND ? IN (SELECT id FROM members)''', (obj, key, actor, peer, recipient)).fetchone():
         raise Problem(*FORBIDDEN)
@@ -92,7 +92,7 @@ def fastening(call, event):
     interiors.inside(db, actor, space)
     placing = data.get('place', False)
     location = 'holder' if placing else 'space_id'
-    row = db.execute(f'''SELECT key_id FROM objects LEFT JOIN fastenings ON id=object_id
+    row = db.execute(f'''SELECT key_id FROM custody LEFT JOIN fastenings ON id=object_id
                          WHERE id=? AND {location}=?''', (obj, actor if placing else space)).fetchone()
     if not row:
         raise Problem(*FORBIDDEN)
@@ -168,7 +168,7 @@ def mutate(call, event):
 PROPERTIES = '''f.key_id, k.object_id unlocks_id,
     CASE WHEN o.holder IS NOT NULL THEN (SELECT count(*) FROM spaces WHERE authority_id=o.id) END grant_count,
     CASE WHEN o.holder IS NOT NULL THEN (SELECT count(*) FROM passages WHERE bearer=o.id) END passage_count'''
-OBJECTS = '''objects o
+OBJECTS = '''custody o
     LEFT JOIN fastenings f ON f.object_id=o.id LEFT JOIN fastenings k ON k.key_id=o.id'''
 
 
@@ -227,13 +227,13 @@ def key_offers(call):
             FROM events e LEFT JOIN key_offers k ON k.release_id=e.id
             LEFT JOIN events t ON t.action IN ({ACTION['unfix-object']},{ACTION['withdraw-key']}) AND json_extract(t.result,'$.release_id')=e.id
             WHERE e.id=?1 AND e.action={ACTION['offer-key']} AND (e.actor=?2 OR t.actor=?2 OR
-                (k.peer_id=?2 AND EXISTS (SELECT 1 FROM objects o JOIN space_members s USING(space_id)
+                (k.peer_id=?2 AND EXISTS (SELECT 1 FROM custody o JOIN space_members s USING(space_id)
                                          WHERE o.id=e.object_id AND s.member_id=?2))) LIMIT ?''',
             (call.data['release_id'], call.actor))
     return call.page(call.db, '''SELECT k.release_id seq,k.*,e.actor issuer,f.object_id,'live' state
         FROM key_offers k JOIN events e ON e.id=k.release_id JOIN fastenings f USING(key_id)
-        WHERE (k.key_id IN (SELECT id FROM objects WHERE holder=?1) OR
-              (k.peer_id=?1 AND EXISTS (SELECT 1 FROM objects o JOIN space_members s USING(space_id)
+        WHERE (k.key_id IN (SELECT id FROM custody WHERE holder=?1) OR
+              (k.peer_id=?1 AND EXISTS (SELECT 1 FROM custody o JOIN space_members s USING(space_id)
                                        WHERE o.id=f.object_id AND s.member_id=?1)))
         AND (?2=0 OR k.release_id<?2) ORDER BY k.release_id DESC LIMIT ?''', (call.actor, call.data['before']))
 

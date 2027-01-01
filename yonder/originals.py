@@ -39,18 +39,18 @@ def parcel_proof(event, fingerprint, envelope, size):
     return request_digest([event, fingerprint.hex(), custody, size])
 
 
-def express(call, event, kind, destination, audience):
+def express(call, event, kind, destination, audience, proof=None):
     source = call.data.get('original_id')
     original = root(call.db, source) if source else event
-    call.db.execute('INSERT INTO expressions VALUES (?,?,?,?,?,?,?)',
-                    (event, call.actor, original, source, kind, destination, audience))
+    roles = call.data.get('roles')
+    call.db.execute('INSERT INTO expressions VALUES (?,?,?,?,?,?,?,?,?,?)',
+                    (event, call.actor, original, source, kind, destination, audience,
+                     call.data.get('title'), json.dumps(roles) if roles else None, proof))
 
 
 def leave(call, event, destination, audience):
     save(call.db, event, call.data['body'])
     express(call, event, 'D', destination, audience)
-    if title := call.data.get('title'):
-        call.db.execute('INSERT INTO headings VALUES (?,?)', (event, title))
 
 
 def record(call, event, digest, receipt):
@@ -59,6 +59,7 @@ def record(call, event, digest, receipt):
     if db.schema != 'main' or receipt.get('sealed'):
         return
     signed = ACTION[call.action] in SIGNED
+    signature = None
     if signed:
         field = 'body' if call.action == 'fulfil-promise' else 'statement'
         terms = call.data.copy()
@@ -69,8 +70,7 @@ def record(call, event, digest, receipt):
             else:
                 size, = db.execute('SELECT statement_bytes FROM promises WHERE promise_id=?', (event,)).fetchone()
             terms[field] = size
-        db.execute('INSERT INTO signature_proofs VALUES (?,?)',
-                   (event, request_digest([event, digest.hex(), terms])))
+        signature = request_digest([event, digest.hex(), terms])
     if 'original_id' not in call.data and (signed or 'body' in call.data or 'definitions' in call.data and call.action == 'register-question'):
         proof = None
         if receipt.get('object_ids'):
@@ -83,9 +83,7 @@ def record(call, event, digest, receipt):
     if signed or call.action in ('send', 'respond') and 'body' in call.data and 'describe' not in call.data:
         destination, = db.execute('SELECT object_id FROM events WHERE id=?', (event,)).fetchone()
         audience = 'terms' if signed else 'response' if call.action == 'respond' else 'channel'
-        express(call, event, 'V' if signed else 'M', destination, audience)
-    if roles := call.data.get('roles'):
-        db.execute('INSERT INTO main.role_signatures VALUES (?,?,?)', (event, root(db, event), json.dumps(roles)))
+        express(call, event, 'V' if signed else 'M', destination, audience, signature)
     if call.action in ('publish-article', 'write-draft'):
         original = root(db, event)
         if not db.execute('SELECT 1 FROM paragraphs WHERE root_id=? LIMIT 1', (original,)).fetchone():
@@ -123,7 +121,7 @@ def install(db):
 def bind(db, clock, now):
     """One snapshot for prose, search and relational inference. Never cache across calls."""
     if not hasattr(db, 'text_clock'):
-        db.execute('CREATE TEMP VIEW definitions AS SELECT * FROM main.definitions WHERE text_available(root_id)')
+        db.execute('CREATE TEMP VIEW definitions AS SELECT * FROM main.spellings WHERE text_available(root_id)')
         db.execute('''CREATE TEMP VIEW questions AS SELECT question_id,definition,roles FROM definitions d
                       WHERE NOT EXISTS(SELECT 1 FROM question_aliases WHERE alias_id=d.question_id) GROUP BY question_id''')
     db.text_clock = clock
@@ -176,8 +174,9 @@ def reclaim(directory, *, clock=utc_now, budget=32):
             n = db.execute('''DELETE FROM original_references WHERE rowid IN
                 (SELECT rowid FROM original_references WHERE event_id=? LIMIT ?)''', (event, budget)).rowcount
             if n < budget:
-                n += db.execute('''DELETE FROM role_signatures WHERE event_id IN
-                    (SELECT event_id FROM role_signatures WHERE root_id=? LIMIT ?)''', (event, budget - n)).rowcount
+                n += db.execute('''UPDATE expressions SET title=NULL,roles=NULL WHERE event_id IN
+                    (SELECT event_id FROM expressions WHERE root_id=? AND (title IS NOT NULL OR roles IS NOT NULL)
+                     LIMIT ?)''', (event, budget - n)).rowcount
             if n < budget:
                 n += db.execute('''DELETE FROM definitions WHERE root_id=? AND question_id IN
                     (SELECT question_id FROM definitions WHERE root_id=? LIMIT ?)''',
@@ -186,9 +185,6 @@ def reclaim(directory, *, clock=utc_now, budget=32):
                 n += db.execute('''DELETE FROM paragraphs WHERE root_id=? AND paragraph IN
                     (SELECT paragraph FROM paragraphs WHERE root_id=? LIMIT ?)''',
                                 (event, event, budget - n)).rowcount
-            if n < budget:
-                n += db.execute('''DELETE FROM headings WHERE event_id IN (SELECT h.event_id FROM expressions x
-                    JOIN headings h USING(event_id) WHERE x.root_id=? LIMIT ?)''', (event, budget - n)).rowcount
             if n < budget:
                 n += db.execute('''DELETE FROM enclosures WHERE message_id=? AND question_id IN
                     (SELECT question_id FROM enclosures WHERE message_id=? LIMIT ?)''',

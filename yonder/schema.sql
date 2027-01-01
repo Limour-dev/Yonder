@@ -4,7 +4,6 @@ CREATE TABLE world (
     node_id INTEGER NOT NULL,
     guild_id INTEGER NOT NULL CHECK (guild_id <> node_id),
     host_u INTEGER NOT NULL REFERENCES identities(id) DEFERRABLE INITIALLY DEFERRED,
-    home_s INTEGER NOT NULL REFERENCES spaces(space_id) DEFERRABLE INITIALLY DEFERRED,
     high_water INTEGER NOT NULL CHECK(high_water>=0),
     currency INTEGER NOT NULL CHECK (currency=0), -- G
     policy INTEGER NOT NULL CHECK (policy=2),
@@ -33,13 +32,13 @@ CREATE TABLE entities (
 CREATE INDEX born ON entities(birth_event);
 CREATE TABLE identities (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
+    admitted INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     name TEXT,
     dm_retention TEXT NOT NULL DEFAULT 'persistent' CHECK (dm_retention IN ('persistent','temporary'))
 ) STRICT;
-CREATE VIEW participation AS SELECT member_id subject,membership_id grant_event
-    FROM stays JOIN world ON space_id=home_s WHERE (residential OR member_id=host_u) AND left_event IS NULL;
-CREATE VIEW members AS SELECT i.*,e.created_at joined_at FROM identities i
-    JOIN participation p ON p.subject=i.id JOIN events e ON e.id=p.grant_event;
+CREATE TRIGGER single_admission BEFORE UPDATE OF admitted ON identities WHEN OLD.admitted IS NOT NULL
+BEGIN SELECT RAISE(ABORT,'immutable admission'); END;
+CREATE VIEW members AS SELECT i.*,e.created_at joined_at FROM identities i JOIN events e ON e.id=i.admitted;
 CREATE TABLE invitations (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     issuer INTEGER NOT NULL REFERENCES identities(id),
@@ -145,7 +144,6 @@ CREATE TABLE custody (
 ) STRICT;
 CREATE INDEX possessions ON custody(holder,id);
 CREATE INDEX contents ON custody(space_id,id);
-CREATE VIEW objects AS SELECT * FROM custody;
 CREATE TABLE fastenings (
     object_id INTEGER PRIMARY KEY REFERENCES custody(id),
     key_id INTEGER NOT NULL UNIQUE REFERENCES custody(id) CHECK(key_id<>object_id)
@@ -187,7 +185,8 @@ CREATE TABLE grants (
     acquire INTEGER NOT NULL DEFAULT 0 CHECK(acquire IN (0,1) AND (acquire=0 OR permission='enter')),
     granted_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     revoked_event INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(revoked_event>granted_event),
-    CHECK((subject IS NULL)=(permission='guest'))
+    -- An unqualified grant has an explicit audience, never an implicit space.
+    CHECK(CASE WHEN subject IS NULL THEN permission IN ('guest','continue') ELSE permission<>'guest' END)
 ) STRICT;
 CREATE UNIQUE INDEX live_right ON grants(resource,ifnull(subject,0),
     CASE WHEN permission='continue' THEN 'read' ELSE permission END) WHERE revoked_event IS NULL;
@@ -220,17 +219,23 @@ CREATE TRIGGER stable_grant BEFORE UPDATE ON grants WHEN OLD.revoked_event IS NO
 -- A short public address stays reserved after its last readable spelling fades.
 CREATE TABLE definition_addresses (
     question_id INTEGER PRIMARY KEY CHECK(question_id>0),
+    canonical INTEGER REFERENCES definition_addresses CHECK(canonical<>question_id),
     digest BLOB NOT NULL CHECK(length(digest)=32)
 ) STRICT;
 CREATE TABLE definitions (
     question_id INTEGER NOT NULL REFERENCES definition_addresses,
     root_id INTEGER NOT NULL REFERENCES original_lives DEFERRABLE INITIALLY DEFERRED,
-    definition TEXT NOT NULL CHECK(json_type(definition)='array'),
+    -- A slice of the published module, or a deliberately published enclosure.
+    start INTEGER,
+    end INTEGER,
     roles TEXT NOT NULL CHECK(json_type(roles)='array'),
-    kind TEXT GENERATED ALWAYS AS (CASE WHEN definition->>0='command' THEN 'C' ELSE 'Q' END) VIRTUAL,
+    CHECK((start IS NULL AND end IS NULL) OR (start IS NOT NULL AND start>=0 AND end IS NOT NULL AND end>start)),
     PRIMARY KEY(question_id,root_id)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX definitions_by_birth ON definitions(root_id,question_id);
+CREATE TRIGGER attached_definition BEFORE INSERT ON definitions WHEN NEW.start IS NULL AND NOT EXISTS (
+    SELECT 1 FROM enclosures WHERE message_id=NEW.root_id AND question_id=NEW.question_id)
+BEGIN SELECT RAISE(ABORT,'missing enclosed spelling'); END;
 CREATE TRIGGER fixed_definition BEFORE UPDATE ON definitions BEGIN SELECT RAISE(ABORT,'immutable definition'); END;
 CREATE TRIGGER retain_definition BEFORE DELETE ON definitions WHEN NOT EXISTS(
     SELECT 1 FROM original_lives WHERE root_id=OLD.root_id AND state='clearing')
@@ -242,15 +247,25 @@ CREATE TABLE audiences (
     history_policy TEXT NOT NULL CHECK(history_policy IN ('fixed','public','dynamic','continuous','granted')),
     scope INTEGER REFERENCES spaces(space_id),
     membership_version INTEGER,
+    first_u INTEGER REFERENCES identities,
+    second_u INTEGER REFERENCES identities,
+    CHECK((first_u IS NULL AND second_u IS NULL) OR
+          (first_u IS NOT NULL AND second_u IS NOT NULL AND first_u<second_u AND history_policy='fixed')),
     CHECK((scope IS NOT NULL)=(history_policy IN ('dynamic','continuous'))),
     CHECK((membership_version IS NOT NULL)=(history_policy='continuous'))
 ) STRICT;
+CREATE UNIQUE INDEX bilateral ON audiences(first_u,second_u) WHERE first_u IS NOT NULL;
+CREATE INDEX other_side ON audiences(second_u) WHERE second_u IS NOT NULL;
+CREATE INDEX audience_scope ON audiences(history_policy,scope);
 CREATE TABLE audience_members (
     audience_id INTEGER NOT NULL REFERENCES audiences,
     u INTEGER NOT NULL REFERENCES identities,
     PRIMARY KEY(audience_id,u)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX seats ON audience_members(u,audience_id);
+CREATE TRIGGER named_seats BEFORE INSERT ON audience_members WHEN NOT EXISTS (
+    SELECT 1 FROM audiences WHERE id=NEW.audience_id AND first_u IS NULL AND history_policy IN ('fixed','granted'))
+BEGIN SELECT RAISE(ABORT,'closed audience'); END;
 CREATE TABLE inlets (
     id INTEGER NOT NULL REFERENCES audiences,
     version INTEGER NOT NULL CHECK(version>0),
@@ -263,14 +278,7 @@ CREATE TABLE inlets (
     PRIMARY KEY(id,version)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX owned_inlets ON inlets(owner_u,id);
--- Bilateral stream for the two subjects' immutable personal defaults. The addressee
--- is on each delivery; either direction can be acknowledged or close a round.
-CREATE TABLE correspondents (
-    stream INTEGER PRIMARY KEY REFERENCES audiences,
-    first_u INTEGER NOT NULL REFERENCES identities,
-    second_u INTEGER NOT NULL REFERENCES identities CHECK(first_u<second_u),
-    UNIQUE(first_u,second_u)
-) STRICT;
+-- A delivery fixes the recipient and stream edition at send time.
 CREATE TABLE deliveries (
     message_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     stream INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
@@ -309,7 +317,7 @@ CREATE TABLE stays (
 ) STRICT, WITHOUT ROWID;
 CREATE UNIQUE INDEX uninterrupted ON stays(space_id,member_id) WHERE left_event IS NULL;
 CREATE INDEX spaces_by_member ON stays(member_id,joined_at,membership_id) WHERE left_event IS NULL;
-CREATE VIEW space_members AS SELECT * FROM stays WHERE left_event IS NULL AND space_id<>(SELECT home_s FROM world);
+CREATE VIEW space_members AS SELECT * FROM stays WHERE left_event IS NULL;
 CREATE TRIGGER retain_stay BEFORE UPDATE ON stays WHEN OLD.left_event IS NOT NULL OR NEW.left_event IS NULL
     OR OLD.space_id<>NEW.space_id OR OLD.member_id<>NEW.member_id OR OLD.membership_id<>NEW.membership_id
     OR OLD.joined_version<>NEW.joined_version OR OLD.joined_at<>NEW.joined_at OR OLD.residential<>NEW.residential
@@ -359,16 +367,12 @@ CREATE TABLE reading (
     PRIMARY KEY(reader_u,stream,state,expression)
 ) STRICT, WITHOUT ROWID;
 CREATE UNIQUE INDEX single_closure ON reading(stream,position) WHERE state='closed';
+CREATE INDEX read_item ON reading(reader_u,expression) WHERE state='seen';
+CREATE INDEX stream_position ON reading(stream,state,position) WHERE state='cursor' OR state='floor';
 CREATE VIEW blocked AS SELECT reader_u member_id,stream sender FROM reading WHERE state='blocked';
 CREATE VIEW closures AS SELECT expression resolution_id,stream room_id,position seq,boundary after_seq FROM reading WHERE state='closed';
 CREATE VIEW seen AS SELECT expression message_id,reader_u member_id FROM reading WHERE state='seen';
 
--- Bind the request fingerprint to the non-prose conditions while the original
--- exists. After reclamation, auditing a V requires no surviving letter.
-CREATE TABLE signature_proofs (
-    event_id INTEGER PRIMARY KEY REFERENCES events(id),
-    proof BLOB NOT NULL CHECK(length(proof)=32)
-) STRICT;
 CREATE TABLE promises (
     promise_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     issuer INTEGER NOT NULL REFERENCES identities(id),

@@ -177,7 +177,7 @@ def describe(db, item):
         return
     rows = db.execute('''SELECT o.id,
             o.message_id IS NOT d.message_id, g.node_id, g.guild_id
-        FROM deliveries d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN objects o ON o.id=j.value
+        FROM deliveries d JOIN json_each(d.header,'$.parcel.object_ids') j JOIN custody o ON o.id=j.value
         CROSS JOIN world g WHERE d.message_id=? ORDER BY j.key''', (mid,))
     attachments = [dict(object_id=obj, taken=bool(taken),
                         mark=object_mark(node, guild, obj))

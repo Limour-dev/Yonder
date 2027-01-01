@@ -16,7 +16,7 @@ from .common import DAY_MS, encode, epoch_ms
 from .schema import create_schema
 from .secret_files import create_invite, private_file
 from .service import invoke
-from .store import DAILY_G, DB_NAME, MAX_G, UNCLAIMED_CAP_G, birth, check_database, utc_now
+from .store import DAILY_G, DB_NAME, MAX_G, UNCLAIMED_CAP_G, check_database, utc_now
 
 
 def starter_key(path):
@@ -116,15 +116,11 @@ def initialize(directory: Path, *, clock=utc_now, history_days=None, daily_g=DAI
             db.execute('PRAGMA journal_mode=WAL')
             db.execute('PRAGMA foreign_keys=ON')
             create_schema(db)
-            # Membership is residence in the first U's own interior, not an arrival destination.
-            home = 1
-            db.execute('INSERT INTO world VALUES (1,?,?,?,?,?,0,?,?,?,?,?,?)',
-                       (node, guild, home + 1, home, home, store.INCOME_POLICY,
-                        store.CONTRACT_RULES, now, *amounts, start))
+            # Only the first subject exists. Admission is not physical containment.
+            db.execute('INSERT INTO world VALUES (1,?,?,1,0,0,?,?,?,?,?,?)',
+                       (node, guild, store.INCOME_POLICY, store.CONTRACT_RULES, now, *amounts, start))
             host, _ = store.register(db, bytes.fromhex(host_key_hash), start)
-            birth(db, home, 'S', host)
-            db.execute("INSERT INTO spaces VALUES (?,'',1,?,?)", (home, host, host))
-            db.execute('INSERT INTO stays VALUES (?,?,?,?,1,0,NULL)', (home, host, host, start))
+            db.execute('UPDATE identities SET admitted=id WHERE id=?', (host,))
             db.commit()
         with store.connect(stage) as db:
             if starter:

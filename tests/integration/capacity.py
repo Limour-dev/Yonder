@@ -17,10 +17,12 @@ from yonder.transitions import expire_due
 
 
 @contextmanager
-def guild():
+def guild(*, members=2):
     with TemporaryDirectory() as root:
         path = Path(root) / 'guild'
-        initialize(path, history_days=100, daily_g=10000, unclaimed_cap_g=100000)
+        # Admission costs three days of income per invitation, including the
+        # unclaimed opening letter. Let the issuer actually earn the budget.
+        initialize(path, history_days=max(100, 3 * members + 10), daily_g=10000, unclaimed_cap_g=100000)
         with connect(path, readonly=True) as db:
             a = db.execute('SELECT key_hash FROM credentials').fetchone()[0].hex()
         b = key_hash()

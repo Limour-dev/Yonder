@@ -1,0 +1,4 @@
+# 容器可以换手。陈列和来信并不交给持有人管理。
+C 入内 = then(open-interior(), enter-space(), 空间="空间");
+C 书架 = then(入内, use("shelf"), 地点="1.空间");
+return then(书架, use("public-inlet"));

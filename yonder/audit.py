@@ -257,7 +257,7 @@ class Replay:
             ref += 1
 
     def enroll(self, actor, at):
-        require(self.db.execute('SELECT 1 FROM participation WHERE subject=? AND grant_event=?',
+        require(self.db.execute('SELECT 1 FROM identities WHERE id=? AND admitted=?',
                                 (actor, self.event)).fetchone(), 'participation')
         self.members.add(actor)
         self.entitlements[actor] = Entitlement(at, *self.income_policy)
@@ -424,7 +424,7 @@ class Replay:
         require(self.members == {m for m, in self.db.execute('SELECT id FROM members')}, 'member wallets')
         self.interiors.check()
         actual = {}
-        for row in self.db.execute('SELECT id,holder,deposit,message_id,space_id,attached_to FROM objects'):
+        for row in self.db.execute('SELECT id,holder,deposit,message_id,space_id,attached_to FROM custody'):
             location = row['deposit']
             for column, kind in (('message_id', 'mail'), ('space_id', 'space'), ('attached_to', 'attached')):
                 if row[column] is not None:
@@ -546,8 +546,7 @@ def check_births(db):
         OR CASE x.audience WHEN 'public' THEN e.action<>62 WHEN 'grant' THEN e.action<>93 OR e.object_id<>x.destination
             WHEN 'selected' THEN e.action<>72 OR NOT EXISTS (SELECT 1 FROM selections c
                 WHERE c.expression=x.event_id AND c.subject_id=x.destination)
-            WHEN 'method' THEN e.action<>120 WHEN 'terms' THEN NOT EXISTS
-                (SELECT 1 FROM signature_proofs p WHERE p.event_id=x.event_id)
+            WHEN 'method' THEN e.action<>120 WHEN 'terms' THEN x.proof IS NULL
             WHEN 'response' THEN e.action<>147 ELSE e.action<>72 END LIMIT 1''').fetchone(), 'expression origin')
     require(not db.execute('''SELECT 1 FROM original_lives l JOIN events e ON e.id=l.root_id
         LEFT JOIN expressions x ON x.event_id=e.id WHERE x.root_id IS NOT l.root_id OR l.born<>e.created_at
@@ -555,16 +554,16 @@ def check_births(db):
             (SELECT sum(length(content)) FROM originals WHERE event_id=l.root_id)) LIMIT 1''').fetchone(), 'original birth')
     require(not db.execute('''SELECT 1 FROM deliveries d JOIN events e ON e.id=d.message_id
         LEFT JOIN expressions x ON x.event_id=d.message_id LEFT JOIN original_lives l USING(root_id)
-        LEFT JOIN inlets i ON i.audience_id=d.stream LEFT JOIN correspondents c ON c.stream=d.stream
+        LEFT JOIN inlets i ON i.audience_id=d.stream LEFT JOIN audiences c ON c.id=d.stream
         WHERE x.audience IS NOT 'channel' OR x.destination IS NOT d.stream OR x.author<>d.sender
            OR d.sent_at<>e.created_at OR d.body_bytes<>l.size_bytes OR (d.header IS NULL)<>(l.parcel_proof IS NULL)
            OR CASE WHEN d.membership_version IS NOT NULL THEN NOT EXISTS (
                SELECT 1 FROM stays WHERE space_id=d.stream AND member_id=d.sender AND joined_version<=d.membership_version
                AND (left_event IS NULL OR left_event>d.message_id))
-              WHEN c.stream IS NOT NULL THEN d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)
+              WHEN c.first_u IS NOT NULL THEN d.sender NOT IN (c.first_u,c.second_u) OR d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)
               ELSE i.owner_u IS NOT d.recipient END LIMIT 1''').fetchone(), 'delivery evidence')
     require(not db.execute('''SELECT 1 FROM inlets i JOIN events e ON e.id=i.created_event
-        WHERE i.created_event<>i.audience_id OR i.owner_u IS NOT coalesce(e.actor,(SELECT host_u FROM world))
+        WHERE i.created_event<>i.audience_id OR i.owner_u IS NOT e.actor OR e.action<>152
         OR (i.version=1 AND i.id<>i.audience_id) OR (i.version>1 AND NOT EXISTS (
             SELECT 1 FROM inlets p WHERE p.id=i.id AND p.version=i.version-1 AND p.owner_u=i.owner_u)) LIMIT 1''').fetchone(),
             'inlet authority')
@@ -579,7 +578,7 @@ def check_births(db):
     require(not db.execute('''SELECT 1 FROM credentials c JOIN entities x USING(id) JOIN events e ON e.id=x.birth_event
         WHERE c.created_at<>e.created_at OR (e.action=148 AND c.member_id<>e.id) OR
         (e.action<>148 AND (e.action NOT IN (47,65,70) OR e.object_id<>c.id)) LIMIT 1''').fetchone(), 'credential birth')
-    for kind, table, key in [('U','identities','id'), ('K','credentials','id'), ('O','objects','id'),
+    for kind, table, key in [('U','identities','id'), ('K','credentials','id'), ('O','custody','id'),
                              ('R','audiences','id'), ('S','spaces','space_id'), ('I','invitations','id'),
                              ('V','promises','promise_id'), ('D','published','article_id'), ('F','restricted','draft_id'),
                              ('M','deliveries','message_id')]:
@@ -591,9 +590,8 @@ def check_births(db):
         WHERE e.id IS NOT x.birth_event LIMIT 1''').fetchone(), 'primary birth')
     require(not db.execute('''SELECT 1 FROM entities x JOIN events e ON e.id=x.birth_event
         WHERE (x.kind='I' AND e.id IS NOT (SELECT issued_event FROM invitations WHERE id=x.id)) OR
-        (NOT (x.id=(SELECT home_s FROM world) AND x.kind='S' AND e.id=(SELECT host_u FROM world)) AND
         (x.id<>e.id AND x.kind NOT IN ('K','I') AND NOT (x.kind='O' AND
-         e.action=130 AND x.id IS (e.result->>'authority_id')))) LIMIT 1''').fetchone(), 'secondary birth')
+         e.action=130 AND x.id IS (e.result->>'authority_id'))) LIMIT 1''').fetchone(), 'secondary birth')
 
 
 def rebuild_projections(db):

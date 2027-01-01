@@ -1,0 +1,4 @@
+# 陈列的是收录标准。每位读者打开时，用自己的身份重新问。
+C 陈列(标准: Q) = then(register-question(公会=guild, 源码=source(标准)), place-reference(目标=标准));
+C 建馆(标准: Q) = then(create-space(), role(陈列(标准), 地点="2.空间"), 地点="空间");
+return 建馆(use("reading-list"));

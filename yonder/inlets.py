@@ -37,7 +37,7 @@ def query(call):
 
 def install(db, actor, event, rule, *, ref=None, version=1):
     policy = rule['history_policy']
-    db.execute('INSERT INTO audiences VALUES (?,?,?,?)', (event, policy, rule.get('space_id'), rule.get('membership_version')))
+    db.execute('INSERT INTO audiences(id,history_policy,scope,membership_version) VALUES (?,?,?,?)', (event, policy, rule.get('space_id'), rule.get('membership_version')))
     db.execute('INSERT INTO inlets VALUES (?,?,?,?,?,?,?,?)', (ref or event, version, actor, rule['title'],
                rule['sender_policy'], event, rule['notification_policy'], event))
     for u in rule.get('member_ids', ()):

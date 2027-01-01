@@ -26,6 +26,8 @@ Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` 
 
 For a bare world use `yonder-server init guild --host-key-hash HEX` instead. Supply the SHA-256 fingerprint of the first member's raw ML-DSA-65 public key generated off the server. No invitation, public room, hall or private key is created. Use that member key to act; income starts at the world epoch. Create a space before issuing an invitation to it, or invite without passage.
 
+Admission records the first accepted invitation, not a stay in a hidden space. A bare epoch has zero spaces. The first resident must use ordinary operations to create any interior and grant access. To try the same opening with several claims, use `--history-days 10 --ubi-cap 30` at the default daily rate.
+
 The first resident lives through `--history-days` whole days before opening (default 10, maximum 3660). `--ubi-daily` sets everyone's rate; `--ubi-cap` limits only unclaimed income. At 10 G/day and a 30 G cap the host claims 30, 30, 30, 10 G on days 3, 6, 9, 10. The default board, grant object, fastening key, reserve object and invitation token each cost 1 personal G. The first member deposits another 10 G in the loose reserve; anyone there can pick it up. Admission costs three days' income. History is not an operation on an existing world.
 
 ### Choose a work

@@ -17,7 +17,7 @@ VISIBLE = '''WITH readable_drafts AS NOT MATERIALIZED (
     FROM restricted d JOIN events e ON e.id=d.draft_id
     LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id={actor}
     LEFT JOIN live_grants s ON s.resource=d.draft_id AND s.subject=d.space_id
-    LEFT JOIN live_grants g ON g.resource=d.draft_id AND g.subject=(SELECT home_s FROM world)
+    LEFT JOIN live_grants g ON g.resource=d.draft_id AND g.subject IS NULL
     LEFT JOIN live_grants p ON p.resource=d.draft_id AND p.subject={actor}
     WHERE g.seq IS NOT NULL OR p.seq IS NOT NULL OR
           (m.member_id IS NOT NULL AND (e.actor={actor} OR s.seq IS NOT NULL))
@@ -62,8 +62,7 @@ def require(db, actor, draft, *, writing=False):
 
 
 def share(db, actor, draft, event):
-    home, = db.execute('SELECT home_s FROM world').fetchone()
-    rights.change(db, actor, draft, home, 'continue', event)
+    rights.change(db, actor, draft, None, 'continue', event)
 
 
 def share_in_space(db, actor, draft, permission, event):
@@ -78,7 +77,7 @@ def authored(db, actor, ref):
                         FROM restricted d JOIN events e ON e.id=d.draft_id
                         LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id=e.actor
                         LEFT JOIN live_grants s ON s.resource=d.draft_id AND s.subject=d.space_id
-                        LEFT JOIN live_grants g ON g.resource=d.draft_id AND g.subject=(SELECT home_s FROM world)
+                        LEFT JOIN live_grants g ON g.resource=d.draft_id AND g.subject IS NULL
                         WHERE d.draft_id=? AND e.actor=?''', (ref, actor)).fetchone()
     if not row:
         require(db, actor, ref)
@@ -91,7 +90,7 @@ def change_access(db, actor, data, event):
     row = authored(db, actor, ref)
     if 'space_only' in data:
         db.execute('''UPDATE grants SET revoked_event=? WHERE resource=? AND revoked_event IS NULL
-                      AND subject<>(SELECT space_id FROM restricted WHERE draft_id=?)''', (event, ref, ref))
+                      AND subject IS NOT (SELECT space_id FROM restricted WHERE draft_id=?)''', (event, ref, ref))
         return ref, dict(draft_id=ref, guild_readable=False)
     permission = data.get('space_access')
     if not row['in_space'] and 'revoke_member_id' not in data and permission != 'none':

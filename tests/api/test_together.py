@@ -32,7 +32,7 @@ class Together(GuildTest):
             facts = list(db.execute('SELECT id,step,action FROM events WHERE receipt_id=? ORDER BY sequence', (ref,)))
             self.assertEqual([tuple(r)[1:] for r in facts], [(0, 124), (1, 151), (2, 127)])
             self.assertEqual([f'{r[0]:016x}' for r in facts], result['event_ids'])
-            self.assertEqual(db.execute('SELECT space_id FROM objects WHERE id=?', (facts[0][0],)).fetchone()[0], int(space, 16))
+            self.assertEqual(db.execute('SELECT space_id FROM custody WHERE id=?', (facts[0][0],)).fetchone()[0], int(space, 16))
         self.assert_ledger(1010)
 
     def test_object_can_back_the_same_words_without_disclosing_the_envelope(self):

@@ -108,7 +108,7 @@ class Cooperation(GuildTest):
 
     def test_member_card_is_guild_wide_but_dm_link_is_private(self):
         who = dict(member_id=self.read(self.b, 'me')['member_id'])
-        self.reject('not_found', self.a, 'profile', dict(member_id='0000000000000001'), '')
+        self.reject('not_found', self.a, 'profile', dict(member_id=self.seed), '')
         self.call(self.c, 'join', self.invitation())
         sent = self.call(self.b, 'send', dict(member_id=self.read(self.c, 'me')['member_id'], body='private'))
         card = self.read(self.c, 'profile', **who)

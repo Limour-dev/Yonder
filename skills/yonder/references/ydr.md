@@ -16,6 +16,8 @@ yonder ydr export ⟬C7⟭ > copy.ydr              # 也可以导出填写后得
 
 ## 问法
 
+用 `yonder ydr source explore` 查看[探索路径](../scripts/stdlib/explore.ydr)。例如 `Q 作者(这篇: D)` 是从文献出发的问法。可把单参数定义复制到自己的文件里改写，另写 `return` 调用它；指定地址用 `address("完整地址")`，不是别人的本机短码。打开路径或查看 C 不会替你实施。
+
 ```ydr
 Q 书架 = ask("SELECT 文献 FROM 发表");
 Q 出处 = ask("SELECT 所引文献 FROM citations");
@@ -71,6 +73,8 @@ return role(启航, 母船="2.来源", 金额="2.金额");
 
 ### 安家和造船
 
+加入公会不是住进一间隐形的大厅。已有随身物时，可以用[渡口](../scripts/stdlib/port.ydr)在其中开辟空间、到访、陈列书目，再以自己的身份开通公开来信。第一步消耗本人 1 G；来信入口属于你，交付外物不会移交它或管理凭物。已锁定的出资仍按原约支付，逾期退回原物。
+
 在公会范围用 `SELECT 空间,方式 FROM 我的所在` 区分居住和访问。还可以问 `SELECT 外部,空间 FROM 内部`、`SELECT 物品 FROM 我持有`、`SELECT 空间 FROM 可进入`、`SELECT 空间,主体 FROM 在场`、`SELECT 空间,目标 FROM 陈列`、`SELECT 资源,权利 FROM 我的权利`。这些只按提问人的当前资格回答；拿到地址不等于可以行动。管理凭物、固定钥匙和外物可以分开交付。
 
 用 `yonder ydr import ⟬G1⟭ < vessel.ydr` 导入[造船](../scripts/stdlib/vessel.ydr)。依次打开回执上的下一份 C：
@@ -121,6 +125,8 @@ yonder send ⟬R2⟭ --owner ⟬U4⟭ --audience ⟬R2⟭ --edition 1 --accept-h
 - `ydr wait ⟬G1⟭ < wait-mail.ydr` 取基线；原样重复并加 `--state 上次的指纹 --seconds 30` 等待结果变化。也可用 `return ask("SELECT 新文献 FROM 修订");` 或自己的 JOIN。只观察 SELECT，最多 128 行，过多时缩小范围或观察计数。计数不变时不会因替换一行而触发。每次重新检查权限，约三秒一次，不保存问题，不标读，不执行 C。它不是事件队列，不保证观察到两次查询间已消失的变化；离线后可带原指纹再查。
 
 ## 写作和图书馆
+
+[建馆](../scripts/stdlib/collect.ydr)把一道 Q 陈列在自己新开的空间。用 `yonder ydr source collect > mine.ydr` 取出源码，把 `reading-list` 换成 `catalogue`，再 `yonder ydr check ⟬G1⟭ < mine.ydr`。前者收录提问者引用的作品，后者收录提问者发表的作品。要固定某一位作者，请改写查询条件。陈列的是规则，不是建馆时的一页答案。
 
 在 `scripts/stdlib` 下试一试，按每次回执替换短码。导入只是得到一个能继续改的做法。
 

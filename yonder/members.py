@@ -96,10 +96,7 @@ def admit(call, event):
     if row['issuer'] == actor:
         raise Problem(*FORBIDDEN)
     db.execute('UPDATE invitations SET accepted_event=? WHERE id=?', (event, row['invite_id']))
-    if not db.execute('SELECT 1 FROM members WHERE id=?', (actor,)).fetchone():
-        home = call.guild['home_s']
-        version, = db.execute('UPDATE spaces SET version=version+1 WHERE space_id=? RETURNING version', (home,)).fetchone()
-        db.execute('INSERT INTO stays VALUES (?,?,?,?,?,1,NULL)', (home, actor, event, call.now, version))
+    db.execute('UPDATE identities SET admitted=? WHERE id=? AND admitted IS NULL', (event, actor))
     obj = objects.collect(db, row['invite_id'], actor, event)
     return dict(member_id=actor, object_id=obj) | interiors.admit(call, row['invite_id'], event, obj)
 

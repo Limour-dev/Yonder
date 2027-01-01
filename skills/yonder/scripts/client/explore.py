@@ -127,23 +127,26 @@ def describe_question(reader, address, suffix, result):
 
 
 def routes(reader, subject):
-    """Offer questions, not cached answers. Never select or run a C from a shelf."""
+    """Instantiate unary definitions for this type. No transport or answer access."""
     from . import cli_forms, ydr
-    for file in sorted(ydr.SHELF.glob('explore-*.ydr')):
-        source = ydr.library(file.stem)
-        module = ydr.Module(source, file.name, reader.origin)
-        value = module.evaluate()
-        title = source.splitlines()[0].removeprefix('# ')
+    from .api_generated import SQL_TABLES
+    if not (ydr.SHELF / 'explore.ydr').is_file():
+        return
+    module = ydr.Module(ydr.library('explore'), 'explore.ydr', reader.origin)
+    for title, definition in module.defs.items():
+        if definition.kind not in ('Q', 'C') or list(definition.parameters.values()) != [subject.kind]:
+            continue
+        value = module.call(title, [subject], {})
         if isinstance(value, question.Question):
-            if subject.kind == 'G':
-                yield title, intern(reader.notes.keep(value))
-            elif file.stem.startswith('explore-space-'):
-                bound = module.bind(value, {'空间': subject})
-                yield title, intern(reader.notes.keep(bound))
-        elif isinstance(value, ydr.COMMAND):
-            for name in cli_forms.openings(value, subject.kind):
-                filled = module.bind(value, {name: subject})
-                yield title + ' · ' + name, cli_forms.keep(reader.notes, filled)
+            # Exact table projections have a known schema even offline. Keep
+            # the column types for unbinding and pinning, never a page of answers.
+            action, data = value.unpack()
+            prefix = 'SELECT * FROM '
+            sql = data.get('sql', '') if action == 'ask' else ''
+            schema = SQL_TABLES.get(sql[len(prefix):]) if sql.startswith(prefix) else None
+            yield title, intern(reader.notes.keep(value, columns=dict(schema) if schema else None))
+        else:
+            yield title, cli_forms.keep(reader.notes, value)
 
 
 def nearby(reader, address, suffix, *, scope=None):
@@ -173,9 +176,6 @@ def nearby(reader, address, suffix, *, scope=None):
             path('在这座公会的信箱里找', f'yonder list mail {guild} --keyword {focus.ref}')
 
     within = dict(scope=scope) if scope else {}
-    if kind == 'D' and not suffix and not scope:
-        bound = question.describe('ask', dict(sql='SELECT * FROM 发表', bindings=[dict(name='文献', value=cited.frame())]))
-        path('作者', intern(reader.notes.keep(bound, columns=dict(作者='U', 文献='D'))))
     if not suffix and kind in 'MFDVE':
         path('原文寿命 · 诞生与消逝', f'yonder read life {focus.whole}')
     elif kind == 'U':
@@ -205,9 +205,8 @@ def nearby(reader, address, suffix, *, scope=None):
             path('谁也在读这篇文章', 'yonder presence ' + focus.whole)
         return result
 
-    if kind in 'GS':
-        for title, code in routes(reader, subject):
-            path(title, code)
+    for title, code in routes(reader, subject):
+        path(title, code)
     if kind in question.SCOPES:
         paths.extend(pins.guides(reader.notes, address))
     if kind in question.PLACES:
@@ -218,8 +217,7 @@ def nearby(reader, address, suffix, *, scope=None):
             offer('这里的物件', 'objects', **(place or dict(hall=True)))
     if kind == 'G':
         path('我收藏的问法', f'yonder list pins {focus.whole}')
-        for title, action in [('名册', 'people'), ('书架', 'search'), ('未读修订', 'revision-updates')]:
-            offer(title, action)
+        offer('未读修订', 'revision-updates')
         offer('我尚未结束的承诺', 'promises', personal='issued', outstanding=True, include_spaces=True)
         offer('命令目录', 'choices')
         offer('等我确认的邀请', 'promises', personal='review')

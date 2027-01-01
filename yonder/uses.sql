@@ -27,7 +27,11 @@ CREATE TABLE expressions (
     destination INTEGER NOT NULL,
     audience TEXT NOT NULL CHECK(CASE kind WHEN 'D' THEN audience IN ('public','grant','selected','method')
         WHEN 'V' THEN audience='terms' ELSE audience IN ('channel','response') END),
+    title TEXT,
+    roles TEXT CHECK(roles IS NULL OR (json_type(roles)='array' AND json_array_length(roles)>0)),
+    proof BLOB CHECK(proof IS NULL OR length(proof)=32),
     CHECK((source_id IS NULL)=(root_id=event_id)),
+    CHECK((kind='V')=(proof IS NOT NULL)),
     UNIQUE(event_id,root_id,author),
     FOREIGN KEY(source_id,root_id,author) REFERENCES expressions(event_id,root_id,author)
 ) STRICT;
@@ -37,17 +41,17 @@ CREATE INDEX expressions_by_destination ON expressions(destination,audience,even
 CREATE TRIGGER new_expression BEFORE INSERT ON expressions WHEN NEW.source_id IS NOT NULL AND
     NOT EXISTS(SELECT 1 FROM original_lives WHERE root_id=NEW.root_id AND state IN ('waiting','held'))
 BEGIN SELECT RAISE(ABORT,'invalid original use'); END;
-CREATE TABLE headings (
-    event_id INTEGER PRIMARY KEY REFERENCES expressions(event_id),
-    title TEXT NOT NULL
-) STRICT;
--- A signature is attached to an expression, never inherited on reuse.
-CREATE TABLE role_signatures (
-    event_id INTEGER PRIMARY KEY REFERENCES expressions(event_id),
-    root_id INTEGER NOT NULL REFERENCES original_lives,
-    roles TEXT NOT NULL CHECK(json_type(roles)='array' AND json_array_length(roles)>0)
-) STRICT;
-CREATE INDEX signatures_by_birth ON role_signatures(root_id,event_id);
+-- Only reclamation may erase the per-expression prose. Keep the signature
+-- binding non-prose terms to the receipt even after the last byte has faded.
+CREATE TRIGGER stable_expression BEFORE UPDATE ON expressions WHEN
+    NEW.event_id<>OLD.event_id OR NEW.author<>OLD.author OR NEW.root_id<>OLD.root_id OR
+    NEW.source_id IS NOT OLD.source_id OR NEW.kind<>OLD.kind OR NEW.destination<>OLD.destination OR
+    NEW.audience<>OLD.audience OR NEW.proof IS NOT OLD.proof OR NEW.title IS NOT NULL OR NEW.roles IS NOT NULL OR
+    NOT EXISTS(SELECT 1 FROM original_lives WHERE root_id=OLD.root_id AND state='clearing')
+BEGIN SELECT RAISE(ABORT,'immutable expression'); END;
+CREATE TRIGGER retain_expression BEFORE DELETE ON expressions BEGIN SELECT RAISE(ABORT,'immutable expression'); END;
+CREATE INDEX fading_metadata ON expressions(root_id,event_id) WHERE title IS NOT NULL OR roles IS NOT NULL;
+CREATE VIEW role_signatures AS SELECT event_id,root_id,roles FROM expressions WHERE roles IS NOT NULL;
 CREATE TABLE paragraphs (
     root_id INTEGER NOT NULL REFERENCES original_lives(root_id),
     paragraph INTEGER NOT NULL CHECK(paragraph>0),
@@ -81,8 +85,8 @@ CREATE VIEW selection_history AS SELECT s.*,l.size_bytes body_bytes FROM selecti
 CREATE VIEW profiles AS SELECT subject_id member_id,bio_id,size_bytes body_bytes FROM current_selection
     JOIN expressions ON event_id=bio_id JOIN original_lives USING(root_id) JOIN members ON id=subject_id;
 CREATE VIEW published AS SELECT x.event_id article_id,e.sequence seq,x.author,e.created_at/1000 published_at,
-    coalesce(h.title,'') title,l.size_bytes body_bytes,x.root_id FROM expressions x JOIN events e ON e.id=x.event_id
-    JOIN original_lives l USING(root_id) LEFT JOIN headings h USING(event_id) WHERE x.audience='public' AND e.action=62;
+    coalesce(x.title,'') title,l.size_bytes body_bytes,x.root_id FROM expressions x JOIN events e ON e.id=x.event_id
+    JOIN original_lives l USING(root_id) WHERE x.audience='public' AND e.action=62;
 CREATE VIEW restricted AS SELECT x.event_id draft_id,x.destination space_id,l.size_bytes body_bytes,x.root_id,
     (SELECT target FROM expression_links WHERE expression=x.event_id AND predicate='续写' AND position=0) parent_draft_id
     FROM expressions x JOIN original_lives l USING(root_id) WHERE audience='grant';
@@ -112,11 +116,14 @@ CREATE VIEW mentions AS WITH positions AS (
     FROM expressions u JOIN original_references r ON r.event_id=u.root_id WHERE u.source_id IS NOT NULL
 ) SELECT event_id,offset,kind,node_id,guild_id,object_id,paragraph,selection
     FROM positions JOIN object_addresses ON id=address_id;
-CREATE VIEW streams AS SELECT a.id,c.first_u dm_low_id,c.second_u dm_high_id,i.title,
-    CASE WHEN c.stream IS NOT NULL THEN 1 ELSE 2 END kind,
+CREATE VIEW streams AS SELECT a.id,a.first_u dm_low_id,a.second_u dm_high_id,i.title,
+    CASE WHEN a.first_u IS NOT NULL THEN 1 ELSE 2 END kind,
     coalesce((SELECT max(position) FROM reading WHERE state='floor' AND stream=a.id),0) round_floor
-    FROM audiences a LEFT JOIN correspondents c ON c.stream=a.id LEFT JOIN inlets i ON i.audience_id=a.id;
+    FROM audiences a LEFT JOIN inlets i ON i.audience_id=a.id;
 CREATE VIEW readers AS
+    SELECT id room_id,first_u member_id FROM audiences WHERE first_u IS NOT NULL
+    UNION ALL SELECT id,second_u FROM audiences WHERE second_u IS NOT NULL
+    UNION ALL
     SELECT a.id room_id,m.u member_id FROM audiences a JOIN audience_members m ON m.audience_id=a.id
     WHERE history_policy='fixed' OR (history_policy='granted' AND EXISTS(
         SELECT 1 FROM live_grants WHERE resource=a.id AND subject=m.u AND permission='read'))
