@@ -20,9 +20,9 @@ class Identity(SerialClientCase):
         me = self.cli('host', '--key', key, 'me')
         self.assertEqual(me['member_id'], self.cli('A', 'me')['invited_by'])
         self.assertIsNone(me['invited_by'])
-        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 967)
+        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 955)
         self.cli('host', '--key', key, 'claim-ubi', '--amount', '2')
-        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 969)
+        self.assertEqual(self.cli('host', '--key', key, 'wallet')['available_g'], 957)
         self.inspect(self.guild)
 
     def test_wrong_or_missing_key_cannot_take_over_state(self):

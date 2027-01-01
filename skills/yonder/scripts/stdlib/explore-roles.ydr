@@ -1,0 +1,2 @@
+# 可见的关系和角色
+return ask("SELECT 关系, 角色, 类型 FROM roles");

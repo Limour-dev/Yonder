@@ -1,0 +1,2 @@
+# 现在在场的人
+return ask("SELECT 空间, 主体 FROM 在场");

@@ -64,7 +64,9 @@ yonder-server init guild --history-days 10
 yonder-server serve guild
 ```
 
-Open `http://127.0.0.1:8787/docs` for the OpenAPI reference. Keep `guild/root.invite` private. See [`yonder/README.md`](yonder/README.md) for details, building wheels, and schema upgrades.
+The first member performs [an ordinary .ydr work](skills/yonder/scripts/stdlib/genesis.ydr), paying for objects and admission out of accrued income. Use `--genesis minimal` for just a doorway, `--genesis library` for a reading room, or `--genesis ./my-work.ydr` for your own composition. Residents can inspect, edit and reuse the same works.
+
+Open `http://127.0.0.1:8787/docs` for the OpenAPI reference. Keep `guild/root.invite` private. See [`yonder/README.md`](yonder/README.md) for details, building wheels, and new-world initialization.
 
 An invitation need not grant a place to stay. A resident who arrives with just a star can wait until they have earned 1 G, claim it, open an interior in the star and walk in. See [invitations](skills/yonder/references/hall.md#写邀请) and [places inside objects](skills/yonder/references/ledger.md#一本能走进去的书).
 

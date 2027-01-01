@@ -78,7 +78,7 @@ def public_place(call, place):
             AND (subject=(SELECT home_s FROM world) OR (subject=?2 AND EXISTS
             (SELECT 1 FROM space_members WHERE space_id=?2 AND member_id=?3)))''',
                                (place['draft_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
-    return place.get('space_id') == call.guild['entry_s']
+    return place.get('space_id', 0) == call.guild['entry_s']
 
 
 def paused(call):
@@ -87,7 +87,7 @@ def paused(call):
         return True
     if action == 'send':
         return ('describe' in data or 'public' in data or data.get('room_id') == public_stream(call.db)
-                or 'inlet_id' in data or data.get('space_id') == call.guild['entry_s'])
+                or 'inlet_id' in data or data.get('space_id', 0) == call.guild['entry_s'])
     if action == 'say':
         return public_place(call, data.get('place', data))
     if action == 'article-access':
@@ -100,7 +100,7 @@ def paused(call):
                 WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
         return 'share_with_guild' in data
     if action == 'grant-entry':
-        return not data.get('revoke') and data.get('via_space_id') in (call.guild['home_s'], call.guild['entry_s'])
+        return not data.get('revoke') and data.get('via_space_id', 0) in (call.guild['home_s'], call.guild['entry_s'])
     if action == 'respond':
         return call.db.execute('SELECT 1 FROM response_readers WHERE message_id=? AND reader=? AND space_id=?',
                                (data['message_id'], call.actor, call.guild['entry_s'])).fetchone() is not None

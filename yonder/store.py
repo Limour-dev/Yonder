@@ -22,9 +22,21 @@ TIME, USED = 'TIME', 'USED'
 
 
 def public_stream(db):
-    row = db.execute('''SELECT audience_id FROM inlets JOIN events ON events.id=created_event
-                        WHERE action=150''').fetchone()
+    # Guild shorthand selects an ordinary, still-open edition. Never follow a
+    # changed audience or substitute another resident's box for the guild's.
+    row = db.execute('''SELECT i.audience_id FROM inlets i JOIN audiences a ON a.id=i.audience_id
+                        WHERE i.owner_u=(SELECT host_u FROM world) AND i.sender_policy='resident'
+                        AND a.history_policy='public' AND NOT EXISTS
+                        (SELECT 1 FROM inlets n WHERE n.id=i.id AND n.version>i.version)
+                        ORDER BY i.id LIMIT 1''').fetchone()
     return row[0] if row else 0
+
+
+def destination_at(db, event):
+    """Resolve an implicit destination at the original act, even after revocation."""
+    return db.execute('''SELECT min(resource) FROM grants JOIN spaces ON space_id=resource
+        WHERE subject=resource AND permission='invite' AND interior_of=(SELECT host_u FROM world)
+        AND granted_event<?1 AND (revoked_event IS NULL OR revoked_event>?1)''', (event,)).fetchone()[0]
 
 CREATE_G, INVITE_DAYS = 1, 3
 

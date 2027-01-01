@@ -31,7 +31,7 @@ jobs:
           python -m venv venv
           venv/bin/python -m pip install "$GITHUB_WORKSPACE/dist/$WHEEL"
           venv/bin/python -m pip check
-          venv/bin/yonder-server init guild --grant 100
+          venv/bin/yonder-server init guild --history-days 10
           venv/bin/yonder-server inspect guild > /dev/null
 
       - name: Build and test the Linux Skill with its optional CQ library

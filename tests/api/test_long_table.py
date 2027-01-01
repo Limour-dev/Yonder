@@ -67,7 +67,7 @@ class Custody(GuildTest):
     def test_invitation_requires_the_daily_rate_and_actual_creation_cost(self):
         for change, error in (("json_remove(result,'$.invite_days')", 'invite rate'),
                               ("json_set(result,'$.invite_days',1)", 'invite rate'),
-                              ("json_set(result,'$.cost_g',12000)", 'invite cost')):
+                              ("json_set(result,'$.cost_g',12001)", 'invite cost')):
             with self.subTest(change=change), store.connect(self.path) as db:
                 db.execute('BEGIN')
                 db.execute('DROP TRIGGER immutable_events_update')
@@ -77,7 +77,7 @@ class Custody(GuildTest):
                 db.rollback()
 
     def test_an_unknown_act_cannot_borrow_a_signature_or_system_authority(self):
-        for source, action in (('join', 21), ('open-entry', 1)):
+        for source, action in (('join', 21), ('create-subject', 1)):
             with self.subTest(source=source), store.connect(self.path) as db:
                 db.execute('BEGIN')
                 insert = '''INSERT INTO events SELECT NULL,?,actor,credential_id,?,receipt_id,step+1,object_id,
@@ -215,7 +215,7 @@ class Custody(GuildTest):
         self.assert_assets(self.c, 0)
         self.reject('insufficient_funds', self.c, 'create-object')
         self.assertEqual(self.call(winner, 'invite', request), letter)
-        self.assertEqual(self.read(self.c, 'object', **obj)['held']['available_g'], 33998 - 24000)
+        self.assertEqual(self.read(self.c, 'object', **obj)['held']['available_g'], 33999 - 24000)
         self.assert_ledger(80000)
 
     def test_personal_creation_and_return_after_decline(self):
@@ -264,6 +264,6 @@ class Custody(GuildTest):
         self.assertEqual(self.read(self.b, 'wallet')['available_g'], 10)
         self.assert_ledger(80001)
         with store.connect(self.path) as db:
-            db.execute('UPDATE custody SET holder=NULL,space_id=(SELECT entry_s FROM world) WHERE id=?', (int(child, 16),))
+            db.execute('UPDATE custody SET holder=NULL,space_id=(SELECT entry_s FROM setting) WHERE id=?', (int(child, 16),))
         with self.assertRaisesRegex(audit.AuditError, 'custody'):
             self.assert_ledger(80001)

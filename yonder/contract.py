@@ -1251,7 +1251,7 @@ class PersonalEntry(MemberId):
 
 
 class SpaceRight(Empty):
-    right: NotRequired[Literal['enter', 'display']]
+    right: NotRequired[Literal['enter', 'display', 'invite']]
     revoke: NotRequired[Flag]
 
 

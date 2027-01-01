@@ -1,0 +1,2 @@
+C 信纸 = create-object(公会=guild);
+return role(then(信纸, invite(), 物品="物品"), 去处="2.空间");

@@ -95,14 +95,15 @@ test('A ticket at the door lets a guest visit without a permanent grant', async 
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');
   cli(['claim-ubi', '--amount', '30'], '', 'A');
   const [{object_id}] = cli(['objects'], '', 'A').items;
+  const {space_id} = cli(['create-space', 'Jetty'], '', 'A');
   await login('A');
   await click('#income');
   await evaluate(`window.prompt = () => '${object_id}'`);
   await click('#possessions section button:nth-of-type(3)');
   await check(`q('passages').textContent.includes('凭物 ${object_id}')`);
   await click('#possessions section button:first-of-type');
-  await check(`q('objectSpace').disabled && q('passages').textContent.includes('进入')`);
-  cli(['invite', '--ticket', '--object', object_id, `${root}/ticket`], '', 'A');
+  await check(`q('objectSpace').value !== '${space_id}' && q('passages').textContent.includes('进入')`);
+  cli(['invite', '--space', space_id, '--ticket', '--object', object_id, `${root}/ticket`], '', 'A');
   const guest = cli(['join', 'B', `${root}/ticket`]);
   const [entry] = cli(['passages']).items;
   if (!guest.ticket || entry.object_id !== object_id) throw Error('the passage must stay on the ticket');

@@ -1,0 +1,2 @@
+# 我在哪里
+return ask("SELECT 空间, 方式 FROM 我的所在");

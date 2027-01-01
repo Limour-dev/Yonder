@@ -52,6 +52,12 @@ def arrive(call, space, event, residential=False):
     return version
 
 
+def authorize_invitation(db, actor, space):
+    if not db.execute(f"SELECT 1 FROM ({rights.EFFECTIVE}) WHERE permission='invite' AND resource=?2",
+                      (actor, space)).fetchone():
+        authorize(db, actor, space)
+
+
 def check_arrival(call, space):
     # A messenger may deposit a pre-authorized object. A reusable ticket must
     # never be sufficient to give the recipient a permanent personal passage.
@@ -61,7 +67,7 @@ def check_arrival(call, space):
         if not passage or passage[0]:
             raise Problem(*FORBIDDEN)
     elif not passage or not passage[0]:
-        authorize(call.db, call.actor, space)
+        authorize_invitation(call.db, call.actor, space)
 
 
 def acquire(db, actor, ref, obj, event, issuer=None):
@@ -85,7 +91,7 @@ def admit(call, invitation, event, obj):
             raise Problem(*FORBIDDEN)
     else:
         if not passage or not passage[0]:
-            authorize(call.db, issuer, space)
+            authorize_invitation(call.db, issuer, space)
         acquire(call.db, call.actor, space, obj, event, issuer)
     arrive(call, space, event, not ticket)
     return dict(space_id=space, ticket=True) if ticket else dict(space_id=space)

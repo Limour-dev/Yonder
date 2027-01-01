@@ -1,0 +1,11 @@
+C 开信箱 = use("courtyard", 厅名=parameter("厅名", "大厅"));
+Q 公屏 = use("public-letters");
+C 展示 = then(register-question(公会=guild, 源码=source(公屏)), place-reference(目标=公屏));
+C 来信 = then(开信箱, role(展示, 地点="2.空间"), 地点="门");
+C 书架 = then(来信, use("shelf"), 地点="门");
+C 设施 = use("facility");
+C 告示板 = then(书架, 设施(名称="告示板"), 地点="门");
+C 公印 = then(create-object(公会=guild), deposit-g(金额=parameter("储备", 10)), 物品="物品");
+C 储备 = then(公印, place-object(), 物品="2.物品");
+C 安放 = then(告示板, role(储备, 地点="3.空间"), 地点="门");
+return then(安放, use("admission"), 去处="门");

@@ -112,7 +112,7 @@ class Effect(Act):
 class Passage(Effect):
     view: Literal['passage']
     reside: NotRequired[bool]
-    right: NotRequired[Literal['enter', 'display']]
+    right: NotRequired[Literal['enter', 'display', 'invite']]
     revoke: NotRequired[bool]
     action: Literal[*PASSAGES]
     space_id: r.ID
@@ -235,8 +235,9 @@ def movement(call, act, data):
     item = dict(act, view='movement', object_id=obj, mark=mark)
     item.update({k: data[k] for k in MOVES[action] if k in data})
     if action in ('place-object', 'take-object', 'fix-object', 'unfix-object', 'invite'):
-        if 'message_id' not in item and not item.get('outside'):
-            item.setdefault('space_id', call.guild['entry_s'])
+        if not item.keys() & {'message_id', 'space_id', 'outside'}:
+            from .store import destination_at
+            item['space_id'] = destination_at(call.db, act['event_id'])
     if action in ('create-object', 'open-interior', 'fix-object', 'invite'):
         costs = call.db.execute('SELECT source,amount_g FROM transfers WHERE event_id=?', (act['event_id'],))
         item['cost_g'] = 0

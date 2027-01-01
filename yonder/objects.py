@@ -265,7 +265,8 @@ def movements(call, subject):
     for item in result['items']:
         item['action'] = ACTIONS[item['action']]
         if item['action'] in ('place-object', 'take-object') and not item['message_id'] and not item['space_id']:
-            item['space_id'] = call.guild['entry_s']
+            from .store import destination_at
+            item['space_id'] = destination_at(call.db, item['event_id'])
         for field in ('space_id', 'message_id', 'member_id'):
             if item[field] is None:
                 del item[field]
@@ -288,6 +289,8 @@ def query(call):
         return key_offers(call)
     if call.action == 'objects':
         space = call.guild['entry_s'] if data.get('hall') else data.get('space_id')
+        if data.get('hall') and not space:
+            raise Problem('not_found', 'no shared destination; choose a space', 404)
         if space:
             interiors.inside(db, call.actor, space)
         location = 'o.space_id' if space else 'o.holder'

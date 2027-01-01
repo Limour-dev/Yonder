@@ -162,7 +162,7 @@ $('invite').onclick = () => run(async () => {
   if (object === null) return;
   const source = prompt('邀请费留空由本人支付，或输入随身物完整 ID。新物创造费只能本人支付。');
   if (source === null) return;
-  const destination = prompt('来人在哪里落脚？留空为大厅，输入空间完整 ID 直达该处，输入 - 则不授予任何进入资格。');
+  const destination = prompt('来人在哪里落脚？留空使用公会开放邀请的首个空间（若有），输入空间完整 ID 直达该处，输入 - 则不授予任何进入资格。');
   if (destination === null) return;
   let ticket = false;
   if (object && destination !== '-') {
@@ -172,7 +172,7 @@ $('invite').onclick = () => run(async () => {
     ticket = choice === '1';
   }
   const arrival = destination === '-' ? '不另授进入资格' :
-    `${ticket ? '凭物进入' : '授予本人永久资格并进入'} ${destination || '大厅'}`;
+    `${ticket ? '凭物进入' : '授予本人永久资格并进入'} ${destination || '公会开放邀请的首个空间'}`;
   if (!confirm(`${object ? '寄存 ' + object + ' 及其权利' : '本人花 1 G 创造邀请信'}，${arrival}，从${source || '本人'}消耗邀请费 ${invite_g} G？撤回不退费。`)) return;
   const value = inviteCode();
   const hash = hex(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))));

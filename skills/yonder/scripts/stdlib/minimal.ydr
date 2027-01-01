@@ -1,0 +1,1 @@
+return then(create-space(名称=parameter("门名", "门廊")), use("admission"), 去处="空间");

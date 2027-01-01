@@ -1,0 +1,2 @@
+# 谁在何处填了这些角色
+return ask("SELECT 关系, 角色, 对象, 出处, 声明者 FROM bindings");

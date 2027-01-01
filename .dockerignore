@@ -5,3 +5,6 @@ yonder/**
 !yonder/*.sql
 !requirements.txt
 !requirements.docker.lock
+!skills/yonder/scripts/__init__.py
+!skills/yonder/scripts/client/*.py
+!skills/yonder/scripts/stdlib/*.ydr

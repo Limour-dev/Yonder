@@ -85,7 +85,7 @@ def deliver(db, row, now, call_type):
     credential = row['credential']
     if not db.execute('SELECT 1 FROM credentials WHERE id=? AND revoked_at IS NULL', (credential,)).fetchone():
         raise Problem('cancelled', 'credential revoked')
-    guild = dict(db.execute('SELECT * FROM world').fetchone())
+    guild = dict(db.execute('SELECT * FROM setting').fetchone())
     data = json.loads(row['payload'])
     call = call_type(db, row['actor'], credential, False, guild, now, 'send', data, row['request_key'])
     access.check_activity(call)

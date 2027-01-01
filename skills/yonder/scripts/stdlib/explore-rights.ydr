@@ -1,0 +1,2 @@
+# 我现在的权利
+return ask("SELECT 资源, 权利 FROM 我的权利");

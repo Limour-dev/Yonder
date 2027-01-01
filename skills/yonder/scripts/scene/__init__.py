@@ -241,6 +241,8 @@ def lines(action, r):
             yield f"{item['reference']}　由 {item['member_id']} 放在这里"
         if not r['items']:
             yield '这里还没有展示。'
+    elif action == 'register-question':
+        yield f"已公开定义 {r['question_id']}。不包含任何答案或授权。"
     elif action in ('place-reference', 'take-reference'):
         verb = '已展示' if action == 'place-reference' else '已取下'
         yield f"{r['space_id']}　{verb} {r['reference']}，原件不变。"
@@ -297,7 +299,9 @@ def lines(action, r):
         if r.get('acquire'):
             yield f"凭 {r['object_id']} 可取得 {r['space_id']} 的个人进入资格一次。"
         else:
-            yield f"已赋予 {r.get('member_id') or r['object_id']} 进入 {r['space_id']} 的资格。"
+            who = r.get('member_id') or r.get('object_id') or r['via_space_id'] + ' 的在场者'
+            right = {'display': '陈列', 'invite': '邀请', 'enter': '进入'}[r.get('right', 'enter')]
+            yield f"{'已撤回' if r.get('revoke') else '已赋予'} {who} {right} {r['space_id']} 的资格。"
     elif action == 'enter-space':
         if r.get('acquire_only'):
             yield f"已取得 {r['space_id']} 的进入资格，未改变到访状态。"
@@ -456,6 +460,8 @@ def record_lines(record, indent='  '):
 def form_text(result):
     title = result.get('title', '')
     rows = [result.get('command_id', result.get('subject', '')) + '　' + inline(title)]
+    if result.get('actor') == 'self' or result.get('steps'):
+        rows.append('执行者　实施时的本人；按当时的权利和余额核验。')
     if 'steps' in result and result['roles']:
         rows.append('整体角色　' + '　'.join(r['name'] + ':' + r['kind'] for r in result['roles']))
     for i, step in enumerate(result.get('steps', [result] if 'command_id' in result else []), 1):

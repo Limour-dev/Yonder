@@ -7,9 +7,9 @@ from .guild import GuildTest
 
 class Codes(GuildTest):
     def test_writer_and_schema_agree_on_actions_and_authority(self):
-        system = {'create-subject', 'open-stream', 'open-entry', 'expire-promise'}
+        system = {'create-subject', 'open-stream', 'expire-promise'}
         resident = {name for name, op in domains.OPERATIONS.items() if op.access.name == 'WRITE'}
-        self.assertEqual(set(codes.ACTION), resident | system | {'found-interior'})
+        self.assertEqual(set(codes.ACTION), resident | system)
         with store.connect(self.path) as db:
             db.execute('BEGIN')
             (a, signer), (_, other) = db.execute('SELECT member_id,id FROM credentials LIMIT 2')
@@ -25,7 +25,7 @@ class Codes(GuildTest):
                         accepted = True
                     db.execute('ROLLBACK TO probe')
                     db.execute('RELEASE probe')
-                    allowed = codes.ACTIONS.get(code) in ((resident - {'together'}) | {'found-interior'} if actor else system) and key != other
+                    allowed = codes.ACTIONS.get(code) in ((resident - {'together'}) if actor else system) and key != other
                     self.assertEqual(accepted, allowed, (code, actor, key))
 
     def test_no_boundary_or_custody_bypass(self):

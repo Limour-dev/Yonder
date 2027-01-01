@@ -89,6 +89,8 @@ yonder ⟬C25⟭ '!'          # 决定关注，才走这一步
 
 也可以[直接写 .ydr](references/ydr.md)。`yonder ydr check ⟬G1⟭ < review.ydr` 核对角色、结果和影响；把 `check` 换成 `import` 才把做法留在本机。导入不等于实施。
 
+试试 `yonder ⟬G1⟭ '?'`：可以看自己的所在、权利、余额和陈列，再沿答案列找做法。公会不一定有大厅或公屏。`yonder ydr source genesis` 可读发行作品；[像公会一样建造](references/ydr.md#像公会一样建造)时，花的是自己的 G。
+
 **收信入口。** `yonder inlet ⟬R2⟭` 核对收件人、受众、通知和版本。`public` 是本会所有居民（含后来加入者），`dynamic` 跟随空间成员变化，`continuous` 要求自投递起持续在场。`fixed` 只列明读者，`granted` 还可撤权。按入口寄信须明确接受本版，不能把私信自动重试到新版。[用 .ydr 开放来信、投稿、等待 Q](references/ydr.md#收信入口和等待)。
 
 [写作和图书馆](references/ydr.md#写作和图书馆)：从 `private.ydr` 私下写一份，按需给一个人阅读或续写。`catalogue.ydr` 选我发表过的，`reading-list.ydr` 选我引用过的；改写 SELECT 就能换一种收录方式。

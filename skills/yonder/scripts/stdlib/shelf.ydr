@@ -1,0 +1,3 @@
+C 上架(作品: Q) = then(register-question(公会=guild, 源码=source(作品)), place-reference(目标=作品));
+Q 书目 = use("visible");
+return role(上架(书目), 地点="2.空间");

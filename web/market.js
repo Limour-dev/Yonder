@@ -139,7 +139,7 @@ async function loadObjects(preferred) {
     if (!shared) transferControls(line, space_id);
     return line;
   });
-  if (!authorities.childElementCount) authorities.append(text('p', '目前没有能为之邀请别人的空间。'));
+  if (!authorities.childElementCount) authorities.append(text('p', '目前没有能直接管理授权的空间。'));
   await showObjects();
 }
 

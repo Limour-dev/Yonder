@@ -5,7 +5,6 @@ CREATE TABLE world (
     guild_id INTEGER NOT NULL CHECK (guild_id <> node_id),
     host_u INTEGER NOT NULL REFERENCES identities(id) DEFERRABLE INITIALLY DEFERRED,
     home_s INTEGER NOT NULL REFERENCES spaces(space_id) DEFERRABLE INITIALLY DEFERRED,
-    entry_s INTEGER REFERENCES spaces(space_id) DEFERRABLE INITIALLY DEFERRED,
     high_water INTEGER NOT NULL CHECK(high_water>=0),
     currency INTEGER NOT NULL CHECK (currency=0), -- G
     policy INTEGER NOT NULL CHECK (policy=2),
@@ -96,15 +95,15 @@ CREATE TABLE events (
     action INTEGER NOT NULL CHECK ( -- codes.ACTIONS
         action IN (19,20,31,41,42,47,49,52,54,62,64,65,69,70,71,72,83,88,89,
                    91,92,93,94,95,99,100,109,110,111,114,115,116,
-                   120,121,122,123,124,126,127,128,129,130,131,132,133,134,135,136,137,138,
-                   139,141,142,143,144,145,146,147,148,151,150,152,153)
+                   120,121,122,123,124,126,127,128,130,131,132,133,134,135,136,137,138,
+                   139,141,142,143,144,146,147,148,151,150,152,153)
     ),
     receipt_id INTEGER,
     step INTEGER CHECK(step>=0),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     result TEXT NOT NULL CHECK(json_type(result)='object'),
-    CHECK ((action IN (100,129,148,150)) = (actor IS NULL)),
+    CHECK ((action IN (100,148,150)) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (receipt_id IS NULL)),
     CHECK ((actor IS NULL) = (step IS NULL)),
@@ -115,7 +114,7 @@ CREATE TABLE events (
 -- The product and its birth fact commit together, including signed originals.
 CREATE TRIGGER primary_birth AFTER INSERT ON events WHEN NEW.action<>148 BEGIN
     INSERT INTO entities SELECT NEW.id,CASE
-        WHEN NEW.action IN (42,129,130,145) THEN 'S'
+        WHEN NEW.action IN (42,130) THEN 'S'
         WHEN NEW.action IN (150,152) THEN 'R'
         WHEN NEW.action=62 THEN 'D'
         WHEN NEW.action=93 THEN 'F'
@@ -184,7 +183,7 @@ CREATE TABLE grants (
     issuer_u INTEGER NOT NULL REFERENCES identities(id),
     subject INTEGER REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     resource INTEGER NOT NULL REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
-    permission TEXT NOT NULL CHECK(permission IN ('enter','display','read','continue','guest')),
+    permission TEXT NOT NULL CHECK(permission IN ('enter','display','invite','read','continue','guest')),
     acquire INTEGER NOT NULL DEFAULT 0 CHECK(acquire IN (0,1) AND (acquire=0 OR permission='enter')),
     granted_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     revoked_event INTEGER REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED CHECK(revoked_event>granted_event),
@@ -194,12 +193,16 @@ CREATE UNIQUE INDEX live_right ON grants(resource,ifnull(subject,0),
     CASE WHEN permission='continue' THEN 'read' ELSE permission END) WHERE revoked_event IS NULL;
 CREATE INDEX rights_by_subject ON grants(subject,resource) WHERE revoked_event IS NULL;
 CREATE VIEW live_grants AS SELECT * FROM grants WHERE revoked_event IS NULL;
+-- Optional shorthand only. A space owner can withdraw this invitation right.
+CREATE VIEW setting AS SELECT world.*, (SELECT min(resource) FROM live_grants JOIN spaces ON space_id=resource
+    WHERE subject=resource AND permission='invite' AND interior_of=host_u) entry_s FROM world;
 CREATE VIEW passages AS SELECT seq,resource space_id,subject bearer,acquire FROM live_grants WHERE permission='enter';
 CREATE TRIGGER grant_scope BEFORE INSERT ON grants BEGIN
     SELECT RAISE(ABORT,'invalid grant') WHERE NOT CASE NEW.permission
         WHEN 'guest' THEN EXISTS(SELECT 1 FROM published WHERE article_id=NEW.resource AND author=NEW.issuer_u)
         WHEN 'enter' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'display' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
+        WHEN 'invite' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'read' THEN EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant'
             UNION ALL SELECT 1 FROM inlets JOIN audience_members USING(audience_id) WHERE audience_id=NEW.resource AND owner_u=NEW.issuer_u AND u=NEW.subject)
         ELSE EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant') END

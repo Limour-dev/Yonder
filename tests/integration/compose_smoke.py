@@ -7,14 +7,12 @@ import secrets
 import subprocess
 import unittest
 
-from tests.skills.yonder import test_cli
-from yonder.common import iso_time
-from yonder.store import utc_now
+from tests.client import SerialClientCase
 
 
-class ComposeRestart(test_cli.Restart):
+class ComposeRestart(SerialClientCase):
     def compose(self, *args, timeout=90, check=True):
-        return subprocess.run([*self.command, *args], check=check, timeout=timeout,
+        return subprocess.run([*self.compose_command, *args], check=check, timeout=timeout,
                               stdout=subprocess.PIPE, stderr=None if check else subprocess.PIPE,
                               text=True, env=self.env)
 
@@ -29,7 +27,7 @@ class ComposeRestart(test_cli.Restart):
                     if not k.startswith('COMPOSE_') and k not in ('DOCKER_HOST', 'DOCKER_CONTEXT')}
         config = Path(__file__).resolve().parents[2] / 'compose.yaml'
         self.docker = ['docker', '--host', endpoint]
-        self.command = [*self.docker, 'compose', '--env-file', os.devnull, '-p', project, '-f', config]
+        self.compose_command = [*self.docker, 'compose', '--env-file', os.devnull, '-p', project, '-f', config]
         self.image = None
         model = json.loads(self.compose('config', '--format', 'json').stdout)
         self.assertEqual(model['volumes']['guild-data']['name'], project + '_guild-data')
@@ -59,7 +57,7 @@ class ComposeRestart(test_cli.Restart):
         else:
             self.assertEqual(image, self.image)
         self.assertEqual(self.compose('port', 'guild', '8787').stdout.strip(), '127.0.0.1:' + self.port)
-        self.assertEqual(self.http('/')[0], 405)
+        self.assertEqual(self.http('/healthz')[0], 200)
         self.assertEqual(self.guest('catalogue')[0], 200)
         self.assertEqual(self.compose('exec', '-T', 'guild', 'id', '-u').stdout.strip(), '10001')
         self.assertEqual(self.compose('exec', '-T', 'guild', 'stat', '-c', '%u:%a', '/data',
@@ -71,21 +69,19 @@ class ComposeRestart(test_cli.Restart):
         self.up()
         self.assertNotEqual(self.compose('ps', '-q', 'guild').stdout.strip(), before)
 
-    def stop_and_inspect(self):
-        self.compose('down')  # keep the named volume; no listener during inspection
-        self.interrupted = iso_time(utc_now())
-        refused = self.compose('run', '--rm', '-T', 'guild', check=False)
-        self.assertEqual(refused.returncode, 1)
-        self.assertIn('--resume-timers', refused.stderr)
-        return json.loads(self.compose('run', '--rm', '-T', 'guild', 'inspect', '/data/guild').stdout)
-
-    def resume(self):
-        command = ['serve', '/data/guild', '--container', '--resume-timers', '--outage-start', self.interrupted]
-        override = self.root / 'resume.json'
-        override.write_text(json.dumps({'services': {'guild': {'command': command}}}))
-        self.command.extend(['-f', override])
-        self.up()
-
+    def test_round_trip_restart(self):
+        # A container has a real clock. Exercise the first invitation and a
+        # signed write without assuming the in-process fixture's fast income.
+        join = ('join', '甲', self.guild / 'root.invite')
+        resident = self.cli('A', *join)
+        self.assertTrue(resident['space_id'])
+        request = ('chat', '--retry', 'hello')
+        posted = self.cli('A', *request, body=b'hello')
+        self.recreate()
+        self.assertEqual(self.cli('A', *join), resident)
+        self.assertEqual(self.cli('A', *request, body=b'hello'), posted)
+        self.assertEqual(len(self.cli('A', 'messages')['items']), 1)
+        self.assertEqual(self.cli('A', 'wallet')['available_g'], 0)
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

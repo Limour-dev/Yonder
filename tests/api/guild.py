@@ -28,6 +28,7 @@ class GuildTest(unittest.TestCase):
     funded = False
     policy = {}
     history_days = 100
+    genesis = 'square'  # No pre-existing originals or public displays in isolated domain tests.
     personal = 0
 
     def setUp(self):
@@ -41,7 +42,7 @@ class GuildTest(unittest.TestCase):
         start = epoch_ms(self.now)
         if self.personal:
             self.now = start - self.personal * DAY_MS // 10
-        initialize(self.path, clock=lambda: self.now, history_days=self.history_days, **policy)
+        initialize(self.path, clock=lambda: self.now, history_days=self.history_days, genesis=self.genesis, **policy)
         self.a, self.b, self.c = key_hash(), key_hash(), key_hash()
         with connect(self.path, readonly=True) as db:
             self.host = db.execute('SELECT key_hash FROM credentials').fetchone()[0].hex()

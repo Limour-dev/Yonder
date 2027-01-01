@@ -9,6 +9,7 @@ from yonder.secret_files import invite_code
 
 
 class Interiors(GuildTest):
+    genesis = 'genesis'
     personal = 100
     history_days = 90
     def setUp(self):
@@ -63,12 +64,12 @@ class Interiors(GuildTest):
         mark = self.read(self.a, 'space', space_id=space)['mark']
         frame = '\0{S:' + mark.split(':', 1)[1].rsplit(':', 1)[0] + ':' + space + '}'
         self.call(self.a, 'place-reference', dict(space_id=hall, reference=frame))
-        self.assertFalse(self.read(self.b, 'displays', space_id=hall)['items'])
+        self.assertFalse(any(x['reference'] == frame for x in self.read(self.b, 'displays', space_id=hall)['items']))
         target = dict(space_id=space, member_id=self.bob)
         self.call(self.a, 'grant-entry', target)
-        self.assertTrue(self.read(self.b, 'displays', space_id=hall)['items'])
+        self.assertTrue(any(x['reference'] == frame for x in self.read(self.b, 'displays', space_id=hall)['items']))
         self.call(self.a, 'grant-entry', dict(target, revoke=True), 'end')
-        self.assertFalse(self.read(self.b, 'displays', space_id=hall)['items'])
+        self.assertFalse(any(x['reference'] == frame for x in self.read(self.b, 'displays', space_id=hall)['items']))
         self.reject('forbidden', self.b, 'enter-space', dict(space_id=space))
         self.assert_ledger(1000)
 
@@ -95,9 +96,10 @@ class Interiors(GuildTest):
         self.path = self.path.with_name('unfunded')
         initialize(self.path, clock=lambda: self.now)
         with store.connect(self.path, readonly=True) as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM transfers WHERE kind=20').fetchone()[0], 3)
-            self.assertEqual([tuple(r) for r in db.execute('''SELECT action,actor=host_u FROM events,world
-                                                               WHERE actor IS NOT NULL ORDER BY sequence''')], [(41, 1), (145, 1), (19, 1)])
+            costs = db.execute('''SELECT reference FROM transfers,world WHERE kind=20 AND source=host_u
+                                  AND actor_u=host_u AND amount_g=1''').fetchall()
+            self.assertEqual(len(costs), 5)
+            self.assertEqual({r[0] for r in costs}, {r[0] for r in db.execute('SELECT id FROM custody')})
         self.assert_ledger(100)
         self.call(self.a, 'join', dict(invite=(self.path / 'root.invite').read_text().strip()))
         passage, = [p for p in self.read(self.a, 'passages')['items'] if p['title'] == '告示板']
@@ -106,7 +108,7 @@ class Interiors(GuildTest):
         self.assertFalse(any('available_g' in o for o in floor))
         shell, = [o for o in floor if o['fixed']]
         self.assertEqual(shell['space_id'], passage['space_id'])
-        self.call(self.a, 'take-object', dict(object_id=shell['key_id']))
+        self.reject('forbidden', self.a, 'take-object', dict(object_id=shell['key_id']))
         self.assert_assets(self.a, 0)
         self.assert_ledger(100)
 
@@ -125,9 +127,7 @@ class Interiors(GuildTest):
         board = floor[shell['object_id']]
         self.assertTrue(board['fixed'])
         self.assertEqual(board['space_id'], room['space_id'])
-        key = floor[board['key_id']]
-        self.assertEqual(key['unlocks_id'], board['object_id'])
-        self.assertFalse(key['fixed'])
+        self.assertNotIn(board['key_id'], floor)
         self.call(self.a, 'send', dict(room, version=visit['version'], body='寻人'))
         message, = self.read(self.b, 'space-messages', **room)['items']
         self.assertEqual(message['body'], '寻人')
@@ -136,10 +136,13 @@ class Interiors(GuildTest):
         self.assertEqual(self.read(self.a, 'displays', **room)['items'][0]['reference'], frame)
 
         self.reject('forbidden', self.b, 'take-object', shell)
-        self.call(self.b, 'take-object', dict(object_id=key['object_id']))
+        self.call(self.host, 'give-object', dict(member_id=self.bob, object_id=board['key_id']), 'unlock')
         self.assertFalse(self.read(self.b, 'space', **room)['can_grant'])
         self.reject('forbidden', self.a, 'unfix-object', shell)
         self.call(self.b, 'unfix-object', dict(shell, take=True))
+        self.assertFalse(self.read(self.b, 'space', **room)['can_grant'])
+        mandate, = [p for p in self.read(self.host, 'authorities')['items'] if p['space_id'] == room['space_id']]
+        self.call(self.host, 'give-object', dict(member_id=self.bob, object_id=mandate['object_id']), 'authorize')
         self.assertTrue(self.read(self.b, 'space', **room)['can_grant'])
         self.call(self.b, 'transfer-grant', dict(room, shared=True))
         self.assertTrue(self.read(self.a, 'space', **room)['can_grant'])
@@ -147,7 +150,7 @@ class Interiors(GuildTest):
         fixed = self.call(self.b, 'fix-object', dict(shell, place=True, space_id=other))
         self.assertEqual((fixed['key_id'], fixed['cost_g']), (board['key_id'], 0))
         self.assert_ledger(1000)
-        self.assertFalse(self.read(self.b, 'objects', hall=True)['items'])
+        self.assertNotIn(board['object_id'], [o['object_id'] for o in self.read(self.b, 'objects', hall=True)['items']])
         moved, = self.read(self.b, 'objects', space_id=other)['items']
         self.assertEqual(moved['mark'], board['mark'])
         self.assertEqual(self.read(self.a, 'space', **room)['object_id'], moved['object_id'])
@@ -267,7 +270,7 @@ class Interiors(GuildTest):
         self.reject('forbidden', self.b, 'take-object', dict(object_id=star))
         self.assertEqual(self.read(self.b, 'displays', space_id=hall)['items'][0]['reference'], frame)
         self.assertEqual(self.call(self.b, 'take-reference', first)['reference'], frame)
-        self.assertFalse(self.read(self.a, 'displays', space_id=hall)['items'])
+        self.assertNotIn(frame, [x['reference'] for x in self.read(self.a, 'displays', space_id=hall)['items']])
         self.assertEqual(self.read(self.a, 'displays', **ref)['items'][0]['reference'], frame)
         self.assert_ledger(1000)
 

@@ -1,0 +1,3 @@
+C 大厅 = result(create-space(名称=parameter("厅名", "大厅")), 门="空间");
+C 共用 = then(大厅, invite-through(), 空间="门", 来处="门");
+return then(共用, set-inlet(名称="公会", 寄件="resident", 历史="public", 通知="none"));

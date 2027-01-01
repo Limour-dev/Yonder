@@ -173,6 +173,10 @@ def _member_request(form):
         request.update(action='write-draft', share_with_future=True)
     elif operation == 'reside':
         request.update(action='enter-space', reside=True)
+    elif operation == 'invite-through':
+        request.update(action='grant-entry', right='invite')
+    elif operation == 'register-question':
+        request['definitions'] = [request.pop('definition')]
     elif operation == 'grant-through':
         request['action'] = 'grant-entry'
     elif operation == 'fix-object':

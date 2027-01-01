@@ -1,0 +1,2 @@
+# 只设共用空间和收信入口，不预置任何作品。
+return then(use("courtyard"), use("admission"), 去处="门");

@@ -960,7 +960,7 @@ class Authority(Projection):
 
 class EntryReceipt(Receipt):
     reside: NotRequired[bool]
-    right: NotRequired[Literal['enter', 'display']]
+    right: NotRequired[Literal['enter', 'display', 'invite']]
     revoke: NotRequired[bool]
     space_id: ID
     member_id: NotRequired[ID]

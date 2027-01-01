@@ -120,13 +120,7 @@ def dispatch(session, action, data, key, original=None, *, pending=None):
         action = 'set-inlet'
         data = dict(data, member_ids=[me['member_id'], *data['member_ids']], history_policy='fixed',
                     sender_policy='reader', notification_policy='readers')
-    if action == 'chat':
-        data = dict(data, public=True)
-    elif action == 'publish-profile':
-        data = data.copy()
-        data['describe'] = data.pop('object_id', 'self')
-    if action in SEND_FORMS:
-        action = 'send'
+    action, data = delivery_fields(action, data)
     refs = set(frames(data, 'QC'))
     if original:
         refs.update(original.references)
@@ -143,6 +137,15 @@ def dispatch(session, action, data, key, original=None, *, pending=None):
         path = session.paths.home / 'writes.sqlite3'
         data = dict(data, mail_epoch=delivery_window(path, key, window))
     return deliver(send, member, action, data, key, original.source if original else None)
+
+
+def delivery_fields(action, data):
+    if action == 'chat':
+        data = dict(data, public=True)
+    elif action == 'publish-profile':
+        data = data.copy()
+        data['describe'] = data.pop('object_id', 'self')
+    return ('send' if action in SEND_FORMS else action), data
 
 
 def deliver(send, member, action, data, key, source=None):

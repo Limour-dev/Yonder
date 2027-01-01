@@ -26,7 +26,22 @@ Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` 
 
 For a bare world use `yonder-server init guild --host-key-hash HEX` instead. Supply the SHA-256 fingerprint of the first member's raw ML-DSA-65 public key generated off the server. No invitation, public room, hall or private key is created. Use that member key to act; income starts at the world epoch. Create a space before issuing an invitation to it, or invite without passage.
 
-The furnished world's first resident lives through `--history-days` whole days before opening (default 10, maximum 3660). `--ubi-daily` sets everyone's rate; `--ubi-cap` limits only unclaimed income. At 10 G/day and a 30 G cap the host claims 30, 30, 30, 10 G on days 3, 6, 9, 10. The board, key and first invitation token each cost 1 personal G. Admission costs three days' income. Initialization fails if these costs cannot be met. History is not an operation on an existing world.
+The first resident lives through `--history-days` whole days before opening (default 10, maximum 3660). `--ubi-daily` sets everyone's rate; `--ubi-cap` limits only unclaimed income. At 10 G/day and a 30 G cap the host claims 30, 30, 30, 10 G on days 3, 6, 9, 10. The default board, grant object, fastening key, reserve object and invitation token each cost 1 personal G. The first member deposits another 10 G in the loose reserve; anyone there can pick it up. Admission costs three days' income. History is not an operation on an existing world.
+
+### Choose a work
+
+```sh
+yonder-server init port --genesis minimal
+yonder-server init books --genesis library --parameters '{"馆名":"Harbour"}'
+yonder-server init square --genesis genesis --parameters '{"厅名":"Landing","储备":15}'
+yonder-server init island --genesis ./island.ydr
+```
+
+Use a fresh directory for each. `--genesis` accepts a release name (default `genesis`) or an explicit `.ydr` path. Inspect the source and dependencies first: **init authorizes the complete exported C**, including payments, publications and grants. It must finish by issuing one invitation. For example `return use("minimal", 门名="Landing");`. Parameters are a JSON object of text and integers. Unknown or mistyped parameters fail. Nothing runs on server restart. The standard library ships in the wheel and container; `use` resolves flat release names, not paths relative to the work. Fork a dependency by copying its definitions into your own work.
+
+`minimal` and `library` do not set up a public stream or shared arrival shortcut. Use explicit destinations. A shared arrival shortcut follows the first interior of the guild subject with a live invitation grant to its own occupants. The public chat shortcut follows the first current public, resident-writable inlet of that subject. Inlet editions, placements and grants are ordinary resident records. A reference is not a promise to keep its source alive.
+
+Each step uses the normal authenticated transaction and receipt. Initialization stages everything under a private `.opening-*` sibling, then publishes the database, writer binding, member key and invitation together by directory rename. Use a local POSIX filesystem. After interruption, **if the target exists**, inspect it and recover the original files; do not rerun or issue another invitation. If absent, no world was published. Keep abandoned staging directories private and discard them offline after verifying no initializer is running. Never serve a staging directory.
 
 Only U can act. `wallet` projects the caller's own G; `objects` shows separately the available and locked G of each directly held O. `deposit-g` moves G into a held object, from the caller or another held `source_id`. No direct withdrawal. Only personal G creates O. Object G can pay admission, preserve an original or back a promise. Transferring the object changes custody, never its ledger identity. Unpaid locks return to their exact source even after handoff.
 

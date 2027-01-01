@@ -135,6 +135,8 @@ def parse_expression(parser, ref, tail):
             expr['page_size'] = int(size)
         elif arg in ('--next', '--all') and not mode and kind == 'Q':
             result['continue_page' if arg == '--next' else 'all_pages'] = True
+        elif kind == 'C' and mode == '!' and arg == '--file' and 'file' not in expr:
+            expr['file'] = next(args, '')
         elif kind == 'C' and mode == '!' and arg == '--retry' and 'retry' not in expr:
             expr['retry'] = next(args, '')
             if not expr['retry']:

@@ -15,7 +15,7 @@ GROUPS = {
     'credentials': 'identity client_paths sealed rpc relay_stream',
     'transport': 'transport client_rpc',
     'presentation': 'cli_output mail brief addresses text_refs connections cli_request',
-    'commands': 'desk guilds letters enclosures explore pins methods crossings meetings cli_ydr ydr ydr_syntax cli_refs cli_tasks question relation notebook answers question_exchange cli_questions cli_forms decisions cli_cq cq_native cli_member cli_pages cli_social receipts cli_writes cli_objects reading encounter marks cli_credentials memory_client',
+    'commands': 'desk guilds letters enclosures explore pins methods crossings meetings performance cli_ydr ydr ydr_syntax cli_refs cli_tasks question relation notebook answers question_exchange cli_questions cli_forms decisions cli_cq cq_native cli_member cli_pages cli_social receipts cli_writes cli_objects reading encounter marks cli_credentials memory_client',
     'client': '__main__ visits handoff doorstep wait_client relay_client turns',
     'storage': 'schema store mailbox transaction codes outages originals references statements parameters rights',
     'kernel': 'kernel',
@@ -46,7 +46,7 @@ LOWER = {
 
 # Explicit callers, not a list of entire domains allowed to import one another.
 PORTS = {
-    'genesis': {'kernel': 'Call', 'inlets': 'install', 'income': 'status mutate', 'members': 'mutate_authenticated'},
+    'genesis': {'service': 'invoke', 'income': 'status'},
     'witness': {name: 'query' for name in 'economy objects members promises social'.split()}
                | {'profiles': 'edition'},
     'questions': {'relations': 'query bind describe', 'mentions': 'parse frame evidence', 'profiles': 'query',
@@ -145,6 +145,11 @@ def imports(module, source, *, modules=None):
             target = child if submodule else base
             if skill:
                 target = '__init__' if target == 'scripts' else target.removeprefix('scripts.')
+            if module == 'yonder.genesis' and (target, item.name) in {
+                    ('skills.yonder.scripts.client.performance', 'Player'),
+                    ('skills.yonder.scripts.client.ydr', 'LIMIT'), ('skills.yonder.scripts.client.ydr', 'library')}:
+                edges[target].add(item.name)
+                continue
             if not test and target.split('.')[0] == 'skills':
                 raise ValueError(f'{module}: distribution cannot import from repository: {target}')
             if module == 'residency.policy' and target not in {'dataclasses', 'hashlib', 'json', 'typing'}:
@@ -213,6 +218,8 @@ def check(graph):
             raise ValueError(f'unclassified module: {module}')
         for target, names in edges.items():
             edge = f'{module} -> {target}'
+            if module == 'yonder.genesis' and target.startswith('skills.yonder.scripts.client.'):
+                continue  # Shared .ydr interpreter shipped with both distributions.
             if target not in graph:
                 raise ValueError(f'unknown dependency: {edge}')
             if any(name.startswith('_') or name == '*' for name in names):

@@ -126,6 +126,26 @@ def describe_question(reader, address, suffix, result):
     return result
 
 
+def routes(reader, subject):
+    """Offer questions, not cached answers. Never select or run a C from a shelf."""
+    from . import cli_forms, ydr
+    for file in sorted(ydr.SHELF.glob('explore-*.ydr')):
+        source = ydr.library(file.stem)
+        module = ydr.Module(source, file.name, reader.origin)
+        value = module.evaluate()
+        title = source.splitlines()[0].removeprefix('# ')
+        if isinstance(value, question.Question):
+            if subject.kind == 'G':
+                yield title, intern(reader.notes.keep(value))
+            elif file.stem.startswith('explore-space-'):
+                bound = module.bind(value, {'空间': subject})
+                yield title, intern(reader.notes.keep(bound))
+        elif isinstance(value, ydr.COMMAND):
+            for name in cli_forms.openings(value, subject.kind):
+                filled = module.bind(value, {name: subject})
+                yield title + ' · ' + name, cli_forms.keep(reader.notes, filled)
+
+
 def nearby(reader, address, suffix, *, scope=None):
     subject = address.subject if not suffix and not scope else address
     if subject.origin not in (None, reader.origin):
@@ -185,6 +205,9 @@ def nearby(reader, address, suffix, *, scope=None):
             path('谁也在读这篇文章', 'yonder presence ' + focus.whole)
         return result
 
+    if kind in 'GS':
+        for title, code in routes(reader, subject):
+            path(title, code)
     if kind in question.SCOPES:
         paths.extend(pins.guides(reader.notes, address))
     if kind in question.PLACES:

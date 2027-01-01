@@ -10,10 +10,11 @@ class Interiors:
     def __init__(self, ledger):
         self.ledger = ledger
         self.objects = ledger.objects
-        self.entry, self.home, self.guild = ledger.db.execute('SELECT entry_s,home_s,host_u FROM world').fetchone()
+        self.home, self.guild = ledger.db.execute('SELECT home_s,host_u FROM world').fetchone()
         self.departed = set()
         self.residences = set()
         self.display_rights = set()
+        self.inviters = set()
         self.arrivals = {}
         self.tickets = set()
         self.places = {}
@@ -23,21 +24,10 @@ class Interiors:
         self.passages = {}
         self.stays = {}
         self.versions = {}
-        if self.entry:
-            self.places[self.entry] = self.guild, self.entry, '大厅'
-            self.versions[self.entry] = 1
 
-    def found(self, ref, obj, data):
-        key, origin = data['key_id'], data['via_space_id']
-        require(obj == data['object_id'] == ref + 1 and key == obj + 1 and origin == self.entry
-                and ref not in self.places and obj not in self.objects and key not in self.objects, 'initial interior')
-        self.objects[obj] = self.objects[key] = None, ('space', origin)
-        self.ledger.changes[obj] = self.ledger.changes[key] = ref
-        self.display_rights.add((ref, ref))
-        self.keys[obj] = key
-        self.places[ref] = obj, obj, data['title']
-        self.versions[ref] = 1
-        self.grant(origin, ref)
+    @property
+    def entry(self):
+        return min((s for b, s in self.inviters if b == s and self.places[s][0] == self.guild), default=None)
 
     def inside(self, actor, ref):
         require((actor, ref) in self.stays, 'space participation')
@@ -60,7 +50,9 @@ class Interiors:
             request['ticket'] = True
             self.tickets.add(invitation)
         elif not passage:
-            self.authorize(actor, ref)
+            if not any(s == ref and (b in (actor, self.home) or (actor, b) in self.stays or
+                                     self.objects.get(b) == (actor, None)) for b, s in self.inviters):
+                self.authorize(actor, ref)
         self.arrivals[invitation] = ref
         if 'space_id' in data:
             request['space_id'] = ref
@@ -202,11 +194,12 @@ class Interiors:
                 self.places[ref] = exterior, bearer, title
             else:
                 request.update({k: data[k] for k in ('right', 'revoke') if k in data})
-                if data.get('right') == 'display':
+                if data.get('right') in ('invite', 'display'):
+                    grants = self.inviters if data['right'] == 'invite' else self.display_rights
                     if data.get('revoke'):
-                        self.display_rights.remove((bearer, ref))
+                        grants.remove((bearer, ref))
                     else:
-                        self.display_rights.add((bearer, ref))
+                        grants.add((bearer, ref))
                 elif data.get('revoke'):
                     del self.passages[bearer, ref]
                 else:
@@ -290,11 +283,11 @@ def check_grants(db, home):
 
     current, ended, sources = {}, set(), {}
     for event, actor, code, raw in db.execute('''SELECT id,actor,action,result FROM events
-            WHERE action IN (31,42,89,93,94,130,131,132,145,152,153) ORDER BY sequence'''):
+            WHERE action IN (31,42,89,93,94,130,131,132,152,153) ORDER BY sequence'''):
         action, data = ACTIONS[code], json.loads(raw)
 
         def assign(resource, subject, permission, issuer=actor, acquire=False):
-            key = resource, subject, 'display' if permission == 'display' else 'use'
+            key = resource, subject, permission if permission in ('display', 'invite') else 'use'
             previous = current.pop(key, None)
             if previous:
                 ended.add((*previous, event))
@@ -302,8 +295,8 @@ def check_grants(db, home):
                 current[key] = issuer, resource, subject, permission, event, acquire
 
         space = data.get('space_id')
-        if code in (42, 130, 145):
-            assign(event, data.get('via_space_id', actor), 'enter')
+        if code in (42, 130):
+            assign(event, actor, 'enter')
             assign(event, event, 'display')
         elif action == 'set-inlet':
             for u in data.get('member_ids', ()):
@@ -316,7 +309,7 @@ def check_grants(db, home):
             subject = next(data[k] for k in ('object_id', 'member_id', 'via_space_id') if k in data)
             right = data.get('right', 'enter')
             if data.get('revoke'):
-                key = space, subject, 'display' if right == 'display' else 'use'
+                key = space, subject, right if right in ('display', 'invite') else 'use'
                 ended.add((*current.pop(key), event))
             else:
                 assign(space, subject, right, acquire=data.get('acquire', False))

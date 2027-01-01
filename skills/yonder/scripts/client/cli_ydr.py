@@ -5,13 +5,13 @@ from . import cli_forms as c, question as q, reading, text_refs
 from .addresses import Address, WrongOrigin
 from .cli_request import InvalidRequest
 from .common import hex_id
-from .ydr import COMMAND, CONSTRUCTORS, Module, kind
+from .ydr import COMMAND, CONSTRUCTORS, Module, kind, library
 from .ydr_syntax import LIMIT, Parser
 
 
 def register(commands):
     editor = commands.add_parser('ydr', help='check or keep .ydr from stdin; export a Q or C')
-    editor.add_argument('operation', choices=('catalog', 'fmt', 'check', 'import', 'export', 'wait'))
+    editor.add_argument('operation', choices=('catalog', 'source', 'fmt', 'check', 'import', 'export', 'wait'))
     editor.add_argument('target', nargs='?', help='guild for check/import; Q or C for export')
     editor.add_argument('--name', default='stdin.ydr', help='diagnostic label, not a path to open')
     editor.add_argument('--state', help='previous wait fingerprint; omit for baseline')
@@ -149,6 +149,8 @@ def inspect(module, value):
 
 def edit(visits, data, stdin, output):
     op, target = data['operation'], data['target']
+    if op == 'source':
+        return 200, dict(source=library(target))
     if op == 'catalog':
         from .api_generated import SQL_TABLES
         from .addresses import TYPE

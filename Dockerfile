@@ -6,6 +6,7 @@ COPY requirements.txt requirements.docker.lock ./
 RUN pip install --no-cache-dir --only-binary=:all: --require-hashes -r requirements.docker.lock -r requirements.txt
 RUN mkdir /data && chown 10001:10001 /data && chmod 700 /data
 COPY yonder/ ./yonder/
+COPY skills/yonder/scripts/ ./skills/yonder/scripts/
 USER 10001:10001
 ENTRYPOINT ["python", "-m", "yonder.server"]
 CMD ["serve", "/data/guild", "--container"]

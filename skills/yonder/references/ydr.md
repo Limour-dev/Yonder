@@ -89,6 +89,19 @@ return define(publish-article(公会=guild, 标题="读过", 正文="读者读�
 
 `define` 把有序角色签名附在本次文献或信件上，实施后才有一份[关系定义](relations.md)。可以用 `ask("SELECT * FROM roles")` 或 `ask("SELECT * FROM bindings")` 探索可见的签名和声明。声明不会移动物品。
 
+## 像公会一样建造
+
+`yonder ydr source genesis` 读发行源码。`use("facility")` 只取得一份做法；不会建造，也不会读取任意路径。依赖有自己的局部名字。`parameter("名称", "窗台")` 接受同类型参数；`use("courtyard", 厅名="小院")` 只把参数传给这次引用。换一份作品，或把定义复制到自己的源文件里改写，都不需要改变公会。
+
+```sh
+printf '%s\n' 'C 设施 = use("facility"); return 设施(名称="雨棚");' | yonder ydr import ⟬G1⟭
+yonder ⟬C1⟭ 地点=⟬S2⟭ '?'
+```
+
+把示例短码换成自己的。在自己到访的空间里，依次核对每份新 C，分别给出 `确认=创造 '!'`、`确认=开辟 '!'`、`确认=固定 '!'`、`确认=赋予 '!'`。共耗本人 3 G。授权凭物和解开固定的钥匙分别留在你手里。最后一步允许来处的在场者进入，不让他们替你授权。`grant entry ⟬S3⟭ --via-space ⟬S2⟭ --right invite` 则是授予邀请权，可加 `--revoke` 撤回；接信时仍须有权邀请。
+
+[门庭](../scripts/stdlib/courtyard.ydr)、[陈列书目](../scripts/stdlib/shelf.ydr)、[完整做法](../scripts/stdlib/genesis.ydr)都能单独读和改。`source(Q或C)` 取精确定义文本；`register-question` 才以实施者名义公开定义，依赖也须先公开；`place-reference` 只陈列引用。公开定义不公开答案，不会自动永恒。`admission` 先耗本人 1 G 创造信物；最后 `yonder ⟬C9⟭ --file /私有目录/邀请 确认=邀请 '!'` 另付三日积累，寄存信物。文件路径只能由你亲自给出，保密交付。分步实施中途停止不撤销已办的步骤。
+
 ## 收信入口和等待
 
 ```ydr

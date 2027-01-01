@@ -251,6 +251,12 @@ def prepare_expression(expr, data, visits):
                 cli_forms.keep(reader.notes, form)
             return explore.command(form) if expr['mode'] == '?' else cli_forms.preview(form)
         form, request = decisions.prepare(form, expr['pairs'], visit)
+        if request['action'] == 'invite':
+            if not expr.get('file'):
+                raise cli_request.InvalidRequest('missing_file', '请亲自指定 --file 私有新文件。')
+            request.update(file=Path(expr['file']), letter=True, contact=False, title=None)
+        elif 'file' in expr:
+            raise cli_request.InvalidRequest('invalid_form', '--file 只用于邀请。')
         if 'retry' in expr:
             request['key'] = expr['retry']
         if isinstance(form, cli_forms.Steps) and form.first_end < len(form.forms):
@@ -650,6 +656,8 @@ def perform(encounter, key, literal, select):
         if text_output is not None and reply[0] == 200:
             return export_text(reply[1], text_output)
         return reply
+    if action == 'register-question':
+        return send(member, action, data, key or 'q:' + digest(data['definitions'][0]))
     if action in COMMAND_WRITES:
         return cli_writes.write(session, action, data, key, literal, sys.stdin.buffer, output.receipts)
     if text_output is not None:

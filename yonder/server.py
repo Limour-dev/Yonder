@@ -8,6 +8,7 @@ from pathlib import Path
 import socket
 import sqlite3
 import sys
+import json
 
 import uvicorn
 
@@ -172,11 +173,26 @@ class GuildServer:
                 await asyncio.to_thread(self.worker.shutdown)
 
 
+def parameters(raw):
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise argparse.ArgumentTypeError('duplicate parameter')
+        return result
+
+    value = json.loads(raw, object_pairs_hook=unique)
+    if not isinstance(value, dict):
+        raise argparse.ArgumentTypeError('expected a JSON object')
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='action', required=True)
     init = commands.add_parser('init', help='create a NEW private directory with a first subject')
     init.add_argument('directory', type=Path)
+    init.add_argument('--genesis', help='release work name (default genesis), or path ending in .ydr')
+    init.add_argument('--parameters', type=parameters, help='JSON object of named work parameters')
     init.add_argument('--host-key-hash', help='minimal world: fingerprint of a separately held first member key')
     init.add_argument('--history-days', type=int, help='days lived by the furnished world’s first U (default 10)')
     init.add_argument('--ubi-daily', type=int, default=DAILY_G, help='trial G per 24 hours')
@@ -206,7 +222,7 @@ def main():
     try:
         if args.action == 'init':
             initialize(args.directory, daily_g=args.ubi_daily, unclaimed_cap_g=args.ubi_cap, history_days=args.history_days,
-                       host_key_hash=args.host_key_hash)
+                       host_key_hash=args.host_key_hash, genesis=args.genesis, parameters=args.parameters)
         elif args.action == 'inspect':
             report = inspect_guild(args.directory, credential_ids=args.credential_id,
                                    invite_ids=args.invite_id, event_ids=args.event_id)

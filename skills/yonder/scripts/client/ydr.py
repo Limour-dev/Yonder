@@ -4,12 +4,28 @@ No argv, endpoint, authority, answers or receipts in the language environment.
 """
 from dataclasses import replace
 import json
+from pathlib import Path
+import re
 
 from . import cli_forms as c, crossings, question as q, relation, text_refs
 from .addresses import Address, origin_of
 from .cli_request import InvalidRequest
 from .common import hex_id
 from .ydr_syntax import LIMIT, Parser
+
+
+SHELF = Path(__file__).parent.parent / 'stdlib'
+
+
+def library(name):
+    """Only flat release names, never a path or a lookup relative to user input."""
+    if not isinstance(name, str) or not re.fullmatch('[a-z][a-z0-9-]{0,63}', name):
+        raise InvalidRequest('invalid_ydr', '请使用发行作品名。')
+    path = SHELF / (name + '.ydr')
+    if path.is_symlink() or not path.is_file():
+        raise InvalidRequest('invalid_ydr', '没有这份作品：' + name)
+    with path.open('rb') as stream:
+        return stream.read(LIMIT + 1).decode()
 
 
 SELF = object()
@@ -23,6 +39,7 @@ CONSTRUCTORS = {
     'then': (2, True), 'together': (2, True), 'step': (2, False),
     'role': (1, True), 'result': (1, True), 'write': (2, False),
     'reuse': (1, False), 'define': (1, True), 'scope': (2, False),
+    'use': (1, True), 'parameter': (2, False), 'source': (1, False),
 }
 
 
@@ -53,12 +70,17 @@ def original(origin, text):
 
 
 class Module:
-    def __init__(self, source, filename, origin, reader=None):
+    def __init__(self, source, filename, origin, reader=None, *, parameters=None, parent=None):
         self.defs, self.source = Parser(source, filename).module()
         self.reader, self.origin = reader, origin
-        self.values, self.questions, self.columns = {}, {}, {}
-        self.commands = {}
-        self.left, self.bytes = 4096, 8 * LIMIT
+        self.values = {}
+        self.questions, self.columns, self.commands = ({}, {}, {}) if not parent else (
+            parent.questions, parent.columns, parent.commands)
+        self.parameters = parameters or {}
+        self.used = set()
+        self.modules = {} if not parent else parent.modules
+        self.budget = [4096, 8 * LIMIT] if not parent else parent.budget
+        self.charge(len(source.encode()), self.defs['return'].body.site)
         self.dependencies = {}
         self.check()
 
@@ -111,6 +133,8 @@ class Module:
                     schema = self.columns.get(hex_id(address.object_id), {})
                     if column not in schema or not part.accepts(role, schema[column]):
                         raise site.error('请带上答案列的原问题，并核对选择角色 ' + role)
+        if unused := self.parameters.keys() - self.used:
+            raise self.defs['return'].body.site.error('未知参数：' + '、'.join(sorted(unused)))
         return self.values['return']
 
     def address(self, value):
@@ -148,9 +172,9 @@ class Module:
         return self.columns[value.key]
 
     def charge(self, size, site):
-        self.bytes -= size
-        self.left -= 1
-        if self.left < 0 or self.bytes < 0:
+        self.budget[1] -= size
+        self.budget[0] -= 1
+        if min(self.budget) < 0:
             raise site.exhausted()
 
     def call(self, name, args, fields):
@@ -275,6 +299,29 @@ class Module:
         if arity is not None and len(args) != arity or not named and fields:
             raise InvalidRequest(*c.INVALID)
         first = args[0] if args else None
+        if op == 'parameter':
+            default = args[1]
+            value = self.parameters.get(first, default)
+            if (not first.isidentifier() or type(default) not in (str, int) or type(value) is not type(default)
+                    or isinstance(value, str) and '\0' in value):
+                raise site.error('请核对参数名和默认值的类型。')
+            self.used.add(first)
+            return value
+        if op == 'use':
+            if first in self.modules or len(self.modules) >= 12:
+                raise site.error('作品依赖成环或嵌套过深。')
+            self.modules[first] = True
+            try:
+                return Module(library(first), first + '.ydr', self.origin, self.reader,
+                              parameters=fields, parent=self).evaluate()
+            finally:
+                del self.modules[first]
+        if op == 'source':
+            if isinstance(first, COMMAND):
+                return first.text()
+            if isinstance(first, q.Question):
+                return first.text
+            raise site.error('请给出 Q 或 C。')
         if op == 'address':
             a = Address.parse(first)
             if a.kind in 'QC':

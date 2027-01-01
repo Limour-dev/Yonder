@@ -25,7 +25,7 @@ export function renderLobby(snapshot) {
   showUnread(unread.dm + unread.group);
   revisionInbox(snapshot.chat.revision_unread);
   $('chatter').replaceChildren(...lines.map(item => chatLine(item)));
-  if (!lines.length) $('chatter').append(text('p', '暂无公屏摘录。来打个招呼吧。'));
+  if (!lines.length) $('chatter').append(text('p', '暂无公开来信摘录。公会也可以不设公屏。'));
 }
 
 export async function openHall() {

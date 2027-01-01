@@ -132,6 +132,7 @@ class Restart(SerialClientCase):
             guard = db.execute("SELECT sql FROM sqlite_master WHERE name='immutable_transfers_UPDATE'").fetchone()[0]
             db.execute('DROP TRIGGER immutable_transfers_UPDATE')
             db.execute('PRAGMA ignore_check_constraints=ON')
+            seq, = db.execute('SELECT min(seq) FROM transfers WHERE kind=17').fetchone()
             db.execute('UPDATE transfers SET reference=999999 WHERE kind=17')
             db.execute(guard)
             store.check_database(db)
@@ -142,7 +143,7 @@ class Restart(SerialClientCase):
                 result = self.refused_command(*args)
                 self.assertEqual(result.returncode, 1)
                 self.assertEqual(result.stdout, b'')
-                self.assertEqual(result.stderr, b'error: ledger audit failed: receipt mismatch at transfer 9\n')
+                self.assertEqual(result.stderr, f'error: ledger audit failed: receipt mismatch at transfer {seq}\n'.encode())
                 self.assertEqual(path.read_bytes(), before)
         with store.connect(self.guild, readonly=True) as db:
             self.assertEqual(store.balance(db, int(post['promise_id'], 16)), 40)

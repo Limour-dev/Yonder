@@ -75,6 +75,9 @@ COMMANDS = {
     'create-object': Command('创造唯一物', {'公会': ('G', 'guild_id')}, '从自己的钱包消耗 1 G，得到一件唯一物。', '创造', results=dict(物品='object_id')),
     'give-object': Command('交付唯一物', {'物品': ('O', 'object_id'), '接收人': ('U', 'member_id')}, '移交随身物，连同余额、钥匙等附带的能力。不能自行取回。', '交付物品', results=dict(物品='object_id')),
     'unfix-object': Command('凭同意解开交付', {'物品': ('O', 'object_id'), '空间': ('S', 'space_id'), '同意': ('E', 'release_id'), '接收人': ('U', 'recipient_id')}, '须在场。使用这一次同意，物品连同钥匙和附带的能力一起交出。', '解开交付', results=dict(物品='object_id')),
+    'invite': Command('邀请居住', {'空间': ('S', 'space_id'), '物品': ('O', 'object_id')}, '本人付三日积累，寄存随身物。持信者可领取并进入，凭据须私下交付。', '邀请', results=dict(邀请='invite_id')),
+    'invite-through': Command('按在场授权邀请', {'空间': ('S', 'space_id'), '来处': ('S', 'via_space_id')}, '允许来处的现在和未来在场者发出进入邀请。可撤回，不收回已取得的资格。', '赋予'),
+    'register-question': Command('发表定义', {'公会': ('G', 'guild_id'), '源码': ('text', 'definition')}, '以本人名义公开 Q 或 C 定义，不实施、不公开答案；原文会消逝。', '公开'),
     'create-space': Command('开辟自身内部', {'名称': ('text', 'title')}, '在本人内部开辟空间并到访。', '开辟', results=dict(空间='space_id')),
     'enter-space': Command('到访', {'空间': ('S', 'space_id')}, '开始新的连续在场。'),
     'reside': Command('居住', {'空间': ('S', 'space_id')}, '凭进入资格开始居住，不能持有容纳自己的物品。', '居住'),
@@ -281,6 +284,8 @@ class CommandForm(Original):
     def wire(self):
         values = self.fixed | {'取_' + k: v for k, v in self.sources.items()}
         # The guild is already named by the command's origin, not a prose attachment.
+        if self.definition.roles.get('公会') == ('G', 'guild_id') and '公会' in values:
+            values['公会'] = '公会'
         if self.operation == 'make-promise' and values.get('对象') == Address(*self.origin, 'G', self.origin[1]).frame():
             values['对象'] = '公会'
         if self.relation:
@@ -292,6 +297,8 @@ class CommandForm(Original):
     @classmethod
     def unpack(cls, origin, operation, values):
         fixed = dict(values)
+        if fixed.get('公会') == '公会' and operation in COMMANDS and COMMANDS[operation].roles.get('公会') == ('G', 'guild_id'):
+            fixed['公会'] = Address(*origin, 'G', origin[1]).frame()
         if operation == 'make-promise' and fixed.get('对象') == '公会':
             fixed['对象'] = Address(*origin, 'G', origin[1]).frame()
         sources = {k[2:]: fixed.pop(k) for k in values if k.startswith('取_')}
@@ -919,7 +926,7 @@ def describe_step(form):
         if name in form.sources:
             role['choose_from'] = text_refs.local(form.sources[name])
         roles.append(role)
-    result = dict(title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
+    result = dict(actor='self', title=cmd.title, roles=roles, effect=cmd.effect, consent=cmd.consent)
     if form.relation:
         result['relation'] = dict(form.relation)
     if form.wording:

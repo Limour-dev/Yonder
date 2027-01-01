@@ -1,0 +1,2 @@
+# 能凭现有资格进入的空间
+return ask("SELECT 空间 FROM 可进入");

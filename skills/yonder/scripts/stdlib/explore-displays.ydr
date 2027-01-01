@@ -1,0 +1,2 @@
+# 我能陈列的地方
+return ask("SELECT 资源 FROM 我的权利 WHERE 权利 = 'display'");

@@ -18,11 +18,11 @@ ACTIONS = {
     120: 'register-question',
     121: 'introduce', 122: 'meet', 123: 'decline-invite', 124: 'create-object',
     126: 'give-object', 127: 'place-object', 128: 'take-object',
-    129: 'open-entry', 130: 'open-interior', 131: 'grant-entry', 132: 'enter-space',
+    130: 'open-interior', 131: 'grant-entry', 132: 'enter-space',
     133: 'fix-object', 134: 'unfix-object', 135: 'transfer-grant',
     136: 'place-reference', 137: 'take-reference', 138: 'offer-key', 139: 'withdraw-key',
     140: 'together', 141: 'accuse', 142: 'support', 143: 'clear-accusations', 144: 'make-eternal',
-    145: 'found-interior', 146: 'set-name', 147: 'respond',
+    146: 'set-name', 147: 'respond',
     148: 'create-subject', 150: 'open-stream', 151: 'deposit-g',
     152: 'set-inlet', 153: 'withdraw-reader',
 }

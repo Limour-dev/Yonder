@@ -17,7 +17,7 @@ from .outages import validate
 PROMISES = ('back-promise', 'confirm-delivery', 'expire-promise', 'make-promise', 'withdraw-promise', 'fulfil-promise')
 ACCUSATIONS = ('accuse', 'support', 'clear-accusations')
 ACTIONS = audit_interiors.ACTIONS + PROMISES + ACCUSATIONS + (
-    'create-subject', 'found-interior', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
+    'create-subject', 'join', 'claim-ubi', 'invite', 'revoke-invite', 'introduce', 'meet',
     'decline-invite', 'create-object', 'deposit-g', 'give-object', 'take-object', 'place-object', 'together',
     'make-eternal',
 )
@@ -270,14 +270,6 @@ class Replay:
             if obj == self.host:
                 require(at == self.created_at and obj == event, 'initial subject')
                 self.enroll(obj, at)
-        elif action == 'found-interior':
-            require(at == self.opened_at and actor == self.host and self.members == {actor} and
-                    fingerprint == store.request_digest(dict(title=data['title'])), 'opening authority')
-            entry = self.interiors.entry
-            self.interiors.stays[actor, entry] = entry, at, 1
-            self.interiors.found(event, obj, data)
-            for item in (obj, data['key_id']):
-                self.move('create', item, actor, store.USED, store.CREATE_G)
         elif action == 'join':
             row = self.db.execute('SELECT id,object_o FROM invitations WHERE accepted_event=?', (event,)).fetchone()
             letter = data['object_id']
@@ -468,7 +460,7 @@ def check_credentials(db):
             FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id ORDER BY e.sequence'''):
         require(code in codes.ACTIONS, 'unknown event action')
         action = codes.ACTIONS[code]
-        system = action in ('expire-promise', 'open-entry', 'create-subject', 'open-stream')
+        system = action in ('expire-promise', 'create-subject', 'open-stream')
         require((actor is None) == system and (signer is None) == system, 'event authority')
         if action == 'create-subject':
             row = db.execute("SELECT id FROM entities WHERE birth_event=? AND kind='K'", (obj,)).fetchone()
@@ -601,8 +593,7 @@ def check_births(db):
         WHERE (x.kind='I' AND e.id IS NOT (SELECT issued_event FROM invitations WHERE id=x.id)) OR
         (NOT (x.id=(SELECT home_s FROM world) AND x.kind='S' AND e.id=(SELECT host_u FROM world)) AND
         (x.id<>e.id AND x.kind NOT IN ('K','I') AND NOT (x.kind='O' AND
-         ((e.action=130 AND x.id IS (e.result->>'authority_id')) OR
-          (e.action=145 AND (x.id IS e.object_id OR x.id IS (e.result->>'key_id'))))))) LIMIT 1''').fetchone(), 'secondary birth')
+         e.action=130 AND x.id IS (e.result->>'authority_id')))) LIMIT 1''').fetchone(), 'secondary birth')
 
 
 def rebuild_projections(db):

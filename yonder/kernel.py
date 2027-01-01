@@ -70,7 +70,7 @@ def invoke(intent, connection, *, access, clock, on_commit, live):
         now = epoch_ms(clock())
         originals.bind(connection_db, clock, now)
         actor, credential, registered = access.authenticate(db, fingerprint, intent.action, now)
-        guild = dict(db.execute('SELECT * FROM world').fetchone())
+        guild = dict(db.execute('SELECT * FROM setting').fetchone())
         call = Call(db, actor, credential, registered, guild, now, intent.action, data, intent.key)
         access.authorize(call)
         if op.writing:

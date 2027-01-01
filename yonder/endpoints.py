@@ -36,7 +36,7 @@ def preflight(reader, intent: Intent):
         mailbox.snapshot(db)
         now = epoch_ms(utc_now())
         actor, credential, registered = access.authenticate(db, access.fingerprint(intent.handle), intent.action, now)
-        guild = dict(db.execute('SELECT * FROM world').fetchone())
+        guild = dict(db.execute('SELECT * FROM setting').fetchone())
         call = Call(db, actor, credential, registered, guild, now, intent.action, intent.prepare(), intent.key)
         access.authorize(call)
         if mailbox.receipt(db, call.receipt_scope) is None:

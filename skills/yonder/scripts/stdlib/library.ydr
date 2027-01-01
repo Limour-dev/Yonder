@@ -1,0 +1,9 @@
+C 门庭 = result(create-space(名称=parameter("馆名", "潮汐书馆")), 门="空间");
+C 读室 = then(门庭, role(use("commons"), 来处="2.来处"), 来处="门");
+C 分室 = role(读室, 室名="2.名称");
+C 目录 = then(分室(室名="阅览室"), use("shelf"), 地点="2.空间");
+C 来稿 = then(目录, use("submissions"));
+C 推荐 = write(publish-article(标题="推荐"), "我想分享一本书：{书:D}");
+C 榜 = then(register-question(公会=guild, 源码=source(推荐)), place-reference(目标=推荐));
+C 开馆 = then(来稿, role(榜, 地点="2.空间"), 地点="门");
+return then(开馆, use("admission"), 去处="门");

@@ -123,6 +123,23 @@ class Business(SkillCase):
                 self.assertIn('未刊', self.view(draft))
             self.home = self.root / 'A'
 
+    def test_build_from_a_release_work_without_initialization(self):
+        guild = self.guild_code
+        self.assertIn('我现在的权利', self.view(guild, '?'))
+        self.assertIn('我的权利', self.view('ydr', 'source', 'explore-rights'))
+        source = 'return use("genesis", 厅名="南岸", 储备=3);'.encode()
+        preview = json.loads(self.view('ydr', 'import', guild, body=source))['export']
+        code = preview['command_id']
+        for step in preview['steps']:
+            args = [code, '确认=' + step['consent']]
+            if step['title'] == '邀请居住':
+                args += ['--file', str(self.root / 'south.invite')]
+            result = self.view(*args, '!')
+            if step['title'] != '邀请居住':
+                code = re.findall(r'⟬C\d+⟭', result)[-1]
+        self.assertTrue((self.root / 'south.invite').is_file())
+        self.assertIn('南岸', self.view('list', 'spaces', guild))
+
     def test_source_is_an_original_not_a_decision(self):
         from pathlib import Path
         library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'
@@ -1161,6 +1178,8 @@ class Business(SkillCase):
 
     def test_reader_unifies_already_registered_questions_with_permuted_leaves(self):
         guild = self.guild_code
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            initial = db.execute('SELECT count(*) FROM questions').fetchone()[0]
         k = '发表'
         queries = [f'SELECT r.关系 FROM roles r JOIN {k} p ON p.作者=p.作者',
                    f'SELECT r.关系 FROM {k} p JOIN roles r ON p.作者=p.作者 AND r.关系=r.关系']
@@ -1169,10 +1188,10 @@ class Business(SkillCase):
             key = json.loads(self.view('ask', '--in', guild, '--format', 'json', body=sql.encode()))['question_id']
             self.view('send', guild, '--public', body=key.encode())
         with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
-            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 2)
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], initial + 2)
             self.home = self.root / 'A'
             self.view(key)
-            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], initial + 1)
 
     def test_shared_questions_merge_without_rewriting_the_letter(self):
         def ask(sql):
@@ -1180,16 +1199,18 @@ class Business(SkillCase):
 
         guild = self.guild_code
         k = '发表'
+        with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
+            initial = db.execute('SELECT count(*) FROM questions').fetchone()[0]
         one = ask(f'SELECT 作者 FROM {k}')
         two = ask(f'SELECT b.作者 FROM {k} a JOIN {k} b ON a.作者=b.作者')
         self.assertNotEqual(one, two)
         with closing(sqlite3.connect(self.guild / 'guild.sqlite3')) as db:
-            self.assertFalse(db.execute('SELECT * FROM questions').fetchall())
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], initial)
             self.view('send', guild, '--public', body=two.encode())
-            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], initial + 1)
             self.assertFalse(db.execute('SELECT * FROM question_aliases').fetchall())
             self.view('send', guild, '--public', body=one.encode())
-            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM questions').fetchone()[0], initial + 1)
             self.assertEqual(db.execute('SELECT count(*) FROM question_aliases').fetchone()[0], 1)
         self.assertEqual(json.loads(self.view(two, '--format', 'json'))['question_id'], one)
         self.view('send', guild, '--public', body=two.encode())

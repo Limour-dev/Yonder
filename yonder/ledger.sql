@@ -63,7 +63,7 @@ CREATE TRIGGER authorize_postings AFTER INSERT ON events BEGIN
     SELECT RAISE(ABORT,'posting authority') FROM transfers WHERE event_id=NEW.id AND
         (actor_u IS NOT NEW.actor OR NOT CASE kind
          WHEN 7 THEN NEW.action=41 WHEN 17 THEN NEW.action=114 WHEN 18 THEN NEW.action=115
-         WHEN 19 THEN NEW.action=100 WHEN 20 THEN NEW.action IN (19,124,130,133,145)
+         WHEN 19 THEN NEW.action=100 WHEN 20 THEN NEW.action IN (19,124,130,133)
          WHEN 21 THEN NEW.action=19 WHEN 22 THEN NEW.action=141 WHEN 23 THEN NEW.action=142
          WHEN 24 THEN NEW.action=143 WHEN 25 THEN NEW.action=144 WHEN 26 THEN NEW.action=151 END);
 END;

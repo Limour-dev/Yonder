@@ -34,7 +34,7 @@ class Expressions(GuildTest):
         self.assertFalse(facts(self.b, 'SELECT 状态 FROM 我的邀请'))
         self.assertFalse(set(facts(self.a, 'SELECT 事件 FROM 我的行动')) & set(facts(self.b, 'SELECT 事件 FROM 我的行动')))
         self.assertEqual(facts(self.a, 'SELECT 可用 FROM 自身余额'), [("'0'",)])
-        self.assertIn(("'453'",), facts(self.a, 'SELECT 可用 FROM 随身余额'))
+        self.assertIn(("'454'",), facts(self.a, 'SELECT 可用 FROM 随身余额'))
         self.assertEqual(facts(self.b, 'SELECT 可用 FROM 随身余额'), [("'0'",)])
         private = self.call(self.a, 'create-space', {})['space_id']
         for sql in ('SELECT 空间,方式 FROM 我的所在', 'SELECT 空间 FROM 可进入', 'SELECT 空间,主体 FROM 在场',

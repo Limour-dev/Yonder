@@ -130,7 +130,7 @@ def economy(commands, *, skill=False):
                        help='redeem a one-use passage on --object without visiting')
     grant = commands.add_parser('grant-entry', help='grant entry to a member or held object')
     enter.add_argument('--reside', action='store_true', default=argparse.SUPPRESS, help='begin a physical residence')
-    grant.add_argument('--right', choices=('enter', 'display'), default=argparse.SUPPRESS)
+    grant.add_argument('--right', choices=('enter', 'display', 'invite'), default=argparse.SUPPRESS)
     grant.add_argument('--revoke', action='store_true', default=argparse.SUPPRESS)
     transfer = commands.add_parser('transfer-grant', help='move the ability to grant entry, not entry itself')
     for command in (grant, transfer, enter):
