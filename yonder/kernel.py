@@ -66,6 +66,9 @@ class Call:
                             (event, self.actor, self.credential, action, self.receipt_id or event, self.step,
                              obj, self.now, encode(receipt).decode()))
         originals.record(self, event, digest, receipt)
+        if self.action in ('publish-article', 'article-access'):
+            from . import mailbox
+            mailbox.revised(self.db, receipt['article_id'])
         return result
 
     def page(self, db, sql, params, *, cursor='seq', limit=None):

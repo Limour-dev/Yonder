@@ -87,6 +87,7 @@ def pages(commands, *, skill=False):
                               ('pending-mail', 'only conversations with unread mail, without rosters'),
                               ('spaces', 'my current spaces, most recent join first'),
                               ('space-messages', 'retained space history, newest first'),
+                              ('uses', 'readable uses of the same original'),
                               ('originals', 'my own expressions'), ('outbox', 'my pending arrangements'),
                               ('drafts', 'readable manuscripts across spaces, newest first'),
                               ('citations', 'readable drafts citing a particular version'),
@@ -110,6 +111,8 @@ def pages(commands, *, skill=False):
         cursor.add_argument('--before', help='manual next_before from previous page')
         cursor.add_argument('--next', dest='continue_page', action='store_true', default=argparse.SUPPRESS,
                             help='continue this exact query on this device')
+        if action == 'uses':
+            page.add_argument('event_id')
         if action in ('story', 'movements'):
             page.add_argument('--oldest', action='store_true', default=argparse.SUPPRESS, help='earliest visible changes first')
             fields = ('member_id', 'object_id', 'space_id')
@@ -213,6 +216,9 @@ def pages(commands, *, skill=False):
                 page.scope_fields = ('guild_id', 'room_id', 'space_id', 'member_id', 'after_message_id', 'replies_to')
                 page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。'
         if action == 'search':
+            opening = page.add_mutually_exclusive_group()
+            for kind in ('object', 'space', 'member'):
+                opening.add_argument('--' + kind, dest=kind + '_id', default=argparse.SUPPRESS)
             if skill:
                 page.add_argument('targets', action=TypedRefs, default=argparse.SUPPRESS, fields=('guild_id', 'draft_id'),
                                   metavar='⟬G1⟭|⟬F3⟭', hint='请指定公会或手稿。')

@@ -34,6 +34,7 @@ VISIBLE = '''WITH readable_drafts AS NOT MATERIALIZED (
 ), publications AS NOT MATERIALIZED (
     SELECT a.expression article_id,a.target draft_id,a.position,a.paragraph,d.author_id source_author
     FROM expression_links a JOIN readable_drafts d ON d.draft_id=a.target WHERE a.predicate='取材'
+        AND a.expression IN (SELECT article_id FROM readable_works WHERE reader={actor})
 ) '''
 FOR_READER = VISIBLE.format(actor='?1')
 DRAFT = FOR_READER + '''SELECT d.*,

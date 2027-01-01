@@ -141,12 +141,13 @@ class Worldbook(GuildTest):
         dest = self.call(self.a, 'create-object')['object_id']
         self.call(self.a, 'send', dict(member_id=self.peer, object_id=dest))
         obj = self.seed
-        msg = self.call(self.a, 'send', dict(object_id=dest, body=self.frame(obj), eternity_g=1))['message_id']
-        self.assertEqual(self.read(self.b, 'messages', object_id=dest)['items'][0]['message_id'], msg)
-        self.call(self.b, 'take-object', dict(message_id=msg, object_id=obj))
+        self.reject('forbidden', self.a, 'send', dict(object_id=dest, body='不能改'))
+        msg = self.call(self.b, 'send', dict(object_id=dest, body='说明'))['message_id']
+        self.assertEqual(self.read(self.a, 'messages', object_id=dest)['items'][0]['message_id'], msg)
+        self.call(self.a, 'send', dict(member_id=self.peer, object_id=obj), 'gift')
         self.call(self.a, 'grant-entry', dict(member_id=self.peer, space_id=room))
         self.call(self.b, 'enter-space', dict(space_id=room))
-        self.call(self.b, 'send', dict(space_id=room, body=self.frame(obj), eternity_g=1))
+        self.call(self.b, 'send', dict(space_id=room, body=self.frame(obj), eternity_g=1), 'place')
         self.assertEqual(self.read(self.a, 'objects', space_id=room)['items'][0]['object_id'], obj)
         self.call(self.a, 'fix-object', dict(object_id=obj, space_id=room))
         self.verify_world()

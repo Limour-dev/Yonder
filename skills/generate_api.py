@@ -16,7 +16,7 @@ question register-question answers resolve-chat
 promises promise promise-deliveries make-promise fulfil-promise back-promise confirm-delivery together
 article-watches unwatch-article draft draft-grants drafts history receipt inbox invites invitation
 attention lobby me memory message message-context messages people profile
-read-memory accusations my-stance original-life originals original outbox revision-updates search space
+read-memory accusations my-stance original-life originals uses original outbox revision-updates search space
 spaces ubi unread wait say presence quiet hear heard pending-mail wallet
 accuse support clear-accusations make-eternal article-access block claim-ubi take-object refuse-object create-space
 inlet set-inlet wait-query draft-access enroll-recovery forget-memory

@@ -238,7 +238,7 @@ CREATE TRIGGER grant_scope BEFORE INSERT ON grants BEGIN
         WHEN 'invite' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'spend' THEN EXISTS(SELECT 1 FROM custody WHERE id=NEW.resource)
         WHEN 'unfix' THEN EXISTS(SELECT 1 FROM locks WHERE object_id=NEW.resource)
-        WHEN 'read' THEN EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant'
+        WHEN 'read' THEN EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience IN ('grant','work')
             UNION ALL SELECT 1 FROM inlets JOIN audience_members USING(audience_id) WHERE audience_id=NEW.resource AND owner_u=NEW.issuer_u AND u=NEW.subject)
         ELSE EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant') END
         OR (NEW.acquire AND NOT EXISTS(SELECT 1 FROM custody WHERE id=NEW.subject))
@@ -321,7 +321,6 @@ CREATE TABLE deliveries (
     sender INTEGER NOT NULL REFERENCES identities,
     body_bytes INTEGER NOT NULL CHECK(body_bytes>0),
     sent_at INTEGER NOT NULL,
-    object_mail INTEGER NOT NULL DEFAULT 0 CHECK(object_mail IN (0,1)),
     UNIQUE(stream,seq)
 ) STRICT;
 CREATE TABLE spaces (
@@ -344,9 +343,7 @@ CREATE VIEW public_spaces AS WITH RECURSIVE reachable(space_id) AS (
     UNION SELECT resource FROM reachable r JOIN live_grants g ON g.subject=r.space_id
           WHERE g.via AND permission='enter'
 ) SELECT * FROM reachable;
--- Optional shorthand for commands without a destination. Only explicit public grants qualify.
-CREATE VIEW hall AS SELECT resource space_id FROM live_grants
-    WHERE permission='enter' AND subject IS NULL ORDER BY granted_event LIMIT 1;
+CREATE VIEW world_interior AS SELECT host_u space_id FROM world;
 CREATE VIEW accessible AS WITH RECURSIVE reachable(member_id,space_id) AS (
     SELECT subject,resource FROM live_grants JOIN identities ON id=subject
         WHERE NOT via AND NOT acquire AND permission='enter'

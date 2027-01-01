@@ -661,7 +661,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             receipt = await self.writer.run(service.execute, intent)
         result = await asyncio.wait_for(poll, 3)
         self.assertEqual(result['events'], [dict(kind='public', message_id=receipt['reply'], position=dict(after=receipt['reply']))])
-        self.assertEqual(self.batches, [{(Source.ROOM, int(first['room_id'], 16))}])
+        self.assertEqual(self.batches, [{(Source.SPACE, int(first['space_id'], 16))}])
 
     async def test_rejection_and_replay_leave_no_changes_on_reused_connection(self):
         with self.assertRaisesRegex(Problem, 'insufficient_funds'):
@@ -719,7 +719,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
                 resume.set()
             result = await asyncio.wait_for(poll, 3)
         self.assertEqual(result['events'][0]['kind'], 'public')
-        self.assertEqual(self.batches, [{(Source.ROOM, int(self.read(self.a, 'message', message_id=f"{result['events'][0]['message_id']:016x}")['room_id'], 16))}])
+        self.assertEqual(self.batches, [{(Source.SPACE, int(self.read(self.a, 'message', message_id=f"{result['events'][0]['message_id']:016x}")['space_id'], 16))}])
 
 
     async def test_rotation_wakes_the_old_credential_for_reauthentication(self):

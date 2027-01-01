@@ -39,15 +39,14 @@ class Opening(unittest.TestCase):
         joined = self.join()
         with store.connect(self.path) as db:
             self.assertEqual(db.execute('SELECT title FROM spaces WHERE title<>\'\'').fetchone()[0], '甲板')
-            self.assertFalse(store.public_stream(db))
+            self.assertEqual(store.public_stream(db), db.execute('SELECT host_u FROM world').fetchone()[0])
             self.assertEqual(db.execute('SELECT count(*) FROM custody').fetchone()[0], 2)
             self.assertEqual(db.execute('SELECT issuer=host_u FROM invitations,world').fetchone()[0], 1)
         self.assertEqual(self.call('displays', dict(space_id=joined['space_id']))['items'], [])
-        with self.assertRaisesRegex(store.Problem, 'not_found'):
-            self.call('send', dict(public=True, body='无入口'), 'test')
+        self.call('send', dict(public=True, body='世界'), 'test')
 
     def test_resident_reuses_facility_and_opens_another_library(self):
-        initialize(self.path, unclaimed_cap_g=30, parameters={'储备': 6, '厅名': '河岸'}, clock=lambda: self.now)
+        initialize(self.path, unclaimed_cap_g=30, clock=lambda: self.now)
         joined = self.join()
         self.now += DAY_MS
         self.call('claim-ubi', dict(amount_g=10), 'one')
@@ -70,9 +69,9 @@ class Opening(unittest.TestCase):
         with store.connect(self.path) as db:
             self.assertEqual([r[0] for r in db.execute('SELECT amount_g FROM transfers WHERE kind=7 ORDER BY seq')],
                              [30, 30, 30, 10, 10])
-            self.assertEqual(db.execute('SELECT count(DISTINCT owner_u) FROM inlets').fetchone()[0], 2)
-            self.assertEqual(db.execute('SELECT count(*) FROM fastenings').fetchone()[0], 3)
-            self.assertEqual(db.execute("SELECT count(*) FROM spaces WHERE title IN ('图书馆','告示栏','小院','雨棚')").fetchone()[0], 4)
+            self.assertEqual(db.execute('SELECT count(DISTINCT owner_u) FROM inlets').fetchone()[0], 1)
+            self.assertEqual(db.execute('SELECT count(*) FROM fastenings').fetchone()[0], 1)
+            self.assertEqual([r[0] for r in db.execute("SELECT title FROM spaces WHERE title<>'' ORDER BY space_id")], ['小院','雨棚'])
             db.execute('BEGIN')
             self.assertEqual(audit.verify(db), 110)
 
@@ -80,7 +79,7 @@ class Opening(unittest.TestCase):
         initialize(self.path, clock=lambda: self.now)
         with store.connect(self.path) as db:
             world, child = db.execute('SELECT host_u,issued_event FROM world,invitations').fetchone()
-            self.assertEqual(db.execute('SELECT count(*) FROM custody WHERE holder=?', (child,)).fetchone()[0], 3)
+            self.assertEqual(db.execute('SELECT count(*) FROM custody WHERE holder=?', (child,)).fetchone()[0], 1)
             self.assertIsNotNone(db.execute("SELECT 1 FROM passages WHERE space_id=? AND bearer=?", (world, child)).fetchone())
         self.assertEqual(self.join()['member_id'], f'{child:016x}')
         places = {p['space_id']: p for p in self.call('spaces', {})['items']}

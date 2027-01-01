@@ -23,7 +23,7 @@ class GuestAccess(GuildTest):
         self.reject('invalid_fields', self.a, 'publish-article', ARTICLE | OPEN)
         self.reject('unauthorized', self.c, 'article-access', self.ref | OPEN)
         self.reject('unknown_action', self.b, 'guest-article', self.ref)
-        for invalid in ({}, dict(share_with_guests=1), dict(share_with_guild=True)):
+        for invalid in ({}, dict(share_with_guests=1), dict(share_with_guild=True, share_with_guests=True)):
             self.reject('invalid_fields', self.b, 'article-access', self.ref | invalid)
         self.reject('forbidden', self.a, 'article-access', self.ref | OPEN)
         self.assertIsNone(guest.article(self.path, self.article))

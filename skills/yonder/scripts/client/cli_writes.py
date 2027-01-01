@@ -149,6 +149,8 @@ def expand_fields(action, data, target):
 
 
 def delivery_fields(action, data):
+    if action == 'publish-article' and not data.keys() & {'space_id', 'object_id', 'member_id'}:
+        data = dict(data, share_with_guild=True)
     if action == 'chat':
         data = dict(data, public=True)
     elif action == 'publish-profile':

@@ -6,7 +6,7 @@ from itertools import groupby
 from ..client.cli_output import question_view
 from ..language import form
 from . import board, library, meeting, questions
-from .cooperation import space_name, spaces
+from .cooperation import outside, space_name, spaces
 from .home import lobby, mailbox, profiles, queue
 from .letters import item_ref, message_ref
 from .records import HEADINGS, entries, history, inline, located, passage, person, wallet, when
@@ -159,9 +159,13 @@ def lines(action, r):
     elif action == 'original':
         yield f"我的原文 · {r['event_id']} · {when(r['at'])}"
         yield passage(r, 'body')
-    elif action == 'originals':
+    elif action in ('originals', 'uses'):
         for item in r['items']:
-            yield f"{when(item['at'])} · {item['kind']} · read original {item['event_id']}"
+            if action == 'uses':
+                ref = next(item[k] for k in ('message_id','article_id','draft_id','promise_id') if k in item)
+                yield f"{when(item['at'])} · {item['kind']} · {ref}　凭据 {item['event_id']}"
+            else:
+                yield f"{when(item['at'])} · {item['kind']} · read original {item['event_id']}"
         if not r['items']:
             yield '没有找到原文。'
     elif action == 'outbox':
@@ -195,6 +199,7 @@ def lines(action, r):
         yield '公会列表 list guilds'
     elif action == 'object':
         yield f"唯一物 {r['object_id']}　标记 {r['mark']}"
+        yield from outside(r)
         if 'member_id' in r:
             yield f"居民 {r['member_id']}，只能自己决定去哪里。"
         if 'space_id' in r:
@@ -405,7 +410,7 @@ def lines(action, r):
             yield f"已直接交付给 {r.get('space_id') or r['member_id']}：" + '、'.join(r['object_ids'])
         yield '凭据 ' + r['event_id']
     elif action == 'send-object':
-        yield f"已发送 {r['message_id']} → {r['object_id']}"
+        yield f"公开说明 {r['message_id']} → {r.get('object_id') or r['member_id']} · 知道标记的居民可读"
     elif action in ('space', 'spaces', 'create-space', 'leave-space',
                     'send-space', 'space-messages'):
         yield from spaces(action, r)

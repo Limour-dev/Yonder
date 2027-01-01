@@ -69,8 +69,7 @@ def parcel(db, obj, letter, actor):
     row = db.execute('''SELECT d.sender,o.changed_event FROM custody o JOIN deliveries d USING(message_id)
         WHERE o.id=?1 AND o.message_id=?2 AND ((d.sender=?3 AND o.changed_event<>d.message_id) OR
           (o.changed_event=d.message_id AND (d.recipient=?3 AND d.sender<>d.recipient OR
-          EXISTS(SELECT 1 FROM readable_space_letters WHERE reader=?3 AND message_id=?2) OR
-          EXISTS(SELECT 1 FROM object_letters WHERE reader=?3 AND message_id=?2))))''', (obj, letter, actor)).fetchone()
+          EXISTS(SELECT 1 FROM readable_space_letters WHERE reader=?3 AND message_id=?2))))''', (obj, letter, actor)).fetchone()
     if not row:
         raise Problem(*FORBIDDEN)
     return Parcel(obj, letter, row[0], actor, row[1])

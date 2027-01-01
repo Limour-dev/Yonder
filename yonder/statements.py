@@ -65,10 +65,10 @@ def role_map(roles):
 def catalog(db, sources):
     """Readable expressions carrying their own ordered role signatures."""
     rows = ["""SELECT article_id definition_id,r.roles,'D' kind FROM published
-               JOIN role_signatures r ON r.event_id=article_id WHERE text_available(article_id)"""]
+               JOIN role_signatures r ON r.event_id=article_id JOIN readable_works USING(article_id) WHERE reader=? AND text_available(article_id)"""]
     # Start with readable messages, never a scan of private receipts. The same
     # predicates hide faded prose throughout the authorized scope.
-    args = []
+    args = [sources.params['actor']]
     for audience, table, column in (('room', 'letters', 'room_id'), ('space', 'space_letters', 'space_id')):
         if sources.params.get(audience) is not None:
             rows.append(f"""SELECT message_id,

@@ -25,8 +25,8 @@ CREATE TABLE expressions (
     source_id INTEGER REFERENCES expressions(event_id) CHECK(source_id<event_id),
     kind TEXT NOT NULL CHECK(kind IN ('M','D','V')),
     destination INTEGER NOT NULL,
-    audience TEXT NOT NULL CHECK(CASE kind WHEN 'D' THEN audience IN ('public','grant','selected','method')
-        WHEN 'V' THEN audience='terms' ELSE audience IN ('channel','response') END),
+    audience TEXT NOT NULL CHECK(CASE kind WHEN 'D' THEN audience IN ('work','grant','method')
+        WHEN 'V' THEN audience='terms' ELSE audience IN ('channel','response','selected') END),
     title TEXT,
     roles TEXT CHECK(roles IS NULL OR (json_type(roles)='array' AND json_array_length(roles)>0)),
     proof BLOB CHECK(proof IS NULL OR length(proof)=32),
@@ -86,7 +86,14 @@ CREATE VIEW profiles AS SELECT subject_id member_id,bio_id,size_bytes body_bytes
     JOIN expressions ON event_id=bio_id JOIN original_lives USING(root_id) JOIN members ON id=subject_id;
 CREATE VIEW published AS SELECT x.event_id article_id,e.sequence seq,x.author,e.created_at/1000 published_at,
     coalesce(x.title,'') title,l.size_bytes body_bytes,x.root_id FROM expressions x JOIN events e ON e.id=x.event_id
-    JOIN original_lives l USING(root_id) WHERE x.audience='public' AND e.action=62;
+    JOIN original_lives l USING(root_id) WHERE x.audience='work' AND e.action=62;
+-- Keep the doorway on the grant. An unqualified subject is either a U or
+-- a portable O, never both. Do not join paths directly into search results.
+CREATE VIEW work_paths AS SELECT resource article_id,member_id reader,subject,
+    CASE WHEN via THEN 'S' WHEN subject=member_id THEN 'U' ELSE 'O' END doorway
+    FROM effective_rights JOIN published ON article_id=resource WHERE permission='read';
+CREATE VIEW readable_works AS SELECT article_id,author reader FROM published
+    UNION SELECT article_id,reader FROM work_paths;
 CREATE VIEW restricted AS SELECT x.event_id draft_id,nullif(x.destination,x.author) space_id,l.size_bytes body_bytes,x.root_id,
     (SELECT target FROM expression_links WHERE expression=x.event_id AND predicate='续写' AND position=0) parent_draft_id
     FROM expressions x JOIN original_lives l USING(root_id) WHERE audience='grant';
@@ -102,6 +109,8 @@ CREATE VIEW unread_links AS SELECT DISTINCT w.actor member_id,x.event_id revisio
     JOIN expression_links r ON r.target=w.object_id AND r.predicate='修订' AND r.expression>w.id
     JOIN expressions x ON x.event_id=r.expression AND x.author<>w.actor WHERE w.action=83 AND NOT EXISTS(
     SELECT 1 FROM events n WHERE action IN (83,116) AND n.actor=w.actor AND n.object_id=w.object_id AND n.id>w.id AND n.id<x.event_id)
+    AND EXISTS(SELECT 1 FROM readable_works WHERE reader=w.actor AND article_id=r.target)
+    AND EXISTS(SELECT 1 FROM readable_works WHERE reader=w.actor AND article_id=r.expression)
     AND NOT EXISTS(SELECT 1 FROM events n WHERE action=88 AND n.actor=w.actor AND n.object_id=x.event_id);
 
 -- Keep the envelope identity for permission checks, pagination and stream handles.
@@ -145,25 +154,13 @@ CREATE VIEW notifications AS SELECT m.* FROM unread_mail m WHERE NOT EXISTS (
     SELECT 1 FROM reading WHERE state='muted' AND reader_u=m.member_id AND stream=m.room_id);
 -- The address is the place. Only the reader's current access matters.
 CREATE VIEW space_letters AS SELECT space_id,message_id,sender,sent_at,body_bytes
-    FROM deliveries JOIN spaces ON space_id=stream WHERE NOT object_mail;
+    FROM deliveries JOIN spaces ON space_id=stream;
 CREATE VIEW floor AS SELECT id,space_id FROM custody WHERE space_id IS NOT NULL
     UNION ALL SELECT id,holder FROM custody WHERE holder IS NOT NULL
     UNION ALL SELECT o.id,m.space_id FROM custody o JOIN space_letters m USING(message_id) WHERE o.changed_event=o.message_id;
 CREATE VIEW readable_space_letters AS SELECT member_id reader,m.* FROM space_letters m JOIN accessible USING(space_id);
--- One spatial history. An inlet lives in its declared S (otherwise the owner's
--- interior), bilateral mail in the recipient's. An edition remains an audience
--- restriction, never a second copy or a grant to visitors of the enclosing S.
-CREATE VIEW spatial_mail AS
-    SELECT reader,space_id,NULL room_id,message_id,sender,sent_at,body_bytes FROM readable_space_letters
-    -- Refusal sends the original M back to the sender's own history, once even
-    -- for multiple attachments. Collection does not erase that delivery.
-    UNION ALL SELECT DISTINCT d.sender,d.sender,NULL,d.message_id,d.sender,d.sent_at,d.body_bytes
-        FROM events e JOIN deliveries d ON d.message_id=e.result->>'message_id'
-        WHERE e.action=129 AND NOT (d.stream=d.sender AND NOT object_mail)
-    UNION ALL SELECT m.reader,coalesce(a.scope,d.recipient),m.room_id,m.message_id,m.sender,m.sent_at,m.body_bytes
-        FROM readable_letters m JOIN audiences a ON a.id=m.room_id JOIN deliveries d USING(message_id);
-CREATE VIEW object_letters AS SELECT holder reader,stream object_id,d.message_id,sender,sent_at,body_bytes
-    FROM deliveries d JOIN custody o ON o.id=d.stream WHERE object_mail;
+CREATE VIEW object_letters AS SELECT subject_id object_id,c.event_id message_id,e.actor sender,e.created_at sent_at,body_bytes
+    FROM selection_history c JOIN events e ON e.id=c.event_id WHERE c.expression IS NOT NULL;
 CREATE UNIQUE INDEX one_answer ON expressions(destination,author) WHERE audience='response';
 CREATE VIEW answers_given AS SELECT destination message_id,author member_id,event_id,size_bytes body_bytes
     FROM expressions JOIN original_lives USING(root_id) WHERE audience='response';

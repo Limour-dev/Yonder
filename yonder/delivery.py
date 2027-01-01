@@ -40,7 +40,7 @@ def conditions(call):
     for peer in (sender, unless, data.get('member_id')):
         if peer and not db.execute('SELECT 1 FROM members WHERE id=?', (peer,)).fetchone():
             raise Problem('invalid_members', 'choose a member')
-    if article and not db.execute('SELECT 1 FROM published WHERE article_id=?', (article,)).fetchone():
+    if article and not db.execute('SELECT 1 FROM readable_works WHERE article_id=? AND reader=?', (article, actor)).fetchone():
         raise Problem('not_found', 'choose a published article', 404)
     due = call.now + seconds * 1000 if seconds else None
     return due, sender, unless, article

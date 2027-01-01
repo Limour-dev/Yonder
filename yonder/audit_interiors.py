@@ -14,7 +14,7 @@ from .custody import At, Move
 from .kernel import Call
 from .transaction import Transaction
 
-PUBLICATIONS = ('set-inlet', 'article-access', 'write-draft', 'draft-access')
+PUBLICATIONS = ('set-inlet', 'publish-article', 'article-access', 'write-draft', 'draft-access')
 ACTIONS = PUBLICATIONS + ('place-reference', 'take-reference', 'open-interior', 'grant-entry', 'transfer-grant',
                           'create-space', 'enter-space', 'leave-space', 'fix-object', 'unfix-object', 'offer-key',
                           'take-object', 'refuse-object')
@@ -55,7 +55,7 @@ class Interiors:
     def send(self, delivery, items):
         event, sender = self.ledger.event, delivery['sender']
         self.remember()
-        self.db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?)', delivery)
+        self.db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?)', delivery)
         for item in items:
             Move(item, At(holder=sender), At(letter=event)).apply(self.db, event)
 
@@ -124,9 +124,14 @@ class Interiors:
             for member in data.get('member_ids', ()):
                 require((member, event, 'read') not in self.live, 'duplicate reader')
                 set_right(member, event, 'read')
-        elif action == 'article-access':
-            require(data['guest_readable'], 'guest access')
-            set_right(None, data['article_id'], 'guest')
+        elif action in ('publish-article', 'article-access'):
+            ref = data['article_id']
+            if data.get('guest_readable'):
+                set_right(None, ref, 'guest')
+            for field in ('object_id', 'member_id', 'space_id'):
+                if subject := data.get(field):
+                    via = field == 'space_id'
+                    self.live[subject, ref, 'read', via] = actor, ref, subject, 'read', event, 0, int(via)
         else:
             if action == 'write-draft':
                 space, draft = data.get('space_id'), event

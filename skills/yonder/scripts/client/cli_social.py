@@ -63,14 +63,14 @@ def conversations(commands, *, skill=False):
         space = commands.add_parser('send-space', help='leave plaintext for present and future space members')
         space.add_argument('space_id')
         original_option(space)
-        obj = commands.add_parser('send-object', help='send to a unique object')
+        obj = commands.add_parser('send-object', help='write the public description of a directly held object or yourself')
         obj.add_argument('object_id')
         original_option(obj)
     else:
         destination = send.add_mutually_exclusive_group(required=True)
         destination.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
         destination.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)
-        destination.add_argument('--to-object', dest='object_id', default=argparse.SUPPRESS)
+        destination.add_argument('--to-object', dest='object_id', help='PUBLIC description, not private correspondence', default=argparse.SUPPRESS)
         destination.add_argument('--describe', metavar='self|OBJECT_ID', default=argparse.SUPPRESS,
                                  help='replace a guild-visible description of yourself or a directly held object')
         destination.add_argument('--inlet', dest='inlet_id', default=argparse.SUPPRESS)
@@ -146,13 +146,13 @@ def conversations(commands, *, skill=False):
     for action, help_text in [('block', 'stop DMs both ways and mute public and group notifications'),
                               ('unblock', 'remove your block without redelivering DMs')]:
         commands.add_parser(action, help=help_text).add_argument('member_id')
-    for command in ([dm, send, chat, space, obj] if skill else [dm, send, chat]):
+    for command in ([dm, send, chat, space] if skill else [dm, send, chat]):
         command.add_argument('--match', choices=('any', 'all'), default=argparse.SUPPRESS)
         command.add_argument('--after', dest='after_seconds', type=delay, default=argparse.SUPPRESS, metavar='5h')
         command.add_argument('--on-mail', dest='on_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--unless-mail', dest='unless_sender_id', default=argparse.SUPPRESS, metavar='⟬U1⟭')
         command.add_argument('--on-revision', dest='on_article_id', default=argparse.SUPPRESS, metavar='⟬D5⟭')
-    for command in ([dm, send, space, obj] if skill else [dm, send]):
+    for command in ([dm, send, space] if skill else [dm, send]):
         command.add_argument('--eternity-g', type=int, default=argparse.SUPPRESS, help='confirm G to preserve a physical message')
         command.add_argument('--source', dest='source_id', default=argparse.SUPPRESS, help='pay from this held object')
     for command in (dm, send):
@@ -225,11 +225,12 @@ def publishing(commands, *, skill=False):
     for op in ('watch-article', 'unwatch-article'):
         commands.add_parser(op, help='manage direct revision notices').add_argument('article_id')
     article.add_argument('--paragraph', type=int, default=argparse.SUPPRESS)
-    share.set_defaults(share_with_guild=True)
-    access = commands.add_parser('article-access', allow_abbrev=False, help='change guest access to one of my articles',
-                                 description='Check the entire article first. Anyone can save and redistribute public '
-                                             'copies; closing access cannot recall them. Recheck with article after retry.')
+    access = commands.add_parser('article-access', allow_abbrev=False, help='add a reading path to one of my works')
     access.add_argument('article_id')
     scope = access.add_mutually_exclusive_group(required=True)
+    for group in (share.add_mutually_exclusive_group(), scope):
+        for kind in ('object', 'space', 'member'):
+            group.add_argument('--' + kind, dest=kind + '_id', default=argparse.SUPPRESS)
+        group.add_argument('--world', action='store_true', dest='share_with_guild', default=argparse.SUPPRESS)
     scope.add_argument('--share-with-guests', action='store_true', default=argparse.SUPPRESS,
                        help='confirm permission to share the title, full text, ID and publication time with anyone')

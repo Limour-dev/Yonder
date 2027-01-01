@@ -71,10 +71,10 @@ class Source:
             # Join works, but retain the exact address cited and the passage that cited it.
             if walk.scope[0] not in ('G', 'D'):
                 return
-            sql = "SELECT DISTINCT article_id FROM published JOIN mentions ON event_id=article_id WHERE kind='D'"
+            sql = "SELECT DISTINCT article_id FROM readable_works JOIN mentions ON event_id=article_id WHERE kind='D'"
             if walk.sources.single:
                 sql += ' AND article_id=:single'
-            for event, in walk.db.execute(sql, dict(single=walk.sources.single)):
+            for event, in walk.db.execute(sql + ' AND reader=:actor', dict(actor=walk.actor, single=walk.sources.single)):
                 doc = walk.local('D', event)
                 locate = mentions.location(walk.db, event, 'D')
                 for offset, target, whole in mentions.positions(walk.db, event, None):
@@ -196,6 +196,12 @@ class Plan:
                 tables += " JOIN expression_links ON expression=a.article_id AND predicate='修订'"
                 values = [values[1], self.local('D', 'target')]
             where = '1' if walk.scope[0] in ('G', 'D') else '0'
+            allowed = f' (SELECT article_id FROM readable_works WHERE reader={self.param(walk.actor)})'
+            where += ' AND a.article_id IN' + allowed
+            if walk.scope[0] == 'S':
+                where = walk.sources.contains('a.article_id', self.param)
+            if key == relations.REVISED:
+                where += ' AND target IN' + allowed
             if walk.sources.single:
                 where += ' AND a.article_id=' + self.param(walk.sources.single)
             proof = 'a.article_id e,0 pos'

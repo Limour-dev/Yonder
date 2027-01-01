@@ -127,7 +127,7 @@ class Cooperation(GuildTest):
         del reuse['body']
         same = self.call(self.a, 'send', reuse, 'sync')
         self.assertTrue(same['unchanged'])
-        self.assertEqual(before, self.read(self.b, 'profile', **who))
+        self.assertNotEqual(before['bio_id'], self.read(self.b, 'profile', **who)['bio_id'])
         self.call(self.a, 'send', dict(describe='self', body='新稿'), 'changed')
         self.assertEqual(self.call(self.a, 'send', reuse, 'sync'), same)
         self.assertEqual(self.read(self.b, 'profile', **who)['bio'], '新稿')

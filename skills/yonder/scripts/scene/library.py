@@ -5,7 +5,7 @@ from .records import located, passage, quote, when
 def heading(item):
     line = f"{item['article_id']}  {quote(item['title'] or '无题')}　作者 {item['author']}"
     if 'guest_readable' in item:
-        line += '　游客可读' if item['guest_readable'] else '　仅公会'
+        line += '　游客可读' if item['guest_readable'] else ''
     return line
 
 
@@ -43,7 +43,13 @@ def shelf(page):
 
 
 def article(work):
-    yield f"公会 {work['guild_id']} · 图书馆"
+    if work.get('personal'):
+        yield '作者向你本人开放'
+    if obj := work.get('via_object_id'):
+        yield f'凭直接持有 {obj} 阅读'
+    if place := work.get('via_space_id'):
+        yield f'凭进入 {place} 阅读'
+    yield f"公会 {work['guild_id']} · 作品"
     yield '\n  ' + heading(work)
     yield '    ' + extent(work['article_id'], work) + '（按空行分隔）'
     if work.get('roles'):
@@ -70,6 +76,7 @@ def sources(work, *, receipt=False):
 
 def publication(r):
     yield f"文献发布回执 {r['event_id']}　复查现状 read {r['article_id']}"
+    yield audience(r)
     yield from sources(r, receipt=True)
 
 
@@ -101,8 +108,15 @@ def drafts(page):
         yield from sample(item['draft_id'], item)
 
 
+def audience(r):
+    for field, label in [('object_id', '直接持有者'), ('space_id', '能进入这里的人'), ('member_id', '本人')]:
+        if ref := r.get(field):
+            return f'向 {ref} 开放 · {label}可读'
+    return '游客可读' if r.get('guest_readable') else '作者可读'
+
+
 def article_access(r):
-    scope = '游客可读' if r['guest_readable'] else '仅公会'
+    scope = audience(r)
     yield f"授权收据 · {scope}　当前范围请重查 read {r['article_id']}"
 
 

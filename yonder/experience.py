@@ -10,7 +10,8 @@ PUBLIC_USES = '''SELECT x.root_id,x.event_id,x.author,e.created_at at,
     CASE WHEN x.audience='terms' THEN x.destination ELSE x.event_id END record_id
     FROM expressions x JOIN events e ON e.id=x.event_id
     WHERE text_available(x.event_id) AND (
-        x.event_id IN (SELECT article_id FROM published) OR
+        x.event_id IN (SELECT resource FROM live_grants WHERE permission='read' AND via AND subject IN public_spaces) OR
+        x.event_id IN (SELECT message_id FROM space_letters WHERE space_id IN public_spaces) OR
         x.event_id IN (SELECT expression FROM selections WHERE expression IS NOT NULL) OR
         x.event_id IN (SELECT message_id FROM deliveries JOIN audiences ON id=stream WHERE history_policy='public') OR
         (x.audience='terms' AND x.destination IN (SELECT promise_id FROM promises WHERE space_id IS NULL)))'''
@@ -43,7 +44,7 @@ TRAIL = f'''SELECT result->>'object_id' subject,id event FROM events WHERE actio
 MOVEMENTS = f'''SELECT o.id subject,e.id event_id,e.created_at at,e.action,e.actor actor_id,e.sequence,
     CASE WHEN physical THEN coalesce(e.result->>'space_id',m.space_id,
         CASE WHEN e.action IN ({ACTION['take-object']},{ACTION['fix-object']}) AND e.result->>'message_id' IS NULL
-        THEN (SELECT space_id FROM hall) END) END space_id,
+        THEN (SELECT space_id FROM world_interior) END) END space_id,
     CASE WHEN physical THEN coalesce(e.result->>'recipient_id',e.result->>'member_id',
         (SELECT recipient FROM deliveries WHERE message_id=e.id AND stream IN (SELECT id FROM audiences))) END member_id,
     CASE WHEN physical THEN e.result->>'message_id' END message_id,
@@ -56,4 +57,7 @@ MOVEMENTS = f'''SELECT o.id subject,e.id event_id,e.created_at at,e.action,e.act
         OR (p.action={ACTION['send']} AND a.subject IN (SELECT value FROM json_each(p.result,'$.object_ids'))) physical
         FROM ({TRAIL}) a JOIN events p ON p.id=a.event) a
     JOIN custody o ON o.id=a.subject JOIN events e ON e.id=a.event
-    LEFT JOIN space_letters m ON m.message_id=e.result->>'message_id' '''
+    LEFT JOIN space_letters m ON m.message_id=e.result->>'message_id'
+    WHERE NOT EXISTS (SELECT 1 FROM deliveries d JOIN audiences a ON a.id=d.stream
+        WHERE d.message_id IN (e.id,e.result->>'message_id') AND d.sender<>:actor
+        AND NOT EXISTS (SELECT 1 FROM readable_letters l WHERE l.message_id=d.message_id AND l.reader=:actor)) '''

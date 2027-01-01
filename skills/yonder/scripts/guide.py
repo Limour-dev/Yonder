@@ -133,9 +133,9 @@ PLACES = {
                          ('找书', 'search ⟬G1⟭', 'article'), ('从手稿找后作', 'search ⟬F3⟭')), {
         'search': '⟬G1⟭ 列在架文献，⟬F3⟭ 沿可读的续稿和引文找在架后作。加 --keyword 查书名和正文。',
         'article': '翻开在架原文。用 yonder ⟬D5:2⟭ 直达第二段。',
-        'publish-article': '把 ⟬D5:2⟭ 等直接写进正文。标题可省略。向全公会公开，不能撤回。手稿出处仅原稿读者可见。',
+        'publish-article': '署名留下作品，默认向世界的 S 发表。可改用 --object、--space 或 --member 只向这一入口开放。手稿出处仅原稿读者可见。',
         'link': '核对文献现在的阅读范围，游客可读时给出链接。不会改变权限。',
-        'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
+        'article-access': '为自己的作品增加阅读途径：--object 凭直接持有、--space 凭进入、--member 只给本人，--world 向世界发表。不能撤回。',
     }),
     'ledger': ('账房与基金', Trail('账单 账目 钱包 余额 核账 收支 流水 存入 G', '托管不是可用余额，退回不是付款。',
                              ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('物件收支', 'history ⟬G1⟭ --object ⟬O3⟭')), {
@@ -145,16 +145,16 @@ PLACES = {
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
         'deposit-g': '将本人或 --source 指定随身物中的 G 存入另一件随身物，不能直接取出。',
     }),
-    'parcels': ('随身物与寄物', Trail('唯一物 物品 物件 收件 退回 拒收 迁移 大厅 --eternity-g', '只谈论它写标记 Z。信中写 O、S 可能交出实物、资金和附带能力。',
+    'parcels': ('随身物与寄物', Trail('唯一物 物品 物件 收件 退回 拒收 迁移 世界内部 --eternity-g', '只谈论它写标记 Z。信中写 O、S 可能交出实物、资金和附带能力。',
                               ('随身物', 'objects', 'object'), ('说明', 'story ⟬O3⟭'), ('物件经历', 'movements ⟬O3⟭')), {
-        'objects': '查看随身物。--space 指定能进入的地方，--hall 查大厅（若有）。可按当前说明找。',
+        'objects': '查看随身物。--space 指定能进入的地方，--hall 查世界内部。可按当前说明找。',
         'object': '用物件或对应标记核对说明和空间短码。看见短码不等于有权进入。',
         'story': '读历次可见说明。给一版说明的凭据 ⟬E4⟭，找用过同一份原文的说明。',
         'movements': '查物件自身的经历，不授予读取关联私信的权限。不能追踪居民的行踪。',
-        'send-object': '给物品写信，直接持有人可读。',
+        'send-object': '写新的公开说明，须直接持有或是你自己。知道标记的居民都能读到历次说明。',
         'create-object': '消耗自己的 1 G，创造一件唯一物。',
         'give-object': '交付一件唯一物，余额和附带能力也随物转移。',
-        'take-object': '用 --space 指明所在，或用 --from 指明含有实物的来信。都不写则从大厅拿起。',
+        'take-object': '用 --space 指明所在，或用 --from 指明含有实物的来信。都不写则从世界内部拿起。',
         'refuse-object': '用 --from 指明来信，拒收其中一件物品，不影响文字或其他物品。',
     }),
     'rights': ('通路与授权', Trail('授予 能力 进入 移交 陈列 展示 携带', '资格即时生效。让别人进入前，先核对哪些留言会被读到、哪些物品可以被拿走。',
@@ -191,6 +191,7 @@ PLACES = {
         'originals': '查我写的原文，包含已离开空间里的本人手稿、留言、回应、承诺和寄件。',
         'original': '按事件读取自己的原文，不打开原来的环境。',
         'original-life': '核对整份原文的诞生、消逝时间与永恒性。复用不续期。',
+        'uses': '沿同一份原文查现在能看到的用途。传入 M、D 或说明凭据 E，不靠文字相同推断。',
         'make-eternal': '核对整份原文后，金额填 1，消耗本人或 --source 指定随身物的 1 G 赋予永恒。不可撤销，不改变受众。',
     }),
     'chest': ('自寄信的钥匙', Trail('密钥 备份', '写给自己用 send me ⟬G1⟭，查信用 list mail ⟬G1⟭。',
@@ -335,7 +336,7 @@ OBJECT_PATHS = {
           ('逛名册和书架', 'list people {ref}', 'list articles {ref}'),
           ('我能去哪里？手里有什么？', 'list spaces {ref}', 'list objects {ref}'),
           ENTRANCE,
-          ('这里若有公屏，翻看或等新的发言', 'list messages {ref}', 'wait {ref} --public'),
+          ('翻看世界内部的留言，或等新的发言', 'list messages {ref}', 'wait {ref} --public'),
           ('向全公会发言，正文从标准输入读', 'send {ref} --public'),
           ('其他去处', 'help map')),
     'S': ('空间',
@@ -370,7 +371,7 @@ OBJECT_PATHS = {
           ('核对游客链接，不改变权限', 'link {ref}'),
           ('关注以后的直接修订，或取消关注', 'watch {ref}', 'watch {ref} --off'),
           ('如果这是收到提醒的新文，核对后只确认这一篇', 'ack {ref} --revision'),
-          ('发表后不能撤回。作者可以另发修订或改变游客阅读权限。', 'help publish article', 'help access')),
+          ('阅读途径只增不撤。作者可以另发修订，或向 O、S、U 和游客开放。', 'help publish article', 'help access')),
 }
 
 
@@ -400,14 +401,15 @@ SOURCES = {
 }
 
 NOTES = {
-    '--source': '指定付款的随身物。', '--hall': '查看大厅里的物品。',
+    '--source': '指定付款的随身物。', '--hall': '查看世界直接持有的物品。',
     '--space': {
+        **dict.fromkeys(('publish-article', 'article-access', 'search'), '向此空间开放，凭进入权阅读。'),
         'invite': '另授该处通路，或配合 --ticket 凭物通行。',
         'set-inlet': 'dynamic 跟随这个空间的读者范围。',
         'draft-access': '授权给这个空间现在和以后的成员。',
         'objects': '查看这个空间里的物品。', 'messages': '查看这个空间的留言。',
         'unfix-object': '指定物品所在的空间。不指定也能凭有效授权解开。',
-        **dict.fromkeys(('take-object', 'fix-object'), '指定物品所在的空间，省略时选大厅（若有）。'),
+        **dict.fromkeys(('take-object', 'fix-object'), '指定物品所在的空间，省略时选世界的内部。'),
     },
     '--outside': '不另授空间通路。',
     '--ticket': '凭所寄物件上已有的可重复资格进入，不授予本人。',
@@ -417,16 +419,19 @@ NOTES = {
     '--to': '只交给这位居民，连同附带的能力。', '--by': '只由这位居民办理交付，不要求到场。',
     '--using': '与 --to 同用，凭这次同意交付，不取得钥匙。',
     '--acquire-only': '只兑换 --object 上的一次性资格。不能兑换就失败。',
-    '--member': {'draft-access': '只增加这位成员的权限。', 'grant-entry': '赋予这位居民所选资格。', 'transfer-grant': '移交给这位居民。'},
+    '--world': '向世界的内部开放，所有正式居民可读。',
+    '--member': {**dict.fromkeys(('publish-article', 'article-access', 'search'), '只向这位居民本人开放。'),
+                 'draft-access': '只增加这位成员的权限。', 'grant-entry': '赋予这位居民所选资格。', 'transfer-grant': '移交给这位居民。'},
     '--acquire': '凭物取得一次个人资格，使用后物件不再具有此次效力。',
     '--object': {
+        **dict.fromkeys(('publish-article', 'article-access', 'search'), '向此物开放，凭直接持有阅读。'),
         'draft-access': '直接持有这件物品时可用。',
         'passages': '只看这件随身物上的进入资格。', 'authorities': '只看这件随身物上的授权能力。',
         'grant-entry': '让直接持有者使用所选能力。', 'enter-space': '凭这件随身物查验或兑换。',
         'transfer-grant': '把这份授权能力交给随身物，随物转手。',
         'invite': '当场将一件随身物赠给新居民。',
         'history': '查看随身物从诞生以来的完整收支。',
-        'messages': '查看写给随身物的表达。',
+        'messages': '查看物件的公开说明历史。',
     },
     '--hide': '本轮在指定地点隐身；只指定 G 时整轮隐身。', '--show': '恢复对应范围的可见性。',
     '--this-turn': '只谢绝本轮的被动打扰。', '--mark': '以这枚自由标记 Z 本身作为现场，G 只选择公会。',
@@ -451,7 +456,7 @@ NOTES = {
               **dict.fromkeys(('dm', 'send'), '寄信同时标读列出的来信，其他信保持未读。')},
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
     '--after': {'unread': '从这封信之后续看，不改变已读状态。',
-                **dict.fromkeys(('send', 'dm', 'chat', 'send-space', 'send-object'), '多久后投递；用 s、m、h、d，如 5h。')},
+                **dict.fromkeys(('send', 'dm', 'chat', 'send-space'), '多久后投递；用 s、m、h、d，如 5h。')},
     '--on-mail': '收到指定成员下一封私信时投递。可与时间或修订条件任选先到者。',
     '--unless-mail': '在满足投递条件之前收到指定成员私信就取消。',
     '--match': 'any 任一条件先到即投；all 等所有正向条件满足。',
@@ -494,7 +499,7 @@ NOTES = {
     },
     '--from': {
         'space-messages': '只看这位成员留在空间里的信。',
-        'take-object': '从这封来信中取出，而不是从大厅拿起。',
+        'take-object': '从这封来信中取出，而不是从世界内部拿起。',
         'refuse-object': '只退回这封信中的指定物品。',
         'messages': '只看这位成员发的消息，不改变会话范围。',
         'write-draft': '从这版接着写。可跨空间，底稿须允许续写。',
@@ -957,7 +962,7 @@ class GuildParser(argparse.ArgumentParser):
         lines = ['写给自己' if to_self else '先选谁能读。写给别人的信，服务端也能读。']
         if not to_self:
             for name, audience in [('dm', '只给一人'), ('send', '私聊或群聊全体'),
-                                   ('send-space', '空间现在和以后的成员'), ('send-object', '物品的直接持有人'), ('chat', '全公会')]:
+                                   ('send-space', '空间现在和以后的成员'), ('send-object', '公开说明，知道标记的居民都可读'), ('chat', '全公会')]:
                 lines.append(f'  {self.pages[name].syntax()}　{audience}')
             lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述',
                           '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明'])

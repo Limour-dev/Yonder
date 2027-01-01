@@ -11,7 +11,7 @@ import {draftLink, articleSources} from './drafts.js';
 import {ask} from './questions.js';
 import {nearby} from './presence.js';
 import {watch} from './revisions.js';
-import {offerOriginal, publication} from './reuse.js';
+import {offerOriginal} from './reuse.js';
 
 const reader = $('reader'), form = $('articleForm');
 const missingArticle = '暂时读不到这篇文献，请核对本公会的文献 ID 或重新搜索。';
@@ -39,7 +39,7 @@ function show(...nodes) {
 
 
 function scope(item) {
-  return item.guest_readable ? '游客可读' : '仅公会';
+  return item.guest_readable ? '游客可读' : '未对游客开放';
 }
 
 function guestButton(item) {
@@ -158,7 +158,16 @@ async function readArticle(article_id) {
   };
   if (typeof item.body === 'string') actions.append(copy);
   actions.append(mentions('D', article_id), await watch(article_id));
-  if (item.author === member) actions.append(guestButton(item));
+  if (item.via_space_id) actions.append(text('small', `凭进入 S${item.via_space_id} 阅读`));
+  if (item.via_object_id) actions.append(text('small', `凭持有 O${item.via_object_id} 阅读`));
+  if (item.personal) actions.append(text('small', '向你本人开放'));
+  if (item.author === member) actions.append(guestButton(item), socialButton('增加阅读入口', () => {
+    const ref = prompt('世界，或 O / S / U 加本公会完整编号');
+    if (!ref) return;
+    const data = opening(ref);
+    if (confirm(`向 ${ref} 开放本篇？O 凭直接持有，S 凭进入，U 仅本人，世界为全会。不能撤回。`))
+      return write('article-access', {article_id:item.article_id, ...data}, async () => '已增加阅读入口。');
+  }));
   offerOriginal(actions, 'article', item);
   plate.append(actions);
   card.append(passages(item));
@@ -234,8 +243,17 @@ export function restoreLibrary() {
   return readArticle(id);
 }
 
-async function findArticles({scope = 'all', keyword, index = true} = {}, before, key = ++sequence) {
-  const filters = {scope, keyword, index};
+function opening(ref) {
+  if (ref === '世界') return {share_with_guild:true};
+  const match = /^([OSU])([0-7][0-9a-f]{15})$/.exec(ref);
+  if (!match) throw Error('请填写世界，或 O / S / U 加本公会完整编号。');
+  const field = {O:'object_id', S:'space_id', U:'member_id'}[match[1]];
+  return {[field]:match[2]};
+}
+
+async function findArticles({scope = 'all', keyword, index = true, route = ''} = {}, before, key = ++sequence) {
+  const filters = {scope, keyword, index, route};
+  $('articleRoute').value = route;
   arrange(index);
   catalogueKey = key;
   catalogues.set(key, {filters, before});
@@ -247,6 +265,7 @@ async function findArticles({scope = 'all', keyword, index = true} = {}, before,
   const query = {before};
   if (keyword) query.keyword = proseInput(keyword);
   if (scope === 'mine') query.mine = true;
+  if (route) Object.assign(query, opening(route));
   const page = await api('search', query);
   $('articleQuestion').replaceChildren(ask('search', query));
   $('articles').append(...page.items.map(articleHit));
@@ -259,7 +278,7 @@ async function findArticles({scope = 'all', keyword, index = true} = {}, before,
 $('library').onclick = () => run(() => findArticles());
 $('findArticles').onsubmit = event => {
   event.preventDefault();
-  run(() => findArticles({scope: $('libraryScope').value, keyword: $('articleKeyword').value.trim()}));
+  run(() => findArticles({scope: $('libraryScope').value, route:$('articleRoute').value.trim(), keyword: $('articleKeyword').value.trim()}));
 };
 
 function editArticle(articleId) {
@@ -284,7 +303,7 @@ form.onsubmit = event => {
   event.preventDefault();
   if (form.hidden || !$('shareArticle').checked) return;
   run(() => {
-    const data = {...publication($('articleTitle').value), body: proseInput($('articleBody').value)};
+    const data = {...opening($('openTo').value.trim()), title:$('articleTitle').value || undefined, body: proseInput($('articleBody').value)};
     if (articleSources.size) data.draft_sources = [...articleSources.values()];
     return write('publish-article', data, async receipt => {
       form.reset();

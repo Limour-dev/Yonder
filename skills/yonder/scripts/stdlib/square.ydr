@@ -1,4 +1,2 @@
-# 仅在世界内部开放公共通信。
-C 交流 = then(public-entry(空间=interior), set-inlet(名称="公会", 寄件="resident", 历史="public", 通知="none"));
 C 邀请 = use("admission");
-return then(交流, 邀请(去处=interior));
+return 邀请(去处=interior);

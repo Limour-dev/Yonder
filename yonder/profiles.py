@@ -35,8 +35,8 @@ def member_card(db, actor, peer, now):
     if not row:
         raise Problem('not_found', 'verify the member ID from the message or contract, not the nickname', 404)
     public = []
-    for letter in db.execute('''SELECT message_id,sent_at,body_bytes FROM letters
-                                WHERE room_id=? AND sender=? AND sent_at>=? ORDER BY seq DESC LIMIT 3''',
+    for letter in db.execute('''SELECT message_id,sent_at,body_bytes FROM space_letters
+                                WHERE space_id=? AND sender=? AND sent_at>=? ORDER BY message_id DESC LIMIT 3''',
                              (public_stream(db), peer, now - 7 * DAY_MS)):
         item = dict(letter)
         originals.preview(db, item, 100)
@@ -124,8 +124,8 @@ def query(call):
 
 def mutate(call, event):
     db, actor, data = call.db, call.actor, call.data
-    subject = data['describe']
-    if subject == 'self':
+    subject = data.get('describe', data.get('object_id'))
+    if subject in ('self', actor):
         subject, field = actor, 'member_id'
     else:
         interiors.require_held(db, actor, subject)
@@ -136,11 +136,9 @@ def mutate(call, event):
                               JOIN events e ON e.id=d.bio_id WHERE d.subject_id=?''', (subject,)).fetchone()
     if (previous and previous['actor'] == actor and previous['keep_public'] == result['keep_public']
             and originals.same_words(db, previous['event_id'], data['body'])):
-        # Unchanged presentation is not shared identity. Only explicit reuse can
-        # be a no-op; a fresh inscription still gets its own edition and clock.
         result['unchanged'] = True
-        if 'original_id' in data:
-            return subject, result
-    originals.leave(call, event, subject, 'selected')
+    originals.save(db, event, data['body'])
+    originals.express(call, event, 'M', subject, 'selected')
+    result['message_id'] = event
     db.execute('INSERT INTO selections VALUES (?,?,?,?)', (event, subject, event, result['keep_public']))
     return subject, result

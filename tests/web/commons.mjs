@@ -38,7 +38,7 @@ test('A book, its author, private desk and the anchored board are reachable from
   await check(`visible('visitInlet') && visible('newInlet')`);
   await click('#dismiss');
   await click('#board');
-  await check(`visible('postNotice') && !q('boardAddress').textContent.includes('${decoy.space_id}')`);
+  await check(`visible('postNotice') && q('boardAddress').querySelector('select').value !== '${decoy.space_id}' && q('boardAddress').textContent.includes('${decoy.space_id}')`);
   await click('#postNotice');
   await evaluate(`document.querySelector('dialog[open] textarea').value='⟬D${id}⟭'`);
   await click('dialog[open]>button');

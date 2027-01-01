@@ -201,9 +201,12 @@ class Contract(unittest.TestCase):
             ref = op['requestBody']['content']['application/json']['schema']['$ref']
             return models[ref.split('/')[-1]]
 
-        for name, required in [('publish-article', 'share_with_guild'), ('fulfil-promise', 'promise_id')]:
+        for name in ('publish-article', 'fulfil-promise'):
             schema = request_schema(name)
-            self.assertEqual(schema['required'], [required])
+            if name == 'publish-article':
+                self.assertTrue({'object_id','space_id','member_id','share_with_guild'} <= schema['properties'].keys())
+            else:
+                self.assertEqual(schema['required'], ['promise_id'])
             self.assertEqual([choice['required'] for choice in schema['oneOf']], [['body'], ['original_id']])
         forbidden = request_schema('history')['not']['anyOf']
         self.assertIn({'payments', 'event_id'}, [set(pair['required']) for pair in forbidden])

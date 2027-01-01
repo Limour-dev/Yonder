@@ -64,7 +64,8 @@ Story = shape('Story', PageInfo, items=list[DescriptionChange], total=int)
 Movement = shape('Movement', event_id=ID, at=Time, action=str, space_id=NotRequired[ID],
                  member_id=NotRequired[ID], message_id=NotRequired[ID], actor_id=NotRequired[ID], destination_id=NotRequired[ID],
                  article_id=NotRequired[ID], key_id=NotRequired[ID], peer_id=NotRequired[ID], description_id=NotRequired[ID], amount_g=NotRequired[int])
-ObjectIdentity = shape('ObjectIdentity', Read, Marked, optional=True, member_id=ID, space_id=ID,
+Outside = shape('Outside', optional=True, outside_space_id=ID, holder_id=ID, in_transit=bool, message_id=ID, attached_to=ID, can_enter_outside=bool)
+ObjectIdentity = shape('ObjectIdentity', Read, Marked, Outside, optional=True, member_id=ID, space_id=ID,
                        held=Held, description=Description)
 Join = shape('Join', MemberReceipt, Name, optional=True, object_id=ID, mark=ObjectMark, space_id=ID, ticket=bool)
 NameReceipt = shape('NameReceipt', MemberReceipt, Name)
@@ -84,8 +85,8 @@ MemberCard = shape('MemberCard', Read, Marked, DirectoryEntry, bio_id=NotRequire
                    dm_room_id=NotRequired[ID])
 ContactCard = shape('ContactCard', Read, member_id=ID, name=DisplayName, private_contact=Literal[True], dm_room_id=NotRequired[ID])
 ProfileResult = TypeAliasType('ProfileResult', MemberCard | ContactCard)
-SelfPublication = shape('SelfPublication', MemberReceipt, optional=True, published=bool, keep_public=bool, unchanged=bool)
-ObjectPublication = shape('ObjectPublication', Receipt, object_id=ID, published=bool,
+SelfPublication = shape('SelfPublication', MemberReceipt, optional=True, message_id=ID, published=bool, keep_public=bool, unchanged=bool)
+ObjectPublication = shape('ObjectPublication', Receipt, object_id=ID, message_id=NotRequired[ID], published=bool,
                           keep_public=NotRequired[bool], unchanged=NotRequired[bool])
 Publication = TypeAliasType('Publication', SelfPublication | ObjectPublication)
 Block = shape('Block', MemberReceipt, blocked=bool)
@@ -180,13 +181,13 @@ VisibleSource = shape('VisibleSource', draft_id=ID, paragraph=int | None)
 Shelf = shape('Shelf', optional=True, article_id=ID, title=str, published_at=Time, author=ID, guest_readable=bool,
               relations=list[Relation], draft_sources=list[VisibleSource], excerpt=str, seq=int, matched_paragraph=int | None,
               method_roles=list[str], revision_id=ID)
-Article = shape('Article', Read, Shelf, roles=NotRequired[contract.Roles], body=Text, paragraph=NotRequired[int], paragraph_count=int)
-ArticleReceipt = shape('ArticleReceipt', Receipt, optional=True, published_commands=list[ID], roles=contract.Roles,
+Article = shape('Article', Read, Shelf, via_object_id=NotRequired[ID], via_space_id=NotRequired[ID], personal=NotRequired[bool], roles=NotRequired[contract.Roles], body=Text, paragraph=NotRequired[int], paragraph_count=int)
+ArticleReceipt = shape('ArticleReceipt', Receipt, optional=True, object_id=ID, member_id=ID, space_id=ID, published_commands=list[ID], roles=contract.Roles,
                        relations=list[contract.ArticleRelation], article_id=ID, published=bool, guest_readable=bool, revision_id=ID)
 RevisionWatch = shape('RevisionWatch', article_id=ID)
 InteriorResident = shape('InteriorResident', RoomMember, is_self=bool)
-Space = shape('Space', space_id=ID, title=str, resident=NotRequired[InteriorResident])
-SpaceResult = shape('SpaceResult', Read, Space, object_id=NotRequired[ID], mark=NotRequired[ObjectMark], can_grant=bool,
+Space = shape('Space', space_id=ID, title=str, world=NotRequired[bool], resident=NotRequired[InteriorResident])
+SpaceResult = shape('SpaceResult', Read, Space, Outside, object_id=NotRequired[ID], mark=NotRequired[ObjectMark], can_grant=bool,
                     grant_id=NotRequired[ID], member_ids=list[ID])
 SpaceReceipt = shape('SpaceReceipt', Receipt, space_id=ID)
 Relinquished = shape('Relinquished', SpaceReceipt, grant_id=ID)

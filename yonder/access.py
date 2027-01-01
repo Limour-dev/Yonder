@@ -75,13 +75,13 @@ def check_activity(call):
 # conversations and individual grants do not. An introduction grants no admission.
 NEW = {'invite', 'set-inlet', 'create-space', 'open-interior', 'create-object', 'deposit-g',
        'make-promise', 'back-promise'}
-PUBLIC = {'publish-article', 'register-question'}
+PUBLIC = {'register-question'}
 
 
 def public_place(call, place):
     # A focus within a public place does not make it a private room. For a
     # meeting at an original, follow its actual audience, never just its ID.
-    if place.keys() & {'guild_id', 'article_id', 'mark'} or public_audience(call, place.get('room_id')):
+    if place.keys() & {'guild_id', 'mark'} or public_audience(call, place.get('room_id')):
         return True
     if 'promise_id' in place:
         return call.db.execute('SELECT 1 FROM promises WHERE promise_id=? AND (space_id IS NULL OR space_id IN public_spaces)',
@@ -89,10 +89,12 @@ def public_place(call, place):
     if 'draft_id' in place:
         return call.db.execute('''SELECT 1 FROM live_grants WHERE resource=? AND permission='read'
             AND (subject IS NULL OR (via AND subject IN public_spaces))''', (place['draft_id'],)).fetchone() is not None
-    if ref := place.get('message_id') or place.get('event_id'):
-        return call.db.execute('''SELECT 1 FROM deliveries d LEFT JOIN audiences a ON a.id=d.stream WHERE message_id=?
-            AND NOT object_mail AND (a.history_policy='public' OR a.scope IN public_spaces OR d.stream IN public_spaces)
-            UNION ALL SELECT 1 FROM published WHERE article_id=?''', (ref, ref)).fetchone() is not None
+    if ref := place.get('message_id') or place.get('event_id') or place.get('article_id'):
+        return call.db.execute('''SELECT 1 FROM deliveries d LEFT JOIN audiences a ON a.id=d.stream WHERE message_id=?1
+            AND (a.history_policy='public' OR a.scope IN public_spaces OR d.stream IN public_spaces)
+            UNION ALL SELECT 1 FROM object_letters WHERE message_id=?1
+            UNION ALL SELECT 1 FROM live_grants WHERE resource=?1 AND
+                (permission='guest' OR permission='read' AND via AND subject IN public_spaces)''', (ref,)).fetchone() is not None
     return public_space(call, place.get('space_id'))
 
 
@@ -108,12 +110,12 @@ def paused(call):
         stream = data.get('room_id')
         if 'inlet_id' in data:
             stream = preview(call.db, call.actor, data['inlet_id'])['room_id']
-        return ('describe' in data or data.get('public', False) or public_audience(call, stream)
+        return ('describe' in data or ('object_id' in data and 'member_id' not in data) or data.get('public', False) or public_audience(call, stream)
                 or public_space(call, data.get('space_id')))
     if action == 'say':
         return public_place(call, data.get('place', data))
-    if action == 'article-access':
-        return 'share_with_guests' in data
+    if action in ('publish-article', 'article-access'):
+        return 'share_with_guests' in data or 'share_with_guild' in data or public_space(call, data.get('space_id'))
     if action == 'write-draft':
         return bool(data.get('guild_access') or (public_space(call, data.get('space_id')) and data.get('space_access')))
     if action == 'draft-access':
@@ -134,7 +136,7 @@ def paused(call):
         # First fastening mints a unique key, even inside a private space.
         space = data.get('space_id')
         # Never disclose whether an inaccessible object has a key.
-        return call.db.execute('''SELECT 1 FROM floor o JOIN accessible m ON m.space_id=coalesce(?,(SELECT space_id FROM hall)) AND m.member_id=?
+        return call.db.execute('''SELECT 1 FROM floor o JOIN accessible m ON m.space_id=coalesce(?,(SELECT space_id FROM world_interior)) AND m.member_id=?
             WHERE o.id=? AND o.space_id=m.space_id AND NOT EXISTS (SELECT 1 FROM fastenings WHERE object_id=o.id)''',
             (space, call.actor, data['object_id'])).fetchone() is not None
     return False

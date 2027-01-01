@@ -1,26 +1,62 @@
 """Guild articles and revisions."""
 
-from . import mailbox, manuscripts, originals, statements
+from . import manuscripts, originals, statements
 from .store import Problem
 
 MISSING = ('not_found', 'check the published article ID in search', 404)
 
+
+def doorway(call):
+    keys = call.data.keys() & {'share_with_guild', 'member_id', 'object_id', 'space_id', 'share_with_guests'}
+    if len(keys) > 1:
+        raise Problem('invalid_fields', 'choose one doorway per opening')
+    if not keys:
+        return {}
+    key = keys.pop()
+    if key == 'share_with_guild':
+        from .store import public_stream
+        return dict(space_id=public_stream(call.db))
+    return {key: call.data[key]}
+
+
+def open_work(call, event, article):
+    from . import rights
+    route = doorway(call)
+    if not route and call.action == 'publish-article':
+        return {}  # Only the author, until explicitly opened.
+    if not route:
+        raise Problem('invalid_fields', 'choose O, S or U')
+    key, target = next(iter(route.items()))
+    if key == 'share_with_guests':
+        rights.issue(call.db, call.actor, article, None, 'guest', event)
+        return dict(guest_readable=True)
+    source = {'object_id': 'custody WHERE id', 'member_id': 'identities WHERE id', 'space_id': 'spaces WHERE space_id'}[key]
+    if not call.db.execute(f'SELECT 1 FROM {source}=?', (target,)).fetchone():
+        raise Problem('not_found', 'choose a valid doorway; a subject cannot be held', 404)
+    rights.issue(call.db, call.actor, article, target, 'read', event, via=key == 'space_id')
+    return route
+
+
+def require(db, actor, article):
+    if not db.execute('SELECT 1 FROM readable_works WHERE article_id=? AND reader=?', (article, actor)).fetchone():
+        raise Problem('not_found', 'no readable edition: check personal access, direct custody or current entry', 404)
 
 def excerpt(db, event, keyword=''):
     if hit := originals.find(db, event, keyword, excerpt='body'):
         return next(iter(hit.values()))
 
 
-def sources(db, article, *, identify=False):
+def sources(db, actor, article, *, identify=False):
     details = ",CASE WHEN text_available(s.article_id) THEN s.title ELSE '' END source_title,s.author source_author_id" if identify else ''
     sql = f'''SELECT c.target source_article_id,'revision' relation{details}
               FROM expression_links c JOIN published s ON s.article_id=c.target
-              WHERE c.expression=? AND c.predicate='修订' ORDER BY c.position'''
-    return [dict(row) for row in db.execute(sql, (article,))]
+              WHERE c.expression=? AND c.predicate='修订' AND c.target IN
+              (SELECT article_id FROM readable_works WHERE reader=?) ORDER BY c.position'''
+    return [dict(row) for row in db.execute(sql, (article, actor))]
 
 
 def provenance(db, actor, article):
-    return dict(relations=sources(db, article, identify=True),
+    return dict(relations=sources(db, actor, article, identify=True),
                 draft_sources=manuscripts.visible_sources(db, actor, article))
 
 
@@ -34,7 +70,7 @@ def revision_updates(call):
         params.append(before)
     result = call.page(db, sql + ' ORDER BY n.revision_id DESC LIMIT ?', params, cursor='revision_id')
     for item in result['items']:
-        item['relations'] = sources(db, item['revision_id'])
+        item['relations'] = sources(db, actor, item['revision_id'])
     return result
 
 
@@ -47,6 +83,7 @@ def watches(call):
 
 def read_article(call):
     db, article = call.db, call.data['article_id']
+    require(db, call.actor, article)
     row = db.execute('''SELECT a.article_id,author,published_at*1000 published_at,CASE WHEN text_available(a.article_id) THEN title ELSE '' END title,body_bytes,
                                CASE WHEN text_available(a.article_id) THEN (SELECT max(paragraph) FROM paragraphs
                                    WHERE root_id=a.root_id) ELSE 0 END paragraph_count,
@@ -55,6 +92,12 @@ def read_article(call):
     if not row:
         raise Problem(*MISSING)
     result = dict(row, guest_readable=bool(row['guest_readable'])) | provenance(db, call.actor, article)
+    for door, target in db.execute('SELECT doorway,min(subject) FROM work_paths WHERE article_id=? AND reader=? GROUP BY doorway',
+                                   (article, call.actor)):
+        if door == 'U':
+            result['personal'] = True
+        else:
+            result['via_space_id' if door == 'S' else 'via_object_id'] = target
     if roles := statements.work_roles(db, article):
         result['roles'] = roles
     return originals.ARTICLE.detail(db, result, call.data.get('paragraph'))
@@ -73,6 +116,14 @@ def search(call, method=None):
         manuscripts.require(db, actor, draft)
         sql = manuscripts.VISIBLE.format(actor='?1') + manuscripts.DERIVED + sql + ' AND a.article_id IN (SELECT article_id FROM derived)'
         params = [actor, draft, *params]
+    sql += ' AND a.article_id IN (SELECT article_id FROM readable_works WHERE reader=?)'
+    params.append(actor)
+    if route := doorway(call):
+        key, target = next(iter(route.items()))
+        # A reader can test their own paths, not another reader's grants.
+        sql += ''' AND EXISTS(SELECT 1 FROM work_paths p WHERE p.article_id=a.article_id AND p.reader=?
+                   AND p.subject=? AND p.doorway=?)'''
+        params.extend((actor, target, {'space_id':'S', 'member_id':'U', 'object_id':'O'}[key]))
     if method:
         sql += """ AND EXISTS (SELECT 1 FROM mentions WHERE event_id=a.article_id
                   AND kind='Q' AND selection IS NOT NULL AND node_id=? AND guild_id=?)"""
@@ -110,7 +161,7 @@ def article_author(db, article):
 def watch(call, event):
     article = call.data['article_id']
     if call.action == 'watch-article':
-        article_author(call.db, article)
+        require(call.db, call.actor, article)
     return article, dict(article_id=article)
 
 
@@ -121,13 +172,11 @@ def mark_revision(call, event):
     return revision, call.data
 
 
-def guest_access(call, event):
+def add_access(call, event):
     db, article = call.db, call.data['article_id']
     if article_author(db, article) != call.actor:
-        raise Problem('forbidden', 'only the author can change guest access', 403)
-    from . import rights
-    rights.issue(db, call.actor, article, None, 'guest', event)
-    return article, dict(article_id=article, guest_readable=True)
+        raise Problem('forbidden', 'only the author can add reading paths', 403)
+    return article, dict(article_id=article) | open_work(call, event, article)
 
 
 def publish(call, event):
@@ -136,14 +185,14 @@ def publish(call, event):
     links = revision_links(db, actor, event, relations)
     drafts = manuscripts.source_rows(db, actor, event, data.get('draft_sources', ()))
 
-    originals.leave(call, event, call.guild['guild_id'], 'public')
+    originals.leave(call, event, event, 'work')
+    opening = open_work(call, event, event)
     db.executemany("INSERT INTO expression_links VALUES (?,'取材',?,?,?)", drafts)
     if links:
         db.executemany("INSERT INTO expression_links VALUES (?,'修订',?,?,NULL)", links)
-        mailbox.revised(db, event)
 
     # A replayable receipt must not expose draft links after the writer loses access.
-    receipt = dict(article_id=event, published=True, relations=relations) | statements.receipt(data)
+    receipt = dict(article_id=event, published=True, relations=relations) | opening | statements.receipt(data)
     if 'publish_commands' in data:
         receipt['published_commands'] = data['publish_commands']
     return event, receipt
@@ -170,7 +219,7 @@ WRITES = {
     'watch-article': watch,
     'unwatch-article': watch,
     'mark-revision': mark_revision,
-    'article-access': guest_access,
+    'article-access': add_access,
     'publish-article': publish,
 }
 

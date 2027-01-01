@@ -186,6 +186,10 @@ def transport_error(action, connection, reason):
 
 def page_item(action, item):
     row = {k: v for k, v in item.items() if k != 'seq' and v is not None}
+    if action == 'uses':
+        field = {'message': 'message_id', 'description': 'message_id', 'article': 'article_id', 'draft': 'draft_id',
+                 'signature': 'promise_id', 'delivery': 'promise_id', 'response': 'message_id'}[row['kind']]
+        row[field] = row.pop('record_id')
     if action == 'history' and row.get('kind') in ('reserve', 'honour', 'release'):
         row['promise_id'] = row.pop('reference')
     elif action == 'history' and row.get('kind') == 'eternity':

@@ -83,12 +83,14 @@ class ToSpace(Schedule):
 
 
 @dataclass(frozen=True)
-class ToObject(Schedule):
+class ToObject:
     object_id: str
-    eternity_g: int | None = None
-    source_id: str | None = None
+    roles: list[dict] | None = None
     action = 'send-object'
     recipient = 'object_id'
+
+    def fields(self):
+        return {k: v for k, v in vars(self).items() if v is not None}
 
 @dataclass(frozen=True)
 class ToGuild(Schedule):
@@ -102,7 +104,7 @@ AUDIENCES = {kind.action: kind for kind in (ToMember, ToRoom, ToSpace, ToObject,
 
 @dataclass(frozen=True)
 class Letter:
-    to: ToMember | ToRoom | ToSpace | ToGuild | ToInlet
+    to: ToMember | ToRoom | ToSpace | ToGuild | ToInlet | ToObject
     source: BinaryIO | cli_writes.Original = field(repr=False)
     literal: bool = False
     origin: tuple[int, int] | None = None
@@ -135,7 +137,7 @@ class Letter:
     def original(self):
         if isinstance(self.source, cli_writes.Original):
             return nullcontext(self.source)  # Validated before making first contact.
-        parcels = isinstance(self.to, (ToMember, ToSpace, ToObject)) or bool(getattr(self.to, 'eternity_g', None))
+        parcels = isinstance(self.to, (ToMember, ToSpace)) or bool(getattr(self.to, 'eternity_g', None))
         return cli_writes.prepare(self.to.action, self.source, literal=self.literal, parcels=parcels)
 
 

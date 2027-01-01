@@ -24,7 +24,7 @@ def interests(data, member, stream=None):
         if kind in ('self', 'dms', 'dm_state', 'unread', 'room'):
             keys.add(personal(Source.UNREAD))
         if kind == 'public':
-            keys.add((Source.ROOM, stream) if stream else Source.ROOM)
+            keys.add((Source.SPACE, stream) if stream else Source.SPACE)
             keys.add(personal(Source.BLOCKS))
         elif kind in ('room', 'unread', 'resolution'):
             keys.add((Source.ROOM, int(source['room_id'], 16)))
@@ -78,10 +78,11 @@ def baseline(db, actor, source):
     """Anchor a new subscription without fetching messages, contracts or deliveries."""
     if source == 'self':
         return dict(after=inbox.last_self(db, actor) or 'start')
-    if source == 'public' or 'room_id' in source:
-        room = public_stream(db) if source == 'public' else source['room_id']
-        if source != 'public':
-            rooms.membership(db, actor, room)
+    if source == 'public':
+        source = dict(space_id=public_stream(db))
+    if 'room_id' in source:
+        room = source['room_id']
+        rooms.membership(db, actor, room)
         row = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                          (room,)).fetchone()
         return dict(after=row[0] if row else 'start')
@@ -177,7 +178,7 @@ def notice(call, source):
             return dict(kind=kind, space_id=source['space_id'], message_id=message,
                         position=dict(after=message))
     elif kind == 'public':
-        if message := next_message(db, actor, public_stream(db), after, source.get('latest_incoming')):
+        if message := next_space_message(db, actor, source | dict(space_id=public_stream(db))):
             return dict(kind=kind, message_id=message, position=dict(after=message))
     else:
         room = source['room_id']

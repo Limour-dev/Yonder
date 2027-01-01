@@ -24,12 +24,15 @@ def revised(db, event):
     db.execute('''UPDATE outbox SET article=NULL,
                       due=iif(payload->>'match'='all',coalesce(due,0),0),
                       sender=iif(payload->>'match'='all',sender,NULL)
-                  WHERE article IN (SELECT target FROM expression_links WHERE predicate='修订' AND expression=?)''', (event,))
+                  WHERE article IN (SELECT target FROM expression_links WHERE predicate='修订' AND expression=?1)
+                    AND article IN (SELECT article_id FROM readable_works WHERE reader=outbox.actor)
+                    AND ?1 IN (SELECT article_id FROM readable_works WHERE reader=outbox.actor)''', (event,))
 
 
 def store(db, room, seq, event, actor, size, now, recipient):
-    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,0)', (event, room, seq, recipient, actor, size, now))
-    db.changed(Source.ROOM, room)
+    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?)', (event, room, seq, recipient, actor, size, now))
+    if db.execute('SELECT 1 FROM audiences WHERE id=?', (room,)).fetchone():
+        db.changed(Source.ROOM, room)
 
 
 def contents(db, original):

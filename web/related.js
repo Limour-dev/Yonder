@@ -12,7 +12,7 @@ export function carry(actions, kind, id, part, item = {}) {
     catch { notice(`请手动复制 ${stable}`); }
   };
   actions.append(copy);
-  if (item.space_id) return;
+  if (item.space_id && !item.public) return;
   function offer(label, input, prepare) {
     const insert = text('button', label, 'quiet bringBack');
     insert.onclick = () => {

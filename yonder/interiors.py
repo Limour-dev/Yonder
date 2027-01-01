@@ -5,12 +5,8 @@ from .store import FORBIDDEN, Problem, object_mark
 
 
 def destination(db, data):
-    if 'space_id' in data:
-        return data['space_id']
-    row = db.execute('SELECT space_id FROM hall').fetchone()
-    if not row:
-        raise Problem('not_found', 'no public hall; choose a space', 404)
-    return row[0]
+    from .store import public_stream
+    return data.get('space_id') or public_stream(db)
 
 def inside(db, actor, space):
     row = db.execute('''SELECT space_id FROM accessible
@@ -32,8 +28,24 @@ def authorize(db, actor, space, permission=None):
         raise Problem(*FORBIDDEN)
 
 
+def outside(db, actor, obj):
+    row = db.execute('SELECT holder,space_id,message_id,attached_to FROM custody WHERE id=?', (obj,)).fetchone()
+    if not row:
+        return {}  # U has no physical location.
+    holder, space, letter, attached = row
+    if letter:
+        visible = db.execute('''SELECT 1 FROM readable_letters WHERE reader=?1 AND message_id=?2
+            UNION ALL SELECT 1 FROM readable_space_letters WHERE reader=?1 AND message_id=?2''', (actor, letter)).fetchone()
+        return dict(in_transit=True, message_id=letter) if visible else dict(in_transit=True)
+    if attached:
+        return dict(attached_to=attached)
+    can_enter = db.execute('SELECT 1 FROM accessible WHERE member_id=? AND space_id=?', (actor, space or holder)).fetchone()
+    if holder and not can_enter:
+        return {}  # Knowing the mark is not a pass to someone's possessions.
+    return (dict(holder_id=holder) if holder else dict(outside_space_id=space)) | dict(can_enter_outside=bool(can_enter))
+
 def describe(call, space):
-    result = dict(can_grant=can_grant(call.db, call.actor, space))
+    result = outside(call.db, call.actor, space) | dict(can_grant=can_grant(call.db, call.actor, space))
     if obj := inside(call.db, call.actor, space):
         result.update(object_id=obj, mark=object_mark(call.guild['node_id'], call.guild['guild_id'], obj))
     return result

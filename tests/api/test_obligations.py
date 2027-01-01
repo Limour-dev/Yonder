@@ -81,7 +81,7 @@ class Obligations(GuildTest):
         self.reject('forbidden', self.a, 'take-object', parcel, 'duplicate')
         self.assertEqual(self.read(self.a, 'object', **self.object)['held']['available_g'], old)
         returned = self.read(self.a, 'messages', space_id=self.alice)['items']
-        self.assertIn(mail['message_id'], [m['message_id'] for m in returned])
+        self.assertNotIn(mail['message_id'], [m['message_id'] for m in returned])
         rest = dict(parcel, object_id=other)
         results = self.race((self.b, 'refuse-object', rest, 'refuse'), (self.b, 'take-object', rest, 'accept'))
         self.assertEqual(results.count('forbidden'), 1)

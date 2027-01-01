@@ -54,7 +54,7 @@ class Discussion(GuildTest):
         self.assertEqual(page['items'][0]['message_id'], mid)
         self.call(self.b, 'leave-space', leave)
         away = self.send(self.a, 'away')['message_id']
-        self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], 'mine')
+        self.reject('not_found', self.b, 'message', dict(message_id=mid), '')
         self.read(self.b, 'original-life', use_id=mid)
         for op, data in [('message', dict(message_id=first)), ('message-context', dict(message_id=mid)),
                          ('messages', dict(self.scope, before=page['next_before'])), ('messages', dict(replies_to=mid))]:

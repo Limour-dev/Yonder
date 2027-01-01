@@ -24,7 +24,7 @@ export function watchChat(page, unread, update) {
   stopChat();
   controller = new AbortController();
   const {signal} = controller;
-  const {room_id, kind} = page.room;
+  const {room_id, kind} = page.room ?? {kind:'public'};
   const target = room_id ? {room_id} : {};
   const live = unread ? '自动更新最早未读 · 新来信不会加入已有的确认范围' : '自动更新本会话 · 向上滚动查看历史';
   const recheck = '自动更新已暂停，请刷新历史并核对更早的消息。';
@@ -105,7 +105,7 @@ export function watchChat(page, unread, update) {
     if (next) {
       const event = change.events?.[0];
       if (event?.kind !== kind || event.room_id !== room_id ||
-          next.room?.kind !== kind || next.room.room_id !== room_id) return stopChat(recheck);
+          (next.room?.kind ?? 'public') !== kind || next.room?.room_id !== room_id) return stopChat(recheck);
       let added;
       if (unread) {
         added = next.items.slice(shown);

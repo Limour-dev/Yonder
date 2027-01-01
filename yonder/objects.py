@@ -195,7 +195,7 @@ def identity(call):
             raise missing
     else:
         obj = data.get('member_id', data.get('object_id'))
-    result = dict(object_id=obj, mark=mark(call, obj))
+    result = interiors.outside(db, call.actor, obj) | dict(object_id=obj, mark=mark(call, obj))
     description = db.execute('''SELECT bio_id,body_bytes,actor,created_at FROM current_selection d
                                 JOIN selection_history c ON c.event_id=d.bio_id JOIN events e ON e.id=d.bio_id
                                 WHERE d.subject_id=?''', (obj,)).fetchone()
@@ -246,7 +246,7 @@ def movements(call, subject):
         # U has no physical position or movement history.
         return dict(items=[], next_before=None)
     from .experience import MOVEMENTS
-    source = MOVEMENTS.replace(':actor', '?3') + ' WHERE o.id=?1'
+    source = MOVEMENTS.replace(':actor', '?3') + ' AND o.id=?1'
     args = (subject, call.data['before'], call.actor)
     order, compare = ('ASC', '>') if call.data.get('oldest') else ('DESC', '<')
     result = call.page(call.db, f'''SELECT * FROM ({source})

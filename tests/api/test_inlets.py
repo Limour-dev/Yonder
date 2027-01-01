@@ -27,8 +27,8 @@ class Inlets(GuildTest):
         mid = receipt['message_id']
         self.assertEqual(self.read(self.a, 'message', message_id=mid)['body'], 'secret')
         spatial = dict(space_id=self.alice)
-        self.assertEqual(self.read(self.a, 'message', message_id=mid, **spatial)['body'], 'secret')
-        self.assertIn(mid, [m['message_id'] for m in self.read(self.a, 'messages', **spatial)['items']])
+        self.reject('not_found', self.a, 'message', dict(message_id=mid, **spatial))
+        self.assertNotIn(mid, [m['message_id'] for m in self.read(self.a, 'messages', **spatial)['items']])
         self.reject('not_found', self.b, 'message', dict(message_id=mid, **spatial))
         sent = self.read(self.b, 'message', message_id=mid)
         self.assertEqual(sent['body'], 'secret')

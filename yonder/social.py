@@ -51,7 +51,7 @@ def read_message(call):
         space = data['space_id']
         if actor != space:
             spaces.enter(call, 'S', space)
-        if not db.execute('SELECT 1 FROM spatial_mail WHERE reader=? AND space_id=? AND message_id=?',
+        if not db.execute('SELECT 1 FROM readable_space_letters WHERE reader=? AND space_id=? AND message_id=?',
                           (actor, space, mid)).fetchone():
             raise Problem('not_found', 'choose a visible space message', 404)
     scope, where, args = {}, '', ()
@@ -66,8 +66,7 @@ def read_message(call):
         # Only an unscoped lookup may follow a letter outside a conversation.
         if item := post.lookup(db, actor, mid):
             return item
-        if row := db.execute('SELECT message_id,sender,sent_at,body_bytes FROM object_letters WHERE message_id=? AND reader=?',
-                             (mid, actor)).fetchone():
+        if row := db.execute('SELECT message_id,sender,sent_at,body_bytes FROM object_letters WHERE message_id=?', (mid,)).fetchone():
             return originals.message_detail(db, dict(row), data)
         if item := spaces.message(db, actor, data):
             return item
@@ -75,18 +74,18 @@ def read_message(call):
                            WHERE message_id=? AND member_id=?''', (mid, actor)).fetchone():
             # The writer's copy and a departed reader's archive are not room passes.
             row = db.execute('''SELECT message_id,sender,sent_at,body_bytes FROM deliveries WHERE message_id=?1
-                AND (sender=?2 OR EXISTS(SELECT 1 FROM readable_letters WHERE message_id=?1 AND reader=?2))''',
+                AND (sender=?2 AND stream IN (SELECT id FROM audiences) OR EXISTS(SELECT 1 FROM readable_letters WHERE message_id=?1 AND reader=?2))''',
                              (mid, actor)).fetchone()
             if row:
                 return originals.message_detail(db, dict(row), data)
         room_id = message_room(db, actor, mid)
     place = conversation(db, actor, room_id)
     item = find_message(db, room_id, mid, where=where, args=args)
-    return scope | place | {'public': room_id == public_stream(db)} | originals.message_detail(db, item, data)
+    return scope | place | {'public': False} | originals.message_detail(db, item, data)
 
 
 def conversation(db, actor, room_id):
-    kind = 'public' if room_id == public_stream(db) else membership(db, actor, room_id)['kind']
+    kind = membership(db, actor, room_id)['kind']
     return dict(room_id=room_id, room_kind=kind)
 
 
@@ -131,7 +130,7 @@ def history(call):
             else:
                 room_id = message_room(db, actor, target)
         else:
-            room_id = public_stream(db)
+            space = public_stream(db)
     if space:
         if room_id or data.get('unread_only'):
             return empty
@@ -174,10 +173,8 @@ def history(call):
 
 
 def history_room(db, actor, room_id):
-    room = {'kind': 'public'}
-    if room_id != public_stream(db):
-        room = membership(db, actor, room_id, count_unread=True)
-        room['members'] = roster(db, room_id)
+    room = membership(db, actor, room_id, count_unread=True)
+    room['members'] = roster(db, room_id)
     return room
 
 
@@ -211,11 +208,6 @@ def audience(db, actor, data, now):
     if 'member_id' in data:
         peer = data['member_id']
         return membership(db, actor, bilateral(db, actor, peer, now)), peer
-    if data.get('public'):
-        stream = public_stream(db)
-        if not stream:
-            raise Problem('not_found', 'no public inlet in this world', 404)
-        return dict(room_id=stream, kind='public'), None
     room_id = data['room_id']
     room = membership(db, actor, room_id)
     if room['kind'] != 'dm':
@@ -231,6 +223,8 @@ def check_pending(call):
         return
     if 'object_id' in data:
         return references.check(call, data['body'])
+    if data.get('public'):
+        return references.check(call, data['body'], space=spaces.enter(call, 'S', public_stream(db)))
     if 'space_id' in data:
         place = spaces.enter(call, 'S', data['space_id'])
         return references.check(call, data['body'], space=place)
@@ -323,8 +317,6 @@ def close_round(call, room_id, boundary, event):
 
 
 def acknowledge(call, room):
-    if room['room_id'] == public_stream(call.db):
-        raise Problem('invalid_fields', 'public chat has no unread queue')
     return mailbox.acknowledge(call.db, call.actor, room, call.data['message_ids'])
 
 
@@ -343,7 +335,7 @@ def read_chat(call):
 def direct(call, event):
     """A single bare frame sent into an interior is a move, not an original."""
     data = call.data
-    if not data.keys() & {'space_id', 'member_id', 'object_id'} or data.keys() & {
+    if not data.keys() & {'space_id', 'member_id'} or data.keys() & {
             'original_id', 'roles', 'invite_responses_seconds', 'message_ids', 'resolve_through_id', 'enclosures'}:
         return
     body = data['body']
@@ -372,9 +364,7 @@ def transfer_object(call, event, obj):
         destination = At(holder=target)
         result = dict(member_id=target)
     else:
-        target = data.get('space_id', data.get('object_id'))
-        if 'object_id' in data and not call.db.execute('SELECT 1 FROM spaces WHERE space_id=?', (target,)).fetchone():
-            return  # A plain O has no interior; it can still receive an eternal M.
+        target = data['space_id']
         spaces.enter(call, 'S', target)
         destination = At.inside(call.db, target)
         result = dict(space_id=target)
@@ -387,16 +377,14 @@ def send(call, event, *, scheduled=False):
         if data['member_id'] == call.actor:
             raise Problem('invalid_recipient', 'choose another resident')
         return transfer_object(call, event, data['object_id'])
-    if 'describe' in data:
+    if 'describe' in data or 'object_id' in data:
         references.check(call, data['body'])
         return profiles.mutate(call, event)
     if data.get('member_id') == call.actor:
         return post.deliver(call, event, notify=scheduled)
     if move := direct(call, event):
         return move
-    if 'object_id' in data:
-        obj, receipt = spaces.send_object(call, event)
-    elif 'space_id' in data:
+    if 'space_id' in data or data.get('public'):
         obj, receipt = spaces.send(call, event)
     else:
         obj, receipt = dispatch(call, event)

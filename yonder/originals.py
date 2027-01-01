@@ -99,7 +99,7 @@ def record(call, event, digest, receipt):
         db.execute('''INSERT INTO original_lives(root_id,born,size_bytes,release_at)
                       SELECT event_id,?,length(content),? FROM originals WHERE event_id=?''',
                    (call.now, expiry(call.now), event))
-    if signed or call.action in ('send', 'respond') and 'body' in call.data and 'describe' not in call.data:
+    if signed or call.action in ('send', 'respond') and 'body' in call.data and not receipt.get('keep_public'):
         destination, = db.execute('SELECT object_id FROM events WHERE id=?', (event,)).fetchone()
         audience = 'terms' if signed else 'response' if call.action == 'respond' else 'channel'
         express(call, event, 'V' if signed else 'M', destination, audience, signature)

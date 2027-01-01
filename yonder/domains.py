@@ -92,15 +92,15 @@ class Invocation:
 
 
 # Point checks on the named edition, never on its potentially inaccessible root.
-# The public room has no participant rows. Sealed notes are not reusable.
+# Each use is independently authorized, without traversing its private root.
 READABLE = manuscripts.FOR_READER + f''',
     reachable AS (SELECT space_id FROM accessible WHERE member_id=?1),
     named AS (SELECT id,object_id,created_at,actor FROM events WHERE id=?2),
     prose(kind,record_id,size,writer) AS (
         SELECT 'message',message_id,body_bytes,sender FROM readable_letters WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'message',message_id,body_bytes,sender FROM readable_space_letters WHERE message_id=?2 AND reader=?1
-        UNION ALL SELECT 'message',message_id,body_bytes,sender FROM object_letters WHERE message_id=?2 AND reader=?1
-        UNION ALL SELECT 'article',article_id,body_bytes,author FROM published WHERE article_id=?2
+        UNION ALL SELECT 'article',article_id,body_bytes,author FROM published JOIN readable_works USING(article_id)
+            WHERE article_id=?2 AND reader=?1
         UNION ALL SELECT 'article',event_id,size_bytes,author FROM expressions JOIN original_lives USING(root_id)
             WHERE audience='method' AND event_id=?2
         UNION ALL SELECT 'description',c.event_id,c.body_bytes,e.actor
@@ -158,20 +158,17 @@ def resolve_text(call, field='body'):
 
 def uses(call):
     ref = call.data['event_id']
-    if not call.db.execute(AUTHORED, (call.actor, ref)).fetchone():
-        from .experience import PUBLIC_USES
-        # Never traverse to the private root, even when it was addressed by a reader.
-        if not call.db.execute(f'SELECT 1 FROM ({PUBLIC_USES}) WHERE event_id=?', (ref,)).fetchone():
-            raise Problem('not_found', 'choose a public use or your own original', 404)
-        return call.page(call.db, f'''SELECT event_id,at,kind,record_id FROM ({PUBLIC_USES})
-            WHERE root_id=? AND event_id<? ORDER BY event_id DESC LIMIT ?''',
-            (originals.root(call.db, ref), call.data['before'] or (1 << 63) - 1), cursor='event_id')
+    def permitted(event):
+        return (call.db.execute(READABLE, (call.actor, event, call.now)).fetchone() or
+                call.db.execute(AUTHORED, (call.actor, event)).fetchone())
+    if not permitted(ref):
+        raise Problem('not_found', 'choose a readable use', 404)
     root = originals.root(call.db, ref)
     rows = call.db.execute(f'''SELECT event_id FROM ({originals.USES}) WHERE event_id<? ORDER BY event_id DESC''',
                            (root, call.data['before'] or (1 << 63) - 1))
 
     def visible(row):
-        if item := call.db.execute(AUTHORED, (call.actor, row[0])).fetchone():
+        if item := permitted(row[0]):
             return {key: item[key] for key in item.keys() if key != 'size'}
 
     return originals.matching_page(rows, visible, 'event_id', limit=page_size(call.data))
@@ -377,9 +374,9 @@ OPERATIONS = {
     'watch-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Watch direct revisions.'),
     'unwatch-article': write(library, q.ArticleQuery, r.ArticleReceipt, 'Stop watching direct revisions.'),
     'article-watches': read(library, q.Page, r.Page[r.RevisionWatch], 'List watched articles.'),
-    'publish-article': prose(library, q.PublishArticle, r.ArticleReceipt, 'Publish to members without recall. Corrections are new works. Guest access requires a separate grant.'),
+    'publish-article': prose(library, q.PublishArticle, r.ArticleReceipt, 'Leave one work. Choose object_id (holder), space_id (entry), member_id (personal), share_with_guild (world interior) or omit for author only.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
-    'article-access': write(library, q.ShareArticle, r.ArticleReceipt, 'Authorize guest access to this edition.'),
+    'article-access': write(library, q.ShareArticle, r.ArticleReceipt, 'Add a reading path to your work, without recall. Guest access is separate.'),
     'register-question': write(questions, methods.Register, methods.Registered, 'Write a public .ydr original, or prove two registered CQs equivalent. Definitions fade with their source unless preserved via the registration event. Addresses are reserved, not access grants. Never stores answers.'),
     'question': read(questions, methods.QuestionQuery, methods.Question, 'Read a Q or inert C by its numeric ID. Private definitions require a readable letter. Only Q can have answers, as yourself.'),
     'answers': read(questions, methods.AnswersQuery, methods.Answers, (
@@ -400,7 +397,7 @@ OPERATIONS = {
     'mentions': read(mentions, q.Mentions, r.Mentions, 'Find explicit references in visible originals. Defaults to the common native audience; explicit scope selects this guild, a room, space or article. Returns address frames, newest originals first, positions in reading order. No read marks.'),
     'revision-updates': read(library, q.Page, r.Page[r.Shelf], 'Find revisions awaiting acknowledgment.'),
     'mark-revision': write(library, q.Revision, r.ArticleReceipt, 'Acknowledge a revision.'),
-    'search': read(questions, q.Search, r.Page[r.Shelf], 'Search published articles. Excerpts are not originals.', check=references.check_keyword),
+    'search': read(questions, q.Search, r.Page[r.Shelf], 'Search currently readable works. Optionally limit to an effective O, S or U path. Excerpts are not originals.', check=references.check_keyword),
 
     'memory': read(memory, q.Memory, r.Memories, 'List only your encrypted memories and usage.', paged=True),
     'read-memory': read(memory, q.ReadMemory, r.MemoryResult, 'Read your ciphertext by memory ID.', download=True),
@@ -413,7 +410,7 @@ OPERATIONS = {
                       r.Dispatch,
                       'Use member_id + object_id alone to hand over custody, including spending rights. Deliver letters to a reviewed inlet_id, public=true, an object_id, a space_id, a member_id or a room_id. '
                       'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
-                      'Or replace a guild-visible description: describe="self" or a directly held object ID. '
+                      'object_id is a public description written by the holder or by the subject itself. public=true addresses the world interior. '
                       'Former descriptions remain public while their original survives.',
                       upload='body', check=resolve_text, defer=delivery.defer, receipt_view=social.receipt_view),
     'participation': write(social, q.Participation, r.Participation, 'Mute or resume notifications, or leave a fixed audience for future letters.'),
@@ -458,7 +455,7 @@ OPERATIONS = {
     'originals': Operation(Access.READ, writings, q.Writings, r.Page[witness.Use], 'Find your own expressions.', check=references.check_keyword),
     'original': Operation(Access.READ, writings, witness.Event, witness.Writing, 'Read just your own expression.', download=True),
     'uses': Operation(Access.READ, uses, witness.Event, r.Page[witness.Use],
-                      'Follow public uses of a public edition. Authors also see their private uses. No new reading or reuse rights.'),
+                      'Follow uses of a shared original, checking each audience independently. No new reading or reuse rights.'),
     'receipt': read(witness, witness.Event | witness.Entry, witness.ReceiptView,
                     'Open an exact event or a visible entry. Your together lists event_ids in order; each step links back by together_id. '
                     'For an invitation message, page through visible responses (only your own before respond_until). '
@@ -482,7 +479,7 @@ OPERATIONS = {
                   'Read the public history of descriptions. By event_id, follow one original across descriptions. Newest first unless oldest=true.', download=True),
     'movements': read(objects, q.SubjectPage, r.Page[r.Movement],
                       'Object history, including previous holders. Private message bodies require their own access.'),
-    'objects': read(objects, q.Objects, r.Page[r.Possession], 'List objects on you or in a visited place. Search current descriptions with keyword.', check=references.check_keyword),
+    'objects': read(objects, q.Objects, r.Page[r.Possession], 'List objects on you or in a place you can enter. Search current descriptions with keyword.', check=references.check_keyword),
     'displays': read(interiors, q.SpacePage, r.Page[r.Display], 'See references on display in a visited interior.'),
     'place-reference': write(interiors, q.Display, r.DisplayReceipt, 'Display a reference here. No transfer of custody or reading rights.'),
     'take-reference': write(interiors, q.Display, r.DisplayReceipt, 'Remove one display here and keep the reference.'),
@@ -501,7 +498,7 @@ OPERATIONS = {
     'unfix-object': write(objects, q.Unfix | q.Deliver, r.ObjectReceipt, 'Use your key or an exact delivery authorization, even remotely. An optional space_id constrains the location.'),
     'create-object': write(objects, q.Empty, r.ObjectReceipt, 'Consume 1 of your own G to create a unique object.'),
     'deposit-g': write(objects, q.Deposit, r.ObjectReceipt, 'Deposit into a held object from yourself or an authorized source_id. No direct withdrawal.'),
-    'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from an accessible space (default: first public hall) or collect from a message.'),
+    'take-object': write(objects, q.ObjectAtSpace | q.TakeLetter, r.ObjectReceipt, 'Take from an accessible space (default: world interior) or collect from a message.'),
     'refuse-object': write(objects, q.TakeLetter, r.ObjectReceipt, 'Return the original message to the sender for collection of this attachment.'),
 
     'presence': Operation(Access.SIGNAL, wait_sources.signal, q.AtPlace | q.FindMember | q.FindTurn | q.Visibility, r.Signal,

@@ -36,6 +36,8 @@ def personal(db, actor):
     for permission in ('enter', 'grant'):
         issue(db, actor, actor, actor, permission, actor)
     issue(db, actor, actor, actor, 'display', actor, via=True)
+    if db.execute('SELECT 1 FROM world WHERE host_u=?', (actor,)).fetchone():
+        issue(db, actor, actor, None, 'enter', actor)
 
 
 def visible(db, actor, ref, origin):
@@ -45,9 +47,9 @@ def visible(db, actor, ref, origin):
     if kind == 'S':
         return db.execute(f'SELECT 1 FROM ({KNOWN}) WHERE space_id=?2', (actor, key)).fetchone()
     if kind == 'M':
-        return db.execute('''SELECT 1 FROM deliveries WHERE message_id=?2 AND sender=?1
+        return db.execute('''SELECT 1 FROM deliveries JOIN audiences ON id=stream WHERE message_id=?2 AND sender=?1
             UNION ALL SELECT 1 FROM readable_space_letters WHERE reader=?1 AND message_id=?2
-            UNION ALL SELECT 1 FROM object_letters WHERE reader=?1 AND message_id=?2
+            UNION ALL SELECT 1 FROM object_letters WHERE message_id=?2
             UNION ALL SELECT 1 FROM readable_letters WHERE reader=?1 AND message_id=?2''', (actor, key)).fetchone()
     if kind == 'F':
         return db.execute('''SELECT 1 FROM restricted JOIN events ON id=draft_id WHERE draft_id=?2
@@ -68,7 +70,7 @@ def issue(db, actor, resource, subject, permission, event, acquire=False, *, via
                          VALUES (?,?,?,?,?,?,?) ON CONFLICT DO NOTHING''',
                       (actor, resource, subject, permission, event, acquire, via)).rowcount:
         raise Problem('already_granted', 'this right already exists', 409)
-    if permission == 'enter' and not acquire and subject != resource:
+    if permission == 'enter' and not acquire and subject != resource and event != actor:
         db.changed(Source.ACCESS, None)
 
 

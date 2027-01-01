@@ -27,8 +27,10 @@ def native(call, address):
     if kind == 'M':
         if row := spaces.message_row(call.db, call.actor, ref):
             return 'S', row['space_id']
+        if call.db.execute('SELECT 1 FROM object_letters WHERE message_id=?', (ref,)).fetchone():
+            return 'G', guild
         room = rooms.message_room(call.db, call.actor, ref)
-        return ('G', guild) if room == public_stream(call.db) else ('R', room)
+        return 'R', room
     if kind == 'V':
         row = call.db.execute('SELECT space_id FROM promises WHERE promise_id=?', (ref,)).fetchone()
         if not row:
@@ -65,7 +67,7 @@ def audience(call, origin, targets):
 # A reference index gives us an event, not necessarily a current edition.
 # Each arm returns the same source identity, attribution and optional excerpt fields.
 ARTICLE = """SELECT 'D' code, article_id ref, 'article' kind, author author_id, published_at*1000 written_at,
-                    title, NULL inline FROM published WHERE article_id={event}"""
+                    title, NULL inline FROM published JOIN readable_works USING(article_id) WHERE reader={actor} AND article_id={event}"""
 LETTER = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at written_at,
                    NULL title, NULL inline FROM letters WHERE message_id={event} AND room_id={room}"""
 DESCRIPTIONS = """SELECT CASE WHEN m.id IS NULL THEN 'z' ELSE 'U' END, d.subject_id,
@@ -87,21 +89,18 @@ RESPONSE = f"""SELECT 'E',b.event_id,'response',b.member_id,(SELECT created_at F
                {READABLE_RESPONSE} AND b.event_id={{event}} AND p.room_id IS {{room}} AND p.space_id IS {{space}}"""
 
 DRAFT_VISIBILITY = manuscripts.VISIBLE
-GUILD = DRAFT_VISIBILITY + ' UNION ALL '.join((ARTICLE, LETTER, DESCRIPTIONS, SIGNATURES, LISTED_DRAFT))
+GUILD = DRAFT_VISIBILITY + ' UNION ALL '.join((ARTICLE, SPACE.replace('{space}', '{room}'), DESCRIPTIONS, SIGNATURES, LISTED_DRAFT))
 CONVERSATION = ' UNION ALL '.join((LETTER, RESPONSE))
-DISCUSSION = DRAFT_VISIBILITY + ' UNION ALL '.join((SPACE, SIGNATURES, LISTED_DRAFT, RESPONSE))
+LOCAL_WORK = ARTICLE + " AND EXISTS(SELECT 1 FROM work_paths WHERE article_id={event} AND reader={actor} AND doorway='S' AND subject={space})"
+DISCUSSION = DRAFT_VISIBILITY + ' UNION ALL '.join((SPACE, LOCAL_WORK, SIGNATURES, LISTED_DRAFT, RESPONSE))
 
 
 def sources(call, kind, ref):
     """Authorize the scope even when the reference index is empty."""
     if kind == 'D':
-        return Sources(call.db, ARTICLE, single=ref)
+        return Sources(call.db, ARTICLE, single=ref, actor=call.actor)
     if kind == 'F':
         return Sources(call.db, DRAFT_VISIBILITY + DRAFT, single=ref, actor=call.actor)
-    if kind == 'R' and ref == public_stream(call.db):
-        # The public conversation alone is a narrower search than the whole guild.
-        spaces.enter(call, 'G', call.guild['guild_id'])
-        return Sources(call.db, LETTER, room=ref)
     participant = spaces.enter(call, kind, ref)
     if isinstance(participant, spaces.GuildMember):
         return Sources(call.db, GUILD, actor=participant.member_id, room=public_stream(call.db), space=None)

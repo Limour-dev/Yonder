@@ -62,7 +62,7 @@ class Target:
                 return value
             address = resolved[value] if value.startswith('⟬') else Address.parse(value)
             if key != 'object_id' or action != 'name':
-                expected = ORIGINAL_KINDS if key in ('original_id', 'use_id') else kind_of(key, action)
+                expected = ORIGINAL_KINDS if key in ('original_id', 'use_id') or (action == 'uses' and key == 'event_id') else kind_of(key, action)
                 if expected == 'O':
                     address = address.subject
                     if address.kind == 'Z':

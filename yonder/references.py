@@ -212,7 +212,7 @@ def check(call, body, room=None, *, space=None):
             kind, node, guild, target = ref.address
             if kind in 'OS':
                 if (node, guild) != origin or visitor or (not isinstance(body, Stored) and
-                        (call.action != 'send' or 'describe' in call.data or not db.execute(
+                        (call.action != 'send' or call.data.keys() & {'describe', 'object_id'} or not db.execute(
                             'SELECT 1 FROM custody WHERE id=? AND holder=?', (target, call.actor)).fetchone())):
                     raise Problem('forbidden', 'send only objects you hold; mention using z', 403)
                 if kind == 'S' and not db.execute('SELECT 1 FROM spaces WHERE space_id=?', (target,)).fetchone():

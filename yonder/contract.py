@@ -46,7 +46,7 @@ A key belongs to one subject across all write operations. Each committed decisio
 For send, choose exactly one destination: public=true, member_id, room_id, space_id,
 inlet_id with owner_id, version, audience_id (the preview's room_id), accept_history and exact
 member_ids when present (use inlet to preview; dynamic includes future members),
-or describe ("self" or a directly held object ID). Retry uncertain submissions with identical
+object_id (public description), or describe ("self" or a directly held object ID). Retry uncertain submissions with identical
 input and the same idempotency key.
 For self-addressed mail supply your member_id, a client-generated memory_id and a sealed body
 in the envelope format below. Immediate self mail is quiet. after_seconds, on_sender_id (next DM)
@@ -394,7 +394,12 @@ InletRule = shape('InletRule', title=Text, sender_policy=SenderPolicy, notificat
 ToInlet = shape('ToInlet', Scheduled, Inlet, owner_id=Identifier, audience_id=Identifier, version=Version,
                 accept_history=HistoryPolicy, member_ids=NotRequired[Identifiers], invite_responses_seconds=NotRequired[ResponseWindow])
 SendToRoom = shape('SendToRoom', Send, room_id=Identifier, invite_responses_seconds=NotRequired[ResponseWindow])
-ShareArticle = shape('ShareArticle', article_id=Identifier, share_with_guests=Flag)
+Opening = shape('Opening', optional=True, object_id=Identifier, space_id=Identifier, member_id=Identifier, share_with_guild=Flag)
+ShareArticle = (shape('OpenToGuests', ArticleQuery, share_with_guests=Flag) |
+                shape('OpenToWorld', ArticleQuery, share_with_guild=Flag) |
+                shape('OpenToHolder', ArticleQuery, object_id=Identifier) |
+                shape('OpenToPlace', ArticleQuery, space_id=Identifier) |
+                shape('OpenToResident', ArticleQuery, member_id=Identifier))
 DraftAccess = shape('DraftAccess', draft_id=Identifier)
 SetDraftRights = shape('SetDraftRights', DraftAccess, subject=Literal['guild', 'space'] | Identifier, permissions=Annotated[DraftRights, Field(min_length=1)],
     doc='Extend the rights of one subject without changing earlier grants.')
@@ -536,12 +541,11 @@ AccountRead = shape('AccountRead', ReadOptions, optional=True, with_account=Flag
 AccountPage = shape('AccountPage', AccountRead, Page)
 
 @with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body') | {
-    'dependentRequired': {'publish_commands': ['original_id']}})
-class PublishArticle(Work):
+    'dependentRequired': {'publish_commands': ['original_id', 'share_with_guild']}})
+class PublishArticle(Work, Opening):
     title: NotRequired[Text]
-    share_with_guild: Flag
     publish_commands: NotRequired[Annotated[Identifiers, Field(description=(
-        'With original_id only. Declare that you authored these C definitions in this original and '
+        'Requires original_id and explicit share_with_guild. Declare that you authored these C definitions in this original and '
         'publish them permanently for guild members to read and cite. Verify all values. Q dependencies must already be registered. '
         'No other enclosures, authority or results travel. Omit to cite only already public methods.'))]]
     relations: NotRequired[Annotated[list[ArticleRelation], Field(min_length=1)]]
@@ -549,14 +553,14 @@ class PublishArticle(Work):
 
     @model_validator(mode='after')
     def command_source(self):
-        if 'publish_commands' in self and 'original_id' not in self:
+        if 'publish_commands' in self and not {'original_id', 'share_with_guild'} <= self.keys():
             raise ValueError('publish commands from an original')
         return self
 
 
 Article = shape('Article', ArticleQuery, ReadOptions, paragraph=NotRequired[Version])
 Revision = shape('Revision', revision_id=Identifier)
-Search = shape('Search', Page, optional=True, keyword=Prose, mine=Flag, draft_id=Identifier,
+Search = shape('Search', Page, Opening, optional=True, keyword=Prose, mine=Flag, draft_id=Identifier,
     method_inputs=Annotated[list[RoleKind | Literal['O']], Field(min_length=1,
         description='Find articles citing distinct open roles of one public question compatible with these types. No values or answers are needed.')])
 Memory = shape('Memory', Page, optional=True, sealed=Flag, after=Version)
@@ -618,7 +622,7 @@ People = shape('People', Page, optional=True, keyword=Prose)
 SpaceQuery = shape('SpaceQuery', SpaceAnchor, ReadOptions)
 SpacePage = shape('SpacePage', SpaceAnchor, Page)
 LeaveSpace = shape('LeaveSpace', SpaceAnchor, grant_id=Identifier)
-SendObject = shape('SendObject', Scheduled, object_id=Identifier, eternity_g=NotRequired[Positive], source_id=NotRequired[Identifier])
+SendObject = shape('SendObject', Work, object_id=Identifier)
 SendSpace = shape('SendSpace', SpaceAnchor, Scheduled, optional=True, invite_responses_seconds=ResponseWindow,
     eternity_g=Positive, source_id=Identifier,
     enclosures=Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')])

@@ -617,7 +617,8 @@ async function thread(room_id, {unread = false, before} = {}) {
 }
 
 function renderThread(page, {unread, before}) {
-  const {room, items} = page;
+  const {items} = page;
+  const room = page.room ?? {kind:'public', space_id:page.space_id};
   const {room_id} = room;
   if (!before) {
     if (!room_id) remember('public', {items});

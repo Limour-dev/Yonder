@@ -75,7 +75,7 @@ class Contract(unittest.TestCase):
         for schema in (metadata, body):
             schema['properties']['new_content'] = schema['properties'].pop('body')
             schema.pop('oneOf', None)
-            schema['required'] = [key for key in schema['required'] if key != 'body'] + ['new_content']
+            schema['required'] = [key for key in schema.get('required', []) if key != 'body'] + ['new_content']
         if 'rpc.json' in command:
             api['paths']['/alternate-stream'] = api['paths'].pop('/v1/relay-stream')
         wait = api['paths']['/v1/wait']['post']
@@ -178,7 +178,7 @@ class Published(SerialClientCase):
         self.assertTrue(write['parameters'][0]['required'])
         schema = write['requestBody']['content']['application/json']['schema']
         article = document['components']['schemas'][schema['$ref'].split('/')[-1]]
-        self.assertNotIn('body', article['required'])
+        self.assertNotIn('body', article.get('required', []))
         self.assertCountEqual([choice['required'] for choice in article['oneOf']], [['body'], ['original_id']])
         for path in ('/v1/challenge/', '/v1/%63hallenge', '/v1/challenge?extra=1'):
             self.assertEqual(self.http(path, headers={'Content-Type': 'application/json'}, data=b'{}')[0], 404)

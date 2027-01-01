@@ -44,21 +44,22 @@ IDENTITY = {
 # Restrict rows before Q joins, counts and provenance are evaluated.
 PLACES = {
     '空间来信': View({'空间': 'S', '寄件人': 'U', '信件': 'M'}, '''SELECT message_id,space_id,sender,message_id
-        FROM spatial_mail WHERE reader=:actor AND (space_id=:actor OR space_id IN
-        (SELECT space_id FROM accessible WHERE member_id=:actor))'''),
+        FROM readable_space_letters WHERE reader=:actor'''),
     '可读来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
         FROM deliveries d JOIN readers r ON d.stream=r.room_id WHERE r.member_id=:actor'''),
     '未读来信': View({'寄件人': 'U', '信件': 'M'}, '''SELECT message_id,sender,message_id FROM unread_mail
         WHERE member_id=:actor'''),
-    '公开来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
-        FROM deliveries d JOIN audiences a ON a.id=d.stream WHERE a.history_policy='public' '''),
+    '公开来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT message_id,space_id,sender,message_id
+        FROM space_letters JOIN world_interior USING(space_id)'''),
+    '空间开放': View({'空间':'S', '文献':'D'}, "SELECT article_id,subject,article_id FROM work_paths WHERE reader=:actor AND doorway='S'"),
+    '物品开放': View({'物品':'O', '文献':'D'}, "SELECT article_id,subject,article_id FROM work_paths WHERE reader=:actor AND doorway='O'"),
+    '个人开放': View({'主体':'U', '文献':'D'}, "SELECT article_id,subject,article_id FROM work_paths WHERE reader=:actor AND doorway='U'"),
     '我持有': View({'物品': 'O'}, 'SELECT id,id FROM custody WHERE holder=:actor'),
     '进入资格': View({'空间': 'S', '主体': 'U'}, '''SELECT space_id,space_id,member_id FROM accessible WHERE space_id IN
         (SELECT space_id FROM accessible WHERE member_id=:actor)'''),
     '内部': View({'外部': '*', '空间': 'S'}, f'''SELECT space_id,kind,space_id,space_id FROM spaces JOIN entities ON id=space_id
         WHERE space_id IN ({rights.KNOWN})'''.replace('?1', ':actor')),
-    '可进入': View({'空间': 'S'}, f'''SELECT DISTINCT resource,resource FROM ({rights.EFFECTIVE})
-        WHERE permission='enter' '''.replace('?1', ':actor')),
+    '可进入': View({'空间': 'S'}, 'SELECT space_id,space_id FROM accessible WHERE member_id=:actor'),
     '我的权利': View({'资源': '*', '权利': 'text'}, f'''SELECT DISTINCT resource,kind,resource,permission
         FROM ({rights.EFFECTIVE}) JOIN entities ON id=resource
         UNION SELECT space_id,'S',space_id,'manage' FROM ({rights.MANAGED})'''.replace('?1', ':actor')),
@@ -87,7 +88,7 @@ EXPERIENCES = {
            FROM selections c JOIN events e ON e.id=c.event_id JOIN entities t ON t.id=c.subject_id
            LEFT JOIN expressions x ON x.event_id=c.expression LEFT JOIN originals o ON o.event_id=x.root_id'''),
     '固定历史': View({'物品': 'O', '空间': 'S', '行动人': 'U', '事件': 'E', '时间': 'time', '行动': 'text'},
-        f'''SELECT e.id,e.actor,e.object_id,coalesce(f.result->>'space_id',(SELECT space_id FROM hall)),
+        f'''SELECT e.id,e.actor,e.object_id,coalesce(f.result->>'space_id',(SELECT space_id FROM world_interior)),
                    e.actor,e.id,e.created_at,e.action FROM events e JOIN events f ON f.id=(
                 SELECT id FROM events WHERE action={ACTION['fix-object']} AND object_id=e.object_id
                 AND sequence<=e.sequence ORDER BY sequence DESC LIMIT 1)
@@ -107,14 +108,20 @@ EXPERIENCES = {
     '空间通路': View({'经由': 'S', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND g.via'),
     '物品通行证': View({'物品': 'O', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND NOT g.via AND g.subject IN (SELECT id FROM custody)'),
     '个人通路': View({'主体': 'U', '空间': 'S', '一次性': 'number'}, ROUTES + ' AND NOT g.via AND g.subject IN (SELECT id FROM identities)'),
-    '文献版本': View({'文献': 'D', '版本': 'E'}, '''SELECT article_id,author,article_id,article_id FROM published
-        WHERE text_available(article_id)'''),
+    '文献版本': View({'文献': 'D', '版本': 'E'}, '''SELECT article_id,author,article_id,article_id FROM published JOIN readable_works USING(article_id)
+        WHERE reader=:actor AND text_available(article_id)'''),
     '原文复用': View({'使用': 'E', '另一次使用': 'E', '用途': 'text', '另一用途': 'text'},
         f'''WITH uses AS ({experience.PUBLIC_USES} UNION SELECT x.root_id,x.event_id,x.author,e.created_at,
             CASE x.audience WHEN 'channel' THEN 'message' WHEN 'response' THEN 'response' WHEN 'grant' THEN 'draft'
             WHEN 'selected' THEN 'description' WHEN 'terms' THEN iif(x.destination=x.event_id,'signature','delivery') ELSE 'article' END,
             iif(x.audience IN ('terms','response'),x.destination,x.event_id)
-            FROM expressions x JOIN events e ON e.id=x.event_id WHERE x.author=:actor)
+            FROM expressions x JOIN events e ON e.id=x.event_id WHERE x.author=:actor
+                OR x.event_id IN (SELECT article_id FROM readable_works WHERE reader=:actor)
+                OR x.event_id IN (SELECT message_id FROM readable_letters WHERE reader=:actor)
+                OR x.event_id IN (SELECT message_id FROM readable_space_letters WHERE reader=:actor)
+                OR (x.audience='grant' AND x.event_id IN (SELECT resource FROM effective_rights WHERE permission='read' AND member_id=:actor))
+                OR (x.audience='terms' AND x.destination IN (SELECT promise_id FROM promises WHERE space_id IN
+                    (SELECT space_id FROM accessible WHERE member_id=:actor) OR promise_id IN (SELECT promise_id FROM parties WHERE member_id=:actor))))
             SELECT a.event_id,a.author,a.event_id,b.event_id,a.kind,b.kind
             FROM uses a JOIN uses b ON a.root_id=b.root_id AND a.event_id<>b.event_id'''),
 }
@@ -122,13 +129,17 @@ VIEWS = {
     **EXPERIENCES,
     **IDENTITY,
     **PLACES,
-    '可见历史': View({'主体': 'U', '事件': 'E'}, 'SELECT id,actor,id FROM events WHERE actor IS NOT NULL ORDER BY sequence'),
+    '可见历史': View({'主体': 'U', '事件': 'E'}, '''SELECT id,actor,id FROM events WHERE actor=:actor OR id IN
+        (SELECT message_id FROM readable_letters WHERE reader=:actor) OR id IN (SELECT message_id FROM readable_space_letters WHERE reader=:actor)
+        OR id IN (SELECT article_id FROM readable_works WHERE reader=:actor) OR id IN (SELECT event_id FROM selections) ORDER BY sequence'''),
     '当前描述': View({'署名': 'U', '版本': 'E'}, '''SELECT bio_id,author,bio_id FROM current_selection
         JOIN expressions ON event_id=bio_id WHERE text_available(bio_id)'''),
     '作品': View({'文献': 'D', '标题': 'text'}, '''SELECT article_id,article_id,title
-        FROM published WHERE text_available(article_id)'''),
-    PUBLISHED: View({'作者': 'U', '文献': 'D'}, 'SELECT article_id,author,article_id FROM published'),
-    REVISED: View({'新文献': 'D', '原文献': 'D'}, "SELECT expression,expression,target FROM expression_links WHERE predicate='修订'"),
+        FROM published JOIN readable_works USING(article_id) WHERE reader=:actor AND text_available(article_id)'''),
+    PUBLISHED: View({'作者': 'U', '文献': 'D'}, 'SELECT article_id,author,article_id FROM published JOIN readable_works USING(article_id) WHERE reader=:actor'),
+    REVISED: View({'新文献': 'D', '原文献': 'D'}, '''SELECT expression,expression,target FROM expression_links WHERE predicate='修订'
+        AND expression IN (SELECT article_id FROM readable_works WHERE reader=:actor)
+        AND target IN (SELECT article_id FROM readable_works WHERE reader=:actor)'''),
     MENTIONED: View({'出处': '*', '目标': '*'}),
     **DRAFTS,
     '签署': View({'签署人': 'U', '承诺': 'V'}, 'SELECT promise_id,issuer,promise_id FROM promises'),
@@ -136,7 +147,7 @@ VIEWS = {
                  'SELECT promise_id,subject_promise_id,promise_id FROM promises WHERE subject_promise_id IS NOT NULL'),
     '指定确认': View({'资金承诺': 'V', '确认人': 'U'}, 'SELECT promise_id,promise_id,member_id FROM consents'),
     '发言': View({'发言人': 'U', '信件': 'M'}, '''SELECT message_id,sender,message_id FROM letters WHERE room_id=:room
-                UNION ALL SELECT message_id,sender,message_id FROM space_letters WHERE space_id=:space'''),
+                UNION ALL SELECT message_id,sender,message_id FROM space_letters WHERE space_id=coalesce(:space,:room)'''),
     '保障': View({'工作承诺': 'V', '资金承诺': 'V', '出资人': 'U', '受益人': 'U'},
                  '''SELECT p.promise_id,w.promise_id,p.promise_id,p.issuer,w.issuer FROM promises p
                     JOIN promises w ON p.subject_promise_id=w.promise_id
@@ -204,7 +215,7 @@ class Walk:
                 return
             sql = mentions.DRAFT_VISIBILITY.format(actor=':actor') + sql
         elif name in (PUBLISHED, REVISED):
-            if self.scope[0] not in ('G', 'D'):
+            if self.scope[0] not in ('G', 'D', 'S'):
                 return
         elif self.scope[0] not in ('G', 'R', 'S'):
             return

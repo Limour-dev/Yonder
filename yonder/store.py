@@ -22,14 +22,7 @@ TIME, USED = 'TIME', 'USED'
 
 
 def public_stream(db):
-    # Guild shorthand selects an ordinary, still-open edition. Never follow a
-    # changed audience or substitute another resident's box for the guild's.
-    row = db.execute('''SELECT i.audience_id FROM inlets i JOIN audiences a ON a.id=i.audience_id
-                        WHERE i.owner_u=(SELECT host_u FROM world) AND i.sender_policy='resident'
-                        AND a.history_policy='public' AND NOT EXISTS
-                        (SELECT 1 FROM inlets n WHERE n.id=i.id AND n.version>i.version)
-                        ORDER BY i.id LIMIT 1''').fetchone()
-    return row[0] if row else 0
+    return db.execute('SELECT host_u FROM world').fetchone()[0]
 
 
 

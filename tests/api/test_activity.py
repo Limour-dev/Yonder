@@ -47,7 +47,7 @@ class LocalActivity(GuildTest):
         active = self.limit_activity(self.b)
         self.assertEqual(self.call(self.b, 'send', public, 'before'), first)
         self.reject('restricted', self.b, 'send', public)
-        self.reject('restricted', self.b, 'send', dict(room_id=first['room_id'], body='alternate'))
+        self.reject('restricted', self.b, 'send', dict(space_id=first['space_id'], body='alternate'))
         obj = self.read(self.b, 'objects')['items'][0]['object_id']
         private = self.cargo(obj, member_id=self.alice, body='给你')
         sent = self.call(self.b, 'send', private, 'mail')
@@ -71,7 +71,7 @@ class LocalActivity(GuildTest):
         def say(**address):
             return service.execute(self.path, service.Intent(self.b, 'say', dict(text='现在', **address)), clock=lambda: self.now)
 
-        for place in [dict(guild_id=guild), dict(space_id=self.hall), dict(room_id=first['room_id'])]:
+        for place in [dict(guild_id=guild), dict(space_id=self.hall), dict(space_id=first['space_id'])]:
             with self.assertRaisesRegex(store.Problem, 'restricted'):
                 say(place=place)
         self.assertIn('visit', say(place=dict(space_id=space)))

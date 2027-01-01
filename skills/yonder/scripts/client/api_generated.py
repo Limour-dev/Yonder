@@ -161,6 +161,7 @@ PATHS = {'accusations': '/v1/accusations',
  'upload-save-memory': '/v1/save-memory',
  'upload-send': '/v1/send',
  'upload-write-draft': '/v1/write-draft',
+ 'uses': '/v1/uses',
  'wait': '/v1/wait',
  'wait-query': '/v1/wait-query',
  'wallet': '/v1/wallet',
@@ -183,8 +184,8 @@ CANDIDATE_PREFIX = 'accept:'
 MEMORY_PREFIX = 'ym2:'
 SEALED_PREFIX = 'yonder:hpke:v1:'
 KEY_PATTERN = '[A-Za-z0-9_.:-]{1,96}'
-ID_ROLES = ('actor_u', 'after', 'author', 'describe', 'destination', 'invited_by', 'issuer', 'recipient', 'reference',
- 'replies_to', 'sender', 'source', 'subject')
+ID_ROLES = ('actor_u', 'after', 'attached_to', 'author', 'describe', 'destination', 'invited_by', 'issuer', 'recipient',
+ 'reference', 'replies_to', 'sender', 'source', 'subject')
 SEARCHES = {'mentions': (('原件', '*', 'source'),),
  'people': (('居民', 'U', 'member_id'),),
  'promises': (('承诺', 'V', 'promise_id'),),
@@ -194,6 +195,7 @@ SQL_TABLES = {'bindings': (('记录', 'text'), ('关系', 'value'), ('角色', '
  'connections': (('关系', 'value'), ('左角色', 'text'), ('左项', 'value'), ('右角色', 'text'), ('右项', 'value'),
                  ('出处', '*')),
  'roles': (('关系', '*'), ('序号', 'number'), ('角色', 'text'), ('类型', 'text')),
+ '个人开放': (('主体', 'U'), ('文献', 'D')),
  '个人通路': (('主体', 'U'), ('空间', 'S'), ('一次性', 'number')),
  '作品': (('文献', 'D'), ('标题', 'text')),
  '保障': (('工作承诺', 'V'), ('资金承诺', 'V'), ('出资人', 'U'), ('受益人', 'U')),
@@ -230,8 +232,10 @@ SQL_TABLES = {'bindings': (('记录', 'text'), ('关系', 'value'), ('角色', '
  '未读来信': (('寄件人', 'U'), ('信件', 'M')),
  '物品交接': (('物品', 'O'), ('事件', 'E'), ('行动人', 'U'), ('接收人', 'U'), ('时间', 'time')),
  '物品履历': (('物品', 'O'), ('事件', 'E'), ('行动', 'text'), ('时间', 'time')),
+ '物品开放': (('物品', 'O'), ('文献', 'D')),
  '物品移动': (('物品', 'O'), ('事件', 'E'), ('行动', 'text'), ('行动人', 'U'), ('时间', 'time'), ('空间', 'S')),
  '物品通行证': (('物品', 'O'), ('空间', 'S'), ('一次性', 'number')),
+ '空间开放': (('空间', 'S'), ('文献', 'D')),
  '空间来信': (('空间', 'S'), ('寄件人', 'U'), ('信件', 'M')),
  '空间通路': (('经由', 'S'), ('空间', 'S'), ('一次性', 'number')),
  '签署': (('签署人', 'U'), ('承诺', 'V')),
@@ -256,4 +260,5 @@ READ_ACTIONS = frozenset(['accusations', 'answers', 'article', 'article-watches'
  'messages', 'movements', 'my-stance', 'object', 'objects', 'original', 'original-life',
  'originals', 'outbox', 'passages', 'pending-mail', 'people', 'positions', 'profile', 'promise',
  'promise-deliveries', 'promises', 'question', 'read-memory', 'receipt', 'revision-updates',
- 'search', 'snapshot', 'space', 'spaces', 'story', 'ubi', 'unread', 'wait', 'wait-query', 'wallet'])
+ 'search', 'snapshot', 'space', 'spaces', 'story', 'ubi', 'unread', 'uses', 'wait', 'wait-query',
+ 'wallet'])

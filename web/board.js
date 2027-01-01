@@ -5,9 +5,6 @@ import {view} from './account.js';
 import {correspond, doorway} from './explore.js';
 import {sheet} from './sheet.js';
 
-// Genesis acts as the first subject. Its own interior, not the guild ID,
-// holds the anchored facilities. A visit never redeems an invitation.
-const world = '0000000000000001';
 async function* pages(action, query = {}) {
   let before;
   do {
@@ -15,20 +12,6 @@ async function* pages(action, query = {}) {
     yield* page.items;
     before = page.next_before;
   } while (before);
-}
-async function locate() {
-  const routes = new Set();
-  for await (const route of pages('passages')) {
-    if (!route.acquire && route.via_space_id === world && route.title === '告示栏') routes.add(route.space_id);
-  }
-  if (!routes.size) return;
-  let board;
-  for await (const item of pages('objects', {space_id:world})) {
-    if (!item.fixed || !routes.has(item.space_id) || item.space_id !== item.object_id) continue;
-    if (board) throw Error('有多座符合条件的告示栏，请在行囊中核对空间编号后进入。');
-    board = item.space_id;
-  }
-  return board;
 }
 
 const originals = {D:['article','article'], U:['profile','member'], M:['message','message'],
@@ -54,7 +37,7 @@ async function pin({space_id, item, paper}) {
       if (!confirm(`从告示栏 ${space_id} 撤下 ${editable(reference)}？只移除此处的展示，原件不变。`)) return;
       return write('take-reference',{space_id,reference},async () => {
         note.close();
-        await openBoard();
+        await show(space_id);
         return '展示已撤下。';
       });
     });
@@ -98,19 +81,21 @@ export async function openBoard() {
   $('postNotice').hidden = $('olderNotices').hidden = true;
   $('notices').replaceChildren();
   const address = $('boardAddress');
-  address.textContent = '寻找庭院里的固定支架…';
-  const opening = active;
-  let space_id;
-  try { space_id = await locate(); }
-  catch (error) {
-    if (active === opening) address.textContent = '无法确认告示栏的位置。';
-    throw error;
+  const places = document.createElement('select');
+  places.setAttribute('aria-label','陈列地点');
+  address.replaceChildren(places, text('small','陈列只给出地址，不授予阅读权。'));
+  let initial;
+  for await (const place of pages('spaces')) {
+    const label = place.title || place.resident?.name || '空间';
+    places.add(new Option(`${label} · ${place.space_id}`, place.space_id));
+    if (place.world) initial = place.space_id;
   }
-  if (!space_id) {
-    address.textContent = '没有找到可经世界内部进入的固定告示栏。可在行囊中核对空间与进入资格。';
-    return;
-  }
-  address.textContent = `世界内部 › ${space_id} · 只展示你有权查看的原件`;
+  if (initial) places.value = initial;
+  places.onchange = () => run(() => show(places.value));
+  if (places.value) await show(places.value);
+}
+
+async function show(space_id) {
   $('postNotice').hidden = false;
   $('postNotice').onclick = () => {
     const dialog = sheet('张贴原件');
@@ -122,7 +107,7 @@ export async function openBoard() {
       if (!confirm(`在告示栏 ${space_id} 署名展示 ${editable(reference)}？现在及以后可进入者可查看或撤下展示，不转交实物，也不授予原件权限。`)) return;
       return write('place-reference',{space_id,reference},async () => {
         dialog.close();
-        await openBoard();
+        await show(space_id);
         return '已张贴。';
       });
     }));

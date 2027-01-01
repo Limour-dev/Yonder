@@ -163,7 +163,7 @@ def movement(call, act, data):
     item = dict(act, view='movement', object_id=obj, mark=mark)
     item.update({k: data[k] for k in MOVES[action] if k in data})
     if action in ('take-object', 'fix-object') and not item.keys() & {'message_id', 'space_id'}:
-        item['space_id'] = call.db.execute('SELECT space_id FROM hall').fetchone()[0]
+        item['space_id'] = call.db.execute('SELECT space_id FROM world_interior').fetchone()[0]
     if act['actor_id'] == call.actor and action in ('create-object', 'open-interior', 'fix-object', 'invite'):
         costs = call.db.execute('SELECT source,amount_g FROM transfers WHERE event_id=?', (act['event_id'],))
         item['cost_g'] = 0

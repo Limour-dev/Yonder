@@ -17,12 +17,11 @@ def history(call, ref, data):
     db = call.db
     from .mailbox import filters
     if 'object_id' in data:
-        interiors.require_held(db, call.actor, ref)
         target, view = 'object_id', 'object_letters'
     else:
         if ref != call.actor:
             current(db, call.actor, ref)
-        target, view = 'space_id', 'spatial_mail'
+        target, view = 'space_id', 'readable_space_letters'
     where, args = filters(call, view)
     gate, scope = f'{target}=?', (ref,)
     if target == 'space_id':
@@ -121,17 +120,6 @@ def roster(db, ref):
                                          (ref,))]
 
 
-def send_object(call, event):
-    from . import references
-    db, data = call.db, call.data
-    obj = data['object_id']
-    if not db.execute('SELECT 1 FROM custody WHERE id=?', (obj,)).fetchone():
-        raise Problem(*MISSING)
-    references.check(call, data['body'])
-    size = originals.save(db, event, data['body'])
-    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,1)',
-               (event, obj, event, call.actor, call.actor, size, call.now))
-    return obj, dict(object_id=obj, message_id=event)
 
 
 def freeze(db, event, ref):
@@ -140,8 +128,9 @@ def freeze(db, event, ref):
 
 def send(call, event):
     from . import references
-    space = enter(call, 'S', call.data['space_id'])
-    db, ref, body = call.db, call.data['space_id'], call.data['body']
+    ref = interiors.destination(call.db, call.data)
+    space = enter(call, 'S', ref)
+    db, body = call.db, call.data['body']
     references.check(call, body, space=space)
     size = originals.save(db, event, body)
     from . import mailbox
@@ -217,8 +206,11 @@ def message(db, actor, data):
     row = message_row(db, actor, data['message_id'])
     if not row or row['space_id'] != data.get('space_id', row['space_id']):
         return None
-    return originals.message_detail(db, dict(row), data, space='space_id' in data)
-
+    from .store import public_stream
+    item = originals.message_detail(db, dict(row), data, space='space_id' in data)
+    if row['space_id'] == public_stream(db):
+        item['public'] = True
+    return item
 
 def query(call):
     db, actor, action, data, page = call.db, call.actor, call.action, call.data, call.page
@@ -234,4 +226,8 @@ def query(call):
         WHERE member_id=?1 AND (?2=0 OR space_id<?2) ORDER BY space_id DESC LIMIT ?''',
         (actor, data['before']), cursor='space_id')
     rights.identify_residents(db, actor, result['items'])
+    world = interiors.destination(db, {})
+    for item in result['items']:
+        if item['space_id'] == world:
+            item['world'] = True
     return result

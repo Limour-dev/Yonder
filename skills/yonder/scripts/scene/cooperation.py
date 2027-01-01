@@ -13,6 +13,16 @@ def space_name(place, *, access=False):
     return quote(place['title']) if place['title'] else '未命名空间'
 
 
+def outside(r):
+    if place := r.get('outside_space_id'):
+        yield f"  外面是 {place}　" + ('可进入' if r['can_enter_outside'] else '尚无进入权')
+    elif holder := r.get('holder_id'):
+        yield f"  由 {holder} 直接持有"
+    elif r.get('in_transit'):
+        yield '  递送中 ' + r.get('message_id', '')
+    elif key := r.get('attached_to'):
+        yield f'  附在 {key}'
+
 def spaces(action, r):
     if action == 'spaces':
         yield f"公会概览 {r['guild_id']}　　固定受众的交谈　list chats {r['guild_id']}"
@@ -29,7 +39,8 @@ def spaces(action, r):
             else:
                 yield f"  居民 {resident['member_id']} 的随身物就在这里。"
         elif 'object_id' in r:
-            yield f"  外面是 {r['object_id']}　标记 {r['mark']}"
+            yield f"  同一个存在 · {r['object_id']}　标记 {r['mark']}"
+            yield from outside(r)
         yield f"  这里的展示 list displays {r['space_id']}　物件 list objects {r['guild_id']} --space {r['space_id']}"
         if r['can_grant']:
             yield f"  给予永久通行权：grant entry {r['space_id']} --member 成员短码"

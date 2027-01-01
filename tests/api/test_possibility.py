@@ -23,14 +23,14 @@ class Epoch(unittest.TestCase):
                 JOIN events e ON e.id=t.event_id JOIN receipts r ON r.id=e.receipt_id
                 WHERE source_kind='TIME' AND actor_u=? AND destination=? AND e.action=41 ORDER BY seq''', (host, host))
             self.assertEqual([((at-epoch)//DAY_MS, n) for at, n in rows], [(3, 30), (6, 30), (9, 30), (10, 10)])
-            self.assertEqual(store.balance(db, host), 53)
+            self.assertEqual(store.balance(db, host), 69)
             self.assertEqual(audit.verify(db), 100)
             db.execute('DELETE FROM balances')
             db.execute('DELETE FROM accrual')
             with self.assertRaises(audit.AuditError):
                 audit.verify(db)
             audit.rebuild_projections(db)
-            self.assertEqual(store.balance(db, host), 53)
+            self.assertEqual(store.balance(db, host), 69)
             self.assertEqual(audit.verify(db), 100)
 
     def test_insufficient_days_do_not_leave_an_open_world(self):

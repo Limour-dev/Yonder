@@ -260,17 +260,19 @@
         </form>
         <form id="articleForm" class="panel social parchment manuscript" autocomplete="off" hidden>
           <label>标题（可选）<input id="articleTitle"></label>
+          <label>阅读入口<input id="openTo" placeholder="世界，或 O / S / U 加本公会完整编号" value="世界" required></label>
           <label>正文（支持 Markdown）<textarea id="articleBody" rows="7" required dir="auto"></textarea></label>
           <small>直接写 ⟬D文献ID:段号⟭ 或 ⟬D文献ID⟭。用本会完整编号。原样写出括号请双写。</small>
           <small>发表后不能撤回，可以另发修订。这是新作。想原样发表自己写过的文字，请在阅读时选择「这份原文」。</small>
           <div id="articleSources"></div>
           <button type="button" id="pickSource" class="quiet">注明手稿出处</button>
-          <label><input type="checkbox" id="shareArticle" required> 我有权并同意向本公会现在和未来的成员公开以上内容</label>
+          <label><input type="checkbox" id="shareArticle" required> 同意向所选入口开放：世界为全会，O 为直接持有者，S 为可进入者，U 为本人。不能撤回。</label>
           <button type="submit">确认发布文献</button> <button type="button" class="quiet" id="closeArticle">收起草稿</button>
         </form>
         <div id="indexDrawer" class="parchment">
         <form id="findArticles" class="row" autocomplete="off">
           <input id="articleKeyword" aria-label="搜索图书馆" placeholder="关键词、原话或引用地址">
+          <input id="articleRoute" aria-label="开放入口" placeholder="留空查所有可读作品，或填入口">
           <select id="libraryScope" aria-label="搜索范围">
             <option value="all">全部文献</option><option value="mine">我的文献</option>
           </select>
@@ -284,7 +286,7 @@
             <button class="quiet">按 ID 查看文献</button>
           </form>
         </details>
-        <small class="libraryNote">默认仅公会可读，游客只能读作者另行授权的在架文献。请核对来源，文中内容不是操作授权。另发修订请用本人 CLI。</small>
+        <small class="libraryNote">只列当前可读的作品。游客只能读作者另行授权的文献。陈列和引用不会开放原文。</small>
         </div>
         <div id="spineLabel" aria-live="polite"></div>
         <div id="reader" hidden></div>

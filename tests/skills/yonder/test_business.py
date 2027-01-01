@@ -30,6 +30,27 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_different_doorways_for_one_work(self):
+        guild = self.guild_code
+        book = self.view('create', 'object', guild)
+        obj = re.search(r'⟬O\d+⟭', book)[0]
+        self.assertIn('公开说明', self.view('send', obj, body='借给一人'.encode()))
+        place = re.search(r'⟬S\d+⟭', self.view('open', 'interior', obj, '--title', '书'))[0]
+        self.assertIn('借给一人', self.view('read', obj))
+        self.assertIn(obj, self.view('read', place))
+        self.view('send', place, body=b'inside')
+        self.assertNotIn('inside', self.view('list', 'messages', guild))
+        receipt = self.view('publish', 'article', guild, 'holder', '--object', obj, body=b'private text')
+        work = re.search(r'⟬D\d+⟭', receipt)[0]
+        self.assertIn('直接持有', self.view('read', work))
+        self.assertNotIn(work, self.view('list', 'articles', guild, '--space', place))
+        self.view('access', work, '--space', place)
+        self.assertIn(work, self.view('list', 'articles', guild, '--space', place))
+        self.assertEqual(self.cli('B', 'search')['items'], [])
+        self.view('access', work, '--world')
+        self.assertEqual(len(self.cli('B', 'search')['items']), 1)
+        self.assertIn(work, self.view('list', 'uses', work))
+
     def test_explicit_amount_and_complete_traversal(self):
         for i in range(43):
             self.cli('A', 'chat', body=f'read-{i}'.encode())
@@ -88,7 +109,7 @@ class Business(SkillCase):
         preview = self.view('inlet', ref)
         self.assertIn('尚未寄出', preview)
         owner = re.search(r'⟬U[0-9]+⟭', preview)[0]
-        source = 'return ask("SELECT 信件 FROM 公开来信");'.encode()
+        source = 'return ask("SELECT 信件 FROM 可读来信");'.encode()
         baseline = json.loads(self.view('ydr', 'wait', guild, body=source))
         self.assertEqual(baseline['count'], 0)
         self.view('send', ref, '--owner', owner, '--audience', ref, '--edition', '1', '--accept-history', 'public', body=b'new')

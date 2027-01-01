@@ -96,30 +96,33 @@ class Interiors(GuildTest):
         with store.connect(self.path, readonly=True) as db:
             costs = db.execute('''SELECT reference FROM transfers,world WHERE kind=20 AND source=host_u
                                   AND actor_u=host_u AND amount_g=1''').fetchall()
-            self.assertEqual(len(costs), 5)
+            self.assertEqual(len(costs), 1)
             self.assertEqual({r[0] for r in costs}, {r[0] for r in db.execute('SELECT id FROM custody')})
         self.personal = 0
         self.assert_ledger(100)
         self.call(self.a, 'join', dict(invite=(self.path / 'root.invite').read_text().strip()))
         floor = self.read(self.a, 'objects', hall=True)['items']
         gifts = self.read(self.a, 'objects')['items']
-        self.assertEqual(len(gifts), 3)
-        self.assertEqual(sorted(item['available_g'] for item in gifts), [0, 0, 10])
-        self.assertEqual({o['key_id'] for o in floor}, {o['object_id'] for o in gifts if 'unlocks_id' in o})
-        self.assertEqual(len(floor), 2)
+        self.assertEqual([item['available_g'] for item in gifts], [0])
+        self.assertEqual(floor, [])
         self.assert_assets(self.a, 0)
         self.assert_ledger(100)
 
     def test_founding_interior_is_an_ordinary_movable_place(self):
         hall = self.read(self.host, 'me')['member_id']
+        board_id = self.call(self.a, 'create-space', dict(title='告示栏'))['space_id']
+        self.call(self.a, 'grant-entry', dict(space_id=board_id, via_space_id=hall))
+        self.call(self.a, 'send', self.cargo(board_id, space_id=hall), 'place')
+        self.call(self.a, 'fix-object', dict(space_id=hall, object_id=board_id))
         floor = {o['object_id']: o for o in self.read(self.b, 'objects', hall=True)['items']}
         for actor in (self.a, self.b):
-            passage, = [p for p in self.read(actor, 'passages')['items'] if p['title'] == '告示栏']
+            passage, = [p for p in self.read(actor, 'passages')['items'] if p.get('via_space_id') == hall]
             self.assertEqual(passage['via_space_id'], hall)
             room = dict(space_id=passage['space_id'])
             visit = self.call(actor, 'enter-space', room)
             self.assertFalse(visit['acquired'])
-            self.assertEqual(visit['via_space_id'], hall)
+            if actor == self.b:
+                self.assertEqual(visit['via_space_id'], hall)
         interior = self.read(self.b, 'space', **room)
         shell = dict(object_id=interior['object_id'])
         board = floor[shell['object_id']]
@@ -139,7 +142,7 @@ class Interiors(GuildTest):
         self.reject('forbidden', self.a, 'unfix-object', shell)
         self.call(self.b, 'unfix-object', dict(shell, take=True))
         self.assertFalse(self.read(self.b, 'space', **room)['can_grant'])
-        self.call(self.host, 'transfer-grant', dict(room, member_id=self.bob), 'authorize')
+        self.call(self.a, 'transfer-grant', dict(room, member_id=self.bob), 'authorize')
         self.assertTrue(self.read(self.b, 'space', **room)['can_grant'])
         self.call(self.b, 'transfer-grant', dict(room, shared=True))
         self.assertTrue(self.read(self.a, 'space', **room)['can_grant'])

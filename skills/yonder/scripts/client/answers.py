@@ -21,7 +21,7 @@ FIELDS = {
 }
 
 SELECTIONS = {
-    'search': {'draft_id': '追溯到手稿', 'keyword': '关键词', 'mine': '仅本人', 'method_inputs': '问法所需类型'},
+    'search': {'draft_id': '追溯到手稿', 'space_id': '向地方开放', 'object_id': '凭物阅读', 'member_id': '向本人开放', 'keyword': '关键词', 'mine': '仅本人', 'method_inputs': '问法所需类型'},
     'drafts': {'space_id': '空间', 'parent_draft_id': '续写自', 'cited_draft_id': '引用了',
                'keyword': '关键词', 'shared': '单独分享给我'},
     'people': {'keyword': '关键词'},

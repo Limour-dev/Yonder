@@ -67,8 +67,10 @@ def snapshot(db, actor, now, data):
 
 def preview(db, actor, limit, before=None):
     public = []
-    for row in db.execute(MESSAGES + ''' AND m.sender NOT IN (SELECT sender FROM blocked WHERE member_id=?)
-                           AND m.seq<? ORDER BY m.seq DESC LIMIT ?''', (public_stream(db), actor, before or (1 << 63) - 1, limit)):
+    for row in db.execute('''SELECT m.message_id seq,m.message_id,m.sender,coalesce(n.name,m.sender) name,m.sent_at,m.body_bytes
+        FROM space_letters m JOIN identities n ON n.id=m.sender WHERE m.space_id=?
+        AND m.sender NOT IN (SELECT sender FROM blocked WHERE member_id=?)
+        AND m.message_id<? ORDER BY m.message_id DESC LIMIT ?''', (public_stream(db), actor, before or (1 << 63) - 1, limit)):
         item = message(db, row)
         originals.preview(db, item, 100)
         public.append(item)

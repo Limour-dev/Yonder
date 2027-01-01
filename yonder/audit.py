@@ -160,7 +160,7 @@ class Replay:
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,r.request_hash,r.action
                   FROM events e LEFT JOIN receipts r ON r.id=e.receipt_id
                   WHERE e.action IN ({','.join('?' for _ in ACTIONS)}) OR
-                      (e.action={codes.ACTION['send']} AND (json_type(e.result,'$.object_ids') IS NOT NULL OR
+                      (e.action={codes.ACTION['send']} AND (e.result->>'keep_public'=1 OR json_type(e.result,'$.object_ids') IS NOT NULL OR
                         json_type(e.result,'$.space_id') IS NOT NULL AND json_type(e.result,'$.message_id') IS NOT NULL))
                   ORDER BY e.sequence'''
         params = tuple(codes.ACTION[name] for name in ACTIONS)
@@ -323,6 +323,12 @@ class Replay:
             require(fingerprint == store.request_digest(request), 'invitation request')
         elif action == 'send':
             from .mailbox import contents
+            if data.get('keep_public'):
+                require(obj == actor or self.held(actor, obj), 'description authority')
+                require(data['message_id'] == event and self.db.execute(
+                    'SELECT 1 FROM selections WHERE subject_id=? AND expression=? AND archived', (obj, event)).fetchone(),
+                    'description destination')
+                return
             row = self.db.execute('SELECT * FROM deliveries WHERE message_id=? AND sender=?', (event, actor)).fetchone()
             if 'message_id' not in data:
                 item, = data['object_ids']
@@ -347,8 +353,6 @@ class Replay:
             if 'room_id' in data:
                 require(obj == data['room_id'] and row['recipient'] in self.entitlements and self.db.execute(
                     'SELECT 1 FROM streams WHERE id=? AND kind=1', (obj,)).fetchone(), 'direct recipient')
-            elif row['object_mail']:
-                require(obj == data['object_id'], 'object recipient')
             else:
                 require(obj == data['space_id'], 'space recipient')
                 self.interiors.inside(actor, obj)
@@ -525,7 +529,7 @@ def check_births(db):
         LEFT JOIN original_lives l USING(root_id) LEFT JOIN expressions s ON s.event_id=x.source_id
         WHERE l.root_id IS NULL OR x.author IS NOT e.actor OR (x.source_id IS NOT NULL AND
             (s.root_id IS NOT x.root_id OR s.author IS NOT x.author OR e.created_at<l.born))
-        OR CASE x.audience WHEN 'public' THEN e.action<>62 WHEN 'grant' THEN e.action<>93 OR e.object_id<>x.destination
+        OR CASE x.audience WHEN 'work' THEN e.action<>62 WHEN 'grant' THEN e.action<>93 OR e.object_id<>x.destination
             WHEN 'selected' THEN e.action<>72 OR NOT EXISTS (SELECT 1 FROM selections c
                 WHERE c.expression=x.event_id AND c.subject_id=x.destination)
             WHEN 'method' THEN e.action<>120 WHEN 'terms' THEN x.proof IS NULL
@@ -539,10 +543,9 @@ def check_births(db):
         LEFT JOIN inlets i ON i.audience_id=d.stream LEFT JOIN audiences c ON c.id=d.stream
         WHERE x.audience IS NOT 'channel' OR x.destination IS NOT d.stream OR x.author<>d.sender
            OR d.sent_at<>e.created_at OR d.body_bytes<>l.size_bytes
-           OR CASE WHEN d.object_mail THEN e.result->>'object_id' IS NOT d.stream OR NOT EXISTS (
-                SELECT 1 FROM custody WHERE id=d.stream) ELSE 0 END
-           OR CASE WHEN c.id IS NULL AND NOT d.object_mail THEN d.seq<>d.message_id OR d.recipient<>d.sender
-              WHEN d.object_mail THEN 0 WHEN c.first_u IS NOT NULL THEN d.sender NOT IN (c.first_u,c.second_u) OR d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)
+           OR CASE WHEN c.id IS NULL THEN d.seq<>d.message_id OR d.recipient<>d.sender OR NOT EXISTS (
+                SELECT 1 FROM spaces WHERE space_id=d.stream)
+              WHEN c.first_u IS NOT NULL THEN d.sender NOT IN (c.first_u,c.second_u) OR d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)
               ELSE i.owner_u IS NOT d.recipient END LIMIT 1''').fetchone(), 'delivery evidence')
     require(not db.execute('''SELECT 1 FROM inlets i JOIN events e ON e.id=i.created_event
         WHERE i.created_event<>i.audience_id OR i.owner_u IS NOT e.actor OR e.action<>152
@@ -562,7 +565,7 @@ def check_births(db):
             SELECT 1 FROM inlets i JOIN audience_members m USING(audience_id) JOIN audiences a ON a.id=i.audience_id
             WHERE i.owner_u=g.issuer_u AND i.audience_id=g.resource AND m.u=g.subject AND a.history_policy='granted'
             AND g.permission='read' AND i.created_event=g.granted_event) AND (g.issuer_u IS NOT x.author OR
-            x.audience IS NOT CASE g.permission WHEN 'guest' THEN 'public' ELSE 'grant' END) LIMIT 1''').fetchone(), 'expression grant')
+            NOT (x.audience='work' AND g.permission IN ('guest','read') OR x.audience='grant' AND g.permission<>'guest')) LIMIT 1''').fetchone(), 'expression grant')
     require(not db.execute('''SELECT 1 FROM world WHERE high_water < max(
         (SELECT max(id) FROM entities), coalesce((SELECT max(id) FROM receipts),0),
         coalesce((SELECT max(id) FROM outbox),0))''').fetchone(), 'allocation fence')
