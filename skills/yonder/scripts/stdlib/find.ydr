@@ -1,0 +1,2 @@
+# 把潮汐换成自己的检索词。
+return search(keyword="潮汐");

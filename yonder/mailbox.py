@@ -70,6 +70,8 @@ CREATE TEMP VIEW resolutions AS SELECT * FROM main.resolutions UNION ALL SELECT 
 CREATE TEMP VIEW messages AS SELECT * FROM main.messages UNION ALL SELECT * FROM live.messages;
 CREATE TEMP VIEW text_blocks AS SELECT * FROM main.text_blocks WHERE text_available(event_id) UNION ALL SELECT * FROM live.originals;
 CREATE TEMP VIEW enclosures AS SELECT * FROM main.enclosures WHERE text_available(message_id) UNION ALL SELECT * FROM live.enclosures;
+CREATE TEMP VIEW role_signatures AS SELECT * FROM main.role_signatures UNION ALL
+    SELECT id,id,result->'roles' FROM live.receipts WHERE result->'roles' IS NOT NULL;
 CREATE TEMP VIEW mentions AS SELECT * FROM main.mentions WHERE text_available(event_id) UNION ALL SELECT * FROM live.mentions;
 CREATE TEMP VIEW text_claims AS SELECT * FROM main.text_claims WHERE text_available(event_id) UNION ALL SELECT * FROM live.claims;
 CREATE TEMP VIEW letters AS SELECT * FROM messages;
@@ -115,7 +117,7 @@ def arrived(db, recipient, sender, now):
 def revised(db, event):
     if db.mailbox:
         db.execute('''UPDATE live.outbox SET due=0,sender=NULL,article=NULL
-                      WHERE article IN (SELECT source_id FROM article_relations WHERE article_id=?)''', (event,))
+                      WHERE article IN (SELECT target FROM expression_links WHERE predicate='修订' AND expression=?)''', (event,))
 
 
 def snapshot(db):

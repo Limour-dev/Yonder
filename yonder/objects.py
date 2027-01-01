@@ -192,8 +192,8 @@ def identity(call):
     else:
         obj = data.get('member_id', data.get('object_id'))
     result = dict(object_id=obj, mark=mark(call, obj))
-    description = db.execute('''SELECT bio_id,body_bytes,actor,created_at FROM descriptions d
-                                JOIN description_changes c ON c.event_id=d.bio_id JOIN events e ON e.id=d.bio_id
+    description = db.execute('''SELECT bio_id,body_bytes,actor,created_at FROM current_selection d
+                                JOIN selection_history c ON c.event_id=d.bio_id JOIN events e ON e.id=d.bio_id
                                 WHERE d.subject_id=?''', (obj,)).fetchone()
     if description:
         event, size, author, written = description
@@ -296,7 +296,7 @@ def query(call):
                   AND space_id IN ({rights.KNOWN})) space_id,{PROPERTIES},d.bio_id,
             EXISTS(SELECT 1 FROM fixed WHERE object_id=o.id) fixed
             FROM {OBJECTS}
-            LEFT JOIN descriptions d ON d.subject_id=o.id
+            LEFT JOIN current_selection d ON d.subject_id=o.id
             WHERE {location}=? AND (?=0 OR o.id<?) ORDER BY o.id DESC'''
         rows = db.execute(sql, (call.actor, space or call.actor, before, before))
 

@@ -14,8 +14,8 @@ def require(ok, problem, seq=None):
 
 def reused(db, event, actor, size, digest):
     """Check the immutable link and wire bytes, independent of today's audience."""
-    row = db.execute('''SELECT u.source_id FROM original_uses u
-        JOIN events e ON e.id=u.source_id LEFT JOIN original_uses s ON s.event_id=e.id
+    row = db.execute('''SELECT u.source_id FROM expressions u
+        JOIN events e ON e.id=u.source_id LEFT JOIN expressions s ON s.event_id=e.id
         WHERE u.event_id=? AND e.actor=? AND u.root_id=coalesce(s.root_id,e.id)''', (event, actor)).fetchone()
     require(row, 'signed original')
     state, = db.execute('SELECT state FROM original_lives WHERE root_id=?', (originals.root(db, event),)).fetchone()

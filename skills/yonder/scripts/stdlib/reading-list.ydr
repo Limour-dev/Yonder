@@ -1,0 +1,2 @@
+# 我写过的文章里提到过的作品，按引用去重。
+return ask("SELECT c.所引文献 AS 书目 FROM citations c JOIN 发表 a ON c.文献 = a.文献 JOIN 自身 b ON a.作者 = b.主体");

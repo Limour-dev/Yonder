@@ -1,0 +1,2 @@
+# 与发表事实不同，标题和正文会消逝。
+return ask("SELECT a.作者, a.文献, b.标题 FROM 发表 a JOIN 作品 b ON a.文献 = b.文献");

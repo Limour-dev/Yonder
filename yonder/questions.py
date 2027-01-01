@@ -4,7 +4,7 @@ from functools import lru_cache
 from hashlib import sha256
 import json
 
-from . import commons_api, contract, library, mentions, profiles, promises
+from . import commons_api, contract, library, mentions, originals, profiles, promises
 from . import cq, references, relation_api, relational, relations, statements
 from .common import encode
 from .store import Problem
@@ -103,9 +103,8 @@ def decode(text):
 def canonical(db, key, text=None):
     row = db.execute('SELECT question_id FROM question_aliases WHERE alias_id=?', (key,)).fetchone()
     if text is not None:
-        prior = db.execute('''SELECT definition FROM questions WHERE question_id=?1
-                              UNION ALL SELECT definition FROM question_aliases WHERE alias_id=?1''', (key,)).fetchone()
-        if prior and prior[0] != text:
+        prior = db.execute('SELECT digest FROM definition_addresses WHERE question_id=?', (key,)).fetchone()
+        if prior and prior[0] != sha256(text.encode()).digest():
             raise Problem('address_conflict', 'question address already occupied', 409)
     return row[0] if row else key
 
@@ -169,8 +168,7 @@ def dependencies_of(db, text, message):
             if key not in done:
                 # Use the spelling cited, even if an equivalent Q now answers it.
                 # A public dependency never borrows a surrounding private packet.
-                row = db.execute('''SELECT definition,NULL FROM questions WHERE question_id=?1
-                    UNION ALL SELECT definition,NULL FROM question_aliases WHERE alias_id=?1
+                row = db.execute('''SELECT definition,NULL FROM definitions WHERE question_id=?1
                     UNION ALL SELECT definition,message_id FROM enclosures WHERE question_id=?1 AND message_id=?2''',
                                  (key, packet)).fetchone()
                 if not row or identity(row[0]) != key:
@@ -218,9 +216,23 @@ def merge(call, proof):
         left, right = right, left
     keep, retire = left['question_id'], right['question_id']
     db.execute('UPDATE question_aliases SET question_id=? WHERE question_id=?', (keep, retire))
-    db.execute('INSERT INTO question_aliases VALUES (?,?,?)', (retire, keep, right['definition']))
-    db.execute('DELETE FROM questions WHERE question_id=?', (retire,))
+    db.execute('INSERT INTO question_aliases VALUES (?,?)', (retire, keep))
     return keep
+
+
+def share(db, key, root, text, roles):
+    canonical(db, key, text)
+    db.execute('INSERT OR IGNORE INTO definition_addresses VALUES (?,?)', (key, sha256(text.encode()).digest()))
+    db.execute('INSERT OR IGNORE INTO main.definitions VALUES (?,?,?,?)', (key, root, text, json.dumps(roles)))
+
+
+def module_source(texts):
+    lines = []
+    for text in texts:
+        kind = 'C' if text.startswith('["command",') else 'Q'
+        name = kind.lower() + format(identity(text), 'x')
+        lines.append(f'{kind} {name} = {text};')
+    return '\n'.join([*lines, 'return ' + name + ';', ''])
 
 
 def mutate(call, event):
@@ -231,8 +243,11 @@ def mutate(call, event):
     if 'proof' in call.data:
         key = merge(call, call.data['proof'])
         return key, dict(question_id=key)
-    for key, text, roles in definitions(call, call.data['definitions']):
-        db.execute('INSERT OR IGNORE INTO questions VALUES (?,?,?)', (key, text, json.dumps(roles)))
+    texts = call.data['definitions']
+    for key, text, roles in definitions(call, texts):
+        share(db, key, event, text, roles)
+    originals.save(db, event, module_source(dict.fromkeys(texts)))
+    originals.express(call, event, 'D', call.guild['guild_id'], 'method')
     return key, dict(question_id=key)
 
 
@@ -279,7 +294,7 @@ def publish_commands(call):
         # No enclosing scope here. Even a Q sent in this very letter must already
         # have a public definition before it can appear in the published form.
         check_command(call, key, row[0])
-        db.execute("INSERT OR IGNORE INTO questions VALUES (?,?,'[]')", (key, row[0]))
+        share(db, key, body.root, row[0], [])
 
 
 def prepare_letter(call):
@@ -325,9 +340,13 @@ def definitions(call, texts, *, private=False):
     origin = call.guild['node_id'], call.guild['guild_id']
     snapshot = Snapshot(call)
     enclosed = {}
-    if private:
-        call = replace(call, data=call.data | {'_enclosed': enclosed})
+    call = replace(call, data=call.data | {'_enclosed': enclosed})
     for text in texts:
+        if not private and text.startswith('["command",'):
+            key = identity(text)
+            check_command(call, key, text)
+            yield key, text, []
+            continue
         action, data = decode(text)
         key = identity(text)
         if (root := canonical(db, key, text)) != key:
@@ -356,11 +375,10 @@ def definitions(call, texts, *, private=False):
         for pair in data.get('bindings', []):
             references.check(call, pair['value'])
         roles = list(snapshot.build(action, data, key).head)
-        if private:
-            if key in enclosed:
-                raise Problem(*INVALID)
-            enclosed[key] = roles
-            snapshot.definitions[key] = text
+        if private and key in enclosed:
+            raise Problem(*INVALID)
+        enclosed[key] = roles
+        snapshot.definitions[key] = text
         yield key, text, roles
 
 
@@ -597,12 +615,7 @@ def query(call):
         result = load(call.db, call.data['question_id'], call.actor,
                       dependencies=export or call.data.get('with_dependencies'))
         if export:
-            lines = []
-            for text in (*result['dependencies'], result['definition']):
-                kind = 'C' if text.startswith('["command",') else 'Q'
-                name = kind.lower() + format(identity(text), 'x')
-                lines.append(f'{kind} {name} = {text};')
-            source = '\n'.join([*lines, 'return ' + name + ';', ''])
+            source = module_source([*result['dependencies'], result['definition']])
             if len(source.encode()) > 512 * 1024:
                 raise Problem(*cq.LIMIT)
             result['source'] = source

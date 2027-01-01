@@ -116,8 +116,8 @@ class Originals(GuildTest):
                         service.invoke(self.path, self.c, 'article', article, source=handle, clock=lambda: self.now)
         with store.connect(self.path) as db:
             root = int(mid, 16)
-            self.assertEqual(db.execute('SELECT count(*) FROM original_uses WHERE root_id=?', (root,)).fetchone()[0], 3)
-            self.assertFalse(db.execute('SELECT 1 FROM original_uses JOIN originals USING(event_id)').fetchone())
+            self.assertEqual(db.execute('SELECT count(*) FROM expressions WHERE root_id=? AND source_id IS NOT NULL', (root,)).fetchone()[0], 3)
+            self.assertFalse(db.execute('SELECT 1 FROM expressions JOIN originals USING(event_id) WHERE source_id IS NOT NULL').fetchone())
             with self.assertRaises(sqlite3.IntegrityError):
                 db.execute('DELETE FROM originals WHERE event_id=?', (root,))
         self.assert_ledger(1000)

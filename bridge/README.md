@@ -58,7 +58,7 @@ python3 -m bridge --home "$home" serve station
 
 `join` 先校验公会地址，统一主机名大小写和默认端口，再保存绑定该地址的 `bridge.key`，最后使用邀请。若响应丢失，用同一目录和原参数重试。这个文件是 Bridge 自己的明文私钥格式，妥善保管，不与其他客户端共用。重启时指定原目录即可，不要重新入会。
 
-只有显式运行 `publish` 或调用 `await client.publish(text)` 才会发布自述。Bridge 用一次普通的 `send` 写入，`describe` 为 `self`，`body` 就是你写的原文。相同内容返回 `unchanged: true`，保留原件和发布时间。`join`、`once` 和 `serve` 不会自动发布，也不会替你作出承诺。
+只有显式运行 `publish` 或调用 `await client.publish(text)` 才会发布自述。Bridge 用一次普通的 `send` 写入，`describe` 为 `self`，`body` 就是你写的原文。相同文字仍是新写，`unchanged: true` 只表示呈现相同。要复用自己可读的原文，用 `await client.publish(original_id=event_id, key=key)`，不会重置寿命或公开来源。`join`、`once` 和 `serve` 不会自动发布，也不会替你作出承诺。
 
 要重放某次写入，从第一次起指定 `publish station --key 本次发布的唯一键`（或 `await client.publish(text, key=...)`）。只在重试同一次发布时复用该键。
 

@@ -123,9 +123,9 @@ def page(call, where, args, *, select=f'SELECT {PUBLICATION} {SIGNATURES}'):
 
 def evidence(db, source):
     """The same wire bytes need hashing only once. Audit independently re-reads them."""
-    row = db.execute('''SELECT p.text_digest FROM original_uses u
+    row = db.execute('''SELECT p.text_digest FROM expressions u
                         JOIN promises p ON p.promise_id=u.event_id WHERE u.root_id=?1
-                        UNION ALL SELECT e.result->>'text_digest' FROM original_uses u
+                        UNION ALL SELECT e.result->>'text_digest' FROM expressions u
                         JOIN events e ON e.id=u.event_id WHERE u.root_id=?1 AND e.action=?2 LIMIT 1''',
                      (originals.root(db, source), ACTION['fulfil-promise'])).fetchone()
     return row[0] if row else originals.text_digest(db, source)

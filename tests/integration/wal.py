@@ -16,7 +16,7 @@ def main():
         with connect(path, readonly=True) as reader, connect(path) as writer:
             if args.pin_reader:
                 reader.execute('BEGIN')
-            count = lambda: reader.execute('SELECT count(*) FROM articles').fetchone()[0]
+            count = lambda: reader.execute('SELECT count(*) FROM published').fetchone()[0]
             initial = count()
             for i in range(args.posts):
                 invoke(path, a, 'publish-article', dict(share_with_guild=True, title='Map', body=str(i)), str(i))

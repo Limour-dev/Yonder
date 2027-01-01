@@ -60,8 +60,12 @@ VIEWS = {
     **IDENTITY,
     **PLACES,
     '可见历史': View({'主体': 'U', '事件': 'E'}, 'SELECT id,actor,id FROM events WHERE actor IS NOT NULL ORDER BY sequence'),
-    PUBLISHED: View({'作者': 'U', '文献': 'D'}, 'SELECT article_id,author,article_id FROM articles'),
-    REVISED: View({'新文献': 'D', '原文献': 'D'}, 'SELECT article_id,article_id,source_id FROM article_relations'),
+    '当前描述': View({'署名': 'U', '版本': 'E'}, '''SELECT bio_id,author,bio_id FROM current_selection
+        JOIN expressions ON event_id=bio_id WHERE text_available(bio_id)'''),
+    '作品': View({'文献': 'D', '标题': 'text'}, '''SELECT article_id,article_id,title
+        FROM published WHERE text_available(article_id)'''),
+    PUBLISHED: View({'作者': 'U', '文献': 'D'}, 'SELECT article_id,author,article_id FROM published'),
+    REVISED: View({'新文献': 'D', '原文献': 'D'}, "SELECT expression,expression,target FROM expression_links WHERE predicate='修订'"),
     MENTIONED: View({'出处': '*', '目标': '*'}),
     **DRAFTS,
     '签署': View({'签署人': 'U', '承诺': 'V'}, 'SELECT promise_id,issuer,promise_id FROM promises'),
@@ -215,7 +219,7 @@ class Walk:
             # An edited profile has a stable source but a different current event.
             sql = {
                 'U': 'SELECT bio_id FROM profiles WHERE member_id=?',
-                'z': 'SELECT bio_id FROM descriptions JOIN objects ON id=subject_id WHERE subject_id=?',
+                'z': 'SELECT bio_id FROM current_selection JOIN objects ON id=subject_id WHERE subject_id=?',
                 'V': '''SELECT promise_id FROM promises WHERE promise_id=?1 UNION ALL
                         SELECT completion_id FROM promises WHERE promise_id=?1''',
             }.get(source.address[0])

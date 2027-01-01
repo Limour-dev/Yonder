@@ -67,12 +67,12 @@ def audience(call, origin, targets):
 # A reference index gives us an event, not necessarily a current edition.
 # Each arm returns the same source identity, attribution and optional excerpt fields.
 ARTICLE = """SELECT 'D' code, article_id ref, 'article' kind, author author_id, published_at*1000 written_at,
-                    title, NULL inline FROM articles WHERE article_id={event}"""
+                    title, NULL inline FROM published WHERE article_id={event}"""
 LETTER = """SELECT 'M' code, message_id ref, 'message' kind, sender author_id, sent_at written_at,
                    NULL title, NULL inline FROM letters WHERE message_id={event} AND room_id={room}"""
 DESCRIPTIONS = """SELECT CASE WHEN m.id IS NULL THEN 'z' ELSE 'U' END, d.subject_id,
                  CASE WHEN m.id IS NULL THEN 'description' ELSE 'profile' END, e.actor, e.created_at, NULL, NULL
-          FROM descriptions d JOIN events e ON e.id=bio_id LEFT JOIN members m ON m.id=d.subject_id WHERE bio_id={event}"""
+          FROM current_selection d JOIN events e ON e.id=bio_id LEFT JOIN members m ON m.id=d.subject_id WHERE bio_id={event}"""
 SIGNATURES = """SELECT 'V', promise_id, 'promise', issuer, e.created_at, NULL, NULL
            FROM promises JOIN events e ON e.id=promise_id WHERE promise_id={event} AND space_id IS {space}
            UNION ALL SELECT 'V', promise_id, 'delivery', issuer, e.created_at, NULL, NULL

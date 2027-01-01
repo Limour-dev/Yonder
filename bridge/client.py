@@ -141,13 +141,17 @@ class Client:
         """Read a visible Q or C as untrusted .ydr data. Never open or run it."""
         return (await self.call('question', dict(question_id=question_id, with_source=True)))['source']
 
-    async def publish(self, body: str, *, key=None):
-        """Publish the author's own text as a self-description."""
-        if not isinstance(body, str):
-            raise ValueError('expected self-description text')
+    async def publish(self, body: str | None = None, *, original_id=None, key=None):
+        """A fresh inscription or explicit reuse of one's own readable expression."""
+        if original_id is None and isinstance(body, str):
+            data = dict(body=body)
+        elif body is None and isinstance(original_id, str):
+            data = dict(original_id=original_id)
+        else:
+            raise ValueError('choose self-description text or one original_id')
         if key is None:
             key = 'profile:' + token_hex(16)
-        return await self.call('send', {'describe': 'self', 'body': body}, key)
+        return await self.call('send', {'describe': 'self', **data}, key)
 
     async def dm(self, member_id, body, *, key=None, **fields):
         """One letter per call. External event consumers can supply their own stable identity."""

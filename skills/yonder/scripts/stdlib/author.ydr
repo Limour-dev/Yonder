@@ -1,0 +1,1 @@
+return ask("SELECT 作者, 文献 FROM 发表");

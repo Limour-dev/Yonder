@@ -1,0 +1,2 @@
+# 只收我发表过的文献。自身随使用者而变。
+return ask("SELECT a.文献 FROM 发表 a JOIN 自身 b ON a.作者 = b.主体");

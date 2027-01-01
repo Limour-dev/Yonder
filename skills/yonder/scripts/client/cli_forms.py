@@ -52,6 +52,12 @@ COMMANDS = {
     'publish-article': Command('发表文献', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '署名发表，全公会可见，不能撤回。', '公开', results=dict(文献='article_id')),
     'revise': Command('发表修订', {'原文献': ('D', 'original'), '标题': ('text', 'title'), '正文': ('text', 'body')}, '发表新文献，保留原作。', '公开', results=dict(文献='article_id')),
     'mark-revision': Command('标读修订', {'新文献': ('D', 'revision_id')}, '只标读这一篇修订。'),
+    'inscribe': Command('留下原文', {'空间': ('S', 'space_id'), '正文': ('text', 'body'), '在场权限': ('text', 'space_access')}, '仅本人及指定范围可读。none 不向在场者授权，read 可读，continue 可续写。', '留下', results=dict(手稿='draft_id')),
+    'grant-read': Command('授予阅读', {'手稿': ('F', 'draft_id'), '读者': ('U', 'read_member_id')}, '改变这一版的个人授权为只读。', '授权'),
+    'grant-continuation': Command('授予续写', {'手稿': ('F', 'draft_id'), '读者': ('U', 'continue_member_id')}, '允许阅读、引用和续写这一版。', '授权'),
+    'revoke-read': Command('撤回个人授权', {'手稿': ('F', 'draft_id'), '读者': ('U', 'revoke_member_id')}, '不影响其他途径取得的权限。', '撤回'),
+    'place-reference': Command('陈列引用', {'空间': ('S', 'space_id'), '目标': ('DQC', 'display_ref')}, '在场者可见，不授予额外权限。', '陈列'),
+    'publish-with-source': Command('署明出处发表', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '正文': ('text', 'body'), '底稿': ('F', 'draft_sources')}, '公开正文。只有底稿读者能看到出处。', '公开', results=dict(文献='article_id')),
     'write-draft': Command('写手稿', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '提交不可改写的一版，含后来加入的成员。', '空间分享', results=dict(手稿='draft_id')),
     'continue-draft': Command('续写手稿', {'空间': ('S', 'space_id'), '原稿': ('F', 'parent_draft_id'), '正文': ('text', 'body')}, '在指定空间另写一版，不复制原文与授权。', '空间分享', results=dict(手稿='draft_id')),
     'publish-profile': Command('写自述', {'公会': ('G', 'guild_id'), '正文': ('text', 'body')}, '替换自己的公开自述。', '公开', results=dict(版本='event_id')),
@@ -98,11 +104,11 @@ def intern(address):
 
 
 REUSABLE = SEND_FORMS | {'send', 'describe-object', 'write-draft', 'continue-draft', 'publish-article',
-                         'revise', 'make-promise', 'back-promise', 'back-from-object'}
+                         'inscribe', 'publish-with-source', 'revise', 'make-promise', 'back-promise', 'back-from-object'}
 
 
 def multiple(field):
-    return field.endswith('_ids') or field == 'original'
+    return field.endswith('_ids') or field in ('original', 'draft_sources')
 
 
 # Skip complete references before looking for braces. A frame's braces belong

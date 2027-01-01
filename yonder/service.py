@@ -5,7 +5,7 @@ from functools import cached_property
 
 from . import access, dashboard, kernel, originals
 from .contract import adapter
-from .domains import OPERATIONS, Access, Operation
+from .domains import OPERATIONS, READABLE, Access, Operation
 from .store import connect, utc_now, wallet
 from .validation import validate
 
@@ -37,7 +37,7 @@ class Intent:
     def read(self, call, live):
         op = self.operation
         result = op.handler(call, live) if op.transient else query(call, op.handler)
-        return originals.project(call.db, result, self.source)
+        return originals.project(call.db, result, self.source, reader=call.actor, visibility=READABLE)
 
 
 def query(call, handler):

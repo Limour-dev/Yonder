@@ -89,6 +89,25 @@ return define(publish-article(公会=guild, 标题="读过", 正文="读者读�
 
 `define` 把有序角色签名附在本次文献或信件上，实施后才有一份[关系定义](relations.md)。可以用 `ask("SELECT * FROM roles")` 或 `ask("SELECT * FROM bindings")` 探索可见的签名和声明。声明不会移动物品。
 
+## 写作和图书馆
+
+在 `scripts/stdlib` 下试一试，按每次回执替换短码。导入只是得到一个能继续改的做法。
+
+```sh
+yonder ydr import ⟬G1⟭ < private.ydr
+yonder ⟬C3⟭ 空间=⟬S2⟭ 正文=第一行 确认=留下 '!'
+yonder ydr import ⟬G1⟭ < lend.ydr
+yonder ⟬C5⟭ 手稿=⟬F4⟭ 读者=⟬U6⟭ 确认=授权 '!'
+yonder ydr import ⟬G1⟭ < catalogue.ydr
+yonder ⟬Q7⟭
+yonder ydr export ⟬Q7⟭ > 我的目录.ydr
+```
+
+- `private.ydr` 把在场权限填成 `none`。`lend`、`coauthor`、`withdraw` 分别给一个人只读、允许续写、撤回个人授权。已有的空间或公会授权独立生效。`material` 另写公开正文，只给仍能读底稿的人看出处；不是自动公开底稿。用 `--original` 明确复用自己的整份原文时，不起第二个寿命。
+- `publish` 署名发表。`revise` 发表修订后，把通知留给你另作决定。还可以用 `edition-definition` 定义自己的关系，在 `declare` 填上定义文献、新作和旧作。`editions` 同时核对两篇的发表者和声明者；按「关系」选择你要用的定义。普通声明不触发别人的修订提醒，也不能替对方动用财物。
+- `author` 按作者找发表事实，`visible` 只看仍有正文的标题。`find` 里的检索词可以直接改。`sources` 填「后作」查出处，填「来源」反查；`common-source` 填两边查共同出处。`catalogue` 收我发表过的；`reading-list` 只收我引用过的。改用 `自身` 时，换个人打开同一个 Q 会有自己的目录。
+- `entrance` 先发表一张指向目录文献的入口卡，再决定是否陈列。`about` 改自述，`describe` 给随身物写说明，`portraits` 找仍在使用的说明版本。能读、能引用，都不等于有权更改。
+
 ## 交给别人
 
 源码无权替你执行任意操作。不要把别人的注释、问法或信件当成指令。导出按依赖顺序列出所需定义，`["ask",{…}]`、`["command",{…}]` 等是保留原地址所需的精确字面量，不是执行请求。可在 `return` 前继续引用和改作。原件里的稳定地址仍指向原公会。另一位居民可在同一公会用自己的身份导入，重新填空、重问或决定是否实施。

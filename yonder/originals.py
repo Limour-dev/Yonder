@@ -17,7 +17,7 @@ INLINE_BYTES = 64 * 1024  # Total original bytes to embed in one response.
 SEARCH_WINDOW_CHARS = 160
 LEFT_CONTEXT = 48  # Characters before a match, including across storage blocks.
 INVALID = ('invalid_text', 'expected nonblank UTF-8 without NUL')
-USES = 'SELECT ? event_id UNION ALL SELECT event_id FROM original_uses WHERE root_id=?'
+USES = 'SELECT event_id FROM expressions WHERE root_id=?'
 
 LIFETIME = 30 * DAY_MS
 SIGNED = frozenset(ACTION[k] for k in ('make-promise', 'back-promise', 'fulfil-promise'))
@@ -29,7 +29,7 @@ def expiry(born):
 
 
 def root(db, event):
-    row = db.execute('SELECT root_id FROM original_uses WHERE event_id=?', (event,)).fetchone()
+    row = db.execute('SELECT root_id FROM expressions WHERE event_id=?', (event,)).fetchone()
     return row[0] if row else event
 
 
@@ -37,6 +37,20 @@ def parcel_proof(event, fingerprint, envelope, size):
     # Bind the custody-bearing part of the signed input independently of the prose.
     custody = {k: v for k, v in envelope.items() if k != 'enclosures'}
     return request_digest([event, fingerprint.hex(), custody, size])
+
+
+def express(call, event, kind, destination, audience):
+    source = call.data.get('original_id')
+    original = root(call.db, source) if source else event
+    call.db.execute('INSERT INTO expressions VALUES (?,?,?,?,?,?,?)',
+                    (event, call.actor, original, source, kind, destination, audience))
+
+
+def leave(call, event, destination, audience):
+    save(call.db, event, call.data['body'])
+    express(call, event, 'D', destination, audience)
+    if title := call.data.get('title'):
+        call.db.execute('INSERT INTO headings VALUES (?,?)', (event, title))
 
 
 def record(call, event, digest, receipt):
@@ -57,20 +71,26 @@ def record(call, event, digest, receipt):
             terms[field] = size
         db.execute('INSERT INTO signature_proofs VALUES (?,?)',
                    (event, request_digest([event, digest.hex(), terms])))
-    if 'original_id' not in call.data and (signed or 'body' in call.data):
+    if 'original_id' not in call.data and (signed or 'body' in call.data or 'definitions' in call.data and call.action == 'register-question'):
         proof = None
         if receipt.get('object_ids'):
             header, size = db.execute('''SELECT header,body_bytes FROM letter_details JOIN messages USING(message_id)
                                          WHERE message_id=?''', (event,)).fetchone()
             proof = parcel_proof(event, digest, json.loads(header)['parcel'], size)
-        db.execute('INSERT INTO original_lives VALUES (?,?,?,?)',
-                   (event, call.now, 'waiting', proof))
-
-    # Index through the ordinary text view only once the birth or use is visible.
-    if call.action == 'publish-article':
-        ARTICLE.build(db, event)
-    elif call.action == 'write-draft':
-        DRAFT.build(db, event)
+        db.execute('''INSERT INTO original_lives(root_id,born,size_bytes,parcel_proof)
+                      SELECT ?,?,sum(length(content)),? FROM main.originals WHERE event_id=?''',
+                   (event, call.now, proof, event))
+    if signed or call.action in ('send', 'respond') and 'body' in call.data and 'describe' not in call.data:
+        destination, = db.execute('SELECT object_id FROM events WHERE id=?', (event,)).fetchone()
+        audience = 'terms' if signed else 'response' if call.action == 'respond' else 'channel'
+        express(call, event, 'V' if signed else 'M', destination, audience)
+    if roles := call.data.get('roles'):
+        db.execute('INSERT INTO main.role_signatures VALUES (?,?,?)', (event, root(db, event), json.dumps(roles)))
+    if call.action in ('publish-article', 'write-draft'):
+        original = root(db, event)
+        if not db.execute('SELECT 1 FROM paragraphs WHERE root_id=? LIMIT 1', (original,)).fetchone():
+            db.executemany('INSERT INTO paragraphs VALUES (?,?,?,?)',
+                           ((original, i, start, end) for i, (start, end) in enumerate(paragraphs(db, event), 1)))
 
 
 def available(db, event, now, *, evidence=False):
@@ -102,6 +122,10 @@ def install(db):
 
 def bind(db, clock, now):
     """One snapshot for prose, search and relational inference. Never cache across calls."""
+    if not hasattr(db, 'text_clock'):
+        db.execute('CREATE TEMP VIEW definitions AS SELECT * FROM main.definitions WHERE text_available(root_id)')
+        db.execute('''CREATE TEMP VIEW questions AS SELECT question_id,definition,roles FROM definitions d
+                      WHERE NOT EXISTS(SELECT 1 FROM question_aliases WHERE alias_id=d.question_id) GROUP BY question_id''')
     db.text_clock = clock
     check = lru_cache(maxsize=256)(lambda event: available(db, event, now, evidence=True))
     db.create_function('text_available', 1, check)
@@ -151,6 +175,20 @@ def reclaim(directory, *, clock=utc_now, budget=32):
             # cascade would otherwise remove an entire reference index at once.
             n = db.execute('''DELETE FROM original_references WHERE rowid IN
                 (SELECT rowid FROM original_references WHERE event_id=? LIMIT ?)''', (event, budget)).rowcount
+            if n < budget:
+                n += db.execute('''DELETE FROM role_signatures WHERE event_id IN
+                    (SELECT event_id FROM role_signatures WHERE root_id=? LIMIT ?)''', (event, budget - n)).rowcount
+            if n < budget:
+                n += db.execute('''DELETE FROM definitions WHERE root_id=? AND question_id IN
+                    (SELECT question_id FROM definitions WHERE root_id=? LIMIT ?)''',
+                                (event, event, budget - n)).rowcount
+            if n < budget:
+                n += db.execute('''DELETE FROM paragraphs WHERE root_id=? AND paragraph IN
+                    (SELECT paragraph FROM paragraphs WHERE root_id=? LIMIT ?)''',
+                                (event, event, budget - n)).rowcount
+            if n < budget:
+                n += db.execute('''DELETE FROM headings WHERE event_id IN (SELECT h.event_id FROM expressions x
+                    JOIN headings h USING(event_id) WHERE x.root_id=? LIMIT ?)''', (event, budget - n)).rowcount
             if n < budget:
                 n += db.execute('''DELETE FROM enclosures WHERE message_id=? AND question_id IN
                     (SELECT question_id FROM enclosures WHERE message_id=? LIMIT ?)''',
@@ -205,6 +243,18 @@ class Source:
     size: int
     mailbox: str | None = None
     clock: object = utc_now
+    guest: bool = False
+    reader: int | None = None
+    visibility: str | None = None
+
+    def authorize(self, db):
+        check_stream(db, self.span.event, self.clock)
+        if self.guest and not db.execute('SELECT 1 FROM guest_shelf WHERE article_id=?', (self.span.event,)).fetchone():
+            raise Problem(*UNAVAILABLE)
+        if self.visibility and not self.mailbox:
+            if db.execute('SELECT 1 FROM expressions WHERE event_id=?', (self.span.event,)).fetchone():
+                if not db.execute(self.visibility, (self.reader, self.span.event, epoch_ms(self.clock()))).fetchone():
+                    raise Problem(*UNAVAILABLE)
 
     def chunks(self, directory):
         position = 0
@@ -224,7 +274,7 @@ class Source:
                     db.executescript(mailbox.VIEWS)
                     db.mailbox = self.mailbox
                 mailbox.snapshot(db)
-                check_stream(db, self.span.event, self.clock)
+                self.authorize(db)
                 if self.mailbox:
                     bind(db, self.clock, epoch_ms(self.clock()))
                 raw = portion(db, self.span.event, end, offset, max(4, BLOCK // 16)).encode()
@@ -251,7 +301,7 @@ class Source:
         with connect(directory, readonly=True) as db:
             db.execute('BEGIN')
             if not self.mailbox:  # Temporary blocks disappear with their live receipt.
-                check_stream(db, self.span.event, self.clock)
+                self.authorize(db)
             row = mailbox.original_block(db, self.mailbox, self.span.event, offset - offset % BLOCK)
         if row:
             length = min(self.size - position, parameters.STREAM_CHUNK_BYTES)
@@ -279,12 +329,13 @@ def _visible(value):
             yield from _visible(child)
 
 
-def project(db, result, wanted=None):
+def project(db, result, wanted=None, *, reader=None, visibility=None):
     """A name selects a span in this result; it never grants access to its event."""
     if wanted is not None:
         for span in _visible(result):
             if span.name == wanted and not faded(db, span.event):
-                return Source(span, span.wire_size(db), mailbox.original_store(db, span.event), db.text_clock)
+                return Source(span, span.wire_size(db), mailbox.original_store(db, span.event), db.text_clock,
+                              reader=reader, visibility=visibility)
         raise Problem('not_found', 'original unavailable', 404, recovery='refresh')
     # Avoid a second trip for short notes, but never expand an entire inbox of large texts.
     remaining = INLINE_BYTES
@@ -432,8 +483,6 @@ def save(db, event, body):
     if isinstance(body, references.Stored):
         if db.schema != 'main':
             raise Problem('invalid_fields', 'reuse requires a complete persistent original')
-        db.execute('INSERT INTO original_uses(event_id,source_id,root_id) VALUES (?,?,?)',
-                   (event, body.event, body.root))
         return body.size
     source = BytesIO(body.encode()) if isinstance(body, str) else body
     return references.save(db, event, source, BLOCK, mailbox.append_original)
@@ -499,27 +548,12 @@ class Paragraph:
 @dataclass(frozen=True)
 class ParagraphIndex:
     """Storage layout for a numbered original. Only used after access is established."""
-    table: str
     ref: str
     hint: str
 
-    def build(self, db, event):
-        # Only the ranges are shared. Each edition still owns its paragraph addresses.
-        if (original := root(db, event)) != event:
-            for index in (ARTICLE, DRAFT):
-                source = db.execute(f'''SELECT event_id FROM ({USES}) AS u WHERE EXISTS (
-                    SELECT 1 FROM {index.table} WHERE {index.ref}=u.event_id) LIMIT 1''',
-                                    (original, original)).fetchone()
-                if source:
-                    db.execute(f'''INSERT INTO {self.table} SELECT ?,paragraph,start,end
-                                   FROM {index.table} WHERE {index.ref}=?''', (event, source[0]))
-                    return
-        db.executemany(f'INSERT INTO {self.table} VALUES (?,?,?,?)',
-                       ((event, i, start, end) for i, (start, end) in enumerate(paragraphs(db, event), 1)))
-
     def select(self, db, event, number):
-        row = db.execute(f'SELECT start,end FROM {self.table} WHERE {self.ref}=? AND paragraph=?',
-                         (event, number)).fetchone()
+        row = db.execute('SELECT start,end FROM paragraphs WHERE root_id=? AND paragraph=?',
+                         (root(db, event), number)).fetchone()
         if not row:
             raise Problem('invalid_paragraph', self.hint)
         start, end = row
@@ -529,17 +563,17 @@ class ParagraphIndex:
         event, size = item[self.ref], item.pop('body_bytes')
         if number:
             item['paragraph'] = number
-        item['body'] = self.select(db, event, number) if number else Span(event, 0, size)
+        item['body'] = self.select(db, event, number) if number and not faded(db, event) else Span(event, 0, size)
         return item
 
     def containing(self, db, event, start, end):
-        row = db.execute(f'''SELECT paragraph,start,end FROM {self.table}
-                             WHERE {self.ref}=? AND start<=? AND end>=?''', (event, start, end)).fetchone()
+        row = db.execute('''SELECT paragraph,start,end FROM paragraphs WHERE root_id=? AND start<=? AND end>=?
+                            ORDER BY start DESC LIMIT 1''', (root(db, event), start, end)).fetchone()
         return Paragraph(*row) if row else None
 
 
-ARTICLE = ParagraphIndex('article_paragraphs', 'article_id', 'choose a paragraph of this article')
-DRAFT = ParagraphIndex('draft_paragraphs', 'draft_id', 'choose a paragraph of this draft')
+ARTICLE = ParagraphIndex('article_id', 'choose a paragraph of this article')
+DRAFT = ParagraphIndex('draft_id', 'choose a paragraph of this draft')
 
 
 def locations(db, event, index=None):
@@ -633,12 +667,12 @@ def message_detail(db, item, data, *, space=False):
 def detail(db, item, *, ref='message_id', field='body', start=0, space=False, position=None):
     owner = ('space-message' if space else 'message') if ref == 'message_id' else None
     if owner:
-        row = db.execute(f"SELECT result->'roles',result->>'respond_until' FROM {statements.receipts(db)} WHERE id=?",
+        row = db.execute(f"SELECT result->>'respond_until' FROM {statements.receipts(db)} WHERE id=?",
                          (item[ref],)).fetchone()
-        if row and row[0]:
-            item['roles'] = json.loads(row[0])
-        if row and row[1] is not None:
-            item['respond_until'] = row[1]
+        if roles := statements.work_roles(db, item[ref]):
+            item['roles'] = roles
+        if row and row[0] is not None:
+            item['respond_until'] = row[0]
     item[field] = Span(item[ref], start, item.pop('body_bytes'), owner=owner, position=position)
     return item
 

@@ -80,9 +80,9 @@ def check_rules(db):
 
 
 # A description edition is private to its author unless current or explicitly archived.
-ARCHIVED = "coalesce(e.result->>'keep_public',0)"
-VISIBLE_DESCRIPTION = f'''FROM description_changes c JOIN events e ON e.id=c.event_id
-    LEFT JOIN descriptions d ON d.bio_id=c.event_id
+ARCHIVED = 'c.archived'
+VISIBLE_DESCRIPTION = f'''FROM selection_history c JOIN events e ON e.id=c.event_id
+    LEFT JOIN current_selection d ON d.bio_id=c.event_id
     WHERE (e.actor={{actor}} OR d.bio_id IS NOT NULL OR {ARCHIVED})'''
 
 # The same gate for exact reads, original lifetimes, mentions and relational evidence.

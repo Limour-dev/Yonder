@@ -1,0 +1,1 @@
+return ask("SELECT 文献 AS 后作, 所引文献 AS 来源, 所引位置 FROM citations");

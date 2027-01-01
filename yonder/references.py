@@ -196,7 +196,7 @@ def check_position(db, ref):
     if kind not in 'DM':  # These addresses already fix the event in from_frame.
         sql = {
             'U': 'SELECT 1 FROM profiles WHERE member_id=? AND bio_id=?',
-            'z': 'SELECT 1 FROM descriptions JOIN objects ON id=subject_id WHERE subject_id=? AND bio_id=?',
+            'z': 'SELECT 1 FROM current_selection JOIN objects ON id=subject_id WHERE subject_id=? AND bio_id=?',
             'V': 'SELECT 1 FROM promises WHERE promise_id=? AND ? IN (promise_id,completion_id)',
         }[kind]
         if not db.execute(sql, (target, event)).fetchone():
@@ -229,7 +229,7 @@ def check(call, body, room=None, *, space=None):
                     if kind == 'U' and not ref.position and db.execute('SELECT 1 FROM participants WHERE room_id=? AND member_id=?',
                                                  (room, target)).fetchone():
                         continue
-                    if kind == 'D' and db.execute('SELECT 1 FROM guest_articles WHERE article_id=?', (target,)).fetchone():
+                    if kind == 'D' and db.execute('SELECT 1 FROM guest_shelf WHERE article_id=?', (target,)).fetchone():
                         continue
                     if kind != 'M':
                         raise Problem(*INVALID)

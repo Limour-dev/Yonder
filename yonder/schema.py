@@ -26,18 +26,18 @@ def install_guards(db):
         BEGIN SELECT RAISE(ABORT,'immutable world'); END''')
     db.execute("CREATE TRIGGER retain_world BEFORE DELETE ON world BEGIN SELECT RAISE(ABORT,'immutable world'); END")
     for table in ('entities', 'receipts', 'outages', 'response_audience', 'responses',
-                  'drafts', 'draft_paragraphs', 'draft_citations',
+                  'expressions', 'expression_links', 'selections', 'definition_addresses',
                   'signature_proofs', 'transfers', 'events'):
         for op in ('UPDATE', 'DELETE'):
             db.execute(f'''CREATE TRIGGER immutable_{table}_{op} BEFORE {op} ON {table}
                            BEGIN SELECT RAISE(ABORT, 'immutable record'); END''')
 
     # Bodies and references are assembled before the event seals them.
-    publications = ('fulfil-promise', 'send', 'publish-article', 'write-draft', 'make-promise',
+    publications = ('fulfil-promise', 'send', 'publish-article', 'write-draft', 'register-question', 'make-promise',
                     'back-promise', 'respond')
     actions = ','.join(str(ACTION[name]) for name in publications)
     for op, ids in (('INSERT', 'NEW.event_id'), ('DELETE', 'OLD.event_id'), ('UPDATE', 'OLD.event_id,NEW.event_id')):
-        guard = f'id IN ({ids}) AND (action IN ({actions}) OR id IN (SELECT event_id FROM description_changes))'
+        guard = f'id IN ({ids}) AND (action IN ({actions}) OR id IN (SELECT event_id FROM selections))'
         if op == 'DELETE':
             guard += " AND NOT EXISTS (SELECT 1 FROM original_lives WHERE root_id=events.id AND state='clearing')"
         db.execute(f'''CREATE TRIGGER immutable_publication_{op} BEFORE {op} ON originals

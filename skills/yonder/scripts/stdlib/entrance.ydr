@@ -1,0 +1,3 @@
+# 写一张入口卡，再把卡放在自己有陈列权的地方。
+C 入口 = write(publish-article(公会=guild, 标题="图书馆"), "从这里开始阅读：{目录:D}");
+return then(入口, place-reference(), 目标="文献");

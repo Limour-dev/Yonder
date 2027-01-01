@@ -19,6 +19,13 @@ class GuestAccess(GuildTest):
         self.ref = dict(article_id=self.article)
         self.grant = self.b, 'article-access', self.ref | OPEN, 'grant'
 
+    def test_download_handle_does_not_survive_revocation(self):
+        self.call(*self.grant)
+        stream = guest.article(self.path, self.article)
+        self.call(self.b, 'article-access', self.ref | CLOSE, 'remove')
+        with self.assertRaises(store.Problem):
+            stream.read(self.path, 0)
+
     def test_only_author_explicit_scope_and_social_restrictions(self):
         self.reject('invalid_fields', self.a, 'publish-article', ARTICLE | OPEN)
         self.reject('unauthorized', self.c, 'article-access', self.ref | OPEN)
@@ -65,7 +72,7 @@ class GuestAccess(GuildTest):
         self.assertIsNone(guest.article(self.path, self.article))
         self.assertFalse(guest.catalogue(self.path)['items'])
         with store.connect(self.path, readonly=True) as db:
-            self.assertFalse(db.execute('SELECT * FROM guest_articles').fetchall())
+            self.assertFalse(db.execute('SELECT * FROM guest_shelf').fetchall())
         self.assert_ledger(1000)
 
 

@@ -547,6 +547,23 @@ def check_history(db):
 
 
 def check_births(db):
+    require(not db.execute('''SELECT 1 FROM expressions x JOIN events e ON e.id=x.event_id
+        LEFT JOIN original_lives l USING(root_id) LEFT JOIN expressions s ON s.event_id=x.source_id
+        WHERE l.root_id IS NULL OR x.author IS NOT e.actor OR (x.source_id IS NOT NULL AND
+            (s.root_id IS NOT x.root_id OR s.author IS NOT x.author OR e.created_at<l.born))
+        OR CASE x.audience WHEN 'public' THEN e.action<>62 WHEN 'grant' THEN e.action<>93 OR e.object_id<>x.destination
+            WHEN 'selected' THEN e.action<>72 OR NOT EXISTS (SELECT 1 FROM selections c
+                WHERE c.expression=x.event_id AND c.subject_id=x.destination)
+            WHEN 'method' THEN e.action<>120 WHEN 'terms' THEN NOT EXISTS
+                (SELECT 1 FROM signature_proofs p WHERE p.event_id=x.event_id)
+            WHEN 'response' THEN e.action<>147 ELSE e.action<>72 END LIMIT 1''').fetchone(), 'expression origin')
+    require(not db.execute('''SELECT 1 FROM original_lives l JOIN events e ON e.id=l.root_id
+        LEFT JOIN expressions x ON x.event_id=e.id WHERE x.root_id IS NOT l.root_id OR l.born<>e.created_at
+        OR (l.state IN ('waiting','held') AND l.size_bytes IS NOT
+            (SELECT sum(length(content)) FROM originals WHERE event_id=l.root_id)) LIMIT 1''').fetchone(), 'original birth')
+    require(not db.execute('''SELECT 1 FROM grants g LEFT JOIN expressions x ON x.event_id=g.resource
+        WHERE g.permission IN ('guest','read','continue') AND (g.issuer_u IS NOT x.author OR
+            x.audience IS NOT CASE g.permission WHEN 'guest' THEN 'public' ELSE 'grant' END) LIMIT 1''').fetchone(), 'expression grant')
     require(not db.execute('''SELECT 1 FROM world WHERE high_water < max(
         (SELECT max(id) FROM entities), coalesce((SELECT max(id) FROM receipts),0))''').fetchone(), 'allocation fence')
     require(not db.execute('''SELECT 1 FROM credentials c JOIN entities x USING(id) JOIN events e ON e.id=x.birth_event
@@ -554,7 +571,7 @@ def check_births(db):
         (e.action<>148 AND (e.action NOT IN (47,65,70) OR e.object_id<>c.id)) LIMIT 1''').fetchone(), 'credential birth')
     for kind, table, key in [('U','identities','id'), ('K','credentials','id'), ('O','objects','id'),
                              ('R','rooms','id'), ('S','spaces','space_id'), ('I','invitations','id'),
-                             ('V','promises','promise_id'), ('D','articles','article_id'), ('F','drafts','draft_id'),
+                             ('V','promises','promise_id'), ('D','published','article_id'), ('F','restricted','draft_id'),
                              ('M','(SELECT message_id FROM messages UNION ALL SELECT message_id FROM space_messages)','message_id')]:
         require(not db.execute(f'''SELECT 1 FROM {table} t LEFT JOIN entities x ON x.id=t.{key}
             WHERE x.kind IS NOT ? LIMIT 1''', (kind,)).fetchone(), 'missing ' + kind)

@@ -1,0 +1,2 @@
+# 只用于双方都已发表的作品。私有底稿用 material 的受限出处。
+return define(publish-article(公会=guild, 标题="取材", 正文="作品取材于一份已发表的底稿。"), 作品="D", 底稿="D");

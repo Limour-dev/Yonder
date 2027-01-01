@@ -8,7 +8,7 @@ from .store import Problem, connect, utc_now
 # Seek in the active grants, not the guild catalogue. Even a sparse text search
 # scans at most one window and never derives a cursor from an internal article.
 SEARCH_WINDOW = 256
-PUBLIC = '''FROM guest_articles g CROSS JOIN articles a ON a.article_id=g.article_id'''
+PUBLIC = '''FROM guest_shelf g CROSS JOIN published a ON a.article_id=g.article_id'''
 FIELDS = 'a.article_id,a.published_at*1000 published_at,a.title'
 
 
@@ -21,7 +21,7 @@ def article(directory, article_id, *, clock=utc_now):
         if not row or not originals.available(db, row['article_id'], epoch_ms(clock())):
             return None
         span = originals.Span(row['article_id'], 0, row['body_bytes'])
-        return originals.Source(span, span.size, clock=clock)
+        return originals.Source(span, span.size, clock=clock, guest=True)
 
 
 def catalogue(directory, keyword='', before=None, limit=QUERY_PAGE_SIZE, *, clock=utc_now):
@@ -31,7 +31,7 @@ def catalogue(directory, keyword='', before=None, limit=QUERY_PAGE_SIZE, *, cloc
     with connect(directory, readonly=True) as db:
         db.execute('BEGIN')
         now = epoch_ms(clock())
-        edge = db.execute('''SELECT article_id FROM guest_articles WHERE article_id<=?
+        edge = db.execute('''SELECT article_id FROM guest_shelf WHERE article_id<=?
                              ORDER BY article_id DESC LIMIT 2 OFFSET ?''', (ceiling, SEARCH_WINDOW - 1)).fetchall()
         floor = edge[0][0] if len(edge) == 2 else 0
         sql = f'''SELECT {FIELDS} {PUBLIC} WHERE g.article_id BETWEEN ? AND ? ORDER BY g.article_id DESC'''

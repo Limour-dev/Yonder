@@ -1,0 +1,1 @@
+return define(publish-article(公会=guild, 标题="修订", 正文="作者声明新作是旧作的修订。"), 新作="D", 旧作="D");

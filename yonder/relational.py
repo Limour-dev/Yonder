@@ -70,7 +70,7 @@ class Source:
             # Join works, but retain the exact address cited and the passage that cited it.
             if walk.scope[0] not in ('G', 'D'):
                 return
-            sql = "SELECT DISTINCT article_id FROM articles JOIN mentions ON event_id=article_id WHERE kind='D'"
+            sql = "SELECT DISTINCT article_id FROM published JOIN mentions ON event_id=article_id WHERE kind='D'"
             if walk.sources.single:
                 sql += ' AND article_id=:single'
             for event, in walk.db.execute(sql, dict(single=walk.sources.single)):
@@ -171,11 +171,11 @@ class Plan:
     def native(self, atom):
         key, walk = atom.source.key, atom.source.walk
         if key in (relations.PUBLISHED, relations.REVISED):
-            tables = 'articles a'
+            tables = 'published a'
             values = [self.local('U', 'a.author'), self.local('D', 'a.article_id')]
             if key == relations.REVISED:
-                tables += ' JOIN article_relations USING(article_id)'
-                values = [values[1], self.local('D', 'source_id')]
+                tables += " JOIN expression_links ON expression=a.article_id AND predicate='修订'"
+                values = [values[1], self.local('D', 'target')]
             where = '1' if walk.scope[0] in ('G', 'D') else '0'
             if walk.sources.single:
                 where += ' AND a.article_id=' + self.param(walk.sources.single)

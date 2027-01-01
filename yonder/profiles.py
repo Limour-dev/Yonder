@@ -12,7 +12,7 @@ def directory(db, data):
     # Browsing lists only current publications. A nickname is searchable
     # independently, even if its owner has never written an introduction.
     rows = db.execute('''SELECT m.id member_id,m.name,d.bio_id,e.created_at bio_updated_at
-                         FROM members m LEFT JOIN descriptions d ON d.subject_id=m.id
+                         FROM members m LEFT JOIN current_selection d ON d.subject_id=m.id
                          LEFT JOIN events e ON e.id=d.bio_id
                          WHERE (?1=0 OR m.id<?1) AND (d.bio_id IS NOT NULL OR (?2 AND m.name IS NOT NULL))
                          ORDER BY m.id DESC''', (data['before'], bool(keyword)))
@@ -66,7 +66,7 @@ def story(call, subject=None):
                            (call.actor, event)).fetchone():
         raise Problem('not_found', 'choose a visible description', 404)
     root = originals.root(call.db, event)
-    return changes(call, f'c.event_id IN ({originals.USES})', root, root)
+    return changes(call, f'c.event_id IN ({originals.USES})', root)
 
 
 def changes(call, predicate, *args):
@@ -133,12 +133,11 @@ def mutate(call, event):
         field = 'object_id'
     result = {field: subject, 'published': published}
     previous = db.execute(f'''SELECT c.event_id,e.actor,{ARCHIVED} keep_public
-                              FROM descriptions d JOIN description_changes c ON c.event_id=d.bio_id
+                              FROM current_selection d JOIN selections c ON c.event_id=d.bio_id
                               JOIN events e ON e.id=d.bio_id WHERE d.subject_id=?''', (subject,)).fetchone()
     if not published:
         if previous:
-            db.execute('INSERT INTO description_changes(event_id,subject_id) VALUES (?,?)', (event, subject))
-            db.execute('DELETE FROM descriptions WHERE subject_id=?', (subject,))
+            db.execute('INSERT INTO selections VALUES (?,?,NULL,0)', (event, subject))
         return subject, result
     result['keep_public'] = data.get('keep_public', False)
     if (previous and previous['actor'] == actor and previous['keep_public'] == result['keep_public']
@@ -148,8 +147,6 @@ def mutate(call, event):
         result['unchanged'] = True
         if 'original_id' in data:
             return subject, result
-    size = originals.save(db, event, data['body'])
-    db.execute('INSERT INTO description_changes(event_id,subject_id,body_bytes) VALUES (?,?,?)', (event, subject, size))
-    db.execute('''INSERT INTO descriptions(subject_id,bio_id) VALUES (?,?)
-                  ON CONFLICT(subject_id) DO UPDATE SET bio_id=excluded.bio_id''', (subject, event))
+    originals.leave(call, event, subject, 'selected')
+    db.execute('INSERT INTO selections VALUES (?,?,?,?)', (event, subject, event, result['keep_public']))
     return subject, result

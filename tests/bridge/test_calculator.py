@@ -80,6 +80,10 @@ class Calculator(ClientCase):
         alternate = '我在读一本关于月亮的书。'
         published = await client.publish(alternate, key='alternate')
         self.assertEqual(await client.publish(alternate, key='alternate'), published)
+        reused = await client.publish(original_id=published['event_id'], key='reuse')
+        self.assertTrue(reused['unchanged'])
+        with self.assertRaises(ValueError):
+            await client.publish(alternate, original_id=published['event_id'])
         station = self.bridge('publish', calculator.__name__)
         self.assertEqual(station['member_id'], member)
         self.assertFalse(station.get('unchanged', False))

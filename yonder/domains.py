@@ -101,7 +101,9 @@ READABLE = manuscripts.FOR_READER + f''',
             AND (room_id={PUBLIC_ROOM} OR EXISTS (SELECT 1 FROM participants p
                  WHERE p.room_id=letters.room_id AND member_id=?1))
         UNION ALL SELECT 'message',message_id,body_bytes,sender FROM discussion WHERE message_id=?2 AND reader=?1
-        UNION ALL SELECT 'article',article_id,body_bytes,author FROM articles WHERE article_id=?2
+        UNION ALL SELECT 'article',article_id,body_bytes,author FROM published WHERE article_id=?2
+        UNION ALL SELECT 'article',event_id,size_bytes,author FROM expressions JOIN original_lives USING(root_id)
+            WHERE audience='method' AND event_id=?2
         UNION ALL SELECT 'description',c.event_id,c.body_bytes,e.actor
             {VISIBLE_DESCRIPTION.format(actor='?1')} AND c.event_id=?2
         UNION ALL SELECT 'draft',draft_id,body_bytes,author_id FROM readable_drafts WHERE draft_id=?2
@@ -134,7 +136,7 @@ def uses(call):
     authored(call, ref, history=True)
     root = originals.root(call.db, ref)
     rows = call.db.execute(f'''SELECT event_id FROM ({originals.USES}) WHERE event_id<? ORDER BY event_id DESC''',
-                           (root, root, call.data['before'] or (1 << 63) - 1))
+                           (root, call.data['before'] or (1 << 63) - 1))
 
     def visible(row):
         if item := call.db.execute(AUTHORED, (call.actor, row[0], call.now)).fetchone():
@@ -286,7 +288,7 @@ OPERATIONS = {
     'publish-article': prose(library, q.PublishArticle, r.ArticleReceipt, 'Publish to members without recall. Corrections are new works. Guest access requires a separate grant.'),
     'article': read(library, q.Article, r.Article, 'Read an article or one numbered paragraph.', download=True),
     'article-access': write(library, q.ShareArticle | q.UnshareArticle, r.ArticleReceipt, 'Choose share_with_guests or guild_only. Every guest read rechecks access.'),
-    'register-question': write(questions, methods.Register, methods.Registered, 'Intern public definitions, or submit a proof unifying two registered CQs. Only the canonical ID is returned; existing addresses keep working. Never stores results.'),
+    'register-question': write(questions, methods.Register, methods.Registered, 'Write a public .ydr original, or prove two registered CQs equivalent. Definitions fade with their source unless preserved via the registration event. Addresses are reserved, not access grants. Never stores answers.'),
     'question': read(questions, methods.QuestionQuery, methods.Question, 'Read a Q or inert C by its numeric ID. Private definitions require a readable letter. Only Q can have answers, as yourself.'),
     'answers': read(questions, methods.AnswersQuery, methods.Answers, (
         'Re-ask as the current reader. Supply canonical ["ask",{"sql":"SELECT ..."}] definitions with D/M/Q frames via questions. '

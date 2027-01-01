@@ -287,7 +287,7 @@ def event(call, ref, action, parent, actor):
     elif action == 'send' and call.db.execute(
             'SELECT 1 FROM space_messages WHERE message_id=?', (ref,)).fetchone():
         return read(call, social.query, 'message', message_id=ref)
-    elif call.db.execute('SELECT 1 FROM description_changes WHERE event_id=?', (ref,)).fetchone():
+    elif call.db.execute('SELECT 1 FROM selections WHERE event_id=?', (ref,)).fetchone():
         return read(call, profiles.edition, 'story', event_id=ref)
     elif action is None:
         raise Problem(*MISSING)

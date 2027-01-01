@@ -37,6 +37,75 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_authorship_in_resident_edition_rule(self):
+        from pathlib import Path
+        library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'
+        guild = self.guild_code
+
+        def load(name):
+            source = (library / (name + '.ydr')).read_bytes()
+            return json.loads(self.view('ydr', 'import', guild, body=source))['export']
+
+        def publish(name, *fields):
+            command = load(name)['command_id']
+            if fields:
+                command = re.search(r'⟬C\d+⟭', self.view(command, *fields))[0]
+            result = self.view(command, '确认=公开', '!')
+            return re.search(r'⟬D\d+⟭', result)[0]
+
+        relation = publish('edition-definition')
+        old = publish('publish', '标题=初稿', '正文=春')
+        new = publish('publish', '标题=改作', '正文=春雨')
+        fields = ('关系=' + relation, '新作=' + new, '旧作=' + old)
+        query = load('editions')['question_id']
+        self.home = self.root / 'B'
+        publish('declare', *fields)
+        self.home = self.root / 'A'
+        self.assertNotIn('新作=' + new, self.view(query))
+        publish('declare', *fields)
+        self.assertIn('新作=' + new, self.view(query))
+
+    def test_two_residents_choose_their_own_shelves(self):
+        from pathlib import Path
+        library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'
+        guild = self.guild_code
+
+        def load(name):
+            source = (library / (name + '.ydr')).read_bytes()
+            return json.loads(self.view('ydr', 'import', guild, body=source))['export']
+
+        publish = load('publish')['command_id']
+        book = re.search(r'⟬D\d+⟭', self.view(publish, '标题=渡口', '正文=先到的人', '确认=公开', '!'))[0]
+        mine = load('catalogue')['question_id']
+        self.assertIn(book, self.view(mine))
+        self.home = self.root / 'B'
+        note = re.search(r'⟬D\d+⟭', self.view('publish', 'article', guild, '河图', body=f'看过 {book}'.encode()))[0]
+        cited = load('reading-list')['question_id']
+        self.assertNotEqual(cited, mine)
+        self.assertEqual(re.findall(r'书目=(⟬D\d+⟭)', self.view(cited)), [book])
+        self.assertIn(note, self.view(load('catalogue')['question_id']))
+        self.home = self.root / 'A'
+        self.assertNotIn(note, self.view(mine))
+        space = re.search(r'⟬S\d+⟭', self.view('create', 'space', guild, '书房'))[0]
+        write = load('private')['command_id']
+        draft = re.search(r'⟬F\d+⟭', self.view(write, '空间=' + space, '正文=未刊', '确认=留下', '!'))[0]
+        sourced = load('material')['command_id']
+        public = self.view(sourced, '标题=河流', '正文=溪水', '底稿=' + draft, '确认=公开', '!')
+        article = re.search(r'⟬D\d+⟭', public)[0]
+        self.assertIn(draft, self.view(article))
+        self.home = self.root / 'B'
+        self.assertNotIn(draft, self.view(article))
+        self.home = self.root / 'A'
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        for name, confirm in [('lend', '授权'), ('coauthor', '授权'), ('withdraw', '撤回')]:
+            self.view(load(name)['command_id'], '手稿=' + draft, '读者=' + bob, '确认=' + confirm, '!')
+            self.home = self.root / 'B'
+            if name == 'withdraw':
+                self.view(draft, failed=True)
+            else:
+                self.assertIn('未刊', self.view(draft))
+            self.home = self.root / 'A'
+
     def test_source_is_an_original_not_a_decision(self):
         from pathlib import Path
         library = Path(__file__).parents[3] / 'skills/yonder/scripts/stdlib'

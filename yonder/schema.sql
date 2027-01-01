@@ -198,10 +198,10 @@ CREATE VIEW live_grants AS SELECT * FROM grants WHERE revoked_event IS NULL;
 CREATE VIEW passages AS SELECT seq,resource space_id,subject bearer,acquire FROM live_grants WHERE permission='enter';
 CREATE TRIGGER grant_scope BEFORE INSERT ON grants BEGIN
     SELECT RAISE(ABORT,'invalid grant') WHERE NOT CASE NEW.permission
-        WHEN 'guest' THEN EXISTS(SELECT 1 FROM articles WHERE article_id=NEW.resource AND author=NEW.issuer_u)
+        WHEN 'guest' THEN EXISTS(SELECT 1 FROM published WHERE article_id=NEW.resource AND author=NEW.issuer_u)
         WHEN 'enter' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
         WHEN 'display' THEN EXISTS(SELECT 1 FROM spaces WHERE space_id=NEW.resource)
-        ELSE EXISTS(SELECT 1 FROM drafts WHERE draft_id=NEW.resource) END
+        ELSE EXISTS(SELECT 1 FROM expressions WHERE event_id=NEW.resource AND author=NEW.issuer_u AND audience='grant') END
         OR (NEW.acquire AND NOT EXISTS(SELECT 1 FROM custody WHERE id=NEW.subject))
         OR (NEW.subject IS NOT NULL AND NOT EXISTS(SELECT 1 FROM identities WHERE id=NEW.subject
             UNION ALL SELECT 1 FROM custody WHERE id=NEW.subject UNION ALL SELECT 1 FROM spaces WHERE space_id=NEW.subject));
@@ -212,52 +212,25 @@ CREATE TRIGGER stable_grant BEFORE UPDATE ON grants WHEN OLD.revoked_event IS NO
     OR OLD.seq<>NEW.seq OR NEW.revoked_event IS NULL BEGIN SELECT RAISE(ABORT,'immutable grant'); END;
 
 
--- Publications survive the loss of their prose. Corrections are new works.
-CREATE TABLE articles (
-    seq INTEGER PRIMARY KEY AUTOINCREMENT,
-    article_id INTEGER NOT NULL UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    author INTEGER NOT NULL REFERENCES identities(id),
-    published_at INTEGER NOT NULL, -- seconds
-    title TEXT NOT NULL,
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
-) STRICT;
-CREATE INDEX articles_by_author ON articles(author,article_id);
-CREATE TRIGGER fixed_article BEFORE UPDATE ON articles BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
-CREATE TRIGGER retain_article BEFORE DELETE ON articles BEGIN SELECT RAISE(ABORT,'immutable publication'); END;
 
-CREATE TABLE questions (
+-- A short public address stays reserved after its last readable spelling fades.
+CREATE TABLE definition_addresses (
     question_id INTEGER PRIMARY KEY CHECK(question_id>0),
-    definition TEXT NOT NULL UNIQUE CHECK(json_valid(definition)),
-    roles TEXT NOT NULL CHECK(json_valid(roles))
+    digest BLOB NOT NULL CHECK(length(digest)=32)
 ) STRICT;
-CREATE TRIGGER fixed_question BEFORE UPDATE ON questions BEGIN SELECT RAISE(ABORT,'immutable question'); END;
-CREATE TABLE article_paragraphs (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id),
-    paragraph INTEGER NOT NULL,
-    start INTEGER NOT NULL,
-    end INTEGER NOT NULL,
-    PRIMARY KEY (article_id,paragraph)
+CREATE TABLE definitions (
+    question_id INTEGER NOT NULL REFERENCES definition_addresses,
+    root_id INTEGER NOT NULL REFERENCES original_lives DEFERRABLE INITIALLY DEFERRED,
+    definition TEXT NOT NULL CHECK(json_type(definition)='array'),
+    roles TEXT NOT NULL CHECK(json_type(roles)='array'),
+    kind TEXT GENERATED ALWAYS AS (CASE WHEN definition->>0='command' THEN 'C' ELSE 'Q' END) VIRTUAL,
+    PRIMARY KEY(question_id,root_id)
 ) STRICT, WITHOUT ROWID;
-
-
--- A change names its subject, never a location or a holder. NULL size is a withdrawal.
-CREATE TABLE description_changes (
-    event_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    subject_id INTEGER NOT NULL,
-    body_bytes INTEGER CHECK (body_bytes>=0),
-    UNIQUE(subject_id,event_id)
-) STRICT;
-CREATE TRIGGER fixed_description BEFORE UPDATE ON description_changes BEGIN SELECT RAISE(ABORT,'immutable description'); END;
-CREATE TRIGGER retain_description BEFORE DELETE ON description_changes BEGIN SELECT RAISE(ABORT,'immutable description'); END;
-
--- One current edition per subject; earlier editions retain their own visibility.
-CREATE TABLE descriptions (
-    subject_id INTEGER PRIMARY KEY,
-    bio_id INTEGER NOT NULL UNIQUE,
-    FOREIGN KEY(subject_id,bio_id) REFERENCES description_changes(subject_id,event_id)
-) STRICT;
-CREATE VIEW profiles AS SELECT descriptions.subject_id member_id,bio_id,body_bytes
-    FROM descriptions JOIN description_changes ON event_id=bio_id JOIN members ON id=descriptions.subject_id;
+CREATE INDEX definitions_by_birth ON definitions(root_id,question_id);
+CREATE TRIGGER fixed_definition BEFORE UPDATE ON definitions BEGIN SELECT RAISE(ABORT,'immutable definition'); END;
+CREATE TRIGGER retain_definition BEFORE DELETE ON definitions WHEN NOT EXISTS(
+    SELECT 1 FROM original_lives WHERE root_id=OLD.root_id AND state='clearing')
+BEGIN SELECT RAISE(ABORT,'immutable definition'); END;
 
 CREATE TABLE rooms (
     id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
@@ -336,38 +309,6 @@ CREATE TABLE space_messages (
 ) STRICT;
 CREATE INDEX space_discussion ON space_messages(space_id,version);
 
--- Each draft is complete. Multiple continuations of the same page are equally valid.
-CREATE TABLE drafts (
-    draft_id INTEGER PRIMARY KEY REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
-    space_id INTEGER NOT NULL REFERENCES spaces(space_id),
-    parent_draft_id INTEGER REFERENCES drafts(draft_id) CHECK (parent_draft_id < draft_id),
-    body_bytes INTEGER NOT NULL CHECK (body_bytes>0)
-) STRICT;
-CREATE INDEX drafts_by_space ON drafts(space_id);
-CREATE INDEX continuations ON drafts(parent_draft_id);
-CREATE VIEW space_drafts AS SELECT g.resource draft_id,g.permission,g.granted_event grant_id
-    FROM live_grants g JOIN drafts d ON d.draft_id=g.resource AND d.space_id=g.subject
-    WHERE permission IN ('read','continue');
-CREATE VIEW guild_drafts AS SELECT resource draft_id,granted_event grant_id FROM live_grants
-    WHERE subject=(SELECT home_s FROM world) AND permission='continue';
-CREATE VIEW draft_grants AS SELECT resource draft_id,subject member_id,permission,granted_event grant_id
-    FROM live_grants JOIN identities ON subject=id WHERE permission IN ('read','continue');
-CREATE TABLE draft_paragraphs (
-    draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
-    paragraph INTEGER NOT NULL,
-    start INTEGER NOT NULL,
-    end INTEGER NOT NULL,
-    PRIMARY KEY (draft_id,paragraph)
-) STRICT, WITHOUT ROWID;
-CREATE TABLE draft_citations (
-    draft_id INTEGER NOT NULL REFERENCES drafts(draft_id),
-    position INTEGER NOT NULL,
-    source_id INTEGER NOT NULL CHECK (source_id < draft_id),
-    paragraph INTEGER NOT NULL,
-    PRIMARY KEY (draft_id,position),
-    FOREIGN KEY (source_id,paragraph) REFERENCES draft_paragraphs(draft_id,paragraph)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX draft_backlinks ON draft_citations(source_id,draft_id);
 
 -- The invitation is a letter. Its receipt fixes the deadline, not a second clock.
 CREATE TABLE response_audience (
@@ -409,41 +350,6 @@ CREATE VIEW invite_status AS
                 WHEN i.accepted_event IS NOT NULL THEN 'used' ELSE 'unused' END state
     FROM invitations i JOIN events e ON e.id=i.issued_event LEFT JOIN events c ON c.id=i.contact_event;
 
-CREATE TABLE revision_watches (
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    article_id INTEGER NOT NULL REFERENCES articles(article_id),
-    PRIMARY KEY(member_id,article_id)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX watched_sources ON revision_watches(article_id);
-
--- A revision connects two publications, independently of their originals' lifetimes.
-CREATE TABLE article_relations (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id),
-    position INTEGER NOT NULL,
-    source_id INTEGER NOT NULL REFERENCES articles(article_id) CHECK (source_id<article_id),
-    PRIMARY KEY (article_id,position)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX article_backlinks ON article_relations(source_id,article_id);
-
--- Resolve grants before exposing even the existence of a draft source.
-CREATE TABLE article_drafts (
-    article_id INTEGER NOT NULL REFERENCES articles(article_id),
-    position INTEGER NOT NULL,
-    draft_id INTEGER NOT NULL REFERENCES drafts(draft_id) CHECK (draft_id < article_id),
-    paragraph INTEGER,
-    PRIMARY KEY (article_id,position),
-    FOREIGN KEY (draft_id,paragraph) REFERENCES draft_paragraphs(draft_id,paragraph)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX articles_from_draft ON article_drafts(draft_id,article_id);
-CREATE TABLE revision_notices (
-    member_id INTEGER NOT NULL REFERENCES identities(id),
-    revision_id INTEGER NOT NULL REFERENCES articles(article_id),
-    PRIMARY KEY (member_id,revision_id)
-) STRICT, WITHOUT ROWID;
-CREATE INDEX notices_by_revision ON revision_notices(revision_id);
-
--- Revoking guest access removes the grant, never the publication.
-CREATE VIEW guest_articles AS SELECT resource article_id,granted_event grant_id FROM live_grants WHERE permission='guest';
 
 -- Only newly written text owns blocks. Later uses name that immutable root.
 CREATE TABLE originals (

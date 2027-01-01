@@ -29,6 +29,50 @@ class Fading(GuildTest):
             store.check_database(db)
         self.assert_ledger(1000 + getattr(self, 'claimed', 0))
 
+    def test_recheck_read_grant_between_download_blocks(self):
+        space = self.call(self.a, 'create-space')['space_id']
+        draft = self.call(self.a, 'write-draft', dict(space_id=space, body='甲' * originals.BLOCK,
+                                                      space_access='none', share_with_future=True))['draft_id']
+        self.call(self.a, 'draft-access', dict(draft_id=draft, read_member_id=self.peer))
+        args = dict(draft_id=draft)
+        handle = self.read(self.b, 'draft', **args)['body']['source']
+        stream = service.invoke(self.path, self.b, 'draft', args, source=handle, clock=self.clock)
+        chunks = stream.chunks(self.path)
+        self.assertTrue(next(chunks))
+        self.call(self.a, 'draft-access', dict(draft_id=draft, revoke_member_id=self.peer), 'revoke')
+        with self.assertRaises(store.Problem):
+            next(chunks)
+
+    def test_command_address_cannot_keep_private_words_alive(self):
+        form = encode(['command', dict(type='dm', values={'正文': '岛上的雾'})]).decode()
+        key = hex_id(questions.identity(form))
+        self.call(self.a, 'register-question', dict(definitions=[form]))
+        self.assertIn('岛上的雾', self.read(self.b, 'question', question_id=key, with_source=True)['source'])
+        self.now += 30 * DAY_MS
+        self.reject('not_found', self.b, 'question', dict(question_id=key), '')
+        self.drain()
+        with store.connect(self.path, readonly=True) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM definitions').fetchone())
+
+    def test_public_registration_and_letter_have_independent_lifetimes(self):
+        text = encode(['search', dict(keyword='灯塔词')]).decode()
+        key = hex_id(questions.identity(text))
+        mid = self.call(self.a, 'send', dict(member_id=self.peer, body='私下寄给你', enclosures=[text]))['message_id']
+        self.now += DAY_MS
+        receipt = self.call(self.b, 'register-question', dict(definitions=[text]))
+        self.assertNotEqual(mid, receipt['event_id'])
+        self.now += 29 * DAY_MS
+        self.drain()
+        self.assertIn('灯塔词', self.read(self.a, 'question', question_id=key, with_source=True)['source'])
+        with store.connect(self.path, readonly=True) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM enclosures').fetchone())
+        self.now += DAY_MS
+        self.reject('not_found', self.a, 'question', dict(question_id=key), '')
+        self.drain()
+        with store.connect(self.path, readonly=True) as db:
+            self.assertFalse(db.execute('SELECT 1 FROM definitions').fetchone())
+            self.assertFalse(db.execute('SELECT 1 FROM originals WHERE event_id=?', (int(receipt['event_id'], 16),)).fetchone())
+
     def test_one_birth_many_audiences_and_a_new_inscription(self):
         text = '夏日' + REMOTE + '\n\n' + '岸' * originals.BLOCK
         mid = self.call(self.a, 'send', dict(member_id=self.peer, body=text))['message_id']
@@ -67,6 +111,10 @@ class Fading(GuildTest):
         with store.connect(self.path) as db:
             self.assertGreater(db.execute('SELECT count(*) FROM originals WHERE event_id=?', (int(mid, 16),)).fetchone()[0], 1)
         self.drain()
+        for action, query in [('article', args), ('draft', dict(draft_id=draft))]:
+            page = self.read(self.a, action, **query, paragraph=2)
+            self.assertEqual(page['body'], {'faded': True})
+            self.assertEqual(page['paragraph_count'], 0)
         with store.connect(self.path) as db:
             self.assertFalse(db.execute('SELECT 1 FROM originals WHERE event_id=?', (int(mid, 16),)).fetchone())
             self.assertEqual(originals.root(db, int(article, 16)), int(mid, 16))
@@ -81,14 +129,18 @@ class Fading(GuildTest):
         self.assert_ledger(1000)
         with store.connect(self.path) as db:
             db.setconfig(sqlite3.SQLITE_DBCONFIG_ENABLE_TRIGGER, False)
+            db.execute('PRAGMA foreign_keys=OFF')  # Simulate storage corruption, bypassing both guards.
             db.execute('DELETE FROM original_lives WHERE root_id=?', (int(mid, 16),))
             db.commit()
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], {'faded': True})
         self.reject('not_found', self.a, 'original-life', dict(use_id=mid), '')
         self.reject('not_found', self.a, 'make-eternal', dict(use_id=mid, cost_g=1))
         self.reject('not_found', self.a, 'make-promise', dict(original_id=mid))
-        with self.assertRaisesRegex(audit.AuditError, 'mail'):
-            self.assert_ledger(1000)
+        with store.connect(self.path, readonly=True) as db:
+            db.execute('BEGIN')
+            self.assertIsNotNone(db.execute('PRAGMA foreign_key_check').fetchone())
+            with self.assertRaisesRegex(audit.AuditError, 'mail'):
+                audit.verify(db)
 
     def test_interrupted_cleanup_rolls_back_the_whole_turn(self):
         mid = self.call(self.a, 'send', dict(public=True, body='一封信' + REMOTE))['message_id']

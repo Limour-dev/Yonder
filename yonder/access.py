@@ -74,9 +74,10 @@ def public_place(call, place):
             (space_id=? AND EXISTS (SELECT 1 FROM space_members WHERE member_id=? AND space_id=promises.space_id)))''',
             (place['promise_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
     if 'draft_id' in place:
-        return call.db.execute('''SELECT 1 FROM guild_drafts WHERE draft_id=?1 UNION ALL
-            SELECT 1 FROM drafts JOIN space_drafts USING(draft_id) JOIN space_members USING(space_id)
-            WHERE draft_id=?1 AND space_id=?2 AND member_id=?3''', (place['draft_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
+        return call.db.execute('''SELECT 1 FROM live_grants WHERE resource=?1 AND permission IN ('read','continue')
+            AND (subject=(SELECT home_s FROM world) OR (subject=?2 AND EXISTS
+            (SELECT 1 FROM space_members WHERE space_id=?2 AND member_id=?3)))''',
+                               (place['draft_id'], call.guild['entry_s'], call.actor)).fetchone() is not None
     return place.get('space_id') == call.guild['entry_s']
 
 
@@ -95,7 +96,7 @@ def paused(call):
         return 'share_with_guild' in data or (data['space_id'] == call.guild['entry_s'] and data.get('space_access') != 'none')
     if action == 'draft-access':
         if data.get('space_access') in ('read', 'continue'):
-            return call.db.execute('''SELECT 1 FROM drafts d JOIN events e ON e.id=d.draft_id
+            return call.db.execute('''SELECT 1 FROM restricted d JOIN events e ON e.id=d.draft_id
                 WHERE draft_id=? AND actor=? AND space_id=?''', (data['draft_id'], call.actor, call.guild['entry_s'])).fetchone() is not None
         return 'share_with_guild' in data
     if action == 'grant-entry':

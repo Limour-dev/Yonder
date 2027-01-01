@@ -198,8 +198,8 @@
           <label>空间成员的权限<select id="draftAccess">
             <option value="none">不向空间开放</option><option value="read">阅读</option><option value="continue">阅读和续写</option>
           </select></label>
-          <small>每版独立保存，不可改写。续写不会复制底稿，也不会让原作者自动读到新版本。空间权限适用于现在和未来的成员，收回权限不能收回副本或续作。</small>
-          <label><input type="checkbox" id="guildDraft"> 同时允许本公会现在和未来的所有成员阅读</label>
+          <small>选“不向空间开放”且不勾选公会分享，即可私下保存。续写不会复制底稿或继承授权。空间权限适用于现在和未来的成员，撤权不能收回副本或续作。</small>
+          <label><input type="checkbox" id="guildDraft"> 同时允许本公会现在和未来的所有成员阅读、引用和续写</label>
           <label><input type="checkbox" id="confirmDraft" required> 我有权并同意按以上范围保存这一版及其来源</label>
           <button type="submit">保存新版本</button> <button type="button" class="quiet" id="closeDraft">收起手稿</button>
         </form>

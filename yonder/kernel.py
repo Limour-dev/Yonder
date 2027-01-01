@@ -40,6 +40,8 @@ class Call:
     def complete(self, event, digest, write):
         """Run the write and bind its receipt to the request before projecting live fields."""
         obj, receipt = write(self, event)
+        if self.db.schema == 'main':
+            receipt.pop('roles', None)  # An expiring expression signature, not a permanent replay field.
         result = self.origin | receipt | {'event_id': event, 'at': self.now}
         mailbox.record(self, event, digest, obj, encode(result).decode(), encode(receipt).decode())
         originals.record(self, event, digest, receipt)
@@ -86,6 +88,8 @@ def invoke(intent, connection, *, access, clock, on_commit, live):
 
 def _present(call, op, receipt):
     # Live, access-dependent fields never become part of the stored receipt.
+    if 'roles' in call.data and not originals.faded(call.db, receipt['event_id']):
+        receipt['roles'] = call.data['roles']
     if op.receipt_view:
         op.receipt_view(call, receipt)
     return project(call.db, receipt, receipt['at'])

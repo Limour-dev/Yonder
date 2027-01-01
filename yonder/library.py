@@ -12,10 +12,10 @@ def excerpt(db, event, keyword=''):
 
 
 def sources(db, article, *, identify=False):
-    details = ',s.title source_title,s.author source_author_id' if identify else ''
-    sql = f'''SELECT c.source_id source_article_id,'revision' relation{details}
-              FROM article_relations c JOIN articles s ON s.article_id=c.source_id
-              WHERE c.article_id=? ORDER BY c.position'''
+    details = ",CASE WHEN text_available(s.article_id) THEN s.title ELSE '' END source_title,s.author source_author_id" if identify else ''
+    sql = f'''SELECT c.target source_article_id,'revision' relation{details}
+              FROM expression_links c JOIN published s ON s.article_id=c.target
+              WHERE c.expression=? AND c.predicate='修订' ORDER BY c.position'''
     return [dict(row) for row in db.execute(sql, (article,))]
 
 
@@ -27,7 +27,7 @@ def provenance(db, actor, article):
 def revision_updates(call):
     db, actor, data = call.db, call.actor, call.data
     sql = '''SELECT n.revision_id,a.author,a.published_at*1000 published_at
-             FROM revision_notices n JOIN articles a ON a.article_id=n.revision_id WHERE n.member_id=?'''
+             FROM unread_links n JOIN published a ON a.article_id=n.revision_id WHERE n.member_id=?'''
     params = [actor]
     if before := data['before']:
         sql += ' AND n.revision_id<?'
@@ -40,17 +40,18 @@ def revision_updates(call):
 
 def watches(call):
     before = call.data.get('before', 0)
-    return call.page(call.db, '''SELECT article_id FROM revision_watches WHERE member_id=?
+    return call.page(call.db, '''SELECT article_id FROM subscriptions WHERE member_id=?
                                  AND (?=0 OR article_id<?) ORDER BY article_id DESC LIMIT ?''',
                      (call.actor, before, before), cursor='article_id')
 
 
 def read_article(call):
     db, article = call.db, call.data['article_id']
-    row = db.execute('''SELECT a.article_id,author,published_at*1000 published_at,title,body_bytes,
-                               (SELECT max(paragraph) FROM article_paragraphs WHERE article_id=a.article_id) paragraph_count,
-                               EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable
-                        FROM articles a WHERE a.article_id=?''', (article,)).fetchone()
+    row = db.execute('''SELECT a.article_id,author,published_at*1000 published_at,CASE WHEN text_available(a.article_id) THEN title ELSE '' END title,body_bytes,
+                               CASE WHEN text_available(a.article_id) THEN (SELECT max(paragraph) FROM paragraphs
+                                   WHERE root_id=a.root_id) ELSE 0 END paragraph_count,
+                               EXISTS(SELECT 1 FROM guest_shelf g WHERE g.article_id=a.article_id) guest_readable
+                        FROM published a WHERE a.article_id=?''', (article,)).fetchone()
     if not row:
         raise Problem(*MISSING)
     result = dict(row, guest_readable=bool(row['guest_readable'])) | provenance(db, call.actor, article)
@@ -65,8 +66,8 @@ def search(call, method=None):
     before = data['before']
     author = actor if data.get('mine') else None
     sql = '''SELECT seq,article_id,author,published_at*1000 published_at,title,
-                     EXISTS(SELECT 1 FROM guest_articles g WHERE g.article_id=a.article_id) guest_readable
-              FROM articles a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)'''
+                     EXISTS(SELECT 1 FROM guest_shelf g WHERE g.article_id=a.article_id) guest_readable
+              FROM published a WHERE (?=0 OR seq<?) AND (? IS NULL OR author=?)'''
     params = [before, before, author, author]
     if draft := data.get('draft_id'):
         manuscripts.require(db, actor, draft)
@@ -100,7 +101,7 @@ def search(call, method=None):
 
 def article_author(db, article):
     # Check the live source in the current transaction. A receipt alone is not a publication.
-    row = db.execute('SELECT author FROM articles WHERE article_id=?', (article,)).fetchone()
+    row = db.execute('SELECT author FROM published WHERE article_id=?', (article,)).fetchone()
     if not row:
         raise Problem(*MISSING)
     return row['author']
@@ -110,16 +111,12 @@ def watch(call, event):
     article = call.data['article_id']
     if call.action == 'watch-article':
         article_author(call.db, article)
-        call.db.execute('INSERT OR IGNORE INTO revision_watches(member_id,article_id) VALUES (?,?)', (call.actor, article))
-    else:
-        call.db.execute('DELETE FROM revision_watches WHERE member_id=? AND article_id=?', (call.actor, article))
     return article, dict(article_id=article)
 
 
 def mark_revision(call, event):
     revision = call.data['revision_id']
-    removed = call.db.execute('DELETE FROM revision_notices WHERE member_id=? AND revision_id=?', (call.actor, revision))
-    if not removed.rowcount:
+    if not call.db.execute('SELECT 1 FROM unread_links WHERE member_id=? AND revision_id=?', (call.actor, revision)).fetchone():
         raise Problem('not_found', 'choose a pending revision from revision-updates', 404)
     return revision, call.data
 
@@ -140,13 +137,11 @@ def publish(call, event):
     links = revision_links(db, actor, event, relations)
     drafts = manuscripts.source_rows(db, actor, event, data.get('draft_sources', ()))
 
-    size = originals.save(db, event, data['body'])
-    db.execute('''INSERT INTO articles(article_id,author,published_at,title,body_bytes)
-                  VALUES (?,?,?,?,?)''', (event, actor, call.now // 1000, data.get('title', ''), size))
-    db.executemany('INSERT INTO article_drafts VALUES (?,?,?,?)', drafts)
+    originals.leave(call, event, call.guild['guild_id'], 'public')
+    db.executemany("INSERT INTO expression_links VALUES (?,'取材',?,?,?)", drafts)
     if links:
-        db.executemany('INSERT INTO article_relations VALUES (?,?,?)', links)
-        announce_revision(db, actor, event)
+        db.executemany("INSERT INTO expression_links VALUES (?,'修订',?,?,NULL)", links)
+        mailbox.revised(db, event)
 
     # A replayable receipt must not expose draft links after the writer loses access.
     receipt = dict(article_id=event, published=True, relations=relations) | statements.receipt(data)
@@ -163,14 +158,6 @@ def revision_links(db, actor, event, relations):
             raise Problem('forbidden', 'only the source author can revise', 403)
         links.append((event, position, source))
     return links
-
-
-def announce_revision(db, actor, event):
-    mailbox.revised(db, event)
-    db.execute('''INSERT INTO revision_notices(member_id,revision_id)
-                  SELECT DISTINCT w.member_id,c.article_id FROM article_relations c
-                  JOIN revision_watches w ON w.article_id=c.source_id
-                  WHERE c.article_id=? AND w.member_id!=?''', (event, actor))
 
 
 READS = {

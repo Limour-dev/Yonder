@@ -10,17 +10,17 @@ PERSONAL = {'read_member_id': 'read', 'continue_member_id': 'continue', 'revoke_
 VISIBLE = '''WITH readable_drafts AS NOT MATERIALIZED (
     SELECT d.draft_id,m.space_id,
            CASE WHEN m.member_id IS NOT NULL THEN coalesce(s.permission,'none') END space_access,
-           g.grant_id IS NOT NULL guild_readable,p.permission personal_grant,
-           (g.grant_id IS NOT NULL OR p.permission IS 'continue' OR
+           g.seq IS NOT NULL guild_readable,p.permission personal_grant,
+           (g.seq IS NOT NULL OR p.permission IS 'continue' OR
             (m.member_id IS NOT NULL AND (e.actor={actor} OR s.permission IS 'continue'))) can_continue,
            d.body_bytes,e.actor author_id,e.created_at written_at
-    FROM drafts d JOIN events e ON e.id=d.draft_id
+    FROM restricted d JOIN events e ON e.id=d.draft_id
     LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id={actor}
-    LEFT JOIN space_drafts s USING(draft_id)
-    LEFT JOIN guild_drafts g USING(draft_id)
-    LEFT JOIN draft_grants p ON p.draft_id=d.draft_id AND p.member_id={actor}
-    WHERE g.grant_id IS NOT NULL OR p.grant_id IS NOT NULL OR
-          (m.member_id IS NOT NULL AND (e.actor={actor} OR s.grant_id IS NOT NULL))
+    LEFT JOIN live_grants s ON s.resource=d.draft_id AND s.subject=d.space_id
+    LEFT JOIN live_grants g ON g.resource=d.draft_id AND g.subject=(SELECT home_s FROM world)
+    LEFT JOIN live_grants p ON p.resource=d.draft_id AND p.subject={actor}
+    WHERE g.seq IS NOT NULL OR p.seq IS NOT NULL OR
+          (m.member_id IS NOT NULL AND (e.actor={actor} OR s.seq IS NOT NULL))
 ), listed_drafts AS NOT MATERIALIZED (
     -- A personal grant does not list a draft in the guild (NULL scope).
     SELECT draft_id,author_id,written_at,NULL scope FROM readable_drafts WHERE guild_readable
@@ -28,15 +28,16 @@ VISIBLE = '''WITH readable_drafts AS NOT MATERIALIZED (
     SELECT draft_id,author_id,written_at,space_id FROM readable_drafts WHERE space_id IS NOT NULL
 ), continuations AS NOT MATERIALIZED (
     -- Both endpoints must be readable in this snapshot, in either direction.
-    SELECT d.draft_id,d.parent_draft_id,child.author_id,parent.author_id parent_author FROM drafts d
+    SELECT d.draft_id,d.parent_draft_id,child.author_id,parent.author_id parent_author FROM restricted d
     JOIN readable_drafts child ON child.draft_id=d.draft_id
     JOIN readable_drafts parent ON parent.draft_id=d.parent_draft_id
 ), citations AS NOT MATERIALIZED (
-    SELECT c.*,citing.author_id,cited.author_id source_author FROM draft_citations c
-    JOIN readable_drafts citing ON citing.draft_id=c.draft_id
-    JOIN readable_drafts cited ON cited.draft_id=c.source_id
+    SELECT c.expression draft_id,c.target source_id,c.position,c.paragraph,citing.author_id,cited.author_id source_author
+    FROM expression_links c JOIN readable_drafts citing ON citing.draft_id=c.expression
+    JOIN readable_drafts cited ON cited.draft_id=c.target WHERE c.predicate='引用'
 ), publications AS NOT MATERIALIZED (
-    SELECT a.*,d.author_id source_author FROM article_drafts a JOIN readable_drafts d USING(draft_id)
+    SELECT a.expression article_id,a.target draft_id,a.position,a.paragraph,d.author_id source_author
+    FROM expression_links a JOIN readable_drafts d ON d.draft_id=a.target WHERE a.predicate='取材'
 ) '''
 FOR_READER = VISIBLE.format(actor='?1')
 DRAFT = FOR_READER + '''SELECT d.*,
@@ -66,18 +67,18 @@ def share(db, actor, draft, event):
 
 
 def share_in_space(db, actor, draft, permission, event):
-    space, = db.execute('SELECT space_id FROM drafts WHERE draft_id=?', (draft,)).fetchone()
+    space, = db.execute('SELECT destination FROM expressions WHERE event_id=?', (draft,)).fetchone()
     rights.change(db, actor, draft, space, permission, event)
 
 
 def authored(db, actor, ref):
     # Leaving the space ends reading, not control of grants already made.
-    row = db.execute('''SELECT m.member_id IS NOT NULL in_space,g.grant_id IS NOT NULL guild_readable,
+    row = db.execute('''SELECT m.member_id IS NOT NULL in_space,g.seq IS NOT NULL guild_readable,
                                coalesce(s.permission,'none') space_access
-                        FROM drafts d JOIN events e ON e.id=d.draft_id
+                        FROM restricted d JOIN events e ON e.id=d.draft_id
                         LEFT JOIN space_members m ON m.space_id=d.space_id AND m.member_id=e.actor
-                        LEFT JOIN space_drafts s USING(draft_id)
-                        LEFT JOIN guild_drafts g USING(draft_id)
+                        LEFT JOIN live_grants s ON s.resource=d.draft_id AND s.subject=d.space_id
+                        LEFT JOIN live_grants g ON g.resource=d.draft_id AND g.subject=(SELECT home_s FROM world)
                         WHERE d.draft_id=? AND e.actor=?''', (ref, actor)).fetchone()
     if not row:
         require(db, actor, ref)
@@ -90,7 +91,7 @@ def change_access(db, actor, data, event):
     row = authored(db, actor, ref)
     if 'space_only' in data:
         db.execute('''UPDATE grants SET revoked_event=? WHERE resource=? AND revoked_event IS NULL
-                      AND subject<>(SELECT space_id FROM drafts WHERE draft_id=?)''', (event, ref, ref))
+                      AND subject<>(SELECT space_id FROM restricted WHERE draft_id=?)''', (event, ref, ref))
         return ref, dict(draft_id=ref, guild_readable=False)
     permission = data.get('space_access')
     if not row['in_space'] and 'revoke_member_id' not in data and permission != 'none':
@@ -112,7 +113,7 @@ def change_access(db, actor, data, event):
 def grants(db, actor, data, page):
     ref = data['draft_id']
     row = authored(db, actor, ref)
-    sql = 'SELECT member_id,permission FROM draft_grants WHERE draft_id=?'
+    sql = 'SELECT subject member_id,permission FROM live_grants JOIN identities ON id=subject WHERE resource=?'
     params = [ref]
     if before := data['before']:
         sql += ' AND member_id<?'
@@ -157,13 +158,14 @@ def mutate(call, event):
         require(db, actor, parent, writing=True)
     links = source_rows(db, actor, event, data.get('citations', ()))
     guild = data.get('share_with_guild', False)
-    size = originals.save(db, event, data['body'])
-    db.execute('INSERT INTO drafts VALUES (?,?,?,?)', (event, space, parent, size))
+    originals.leave(call, event, space, 'grant')
+    if parent:
+        db.execute("INSERT INTO expression_links VALUES (?,'续写',0,?,NULL)", (event, parent))
     permission = data.get('space_access', 'continue')
     share_in_space(db, actor, event, permission, event)
     if guild:
         share(db, actor, event, event)
-    db.executemany('INSERT INTO draft_citations VALUES (?,?,?,?)', links)
+    db.executemany("INSERT INTO expression_links VALUES (?,'引用',?,?,?)", links)
     return space, dict(space_id=space, draft_id=event, parent_draft_id=parent, guild_readable=guild,
                        space_access=permission)
 
@@ -240,8 +242,8 @@ def query(call):
     if other := data.get('compare_draft_id'):
         result.update(common_source(db, actor, ref, other))
     originals.DRAFT.detail(db, result, data.get('paragraph'))
-    result['paragraph_count'] = db.execute('SELECT max(paragraph) FROM draft_paragraphs WHERE draft_id=?',
-                                           (ref,)).fetchone()[0]
+    result['paragraph_count'] = 0 if originals.faded(db, ref) else db.execute(
+        'SELECT max(paragraph) FROM paragraphs WHERE root_id=?', (originals.root(db, ref),)).fetchone()[0]
     result['citations'] = [dict(link) for link in db.execute(FOR_READER + '''
         SELECT source_id draft_id,paragraph FROM citations WHERE draft_id=? ORDER BY position''', (actor, ref))]
     return result

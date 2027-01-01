@@ -50,7 +50,7 @@ class Together(GuildTest):
         self.assertNotIn('original_id', declaration)
         self.reject('not_found', self.c, 'message', dict(message_id=letter), '')
         with store.connect(self.path, readonly=True) as db:
-            source, = db.execute('SELECT source_id FROM original_uses WHERE event_id=?',
+            source, = db.execute('SELECT source_id FROM expressions WHERE event_id=?',
                                  (int(backed['promise_id'], 16),)).fetchone()
             self.assertEqual(source, int(letter, 16))
         self.assert_ledger(1000)

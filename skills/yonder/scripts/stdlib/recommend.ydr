@@ -1,0 +1,1 @@
+return define(publish-article(公会=guild, 标题="推荐", 正文="主体向人推荐一份作品。"), 主体="U", 作品="D");

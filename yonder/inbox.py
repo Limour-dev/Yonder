@@ -77,7 +77,7 @@ def preview(db, actor, limit):
     counts = {'dm': 0, 'group': 0}
     result = {'public': public, 'unread': counts, **library_unread(db, actor)}
     if result['revision_unread']:
-        result['first_revision_id'], = db.execute('SELECT max(revision_id) FROM revision_notices WHERE member_id=?',
+        result['first_revision_id'], = db.execute('SELECT max(revision_id) FROM unread_links WHERE member_id=?',
                                                   (actor,)).fetchone()
     dms = UnreadDMs()
     rooms = db.execute(f'''WITH pending AS ({PENDING} GROUP BY m.room_id)
@@ -104,7 +104,7 @@ def preview(db, actor, limit):
 
 
 def library_unread(db, actor):
-    count, = db.execute('SELECT count(*) FROM revision_notices WHERE member_id=?', (actor,)).fetchone()
+    count, = db.execute('SELECT count(*) FROM unread_links WHERE member_id=?', (actor,)).fetchone()
     return dict(revision_unread=count)
 
 

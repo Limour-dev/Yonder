@@ -58,7 +58,7 @@ def receipts(db):
 
 def work_roles(db, event):
     """Only after authorizing the work or the reference in this transaction."""
-    row = db.execute(f"SELECT result->'roles' FROM {receipts(db)} WHERE id=? AND text_available(id)", (event,)).fetchone()
+    row = db.execute('SELECT roles FROM role_signatures WHERE event_id=? AND text_available(event_id)', (event,)).fetchone()
     return json.loads(row[0]) if row and row[0] else None
 
 
@@ -67,16 +67,16 @@ def role_map(roles):
 
 
 def catalog(db, sources):
-    """Readable works carrying an ordered role signature in this use's receipt."""
-    rows = ["""SELECT article_id definition_id,e.result->'roles' roles,'D' kind FROM articles
-               CROSS JOIN events e ON e.id=article_id WHERE roles IS NOT NULL AND text_available(article_id)"""]
+    """Readable expressions carrying their own ordered role signatures."""
+    rows = ["""SELECT article_id definition_id,r.roles,'D' kind FROM published
+               JOIN role_signatures r ON r.event_id=article_id WHERE text_available(article_id)"""]
     # Start with readable messages, never a scan of private receipts. The same
     # predicates hide expired mail and the letters from a previous stay.
     args = []
     for audience, table, column in (('room', 'letters', 'room_id'), ('membership', 'discussion', 'membership_id')):
         if sources.params.get(audience) is not None:
             rows.append(f"""SELECT message_id,
-                            (SELECT result->'roles' FROM {receipts(db)} WHERE id=message_id) AS signature,'M'
+                            (SELECT roles FROM role_signatures WHERE event_id=message_id) AS signature,'M'
                             FROM {table} WHERE {column}=? AND signature IS NOT NULL AND text_available(message_id)""")
             args.append(sources.params[audience])
     return '(' + ' UNION ALL '.join(rows) + ')', args

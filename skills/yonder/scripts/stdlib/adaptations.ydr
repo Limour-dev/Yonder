@@ -1,0 +1,2 @@
+# 两端都还可读，且确为作品作者亲口指出的材料。按关系地址筛选，不猜测同名关系等价。
+return ask("SELECT n.关系, a.文献 AS 作品, b.文献 AS 底稿, n.出处 FROM bindings n JOIN bindings o ON n.记录 = o.记录 JOIN 发表 a ON a.文献 = n.对象 JOIN 作品 w ON w.文献 = a.文献 JOIN 作品 b ON b.文献 = o.对象 WHERE n.角色 = '作品' AND o.角色 = '底稿' AND n.声明者 = a.作者");

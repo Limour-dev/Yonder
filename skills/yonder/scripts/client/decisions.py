@@ -157,13 +157,15 @@ def _member_request(form):
         if multiple(field):
             value = value.split(',')
         request[field] = value
-    if operation in ('publish-article', 'revise'):
+    if operation in ('publish-article', 'revise', 'publish-with-source'):
         request.update(action='publish-article', share_with_guild=True)
         if operation == 'revise':
             origin = form.origin
             request['guild_id'] = intern(Address(*origin, 'G', origin[1]))
             request['relations'] = [dict(source_article_id=code, relation='revision') for code in request.pop('original')]
-    elif operation in ('write-draft', 'continue-draft'):
+    elif operation in ('grant-read', 'grant-continuation', 'revoke-read'):
+        request['action'] = 'draft-access'
+    elif operation in ('write-draft', 'continue-draft', 'inscribe'):
         request.update(action='write-draft', share_with_future=True)
     elif operation == 'reside':
         request.update(action='enter-space', reside=True)
