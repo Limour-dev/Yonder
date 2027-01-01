@@ -147,7 +147,7 @@ class Replay:
         if src == store.TIME:
             self.issued += amount
 
-    def receipts(self):
+    def run(self):
         # In this schema successful writes append events under one writer lock.
         # Custody changes need append order even for clock ties and zero postings.
         sql = f'''SELECT e.id,e.action,e.actor,e.object_id,e.created_at,e.result,r.request_hash,r.action
@@ -167,18 +167,12 @@ class Replay:
                 fingerprint, = self.db.execute('SELECT fingerprint FROM joint_inputs WHERE event_id=?', (event,)).fetchone()
             if action == 'claim-ubi':
                 require(fingerprint == store.request_digest(dict(amount_g=data['amount_g'])), 'income request')
-            if action in PROMISES:
-                self.event = event
-                self.as_of = max(self.as_of, at)
-                self.promises.apply(event, action, actor, obj, at, data, fingerprint)
-            else:
-                yield event, action, actor, obj, at, data, fingerprint
-
-    def run(self):
-        for event, action, actor, obj, at, data, fingerprint in self.receipts():
             self.event = event
             self.as_of = max(self.as_of, at)
-            self.other(action, actor, obj, data, at, fingerprint)
+            if action in PROMISES:
+                self.promises.apply(event, action, actor, obj, at, data, fingerprint)
+            else:
+                self.other(action, actor, obj, data, at, fingerprint)
         self.promises.finish()
         extra = next(self.rows, None)
         if extra is not None:
@@ -360,7 +354,7 @@ class Replay:
                 expected = None if action in ('take-object', 'refuse-object') else actor
                 deposit = None
                 if action in ('place-object', 'take-object') and 'message_id' not in data:
-                    ref = data.get('space_id', self.interiors.entry)
+                    ref = data.get('space_id') or self.interiors.entry
                     if 'space_id' in data:
                         request['space_id'] = ref
                     self.interiors.inside(actor, ref)

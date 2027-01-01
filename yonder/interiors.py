@@ -14,15 +14,14 @@ def inside(db, actor, space):
     return row[0]
 
 
-# Only direct custody counts. A loose credential on a floor is not a public mandate.
-AUTHORITIES = rights.MANAGED
-
-
 def can_grant(db, actor, space):
-    return db.execute(f'SELECT 1 FROM ({AUTHORITIES}) WHERE space_id=?2', (actor, space)).fetchone() is not None
+    return db.execute(f'SELECT 1 FROM ({rights.MANAGED}) WHERE space_id=?2', (actor, space)).fetchone() is not None
 
 
-def authorize(db, actor, space):
+def authorize(db, actor, space, permission=None):
+    if permission and db.execute(f'SELECT 1 FROM ({rights.EFFECTIVE}) WHERE resource=?2 AND permission=?3',
+                                 (actor, space, permission)).fetchone():
+        return
     if not can_grant(db, actor, space):
         raise Problem(*FORBIDDEN)
 
@@ -50,28 +49,22 @@ def arrive(call, space, event, residential=False):
     return event
 
 
-def authorize_invitation(db, actor, space):
-    if not db.execute(f"SELECT 1 FROM ({rights.EFFECTIVE}) WHERE permission='invite' AND resource=?2",
-                      (actor, space)).fetchone():
-        authorize(db, actor, space)
-
-
-def check_arrival(call, space):
-    # A messenger may deposit a pre-authorized object. A reusable ticket must
-    # never be sufficient to give the recipient a permanent personal passage.
-    passage = call.db.execute('SELECT acquire FROM passages WHERE bearer=? AND space_id=?',
-                              (call.data.get('object_id'), space)).fetchone()
-    if call.data.get('ticket'):
+def check_arrival(db, space, issuer, obj, ticket):
+    """The same promise must be possible at deposit and at collection.
+    A reusable ticket alone can never produce a personal grant."""
+    passage = db.execute('SELECT acquire FROM passages WHERE bearer=? AND space_id=?', (obj, space)).fetchone()
+    if ticket:
         if not passage or passage[0]:
             raise Problem(*FORBIDDEN)
     elif not passage or not passage[0]:
-        authorize_invitation(call.db, call.actor, space)
+        authorize(db, issuer, space, 'invite')
 
 
 def acquire(db, actor, ref, obj, event, issuer=None):
-    grant = db.execute('''UPDATE grants SET revoked_event=? WHERE subject=? AND resource=? AND acquire=1
-                          AND revoked_event IS NULL RETURNING issuer_u''', (event, obj, ref)).fetchone()
-    rights.issue(db, grant[0] if grant else issuer, ref, actor, 'enter', event)
+    origin = rights.consume(db, ref, obj, 'enter', event, redeem=True) or issuer
+    if not origin:
+        raise Problem(*FORBIDDEN)
+    rights.issue(db, origin, ref, actor, 'enter', event)
 
 
 def admit(call, invitation, event, obj):
@@ -83,13 +76,8 @@ def admit(call, invitation, event, obj):
     if not row:
         return {}
     space, issuer, ticket = row
-    passage = call.db.execute('SELECT acquire FROM passages WHERE bearer=? AND space_id=?', (obj, space)).fetchone()
-    if ticket:
-        if not passage or passage[0]:
-            raise Problem(*FORBIDDEN)
-    else:
-        if not passage or not passage[0]:
-            authorize_invitation(call.db, issuer, space)
+    check_arrival(call.db, space, issuer, obj, ticket)
+    if not ticket:
         acquire(call.db, call.actor, space, obj, event, issuer)
     arrive(call, space, event, not ticket)
     return dict(space_id=space, ticket=True) if ticket else dict(space_id=space)
@@ -104,9 +92,8 @@ def target(db, actor, data):
     if data.get('shared'):
         return data['space_id']
     if 'via_space_id' in data:
-        if not data.get('revoke') and not db.execute('''SELECT 1 FROM stays WHERE member_id=? AND space_id=?
-                AND left_event IS NULL''', (actor, data['via_space_id'])).fetchone():
-            raise Problem(*FORBIDDEN)
+        if not data.get('revoke'):
+            inside(db, actor, data['via_space_id'])
         return data['via_space_id']
     if 'member_id' in data:
         bearer = data['member_id']
@@ -122,10 +109,7 @@ def target(db, actor, data):
 def display(call, event, space):
     db = call.db
     inside(db, call.actor, space)
-    if not can_grant(db, call.actor, space) and not db.execute(
-            f"SELECT 1 FROM ({rights.EFFECTIVE}) WHERE permission='display' AND resource=?2",
-            (call.actor, space)).fetchone():
-        raise Problem(*FORBIDDEN)
+    authorize(db, call.actor, space, 'display')
     frame = call.data['reference']
     match = references.PLACEMENT.fullmatch(frame.encode())
     if not match:
@@ -198,9 +182,7 @@ def mutate(call, event):
             if data.get('acquire') and (permission != 'enter' or data.get('revoke')):
                 raise Problem('invalid_fields', 'only new entry grants can be redeemed')
             if data.get('revoke'):
-                if not db.execute('''UPDATE grants SET revoked_event=? WHERE subject=? AND resource=?
-                                     AND permission=? AND revoked_event IS NULL''',
-                                  (event, bearer, ref, permission)).rowcount:
+                if not rights.consume(db, ref, bearer, permission, event):
                     raise Problem(*FORBIDDEN)
             else:
                 rights.issue(db, actor, ref, bearer, permission, event, data.get('acquire', False))
@@ -218,12 +200,11 @@ def mutate(call, event):
     if stay and not reside:
         # Releasing a physical edge needs no new grant, even if the ticket moved.
         return change_mode(db, ref, stay['membership_id'], data)
-    passage = db.execute('SELECT acquire,bearer FROM passages WHERE space_id=? AND bearer=?', (ref, bearer)).fetchone()
-    if not passage and bearer == actor:
-        # This stay authorizes a visit, not a new personal passage. Record the route for replay.
-        passage = db.execute('''SELECT p.acquire,p.bearer FROM stays m JOIN passages p ON p.bearer=m.space_id
-                                WHERE m.member_id=? AND m.left_event IS NULL AND p.space_id=?
-                                ORDER BY p.bearer LIMIT 1''', (actor, ref)).fetchone()
+    # Prefer a personal grant, then the first uninterrupted stay. A portable
+    # mandate is never used implicitly, even if it is the only possible route.
+    passage = db.execute(f'''SELECT acquire,bearer FROM ({rights.ROUTES}) WHERE space_id=?2
+        AND (bearer=?3 OR (?3=?1 AND via_space_id IS NOT NULL))
+        ORDER BY bearer=?3 DESC,bearer LIMIT 1''', (actor, ref, bearer)).fetchone()
     if not passage or (acquiring and not passage[0]):
         raise Problem(*FORBIDDEN)
     receipt = data | dict(acquired=bool(passage[0]))
@@ -269,18 +250,15 @@ def query(call):
     if call.action == 'authorities':
         result = call.page(call.db, f'''SELECT a.space_id seq,a.space_id,a.title,
             CASE WHEN authority_id NOT IN (?1,a.space_id) THEN authority_id END object_id,
-            authority_id=a.space_id shared FROM ({AUTHORITIES}) a
+            authority_id=a.space_id shared FROM ({rights.MANAGED}) a
             WHERE (?2=0 OR a.space_id<?2) AND (?3 IS NULL OR authority_id=?3)
             ORDER BY a.space_id DESC LIMIT ?''', args)
         for row in result['items']:
             row['shared'] = bool(row['shared'])
         return result
-    result = call.page(call.db, '''SELECT p.seq,p.space_id,s.title,p.acquire,
-            CASE WHEN origin.space_id IS NULL THEN nullif(p.bearer,?1) END object_id,origin.space_id via_space_id
-        FROM passages p JOIN spaces s USING(space_id) LEFT JOIN spaces origin ON origin.space_id=p.bearer
-        WHERE (p.bearer=?1 OR p.bearer IN (SELECT id FROM custody WHERE holder=?1)
-               OR p.bearer IN (SELECT space_id FROM stays WHERE member_id=?1 AND left_event IS NULL))
-        AND (?2=0 OR p.seq<?2) AND (?3 IS NULL OR p.bearer=?3) ORDER BY p.seq DESC LIMIT ?''', args)
+    result = call.page(call.db, f'''SELECT seq,space_id,title,acquire,
+        CASE WHEN via_space_id IS NULL THEN nullif(bearer,?1) END object_id,via_space_id FROM ({rights.ROUTES})
+        WHERE (?2=0 OR seq<?2) AND (?3 IS NULL OR bearer=?3) ORDER BY seq DESC LIMIT ?''', args)
     for row in result['items']:
         row['acquire'] = bool(row['acquire'])
         if row['via_space_id'] is None:

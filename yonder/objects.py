@@ -118,7 +118,7 @@ def fastening(call, event):
 def deposit(call, event, invite):
     if not call.data.get('outside'):
         destination = call.data.get('space_id', call.guild['entry_s'])
-        interiors.check_arrival(call, destination)
+        interiors.check_arrival(call.db, destination, call.actor, call.data.get('object_id'), call.data.get('ticket'))
     source = payer(call)
     fee = invite_fee(call.guild['daily_g'])
     cost = fee

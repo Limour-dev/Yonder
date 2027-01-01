@@ -126,8 +126,10 @@ def guest_access(call, event):
     if article_author(db, article) != call.actor:
         raise Problem('forbidden', 'only the author can change guest access', 403)
     share = 'share_with_guests' in call.data
-    from .rights import change
-    change(db, call.actor, article, None, 'guest' if share else 'none', event)
+    from . import rights
+    rights.consume(db, article, None, 'guest', event)
+    if share:
+        rights.issue(db, call.actor, article, None, 'guest', event)
     return article, dict(article_id=article, guest_readable=share)
 
 

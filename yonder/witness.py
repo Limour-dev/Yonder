@@ -1,7 +1,8 @@
 """Open a visible original, posting or act. Never replay a write or disclose its envelope."""
 from dataclasses import replace
 import json
-from typing import Annotated, Literal, NotRequired
+from functools import partial
+from typing import Annotated, Literal, NotRequired, Required
 
 from pydantic import Field
 
@@ -11,47 +12,15 @@ from .codes import ACTION, ACTIONS, TRANSFER_CODE
 from .store import READABLE_RESPONSE, Problem, object_mark
 
 
-class Event(q.Page):
-    """An exact event, not a grant on another edition or its audience."""
-    event_id: q.Identifier
-
-
-class Entry(q.ReadOptions):
-    """An issued invitation."""
-    entry_id: q.Identifier
-
-
-
-
-class SignedOriginal(r.Projection):
-    event_id: r.ID
-    message_id: r.ID
-    member_id: r.ID
-    at: r.Time
-    body: r.Text
-
-
-class Response(r.Read, SignedOriginal):
-    view: Literal['response']
-
-
-class Completion(c.PromiseResult):
-    view: Literal['promise']
-
-
-class Description(r.Story):
-    view: Literal['story']
-
-
-class Transfers(r.History):
-    view: Literal['history']
-
-
-
-
-class Issued(r.PageInfo):
-    items: list[r.Invitation]
-    view: Literal['invites']
+shape = partial(q.shape, module=__name__)
+Event = shape('Event', q.Page, event_id=q.Identifier, doc='An exact event, not a grant on another edition or its audience.')
+Entry = shape('Entry', q.ReadOptions, entry_id=q.Identifier, doc='An issued invitation.')
+SignedOriginal = shape('SignedOriginal', event_id=r.ID, message_id=r.ID, member_id=r.ID, at=r.Time, body=r.Text)
+Response = shape('Response', r.Read, SignedOriginal, view=Literal['response'])
+Completion = shape('Completion', c.PromiseResult, view=Literal['promise'])
+Description = shape('Description', r.Story, view=Literal['story'])
+Transfers = shape('Transfers', r.History, view=Literal['history'])
+Issued = shape('Issued', r.PageInfo, items=list[r.Invitation], view=Literal['invites'])
 
 
 class Letter(r.MessageResult):
@@ -92,87 +61,32 @@ MOVES = {
 }
 
 
-class Act(r.Read):
-    """Your own act at the recorded instant, not current custody, access or presence."""
-    event_id: r.ID
-    actor_id: r.ID
-    at: r.Time
+Act = shape('Act', r.Read, event_id=r.ID, actor_id=r.ID, at=r.Time,
+            doc='Your own act at the recorded instant, not current custody, access or presence.')
+Joint = shape('Joint', Act, view=Literal['together'], action=Literal['together'], event_ids=list[r.ID],
+              doc='The committed sequence. Open each event_id separately for its result.')
+Effect = shape('Effect', Act, together_id=NotRequired[r.ID])
 
 
-class Joint(Act):
-    """The committed sequence. Open each event_id separately for its result."""
-    view: Literal['together']
-    action: Literal['together']
-    event_ids: list[r.ID]
+def evidence(label, view, actions, receipt, *bases, **fixed):
+    """Only the named historical roles travel. Their types come from the live
+    receipt; adding a new receipt field never makes it public retroactively."""
+    fields = dict.fromkeys(role for roles in actions.values() for role in roles)
+    types = r.Invite.__annotations__ | r.ObjectReceipt.__annotations__ | receipt.__annotations__
+    return shape(label, Effect, *bases, optional=True, view=Required[Literal[view]], action=Required[Literal[*actions]],
+                 **fixed, **{role: types[role] for role in fields})
 
 
-class Effect(Act):
-    together_id: NotRequired[r.ID]
-
-
-class Passage(Effect):
-    view: Literal['passage']
-    reside: NotRequired[bool]
-    right: NotRequired[Literal['enter', 'display', 'invite']]
-    revoke: NotRequired[bool]
-    action: Literal[*PASSAGES]
-    space_id: r.ID
-    authority_id: NotRequired[r.ID]
-    member_id: NotRequired[r.ID]
-    object_id: NotRequired[r.ID]
-    via_space_id: NotRequired[r.ID]
-    shared: NotRequired[bool]
-    acquire: NotRequired[bool]
-    acquired: NotRequired[bool]
-    acquire_only: NotRequired[bool]
-    membership_id: NotRequired[r.ID]
-    shared_since: NotRequired[r.ID]
-    transferred: NotRequired[bool]
-
-
-class Movement(Effect, r.Marked):
-    view: Literal['movement']
-    action: Literal[*MOVES]
-    member_id: NotRequired[r.ID]
-    space_id: NotRequired[r.ID]
-    message_id: NotRequired[r.ID]
-    pending_return: NotRequired[bool]
-    authority_id: NotRequired[r.ID]
-    key_id: NotRequired[r.ID]
-    place: NotRequired[bool]
-    take: NotRequired[bool]
-    release_id: NotRequired[r.ID]
-    recipient_id: NotRequired[r.ID]
-    issuer: NotRequired[r.ID]
-    cost_g: NotRequired[int]
-    source_id: NotRequired[r.ID]
-    ticket: NotRequired[bool]
-    outside: NotRequired[bool]
-
-
-class Parcel(Effect):
-    """Objects enclosed at dispatch, not a claim that the recipient collected them."""
-    view: Literal['parcel']
-    action: Literal['send']
-    message_id: r.ID
-    object_ids: list[r.ID]
-
-
-class Approval(Effect):
-    """Only paid_ids generated honour postings in this event."""
-    view: Literal['confirmation']
-    action: Literal['confirm-delivery']
-    delivery_id: r.ID
-    promise_ids: list[r.ID]
-    paid_ids: list[r.ID]
-
-
-class Consumption(r.AccusationReceipt, r.Read):
-    view: Literal['accusation']
-    action: Literal['accuse', 'support', 'clear-accusations']
-
-
-
+Passage = evidence('Passage', 'passage', PASSAGES, r.EntryReceipt, space_id=Required[r.ID])
+Movement = evidence('Movement', 'movement', MOVES, r.ObjectReceipt, r.Marked,
+                    cost_g=NotRequired[int], source_id=NotRequired[r.ID])
+Parcel = shape('Parcel', Effect, view=Literal['parcel'], action=Literal['send'], message_id=r.ID, object_ids=list[r.ID],
+               doc='Objects enclosed at dispatch, not a claim that the recipient collected them.')
+Approval = shape('Approval', Effect, view=Literal['confirmation'], action=Literal['confirm-delivery'],
+                 delivery_id=r.ID, promise_ids=list[r.ID], paid_ids=list[r.ID],
+                 doc='Only paid_ids generated honour postings in this event.')
+Consumption = shape('Consumption', r.AccusationReceipt, r.Read, view=Literal['accusation'],
+                    action=Literal['accuse', 'support', 'clear-accusations'])
 
 type ReceiptView = Annotated[
     Completion | Description | Transfers | Issued
@@ -183,18 +97,11 @@ type ReceiptView = Annotated[
 MISSING = ('not_found', 'check the receipt and its audience', 404)
 
 
-class Use(r.Projection):
-    """Use event_id for reuse or receipt. record_id is the containing promise for a delivery,
-    the invitation message for a response, otherwise the edition's own ID.
-    """
-    event_id: r.ID
-    at: r.Time
-    kind: Literal['message', 'article', 'description', 'draft', 'signature', 'delivery', 'response']
-    record_id: r.ID
-
-
-class Writing(r.Read, Use):
-    body: r.Text
+Use = shape('Use', event_id=r.ID, at=r.Time,
+    kind=Literal['message', 'article', 'description', 'draft', 'signature', 'delivery', 'response'], record_id=r.ID,
+    doc='''Use event_id for reuse or receipt. record_id is the containing promise for a delivery,
+    the invitation message for a response, otherwise the edition's own ID.''')
+Writing = shape('Writing', r.Read, Use, body=r.Text)
 
 
 def read(call, reader, action, **filters):

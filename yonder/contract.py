@@ -173,6 +173,14 @@ class Empty(TypedDict):
     pass
 
 
+def shape(label, *bases, module=__name__, optional=False, doc=None, **roles):
+    """A closed product of roles. Compose real TypedDicts so nested validators and
+    the omission rules of inherited fields survive both signing and OpenAPI."""
+    from types import new_class
+    return new_class(label, bases or (Empty,), {'total': not optional},
+                     lambda ns: ns.update(__annotations__=roles, __doc__=doc, __module__=module))
+
+
 @with_config(strict=True, extra='forbid')
 class CatalogueQuery(TypedDict, total=False):
     q: Annotated[str, Field(pattern=r'^[^\x00]*$')]
@@ -217,91 +225,29 @@ def enabled(value):
 Flag = Annotated[Literal[True], BeforeValidator(enabled)]
 
 
-
-
-class ArticleRelation(Empty):
-    source_article_id: WireID
-    relation: Literal[*common.ARTICLE_RELATIONS]
-
-
-class DraftSource(Empty):
-    draft_id: WireID
-    paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
-
-
-
-
-
-
-class Timeline(Empty):
-    after: Anchor
-    latest_incoming: NotRequired[Annotated[Flag, Field(description='Newest message from others instead of first message.')]]
-
-
-class PublicSource(Timeline):
-    kind: Literal['public']
-
-
-class RoomSource(Timeline):
-    kind: Literal['room']
-    room_id: Identifier
-
-
-class UnreadSource(Empty):
-    """Only mail still unread."""
-    kind: Literal['unread']
-    room_id: Identifier
-    after: Anchor
-
-
-class SpaceSource(Timeline):
-    kind: Literal['space']
-    space_id: Identifier
-
-
-
-
-class DMSource(Empty):
-    """New unread DMs outside explicit timelines. Resume with position, not any item's ID."""
-    kind: Literal['dms']
-    after: Anchor
-
-
-class DMStateSource(Empty):
-    """Observe the whole unread DM queue, including removals. Compare with attention.dm_state or the last event."""
-    kind: Literal['dm_state']
-    state: Literal['start'] | Digest
-
-
-class SelfMailSource(Empty):
-    """Unread conditional self-deliveries only. Immediate notes never ring."""
-    kind: Literal['self']
-    after: Identifier | Literal['start']
-
+ArticleRelation = shape('ArticleRelation', source_article_id=WireID, relation=Literal[*common.ARTICLE_RELATIONS])
+DraftSource = shape('DraftSource', draft_id=WireID, paragraph=NotRequired[Annotated[Positive, Field(le=MAX_G)]])
+Timeline = shape('Timeline', after=Anchor, latest_incoming=NotRequired[Annotated[Flag, Field(
+    description='Newest message from others instead of first message.')]])
+PublicSource = shape('PublicSource', Timeline, kind=Literal['public'])
+RoomSource = shape('RoomSource', Timeline, kind=Literal['room'], room_id=Identifier)
+UnreadSource = shape('UnreadSource', kind=Literal['unread'], room_id=Identifier, after=Anchor, doc='Only mail still unread.')
+SpaceSource = shape('SpaceSource', Timeline, kind=Literal['space'], space_id=Identifier)
+DMSource = shape('DMSource', kind=Literal['dms'], after=Anchor,
+                 doc="New unread DMs outside explicit timelines. Resume with position, not any item's ID.")
+DMStateSource = shape('DMStateSource', kind=Literal['dm_state'], state=Literal['start'] | Digest,
+    doc='Observe the whole unread DM queue, including removals. Compare with attention.dm_state or the last event.')
+SelfMailSource = shape('SelfMailSource', kind=Literal['self'], after=Identifier | Literal['start'],
+                       doc='Unread conditional self-deliveries only. Immediate notes never ring.')
 WaitSource = Annotated[PublicSource | RoomSource | UnreadSource | SpaceSource |
                        SelfMailSource | DMSource | DMStateSource, Field(discriminator='kind')]
-
-
-
-class RoomAnchor(Empty):
-    room_id: Identifier
-
-
-class CloseRound(Empty):
-    room_id: NotRequired[Annotated[Identifier, Field(description='If supplied, require this exact DM.')]]
-    message_id: Annotated[Identifier, Field(description='Last observed message. A later letter prevents closing.')]
-
-
-class SpaceAnchor(Empty):
-    space_id: Identifier
-
-
+RoomAnchor = shape('RoomAnchor', room_id=Identifier)
+CloseRound = shape('CloseRound',
+    room_id=NotRequired[Annotated[Identifier, Field(description='If supplied, require this exact DM.')]],
+    message_id=Annotated[Identifier, Field(description='Last observed message. A later letter prevents closing.')])
+SpaceAnchor = shape('SpaceAnchor', space_id=Identifier)
 ReadSession = Annotated[Flag, Field(description='Request a bearer token on a signed JSON read')]
-
-
-class ReadOptions(Empty, total=False):
-    read_session: ReadSession
-
+ReadOptions = shape('ReadOptions', optional=True, read_session=ReadSession)
 
 Version = Annotated[Positive, Field(le=MAX_G)]
 Duration = Annotated[Positive, Field(le=MAX_TERM_SECONDS)]
@@ -410,20 +356,10 @@ Roles = Annotated[list[Role], Field(min_length=1, description=(
     'Reusing text does not copy roles.')), AfterValidator(distinct_roles)]
 
 
-class Work(Body):
-    roles: NotRequired[Roles]
-
-
-class Scheduled(Work, total=False):
-    after_seconds: Annotated[Positive, Field(le=315537897599)]
-    on_sender_id: Identifier
-    unless_sender_id: Identifier
-    on_article_id: Identifier
-    match: Literal['any', 'all']
-
-
-class PublicLetter(Scheduled):
-    public: Flag
+Work = shape('Work', Body, roles=NotRequired[Roles])
+Scheduled = shape('Scheduled', Work, optional=True, after_seconds=Annotated[Positive, Field(le=315537897599)],
+                  on_sender_id=Identifier, unless_sender_id=Identifier, on_article_id=Identifier, match=Literal['any', 'all'])
+PublicLetter = shape('PublicLetter', Scheduled, public=Flag)
 
 
 @with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body', LETTER_ONLY))
@@ -450,116 +386,33 @@ HistoryPolicy = Literal['fixed', 'public', 'granted', 'dynamic']
 SenderPolicy = Literal['resident', 'reader', 'owner']
 NotificationPolicy = Literal['none', 'owner', 'readers']
 
-
-class Inlet(Empty):
-    inlet_id: Identifier
-
-
-class InletRule(Empty):
-    title: Text
-    sender_policy: SenderPolicy
-    notification_policy: NotificationPolicy
-    history_policy: NotRequired[Annotated[HistoryPolicy, Field(description='Defaults to dynamic when space_id is specified.')]]
-    member_ids: NotRequired[Identifiers]
-    space_id: NotRequired[Identifier]
-    inlet_id: NotRequired[Identifier]
-    version: NotRequired[Version]
-
-
-class WithdrawReader(Inlet):
-    member_id: Identifier
-    version: Version
-
-
-class ToInlet(Scheduled, Inlet):
-    owner_id: Identifier
-    audience_id: Identifier
-    version: Version
-    accept_history: HistoryPolicy
-    member_ids: NotRequired[Identifiers]
-    invite_responses_seconds: NotRequired[ResponseWindow]
-
-
-class SendToRoom(Send):
-    room_id: Identifier
-    invite_responses_seconds: NotRequired[ResponseWindow]
-
-
-class ShareArticle(Empty):
-    article_id: Identifier
-    share_with_guests: Flag
-
-
-class UnshareArticle(Empty):
-    article_id: Identifier
-    guild_only: Flag
-
-
-class DraftAccess(Empty):
-    draft_id: Identifier
-
-
-class SetDraftRights(DraftAccess):
-    """Replace just this subject's set. Empty removes it. Readable addresses need no formal citation right."""
-    subject: Literal['guild', 'space'] | Identifier
-    permissions: DraftRights
-
-
-class GroupResponse(Body):
-    message_id: Identifier
-    share_with_group: Flag
-
-
-class SpaceResponse(Body):
-    message_id: Identifier
-    share_with_space: Flag
-
-
-class Page(ReadOptions):
-    before: NotRequired[Cursor]
-    page_size: NotRequired[PageSize]
-
-
-class DraftQuery(ReadOptions):
-    draft_id: Identifier
-    paragraph: NotRequired[Annotated[Positive, Field(le=MAX_G)]]
-
-
-class DraftDetail(DraftQuery):
-    compare_draft_id: NotRequired[Identifier]
-
-
-
-
+Inlet = shape('Inlet', inlet_id=Identifier)
+InletRule = shape('InletRule', title=Text, sender_policy=SenderPolicy, notification_policy=NotificationPolicy,
+    history_policy=NotRequired[Annotated[HistoryPolicy, Field(description='Defaults to dynamic when space_id is specified.')]],
+    member_ids=NotRequired[Identifiers], space_id=NotRequired[Identifier], inlet_id=NotRequired[Identifier],
+    version=NotRequired[Version])
+WithdrawReader = shape('WithdrawReader', Inlet, member_id=Identifier, version=Version)
+ToInlet = shape('ToInlet', Scheduled, Inlet, owner_id=Identifier, audience_id=Identifier, version=Version,
+                accept_history=HistoryPolicy, member_ids=NotRequired[Identifiers], invite_responses_seconds=NotRequired[ResponseWindow])
+SendToRoom = shape('SendToRoom', Send, room_id=Identifier, invite_responses_seconds=NotRequired[ResponseWindow])
+ShareArticle = shape('ShareArticle', article_id=Identifier, share_with_guests=Flag)
+UnshareArticle = shape('UnshareArticle', article_id=Identifier, guild_only=Flag)
+DraftAccess = shape('DraftAccess', draft_id=Identifier)
+SetDraftRights = shape('SetDraftRights', DraftAccess, subject=Literal['guild', 'space'] | Identifier, permissions=DraftRights,
+    doc="Replace just this subject's set. Empty removes it. Readable addresses need no formal citation right.")
+GroupResponse = shape('GroupResponse', Body, message_id=Identifier, share_with_group=Flag)
+SpaceResponse = shape('SpaceResponse', Body, message_id=Identifier, share_with_space=Flag)
+Page = shape('Page', ReadOptions, optional=True, before=Cursor, page_size=PageSize)
+DraftQuery = shape('DraftQuery', ReadOptions, draft_id=Identifier, paragraph=NotRequired[Version])
+DraftDetail = shape('DraftDetail', DraftQuery, compare_draft_id=NotRequired[Identifier])
 Preview = Annotated[Flag, Field(description='Request excerpts instead of originals. Clipped fields use the _preview suffix.')]
-
-
-class ProfileQuery(ReadOptions):
-    member_id: Identifier
-    preview: NotRequired[Preview]
-
-
-
-
-class Context(Empty):
-    context_room_id: Identifier
-    context_guild_id: Identifier
-    context_member_id: Identifier
-
-
-class Me(ReadOptions, total=False):
-    with_queues: Flag
-
-
-class Lobby(ReadOptions, total=False):
-    # Never insert an unsigned default into the verified input.
-    chat_limit: Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})]
-    chat_before: Version
-
-
-class DeskWithContext(ReadOptions, Context):
-    context_prefetch: NotRequired[Flag]
-
+ProfileQuery = shape('ProfileQuery', ReadOptions, member_id=Identifier, preview=NotRequired[Preview])
+Context = shape('Context', context_room_id=Identifier, context_guild_id=Identifier, context_member_id=Identifier)
+Me = shape('Me', ReadOptions, optional=True, with_queues=Flag)
+# Never insert an unsigned default into the verified input.
+Lobby = shape('Lobby', ReadOptions, optional=True, chat_before=Version,
+    chat_limit=Annotated[int, Field(ge=0, le=MAX_CHAT_PREVIEW, json_schema_extra={'default': CHAT_PREVIEW})])
+DeskWithContext = shape('DeskWithContext', ReadOptions, Context, context_prefetch=NotRequired[Flag])
 
 def distinct_sources(sources):
     seen = set()
@@ -608,17 +461,9 @@ class WaitPoll(ReadOptions):
     _distinct = field_validator('sources')(distinct_sources)
 
 
-class SayText(Empty):
-    route: NotRequired[Digest]
-    text: Prose
-
-
-class SayRoom(SayText):
-    room_id: Identifier
-
-
-class SayMember(SayText):
-    peer_id: Identifier
+SayText = shape('SayText', route=NotRequired[Digest], text=Prose)
+SayRoom = shape('SayRoom', SayText, room_id=Identifier)
+SayMember = shape('SayMember', SayText, peer_id=Identifier)
 
 
 class Place(Empty):
@@ -643,160 +488,51 @@ class Place(Empty):
         return self
 
 
-class SayHere(SayText):
-    place: Place
-
-
-class SayTurn(SayText):
-    presence_id: Identifier
-
-
-class AtPlace(Empty):
-    place: Place
-    route: NotRequired[Digest]  # Record this visit, not a background lookup.
-
-
-class FindTurn(Empty):
-    presence_id: Identifier
-
-
-class FindMember(Empty):
-    peer_id: Identifier
-
-
-class Visibility(Empty):
-    route: Digest
-    hidden: bool
-
-
-class Quiet(Empty):
-    seconds: Annotated[int, Field(ge=0, le=86400)]
-
-
-class Hear(Empty):
-    """Private random route per live turn. Renew without repeating initial rooms."""
-    route: Digest
-    mode: NotRequired[Literal['poll', 'close']]
-    rooms: NotRequired[Annotated[list[Identifier], Field(min_length=1)]]
-
-
-class Heard(Empty):
-    ticket: Digest
-    outcome: Literal['steer', 'faded', 'busy', 'quiet', 'unknown']
-
-
-class Snapshot(WaitTargets):
-    """Check now and include a chat snapshot if anything changed."""
-
-
-class SnapshotWithContext(Snapshot, Context):
-    """Also return the selected DM context on a change."""
-
+SayHere = shape('SayHere', SayText, place=Place)
+SayTurn = shape('SayTurn', SayText, presence_id=Identifier)
+AtPlace = shape('AtPlace', place=Place, route=NotRequired[Digest])
+FindTurn = shape('FindTurn', presence_id=Identifier)
+FindMember = shape('FindMember', peer_id=Identifier)
+Visibility = shape('Visibility', route=Digest, hidden=bool)
+Quiet = shape('Quiet', seconds=Annotated[int, Field(ge=0, le=86400)])
+Hear = shape('Hear', route=Digest, mode=NotRequired[Literal['poll', 'close']],
+             rooms=NotRequired[Annotated[list[Identifier], Field(min_length=1)]],
+             doc='Private random route per live turn. Renew without repeating initial rooms.')
+Heard = shape('Heard', ticket=Digest, outcome=Literal['steer', 'faded', 'busy', 'quiet', 'unknown'])
+Snapshot = shape('Snapshot', WaitTargets, doc='Check now and include a chat snapshot if anything changed.')
+SnapshotWithContext = shape('SnapshotWithContext', Snapshot, Context, doc='Also return the selected DM context on a change.')
 
 RelayId = Annotated[str, Field(pattern='^[0-9a-f]{32}$')]
 StreamKey = Annotated[str, Field(pattern='^[A-Za-z0-9+/]{1579}=$', description='Fresh base64 ML-KEM-768 public key')]
 RelayOffset = Annotated[int, Field(ge=0, le=MAX_G)]
-
-
-class RelayQuery(Empty):
-    operation: Literal['prepare', 'list']
-
-
-class CreateTransfer(Empty):
-    operation: Literal['create']
-    boot: RelayId
-    issued: Version
-    peer_id: Identifier
-    size: RelayOffset
-    secret: Digest
-
-
-class WithStream(Empty):
-    stream_key: StreamKey
-
-
-class RelayCreate(CreateTransfer, WithStream):
-    pass
-
-class RelayRevoke(Empty):
-    operation: Literal['revoke']
-    transfer: RelayId
-
-
-class RelayBinding(Empty):
-    transfer: RelayId
-    secret: Digest
-
-
-class ClaimTransfer(RelayBinding):
-    operation: Literal['claim']
-    offset: NotRequired[RelayOffset]
-    prefix_hash: NotRequired[Digest]
-
-
-class RelayClaim(ClaimTransfer, WithStream):
-    pass
-
-class RelayAbort(RelayBinding):
-    operation: Literal['abort']
-
-
-class RelayFinish(RelayBinding):
-    operation: Literal['finish', 'complete']
-    file_hash: Digest
-
-
-class RelayBlock(RelayBinding):
-    offset: RelayOffset
-
-
-class Pull(RelayBlock):
-    operation: Literal['pull']
-
-
-class Probe(RelayBlock):
-    operation: Literal['probe']
-    block_hash: Digest
-
-
-class Push(RelayBlock):
-    operation: Literal['push']
-    block_hash: Digest
-    block: Annotated[str, Field(min_length=4, max_length=4 * ((common.RELAY_BLOCK + 2) // 3),
-                                json_schema_extra={'contentEncoding': 'base64'})]
-
-
-class RelayPull(Pull, WithStream):
-    pass
-
-
-class RelayProbe(Probe, WithStream):
-    pass
-
-
-class RelayPush(Push, WithStream):
-    pass
-
-
+RelayQuery = shape('RelayQuery', operation=Literal['prepare', 'list'])
+CreateTransfer = shape('CreateTransfer', operation=Literal['create'], boot=RelayId, issued=Version,
+                       peer_id=Identifier, size=RelayOffset, secret=Digest)
+WithStream = shape('WithStream', stream_key=StreamKey)
+RelayCreate = shape('RelayCreate', CreateTransfer, WithStream)
+RelayRevoke = shape('RelayRevoke', operation=Literal['revoke'], transfer=RelayId)
+RelayBinding = shape('RelayBinding', transfer=RelayId, secret=Digest)
+ClaimTransfer = shape('ClaimTransfer', RelayBinding, operation=Literal['claim'], offset=NotRequired[RelayOffset],
+                      prefix_hash=NotRequired[Digest])
+RelayClaim = shape('RelayClaim', ClaimTransfer, WithStream)
+RelayAbort = shape('RelayAbort', RelayBinding, operation=Literal['abort'])
+RelayFinish = shape('RelayFinish', RelayBinding, operation=Literal['finish', 'complete'], file_hash=Digest)
+RelayBlock = shape('RelayBlock', RelayBinding, offset=RelayOffset)
+Pull = shape('Pull', RelayBlock, operation=Literal['pull'])
+Probe = shape('Probe', RelayBlock, operation=Literal['probe'], block_hash=Digest)
+Push = shape('Push', RelayBlock, operation=Literal['push'], block_hash=Digest,
+             block=Annotated[str, Field(min_length=4, max_length=4 * ((common.RELAY_BLOCK + 2) // 3),
+                                        json_schema_extra={'contentEncoding': 'base64'})])
+RelayPull = shape('RelayPull', Pull, WithStream)
+RelayProbe = shape('RelayProbe', Probe, WithStream)
+RelayPush = shape('RelayPush', Push, WithStream)
 RelayControl = Annotated[RelayQuery | CreateTransfer | ClaimTransfer | RelayRevoke | RelayAbort | RelayFinish |
                          Pull | Probe | Push, Field(discriminator='operation')]
 RelayInput = Annotated[RelayQuery | RelayCreate | RelayClaim | RelayRevoke | RelayAbort | RelayFinish |
                        RelayPull | RelayProbe | RelayPush, Field(discriminator='operation')]
 
-
-
-
-
-
-class AccountRead(ReadOptions, total=False):
-    with_account: Flag
-
-
-class AccountPage(AccountRead, Page):
-    pass
-
-
-
+AccountRead = shape('AccountRead', ReadOptions, optional=True, with_account=Flag)
+AccountPage = shape('AccountPage', AccountRead, Page)
 
 @with_config(strict=True, extra='forbid', json_schema_extra=original_choice('body') | {
     'dependentRequired': {'publish_commands': ['original_id']}})
@@ -817,50 +553,16 @@ class PublishArticle(Work):
         return self
 
 
-class Article(ArticleQuery, ReadOptions):
-    paragraph: NotRequired[Version]
-
-
-class Revision(Empty):
-    revision_id: Identifier
-
-
-class Search(Page, total=False):
-    keyword: Prose
-    mine: Flag
-    draft_id: Identifier
-    method_inputs: Annotated[list[RoleKind | Literal['O']], Field(min_length=1,
-        description='Find articles citing distinct open roles of one public question compatible with these types. No values or answers are needed.')]
-
-
-
-
-class Memory(Page, total=False):
-    sealed: Flag
-    after: Version
-
-
-class MemoryId(Empty):
-    memory_id: Identifier
-
-
-class ReadMemory(MemoryId, ReadOptions):
-    pass
-
-
-class SaveMemory(MemoryId):
-    ciphertext: Text
-    previous_memory_id: NotRequired[Identifier]
-
-
-
-
-class MemberId(Empty):
-    member_id: Identifier
-
-
-
-
+Article = shape('Article', ArticleQuery, ReadOptions, paragraph=NotRequired[Version])
+Revision = shape('Revision', revision_id=Identifier)
+Search = shape('Search', Page, optional=True, keyword=Prose, mine=Flag, draft_id=Identifier,
+    method_inputs=Annotated[list[RoleKind | Literal['O']], Field(min_length=1,
+        description='Find articles citing distinct open roles of one public question compatible with these types. No values or answers are needed.')])
+Memory = shape('Memory', Page, optional=True, sealed=Flag, after=Version)
+MemoryId = shape('MemoryId', memory_id=Identifier)
+ReadMemory = shape('ReadMemory', MemoryId, ReadOptions)
+SaveMemory = shape('SaveMemory', MemoryId, ciphertext=Text, previous_memory_id=NotRequired[Identifier])
+MemberId = shape('MemberId', member_id=Identifier)
 
 
 class PairPage(ReadOptions):
@@ -874,27 +576,14 @@ class PairPage(ReadOptions):
         return self
 
 
-class Writings(Page, total=False):
-    keyword: Prose
-
-class Mentions(PairPage):
-    targets: Annotated[list[Prose], Field(min_length=1, description='One explicit reference frame per target. All must occur in the same original.')]
-    scope: NotRequired[Literal['guild'] | RoomAnchor | SpaceAnchor | ArticleQuery]
-
-
-class DirectMessage(Send, MemberId):
-    """Address a letter by member, opening the DM if needed."""
-
-    memory_id: NotRequired[Identifier]  # Required for self, with a sealed body.
-
-class NewSpace(Empty):
-    title: NotRequired[Text]
-
-
-class Title(Empty):
-    title: Text
-
-
+Writings = shape('Writings', Page, optional=True, keyword=Prose)
+Mentions = shape('Mentions', PairPage,
+    targets=Annotated[list[Prose], Field(min_length=1, description='One explicit reference frame per target. All must occur in the same original.')],
+    scope=NotRequired[Literal['guild'] | RoomAnchor | SpaceAnchor | ArticleQuery])
+DirectMessage = shape('DirectMessage', Send, MemberId, memory_id=NotRequired[Identifier],
+                      doc='Address a letter by member, opening the DM if needed.')
+NewSpace = shape('NewSpace', title=NotRequired[Text])
+Title = shape('Title', title=Text)
 
 
 def exclusive(fields, *, conflicts=()):
@@ -903,148 +592,43 @@ def exclusive(fields, *, conflicts=()):
     return {'not': {'anyOf': [{'required': list(pair)} for pair in pairs]}}
 
 
-
-
-class MessageScope(ReadOptions, total=False):
-    room_id: Identifier
-    after_message_id: Identifier
-
-class Messages(MessageScope, Page, total=False):
-    space_id: Identifier
-    since_ms: Positive
-    until_ms: Positive
-    member_id: Identifier
-    mailbox: Flag
-    unread_only: Flag
-    headers_only: Flag
-    preview: Preview
-    keyword: Prose
-    sender_id: Identifier
-    replies_to: Identifier
-
-
-class MessageId(Empty):
-    message_id: Identifier
-
-
+MessageScope = shape('MessageScope', ReadOptions, optional=True, room_id=Identifier, after_message_id=Identifier)
+Messages = shape('Messages', MessageScope, Page, optional=True, space_id=Identifier, since_ms=Positive, until_ms=Positive,
+                 member_id=Identifier, mailbox=Flag, unread_only=Flag, headers_only=Flag, preview=Preview, keyword=Prose,
+                 sender_id=Identifier, replies_to=Identifier)
+MessageId = shape('MessageId', message_id=Identifier)
 Direction = Literal['around', 'earlier', 'later']
-
-
-class MessageContext(MessageId):
-    """Around includes the original; earlier and later start strictly beyond it."""
-    direction: NotRequired[Direction]
-
-
-class Message(MessageId, MessageScope):
-    paragraph: NotRequired[Version]
-
-
-class Participation(RoomAnchor):
-    choice: Literal['mute', 'notify', 'leave']
-
-
-class Arrangement(Empty):
-    arrangement_id: Identifier
-
-
-class Outbox(Page, total=False):
-    arrangement_id: Identifier
-    offset: Annotated[int, Field(ge=0)]
-
-class Conversation(RoomAnchor, ReadOptions):
-    after_id: NotRequired[Annotated[Identifier, Field(description='Exclusive incoming message watermark; remains valid after removal.')]]
-    through_id: NotRequired[Annotated[Identifier, Field(description='Inclusive upper watermark. Copy last_unread_id from pending-mail to exclude later arrivals.')]]
-
-
-class Unread(Conversation):
-    preview: NotRequired[Preview]
-    page_size: NotRequired[PageSize]
-
-
-class ReadChat(Empty):
-    message_ids: Identifiers
-    room_id: NotRequired[Identifier]
-
-
-
-
-class PendingMail(Page, total=False):
-    kind: Literal['dm', 'group']
-
-
+MessageContext = shape('MessageContext', MessageId, direction=NotRequired[Direction],
+                       doc='Around includes the original; earlier and later start strictly beyond it.')
+Message = shape('Message', MessageId, MessageScope, paragraph=NotRequired[Version])
+Participation = shape('Participation', RoomAnchor, choice=Literal['mute', 'notify', 'leave'])
+Arrangement = shape('Arrangement', arrangement_id=Identifier)
+Outbox = shape('Outbox', Page, optional=True, arrangement_id=Identifier, offset=Position)
+Conversation = shape('Conversation', RoomAnchor, ReadOptions, optional=True,
+    after_id=Annotated[Identifier, Field(description='Exclusive incoming message watermark; remains valid after removal.')],
+    through_id=Annotated[Identifier, Field(description='Inclusive upper watermark. Copy last_unread_id from pending-mail to exclude later arrivals.')])
+Unread = shape('Unread', Conversation, optional=True, preview=Preview, page_size=PageSize)
+ReadChat = shape('ReadChat', message_ids=Identifiers, room_id=NotRequired[Identifier])
+PendingMail = shape('PendingMail', Page, optional=True, kind=Literal['dm', 'group'])
 KeepPublic = Annotated[Flag, Field(description=(
     'Keep this signed text readable to the guild in story even after replacement or withdrawal. Applies only to this edition.'))]
-
-
-class Describe(Body):
-    describe: Literal['self'] | Identifier
-    keep_public: NotRequired[KeepPublic]
-
-
-class HideProfile(Empty, total=False):
-    object_id: Identifier
-
-
-class People(Page, total=False):
-    keyword: Prose
-
-
-class SpaceQuery(SpaceAnchor, ReadOptions):
-    pass
-
-
-class SpacePage(SpaceAnchor, Page):
-    pass
-
-
-class SpaceMessages(SpacePage):
-    replies_to: NotRequired[Identifier]
-    after_message_id: NotRequired[Identifier]
-    since_ms: NotRequired[Positive]
-    until_ms: NotRequired[Positive]
-    preview: NotRequired[Preview]
-    keyword: NotRequired[Prose]
-    sender_id: NotRequired[Identifier]
-
-
-class SpaceMessage(SpaceQuery, MessageId):
-    paragraph: NotRequired[Version]
-
-
-class LeaveSpace(SpaceAnchor):
-    membership_id: Identifier
-
-
-class SendSpace(SpaceAnchor, Scheduled):
-    invite_responses_seconds: NotRequired[ResponseWindow]
-    enclosures: NotRequired[Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')]]
-
-
-
-class WriteDraft(Body, total=False):
-    space_id: Identifier
-    parent_draft_id: Identifier
-    guild_access: DraftRights
-    citations: Annotated[list[DraftSource], Field(min_length=1)]
-    space_access: DraftRights
-
-
-class Drafts(Page, total=False):
-    author_id: Identifier
-    space_id: Identifier
-    parent_draft_id: Identifier
-    cited_draft_id: Identifier
-    shared: Flag
-    keyword: Prose
-
-
-class DraftGrants(Page, DraftAccess):
-    pass
-
-
-class Join(Empty):
-    invite: Invite
-    name: NotRequired[Text]
+Describe = shape('Describe', Body, describe=Literal['self'] | Identifier, keep_public=NotRequired[KeepPublic])
+HideProfile = shape('HideProfile', optional=True, object_id=Identifier)
+People = shape('People', Page, optional=True, keyword=Prose)
+SpaceQuery = shape('SpaceQuery', SpaceAnchor, ReadOptions)
+SpacePage = shape('SpacePage', SpaceAnchor, Page)
+SpaceMessages = shape('SpaceMessages', SpacePage, optional=True, replies_to=Identifier, after_message_id=Identifier,
+                      since_ms=Positive, until_ms=Positive, preview=Preview, keyword=Prose, sender_id=Identifier)
+SpaceMessage = shape('SpaceMessage', SpaceQuery, MessageId, paragraph=NotRequired[Version])
+LeaveSpace = shape('LeaveSpace', SpaceAnchor, membership_id=Identifier)
+SendSpace = shape('SendSpace', SpaceAnchor, Scheduled, optional=True, invite_responses_seconds=ResponseWindow,
+    enclosures=Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')])
+WriteDraft = shape('WriteDraft', Body, optional=True, space_id=Identifier, parent_draft_id=Identifier, guild_access=DraftRights,
+                   citations=Annotated[list[DraftSource], Field(min_length=1)], space_access=DraftRights)
+Drafts = shape('Drafts', Page, optional=True, author_id=Identifier, space_id=Identifier, parent_draft_id=Identifier,
+               cited_draft_id=Identifier, shared=Flag, keyword=Prose)
+DraftGrants = shape('DraftGrants', Page, DraftAccess)
+Join = shape('Join', invite=Invite, name=NotRequired[Text])
 
 
 class Invitation(Empty):
@@ -1065,52 +649,16 @@ class Invitation(Empty):
         return self
 
 
-class Introduction(Empty):
-    invite_hash: Digest
-    description_hash: Digest
-
-
-class Meet(Empty):
-    invite: Invite
-    invite_id: Identifier
-    issuer: Identifier
-    description_hash: Digest
-
-
-class RevokeInvite(Empty):
-    invite_id: Identifier
-
-
-class Candidate(Empty):
-    candidate_proof: Text
-
-
-class RotationTarget(Empty):
-    credential_id: Identifier
-    new_key_hash: Digest
-
-
-class RecoveryTarget(MemberId):
-    node_id: Identifier
-    guild_id: Identifier
-    new_key_hash: Digest
-
-
-class Rotate(RotationTarget, Candidate):
-    pass
-
-
-class Recovery(RecoveryTarget, Candidate):
-    pass
-
-
-class RevokeRecovery(Empty):
-    recovery_id: Identifier
-
-
-class Name(Empty):
-    name: NotRequired[Text]
-
+Introduction = shape('Introduction', invite_hash=Digest, description_hash=Digest)
+Meet = shape('Meet', invite=Invite, invite_id=Identifier, issuer=Identifier, description_hash=Digest)
+RevokeInvite = shape('RevokeInvite', invite_id=Identifier)
+Candidate = shape('Candidate', candidate_proof=Text)
+RotationTarget = shape('RotationTarget', credential_id=Identifier, new_key_hash=Digest)
+RecoveryTarget = shape('RecoveryTarget', MemberId, node_id=Identifier, guild_id=Identifier, new_key_hash=Digest)
+Rotate = shape('Rotate', RotationTarget, Candidate)
+Recovery = shape('Recovery', RecoveryTarget, Candidate)
+RevokeRecovery = shape('RevokeRecovery', recovery_id=Identifier)
+Name = shape('Name', name=NotRequired[Text])
 
 HISTORY_FILTERS = ('event_id', 'payments', 'counterparty_id')
 
@@ -1128,154 +676,48 @@ class History(AccountPage, total=False):
         return self
 
 
-class StanceQuery(MemberId, ReadOptions):
-    pass
-
-
-class Contribution(MemberId):
-    amount_g: Annotated[int, Field(ge=2, le=MAX_G, description='Whole G up to the local daily UBI')]
-
-
-class ClearAccusations(Empty):
-    revision_id: Identifier
-    amount_g: Annotated[Positive, Field(description='Exact cost_g from your accusations at this revision')]
-
-
-class Payment(Empty):
-    amount_g: Annotated[Version, Field(description='Positive amount in whole G, never fractional')]
-
-
-class Deposit(Payment):
-    object_id: Identifier
-    source_id: NotRequired[Identifier]
-
-
-class Display(SpaceAnchor):
-    reference: Annotated[str, Field(description='One canonical prose frame naming a mark or public original; never custody.')]
-
-
-class ObjectId(Empty):
-    object_id: Identifier
-
-
-class ByMark(Empty):
-    mark: Annotated[str, Field(pattern=r'^z(:[0-7][0-9a-f]{15}){3}$')]
-
-
-class Timeline(Page):
-    oldest: NotRequired[Annotated[Flag, Field(description='Start with the earliest visible change. Continue with next_before in the same order.')]]
-
-
-class ByObjectPage(ObjectId, Timeline):
-    pass
-
-
-class ByMarkPage(ByMark, Timeline):
-    pass
-
-
-class ByMemberPage(MemberId, Timeline):
-    pass
-
-
-class BySpacePage(SpaceAnchor, Timeline):
-    pass
-
-
-class SameOriginal(Timeline):
-    event_id: Annotated[Identifier, Field(description='A visible description edition. Find descriptions using that same original, not equal words.')]
-
-
+StanceQuery = shape('StanceQuery', MemberId, ReadOptions)
+Contribution = shape('Contribution', MemberId, amount_g=Annotated[int, Field(ge=2, le=MAX_G, description='Whole G up to the local daily UBI')])
+ClearAccusations = shape('ClearAccusations', revision_id=Identifier,
+    amount_g=Annotated[Positive, Field(description='Exact cost_g from your accusations at this revision')])
+Payment = shape('Payment', amount_g=Annotated[Version, Field(description='Positive amount in whole G, never fractional')])
+Deposit = shape('Deposit', Payment, object_id=Identifier, source_id=NotRequired[Identifier])
+Display = shape('Display', SpaceAnchor, reference=Annotated[str, Field(
+    description='One canonical prose frame naming a mark or public original; never custody.')])
+ObjectId = shape('ObjectId', object_id=Identifier)
+ByMark = shape('ByMark', mark=Annotated[str, Field(pattern=r'^z(:[0-7][0-9a-f]{15}){3}$')])
+Timeline = shape('Timeline', Page, oldest=NotRequired[Annotated[Flag, Field(
+    description='Start with the earliest visible change. Continue with next_before in the same order.')]])
+ByObjectPage = shape('ByObjectPage', ObjectId, Timeline)
+ByMarkPage = shape('ByMarkPage', ByMark, Timeline)
+ByMemberPage = shape('ByMemberPage', MemberId, Timeline)
+BySpacePage = shape('BySpacePage', SpaceAnchor, Timeline)
+SameOriginal = shape('SameOriginal', Timeline, event_id=Annotated[Identifier, Field(
+    description='A visible description edition. Find descriptions using that same original, not equal words.')])
 SubjectPage = ByObjectPage | ByMarkPage | ByMemberPage | BySpacePage
 
-
-class ObjectAtSpace(ObjectId):
-    space_id: NotRequired[Identifier]
-
-
-class Fix(ObjectAtSpace):
-    place: NotRequired[Annotated[Flag, Field(description='Place from your hands and fix in a single transaction.')]]
-
-
-class Unfix(ObjectAtSpace):
-    take: NotRequired[Annotated[Flag, Field(description='Take the released object with its key in a single transaction.')]]
-
-
-class OfferKey(ObjectId):
-    key_id: Identifier
-    peer_id: Identifier
-    recipient_id: Identifier
-
-
-class KeyOffer(Empty):
-    release_id: Identifier
-
-
-class Deliver(ObjectAtSpace):
-    recipient_id: Identifier
-    release_id: NotRequired[Identifier]
-
-
-class BearerPage(Page, total=False):
-    object_id: Identifier
-
-
-class TakeLetter(ObjectId):
-    message_id: Identifier
-
-
-class Interior(ObjectId):
-    title: NotRequired[Text]
-
-
-class Enter(Empty):
-    space_id: Identifier
-    object_id: NotRequired[Identifier]
-    reside: NotRequired[Flag]
-
-
-class PersonalEntry(MemberId):
-    space_id: Identifier
-
-
-class SpaceRight(Empty):
-    right: NotRequired[Literal['enter', 'display', 'invite']]
-    revoke: NotRequired[Flag]
-
-
-class NamedRight(PersonalEntry, SpaceRight):
-    pass
-
-
-class SpaceEntry(SpaceAnchor, SpaceRight):
-    via_space_id: Identifier
-
-
-class GrantObject(ObjectId, SpaceAnchor):
-    pass
-
-
-class AcquireOnly(GrantObject):
-    acquire_only: Flag
-
-
-class SharedGrant(SpaceAnchor):
-    shared: Flag
-
-
-class SharedDecision(SpaceAnchor):
-    shared_since: Identifier
-    member_id: NotRequired[Identifier]
-
-
-class ObjectEntry(GrantObject, SpaceRight):
-    acquire: NotRequired[Flag]
-
-
-class Give(ObjectId, MemberId):
-    pass
-
-
+ObjectAtSpace = shape('ObjectAtSpace', ObjectId, space_id=NotRequired[Identifier])
+Fix = shape('Fix', ObjectAtSpace, place=NotRequired[Annotated[Flag, Field(
+    description='Place from your hands and fix in a single transaction.')]])
+Unfix = shape('Unfix', ObjectAtSpace, take=NotRequired[Annotated[Flag, Field(
+    description='Take the released object with its key in a single transaction.')]])
+OfferKey = shape('OfferKey', ObjectId, key_id=Identifier, peer_id=Identifier, recipient_id=Identifier)
+KeyOffer = shape('KeyOffer', release_id=Identifier)
+Deliver = shape('Deliver', ObjectAtSpace, recipient_id=Identifier, release_id=NotRequired[Identifier])
+BearerPage = shape('BearerPage', Page, optional=True, object_id=Identifier)
+TakeLetter = shape('TakeLetter', ObjectId, message_id=Identifier)
+Interior = shape('Interior', ObjectId, title=NotRequired[Text])
+Enter = shape('Enter', space_id=Identifier, object_id=NotRequired[Identifier], reside=NotRequired[Flag])
+PersonalEntry = shape('PersonalEntry', MemberId, space_id=Identifier)
+SpaceRight = shape('SpaceRight', optional=True, right=Literal['enter', 'display', 'invite'], revoke=Flag)
+NamedRight = shape('NamedRight', PersonalEntry, SpaceRight)
+SpaceEntry = shape('SpaceEntry', SpaceAnchor, SpaceRight, via_space_id=Identifier)
+GrantObject = shape('GrantObject', ObjectId, SpaceAnchor)
+AcquireOnly = shape('AcquireOnly', GrantObject, acquire_only=Flag)
+SharedGrant = shape('SharedGrant', SpaceAnchor, shared=Flag)
+SharedDecision = shape('SharedDecision', SpaceAnchor, shared_since=Identifier, member_id=NotRequired[Identifier])
+ObjectEntry = shape('ObjectEntry', GrantObject, SpaceRight, acquire=NotRequired[Flag])
+Give = shape('Give', ObjectId, MemberId)
 
 
 class Objects(AccountPage, total=False):

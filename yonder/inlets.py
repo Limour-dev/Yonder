@@ -75,7 +75,8 @@ def mutate(call, event):
             u = rule['member_id']
             if old['history_policy'] != 'granted' or u not in old['member_ids']:
                 raise Problem(*MISSING)
-            rights.change(db, actor, old['room_id'], u, 'none', event)
+            if rights.consume(db, old['room_id'], u, 'read', event) != actor:
+                raise Problem(*MISSING)
             db.changed(Source.ROOM, old['room_id'])
             db.changed(Source.UNREAD, u)
             return ref, dict(member_id=u, inlet_id=old['inlet_id'], room_id=old['room_id'], version=old['version'])

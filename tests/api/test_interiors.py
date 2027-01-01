@@ -172,6 +172,25 @@ class Interiors(GuildTest):
         self.assertNotIn(target['space_id'], [p['space_id'] for p in self.read(self.a, 'passages')['items']])
         self.assert_ledger(1000)
 
+    def test_passages_are_alternatives_not_blanket_consent(self):
+        target = dict(space_id=self.call(self.a, 'create-space')['space_id'])
+        card = dict(object_id=self.mint('ticket'))
+        self.call(self.a, 'grant-entry', target | card | dict(acquire=True))
+        self.call(self.a, 'give-object', card | dict(member_id=self.bob))
+        self.reject('forbidden', self.b, 'enter-space', target)
+        source = self.call(self.a, 'create-space', {}, 'source')['space_id']
+        self.call(self.a, 'grant-entry', dict(space_id=source, member_id=self.bob), 'door')
+        self.call(self.b, 'enter-space', dict(space_id=source), 'arrive')
+        self.call(self.a, 'grant-entry', target | dict(via_space_id=source), 'via')
+        visit = self.call(self.b, 'enter-space', target, 'visit')
+        self.assertEqual(visit['via_space_id'], source)
+        self.assertFalse(visit['acquired'])
+        self.call(self.b, 'leave-space', self.departure(self.b, **target))
+        self.call(self.b, 'enter-space', target | card | dict(acquire_only=True), 'redeem')
+        self.assertFalse(self.read(self.b, 'passages', **card)['items'])
+        self.assertNotIn('via_space_id', self.call(self.b, 'enter-space', target, 'personal'))
+        self.assert_ledger(1000)
+
     def test_a_space_needs_grant_authority_but_not_an_exterior(self):
         space = self.call(self.a, 'create-space')
         self.assertEqual(space['authority_id'], self.read(self.a, 'me')['member_id'])

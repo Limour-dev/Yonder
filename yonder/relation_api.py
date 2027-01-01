@@ -5,22 +5,11 @@ from pydantic import Field
 from . import contract as q, responses as r
 
 
-class Column(q.Empty):
-    name: q.Text
-    kind: q.RoleKind | Literal['value', 'O', 'S']
-
-
-class DraftScope(q.Empty):
-    draft_id: q.Identifier
-
-
-class Scoped(q.ReadOptions):
-    scope: NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery | DraftScope]
-
-
-class Binding(q.Empty):
-    name: q.Text
-    value: Annotated[q.Prose, Field(description="An object frame or a typed SQL literal: 'text' (double apostrophes), decimal number, TIMESTAMP 'ISO-8601 with offset'.")]
+Column = q.shape('Column', name=q.Text, kind=q.RoleKind | Literal['value', 'O', 'S'])
+DraftScope = q.shape('DraftScope', q.DraftAccess)
+Scoped = q.shape('Scoped', q.ReadOptions, scope=NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery | DraftScope])
+Binding = q.shape('Binding', name=q.Text, value=Annotated[q.Prose, Field(description=(
+    "An object frame or a typed SQL literal: 'text' (double apostrophes), decimal number, TIMESTAMP 'ISO-8601 with offset'."))])
 
 
 class Expression(r.Projection):
@@ -88,42 +77,20 @@ class Register(q.Empty):
         'The returned question_id is canonical. Retired IDs remain valid inputs.'))]]
 
 
-class Registered(r.Receipt):
-    question_id: r.ID
-
-
-class QuestionQuery(q.ReadOptions):
-    question_id: q.Identifier
-    with_source: NotRequired[Annotated[q.Flag, Field(description=(
+Registered = r.shape('Registered', r.Receipt, question_id=r.ID)
+QuestionQuery = q.shape('QuestionQuery', q.ReadOptions, question_id=q.Identifier,
+    with_source=NotRequired[Annotated[q.Flag, Field(description=(
         'Export editable .ydr source with the same authorized dependency closure. '
-        'Includes private conditions, never answers, credentials or consent.'))]]
-    with_dependencies: NotRequired[Annotated[q.Flag, Field(description=(
+        'Includes private conditions, never answers, credentials or consent.'))]],
+    with_dependencies=NotRequired[Annotated[q.Flag, Field(description=(
         'Also return the exact definitions of all locally referenced Q and C, dependencies first, once per ID. '
-        'No answers or authority. Foreign addresses remain unverified.'))]]
+        'No answers or authority. Foreign addresses remain unverified.'))]])
+Question = r.shape('Question', r.Read, question_id=r.ID, definition=str, roles=list[str], enclosed=NotRequired[bool],
+                   dependencies=NotRequired[list[str]], source=NotRequired[str])
+WaitQuery = q.shape('WaitQuery', Scoped, question_id=q.Identifier, questions=NotRequired[list[q.Text]],
+                    role=NotRequired[q.Text], state=NotRequired[q.Digest], timeout_seconds=Annotated[int, Field(ge=0, le=60)])
+Observation = r.shape('Observation', r.Origin, member_id=r.ID, state=q.Digest, status=Literal['changed', 'timeout'], count=int)
 
-
-class Question(r.Read):
-    question_id: r.ID
-    definition: str
-    roles: list[str]
-    enclosed: NotRequired[bool]
-    dependencies: NotRequired[list[str]]
-    source: NotRequired[str]
-
-
-class WaitQuery(Scoped):
-    question_id: q.Identifier
-    questions: NotRequired[list[q.Text]]
-    role: NotRequired[q.Text]
-    state: NotRequired[q.Digest]
-    timeout_seconds: Annotated[int, Field(ge=0, le=60)]
-
-
-class Observation(r.Origin):
-    member_id: r.ID
-    state: q.Digest
-    status: Literal['changed', 'timeout']
-    count: int
 
 class AnswersQuery(q.Page, Planning):
     question_id: q.Identifier
@@ -135,27 +102,8 @@ class AnswersQuery(q.Page, Planning):
         'citing its Q, not a representative original. Inspect the inputs separately for individual records.'))]]
 
 
-class Ask(Scoped):
-    sql: q.Prose
-    bindings: NotRequired[list[Binding]]
-
-
-class Union(q.Empty):
-    members: Annotated[list[q.Prose], Field(min_length=1)]
-
-
-class Answer(r.Projection):
-    bindings: list[Binding]
-    source: str
-    witnesses: NotRequired[list[str]]
-    claims: NotRequired[list[Claim]]
-
-
-class Answers(r.PageInfo):
-    question_id: r.ID
-    registered: bool
-    definition: str
-    roles: list[str]
-    items: list[Answer]
-    outline: NotRequired[list[Expression]]
-    columns: NotRequired[list[Column]]
+Ask = q.shape('Ask', Scoped, sql=q.Prose, bindings=NotRequired[list[Binding]])
+Union = q.shape('Union', members=Annotated[list[q.Prose], Field(min_length=1)])
+Answer = r.shape('Answer', bindings=list[Binding], source=str, witnesses=NotRequired[list[str]], claims=NotRequired[list[Claim]])
+Answers = r.shape('Answers', r.PageInfo, question_id=r.ID, registered=bool, definition=str, roles=list[str],
+                  items=list[Answer], outline=NotRequired[list[Expression]], columns=NotRequired[list[Column]])

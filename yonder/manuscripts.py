@@ -78,8 +78,7 @@ def set_rights(db, actor, ref, subject, permissions, event):
                                        (ref, subject))}
     wanted = set(permissions)
     for permission in granted - wanted:
-        db.execute('''UPDATE grants SET revoked_event=? WHERE resource=? AND subject IS ?
-                      AND permission=? AND revoked_event IS NULL''', (event, ref, subject, permission))
+        rights.consume(db, ref, subject, permission, event)
     for permission in sorted(wanted - granted):
         rights.issue(db, actor, ref, subject, permission, event)
 
