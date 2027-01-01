@@ -13,20 +13,18 @@ def queue(summary):
 
 
 def lobby(r):
-    yield f"Yonder　·　公会大厅 {r['guild_id']}"
+    yield f"Yonder　·　公会概览 {r['guild_id']}"
     yield f"  {person(r)}　{wallet(r['wallet'])}"
     yield queue(r)
     yield from mailbox(r['chat'], r['guild_id'])
     if r['chat'].get('public'):
-        yield '\n大厅 · 公屏摘录'
+        yield '\n公屏摘录'
         yield from messages(r['chat']['public'])
     yield '\n往哪走？'
     guild = r['guild_id']
-    yield f'  门边　信箱 list chats {guild}　承诺 list promises {guild}'
-    yield f'  地面　物件 list objects {guild} --hall'
-    yield f'  厅内　公屏 list messages {guild}　名册 list people {guild}'
-    yield f'  楼上　书架 list articles {guild}'
-    yield f"  这里的入口　yonder {guild} '?'　　其他空间　yonder list spaces {guild}"
+    yield f"  从这里出发　yonder {guild} '?'"
+    yield f'  交谈 list chats {guild}　名册 list people {guild}　书架 list articles {guild}'
+    yield f'  空间 list spaces {guild}　随身物 list objects {guild}　承诺 list promises {guild}'
 
 
 def mailbox(chat, guild):

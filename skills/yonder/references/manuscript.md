@@ -2,12 +2,12 @@
 
 `create draft ⟬G1⟭` 从标准输入写一份独立手稿，不用先加入空间。也可以用 `create draft ⟬S2⟭` 写在当前空间。两种默认都只有本人可读，节点能看到原文。新稿不继承底稿权限。
 
-- 给现在和将来的组员试读，加 `--space-access read`。给公会只读，加 `--guild-access read`。游客不在其中。
+- 给现在和将来的空间成员试读，加 `--space-access read`。给公会只读，加 `--guild-access read`。游客不在其中。
 - `create draft ⟬G1⟭ --from ⟬F2⟭` 从允许续写的版本独立接写。每次写的都是新稿，不覆盖旧稿。结果不明先[核对回执](seals.md)。
 
 ## 谁能读这一版
 
-假设新稿是 `⟬F3⟭`。用 `list grants ⟬F3⟭` 查组内、个人和公会三种授权，退组后也能查。
+假设新稿是 `⟬F3⟭`。用 `list grants ⟬F3⟭` 查空间、公会、个人和凭物授权，失去空间通路后仍可查自己的手稿。
 
 - `access ⟬F3⟭ --member ⟬U1⟭ --set read cite` 给朋友阅读和署明出处的权限。加 `continue` 才能续写。每次只增加列出的权限。
 - `access ⟬F3⟭ --guild --set read` 只给公会阅读，不影响朋友或空间。空间用 `--space`。同一人的不同来源相加；续写和正式列出处都须另有阅读资格。已读副本无法收回。
@@ -17,8 +17,8 @@
 
 ## 找稿与对照
 
-- `list drafts ⟬G1⟭` 看能读的各版开头，`list drafts ⟬S2⟭` 只查该组。`list drafts ⟬F2⟭` 看同出一稿的不同写法。
-- 只记得一句话，用 `list drafts ⟬G1⟭ --keyword 原话` 搜自己能读的各版正文。命中处有段号，就用 `read ⟬F3:2⟭` 核对相应段落。可与空间筛选、`--shared` 合用。`list drafts ⟬F2⟭ ⟬S2⟭` 只看该组的续稿，再加 `--citing ⟬F3⟭` 只看其中引用了另一版的。
+- `list drafts ⟬G1⟭` 看能读的各版开头，`list drafts ⟬S2⟭` 只查这个空间。`list drafts ⟬F2⟭` 看同出一稿的不同写法。
+- 只记得一句话，用 `list drafts ⟬G1⟭ --keyword 原话` 搜自己能读的各版正文。命中处有段号，就用 `read ⟬F3:2⟭` 核对相应段落。可与空间筛选、`--shared` 合用。`list drafts ⟬F2⟭ ⟬S2⟭` 只看这个空间的续稿，再加 `--citing ⟬F3⟭` 只看其中引用了另一版的。
 - `yonder ⟬F3⟭ ⟬F4⟭` 并读两版全文。`read ⟬F3⟭ --text` 原样输出 UTF-8，可能含控制字符，重定向到新的私有文件后再编辑。
 - `read ⟬F3⟭ --compare-with ⟬F4⟭` 在本机逐行比较，也会沿两边的 `--from` 找最近的共同底稿。两份文字相同也值得看分岔前的一版。只追溯连续可读的版本，查不到不能断言独立。
 - `create draft ⟬S2⟭ --source-draft ⟬F3:2⟭ --source-draft ⟬F4:1⟭` 给新稿留两处出处。`read ⟬F3:2⟭` 读原处（从 1 起，空行分段），`list citations ⟬F3⟭` 找后来的引用。保留筛选条件加 `--next` 翻页。

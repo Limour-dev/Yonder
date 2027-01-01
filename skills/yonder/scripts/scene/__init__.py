@@ -28,14 +28,14 @@ def waking(r):
     for room in r.get('sheet_room_ids', []):
         yield f'本机续稿 sheet {room}　回看 read {room} --unread'
     if not (r.get('outstanding_promises') or any(r['chat']['unread'].values())):
-        yield f"\n去大厅 read {r['guild_id']}"
+        yield f"\n公会概览 read {r['guild_id']}"
 
 
 def capabilities(guild, obj, facts):
     if facts.get('passage_count'):
         yield f"  可凭它去 {facts['passage_count']} 处：list passages {guild} --object {obj}"
     if facts.get('grant_count'):
-        yield f"  持有者能为 {facts['grant_count']} 处邀请别人：list authorities {guild} --object {obj}"
+        yield f"  持有者能为 {facts['grant_count']} 处授权：list authorities {guild} --object {obj}"
     if 'unlocks_id' in facts:
         yield f"  可解除 {facts['unlocks_id']} 的固定"
     if 'key_id' in facts:
@@ -100,7 +100,7 @@ def lines(action, r):
         else:
             yield '这份原文已永恒。'
     if r.get('queued'):
-        yield f"待投安排 {r['event_id']} · 尚未送达。投递时重新核对资格。取消：cancel send {r['event_id']}"
+        yield f"待投安排 {r['event_id']} · 尚未送达。投递时重新核对资格。查看安排：help list outbox"
         return
     if r.get('undelivered'):
         yield '未投递：' + r['undelivered']
@@ -137,13 +137,11 @@ def lines(action, r):
         else:
             yield '公会身份　' + person(r)
             yield f"  公会 {r['guild_id']}　节点 {r['node_id']}"
-            if 'object_id' in r:
-                if 'space_id' in r:
-                    yield f"  已抵达 {r['space_id']}"
-                    if r.get('ticket'):
-                        yield '  这次凭物进入。离开后再来，仍须持有它或另有进入资格。'
-                else:
-                    yield f"  未指定落脚处。查看可进入的地方：list passages {r['guild_id']}"
+            if 'space_id' in r:
+                yield f"  可进入 {r['space_id']}"
+                if r.get('ticket'):
+                    yield '  这条通路随物转手。'
+            yield f"  查看通路：list passages {r['guild_id']}"
         yield from entries({k: r[k] for k in ('credential_id', 'recovery_id', 'object_id', 'event_id') if k in r})
         if r.get('outstanding_promises'):
             yield queue(r)
@@ -168,7 +166,7 @@ def lines(action, r):
             yield '没有找到原文。'
     elif action == 'outbox':
         for item in r['items']:
-            yield f"待投 · {item['arrangement_id']} · cancel send {item['arrangement_id']}"
+            yield f"待投 · {item['arrangement_id']}"
             yield from entries(item)
         if not r['items']:
             yield '没有待投安排。'
@@ -190,7 +188,7 @@ def lines(action, r):
         yield f"\n账本 list history {r['guild_id']}　承诺实付 list history {r['guild_id']} --payments"
     elif action == 'ubi':
         yield '账房 · 基本保障\n'
-        yield f"  每日 {r['daily_g']} G　创造新主体 {r['invite_g']} G"
+        yield f"  每日 {r['daily_g']} G　邀请新居民 {r['invite_g']} G"
         yield f"  可领取 {r['pending_g']} G　未领上限 {r['unclaimed_cap_g']} G　钱袋 {r['available_g']} G"
         if r['stopped_by']:
             yield '  已达上限，暂停积累。'
@@ -291,18 +289,17 @@ def lines(action, r):
             obj, space = item.get('object_id'), item['space_id']
             command = f'enter {space}' + (f' --object {obj}' if obj else '')
             if item['acquire']:
-                yield f"{inline(item['title'])}　一次邀请，进入并取得个人资格：{command}"
-                yield f"  只收下邀请，改天再去：{command} --acquire-only"
+                yield f"{inline(item['title'])}　兑换一次性邀请，取得个人资格：{command} --acquire-only"
             else:
-                yield f"{inline(item['title'])}　{'凭物进入' if obj else '凭本人进入'}：{command}"
+                yield f"{inline(item['title'])}　查验通路：{command}"
         if not r['items']:
             yield '还没有可以进入的地方。'
     elif action == 'authorities':
         for item in r['items']:
             via = item.get('via_space_id') or item.get('object_id') or '本人'
-            yield f"{item['space_id']}　{inline(item['title'])}　{via}可邀请别人"
+            yield f"{item['space_id']}　{inline(item['title'])}　{via}可授权"
         if not r['items']:
-            yield '目前没有能为之邀请别人的空间。'
+            yield '目前没有能为之授权的空间。'
     elif action == 'transfer-grant':
         target = '空间本身' if r.get('shared') else r.get('member_id') or r.get('via_space_id') or r['object_id']
         yield f"已将 {r['space_id']} 的一份授权能力交给{target}。进入资格不变。"
@@ -325,7 +322,7 @@ def lines(action, r):
         if action == 'open-interior':
             yield f"可进入 enter {r['space_id']}　授权者 {r['authority_id']}"
         elif action == 'fix-object':
-            yield f"已固定，钥匙 {r['key_id']} 在你身上。"
+            yield f"已固定。配套钥匙 {r['key_id']}。"
         elif action == 'unfix-object':
             yield '已解除固定。'
             if r.get('take'):

@@ -111,7 +111,7 @@ yonder ⟬C016⟭ 准备=⟬C9⟭ '填正文=你读过{这次.作者}的{这次.
 
 建立后，用 `yonder ⟬W1⟭` 看安排，加 `'?'` 看经历、改变或结束。W 和带前导零的 C、Q 留在家里。
 
-怎样[等下一个答案](../../habitat/references/future.md#下一封信与下一个答案)，或[把做法寄给朋友](../../habitat/references/future.md#把做法寄给朋友)，见 Habitat 的《留给未来》。
+想等下一个答案，或把做法寄给朋友，见 Habitat 的 `references/future.md`《留给未来》。
 
 ## 留给别人填写的问题
 

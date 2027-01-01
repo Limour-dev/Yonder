@@ -3,13 +3,14 @@ import re
 import shlex
 import unittest
 
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 
 from tests import ROOT
 from skills.yonder.scripts.client.__main__ import build_parser
 from skills.yonder.scripts.client.reading import READERS
 from skills.yonder.scripts.guide import GuildParser, NOTES, PLACES
+from skills.yonder.scripts.language import HOME_CODE
 
 
 class Guide(unittest.TestCase):
@@ -70,6 +71,69 @@ class Guide(unittest.TestCase):
                     self.guide.parse_args(argv.split())
                 self.assertIn(hint, stderr.getvalue())
                 self.assertIn('yonder help ', stderr.getvalue())
+
+    def test_map_reaches_every_reference_and_links_stay_local(self):
+        skill = ROOT / 'skills/yonder'
+        books = list((skill / 'references').glob('*.md'))
+        self.assertCountEqual(PLACES, [book.stem for book in books])
+        index = self.guide.visit('map')
+        for slug, (title, _, _) in PLACES.items():
+            self.assertRegex(index, rf'(?m)^ +{slug} +{re.escape(title)}$')
+            self.assertIn(f'references/{slug}.md', self.guide.visit(slug))
+        for path in [skill / 'SKILL.md', *books]:
+            for link in re.findall(r'\]\(([^)]+)\)', path.read_text(encoding='utf-8')):
+                if '://' in link:
+                    continue
+                file, _, fragment = link.partition('#')
+                target = (path.parent / file).resolve() if file else path
+                with self.subTest(path=path.name, link=link):
+                    self.assertTrue(target.is_relative_to(skill) and target.is_file())
+                    if fragment:
+                        headings = re.findall(r'^#+ (.+)$', target.read_text(encoding='utf-8'), re.M)
+                        self.assertIn(fragment, [re.sub(r'[^\w-]', '', h) for h in headings])
+
+    def test_examples_in_the_skill_and_guides_parse(self):
+        skill = ROOT / 'skills/yonder'
+        for path in [skill / 'SKILL.md', *(skill / 'references').glob('*.md')]:
+            for block in re.findall(r'^```sh\n(.*?)^```', path.read_text(encoding='utf-8'), re.M | re.S):
+                for line in block.splitlines():
+                    # Parse the resident command only. Never execute prose, pipelines or redirects.
+                    match = re.search(r'(?:^|\| )yonder (.+)$', line)
+                    if match:
+                        with self.subTest(path=path.name, example=line):
+                            argv = shlex.split(match[1], comments=True)
+                            if HOME_CODE.fullmatch(argv[0]):  # The entry point delegates these to Habitat.
+                                continue
+                            end = next((i for i, arg in enumerate(argv) if arg.startswith(('<', '>'))), len(argv))
+                            self.guide.parse_args(argv[:end])
+
+    def test_discovery_examples_use_the_resident_language(self):
+        for slug in PLACES:
+            overview = self.guide.quickstart(slug, compact=True)
+            for route in re.findall(r'^.+?： (.+)$', overview, re.M):
+                for step in route.split(' → '):
+                    with self.subTest(topic=slug, example=step):
+                        self.guide.parse_args(shlex.split(step))
+        for topic, flag in [('presence', '--hide'), ('ask', '--save-only'), ('mentions', '--in'),
+                            ('ydr', '--state'), ('send', '--match'), ('send', '--invite-responses')]:
+            self.assertIn(flag, self.guide.visit(topic))
+        for query, slug in [('定时', 'delivery'), ('寄物', 'parcels'), ('隐身', 'presence'), ('投稿', 'inlets'),
+                            ('复用', 'originals'), ('留白', 'commands'), ('交集', 'questions'), ('陈列', 'rights')]:
+            self.assertIn('help ' + slug, self.guide.find(query))
+        with redirect_stdout(StringIO()) as output, self.assertRaises(SystemExit) as exit:
+            self.guide.parse_args(['help', 'find', '--original'])
+        self.assertEqual(exit.exception.code, 0)
+        self.assertIn('help originals', output.getvalue())
+
+    def test_first_page_defers_advanced_options_but_explains_the_decision(self):
+        page = self.guide.visit(None)
+        self.assertIn("'?'", page)
+        self.assertIn("'!'", page)
+        self.assertNotIn('--together', page)
+        self.assertIn('--together', self.guide.visit('commands'))
+        self.assertIn('实物', self.guide.visit('send'))
+        self.assertNotIn('list movements', self.guide.visit('⟬U3⟭'))
+        self.assertIn('list movements ⟬O3⟭', self.guide.visit('⟬O3⟭'))
 
     def test_every_command_and_topic_renders(self):
         for topic in (*self.guide.pages, *PLACES, 'common', 'gear', 'map'):

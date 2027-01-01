@@ -1,2 +1,2 @@
-# 在自己内部开辟设施；由来处的在场产生进入资格。
+# 新建空间，让能进入来处的人也能进来。
 return then(create-space(), grant-through(), 空间="空间");

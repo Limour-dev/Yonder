@@ -48,8 +48,9 @@ class Focus:
         if kind in 'OUS':
             field = {'O': 'object_id', 'U': 'member_id', 'S': 'space_id'}[kind]
             title = '以前的自述' if kind == 'U' else '它曾经有过哪些说明？'
-            yield Followup('story', field, title, '看当前说明、公开保留的旧稿和我的变更。加 --oldest 从最早读起。')
-            yield Followup('movements', field, '我经手的迁移', '我经手过哪些迁移？')
+            yield Followup('story', field, title, '看历次可见说明。加 --oldest 从最早读起。')
+            if kind != 'U':
+                yield Followup('movements', field, '物件的经历', '它经历了哪些变动？')
         elif kind == 'E':
             yield Followup('story', 'event_id', '哪些说明用过同一份原文？', '如果这是一版说明，哪些说明用过同一份原文？')
             yield Followup('history', 'event_id', '与我有关的流水', '如果有相关流水，只查自己的收支。')

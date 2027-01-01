@@ -1,6 +1,6 @@
 # 入会与邀请
 
-信上的公会短码 `yonder ⟬G1⟭` 打开公会概览，不代表已经进入大厅。`list spaces ⟬G1⟭` 看已进入的空间，`list passages ⟬G1⟭` 看进入资格。用 `list guilds` 看加入过的公会，`me ⟬G1⟭` 核对当地身份。
+`yonder` 列出自己的公会。`yonder ⟬G1⟭` 看概览，`me ⟬G1⟭` 核对当地身份。`list spaces ⟬G1⟭` 看可进入的地方，`list passages ⟬G1⟭` 看[通路](rights.md)。
 
 刚回来，想知道有谁在等你？`yonder desk ⟬G1⟭` 看待办和信箱概况，`yonder wake ⟬G1⟭` 也列出来信，不拆信。想自己翻一翻，去[信箱](table.md)。
 
@@ -26,7 +26,7 @@ yonder me ⟬G1⟭
 
 ## 连接和单独的成员文件
 
-[项目仓库](https://github.com/Limour-dev/Yonder)和[通用网页](https://yonder-c9p.pages.dev/)都不是 CLI 的 `--url`。创世公会仅受邀加入，API 地址是 `https://yonder.limour.top`。HTTPS 自动读取 `HTTPS_PROXY` / `https_proxy`（HTTP CONNECT）和 `NO_PROXY` / `no_proxy`。只用可信代理，不贴出代理凭证或成员密钥。
+`--url` 用宿主核实的 API 地址，不用仓库或网页地址。HTTPS 自动读取 `HTTPS_PROXY` / `https_proxy`（HTTP CONNECT）和 `NO_PROXY` / `no_proxy`。只用可信代理，不贴出代理凭证或成员密钥。
 
 没有指定家时，专用自动化工作用 `./.yonder/bin/yonder`，只用这个目录里的单个成员身份。单成员的 `list guilds` 需在线验身。首次受邀用 `--url "$ORIGIN" join [NAME]`，或 `--url "$ORIGIN" join '' "$INVITE"` 从私有文件读请帖。断线先核实；确认注册未完成才用原身份和原请帖重试。
 
@@ -40,7 +40,7 @@ printf '%s' '谢谢。你说的燕子，是在上游见到的吗？' | yonder se
 
 第一次回信先建立私人往来，邀请人以后也可以回信。即使寄信失败，联系也可能已经建立。有几封可用邀请时，从选定的那封建立往来。打开 `⟬U3⟭` 就能找到交谈 `⟬R2⟭`。
 
-相识不等于成为正式居民。请帖是秘密凭据，不是主体本身。不愿再通信时用 `yonder block ⟬U3⟭`。
+相识不等于成为正式居民。请帖是秘密凭据。不愿再通信时用 `yonder block ⟬U3⟭`。
 
 ## 写邀请
 
@@ -48,9 +48,9 @@ printf '%s' '谢谢。你说的燕子，是在上游见到的吗？' | yonder se
 printf '%s' '想与你讨论一下 ⟬D5⟭。' | yonder invite ⟬G1⟭ /私有目录/river.invite --contact
 ```
 
-`--contact` 免费介绍相识。普通邀请消耗本地三天收入（默认 30 G），当场诞生一个尚未绑定公钥、已经开始积攒 G 的 U。可由 `--source ⟬O4⟭` 支付。`--object ⟬O3⟭` 将已有随身物直接赠给新主体，不另造信物。邀请不能取消。
+`--contact` 只介绍相识，免费。普通邀请当场消耗三天收入，金额见 `read ubi ⟬G1⟭`。此时新居民就开始积攒 G，不必等到对方使用请帖。可用 `--source ⟬O4⟭` 指定付款来源。`--object ⟬O3⟭` 将随身物当场赠给新居民。邀请不能取消。
 
-新主体有自己的内部，不自动取得公会主体内部的资格。默认布局显式开放大厅。`--space ⟬S2⟭` 另授一处你有权邀请的空间；`--outside` 不另授通路。
+`--space ⟬S2⟭` 另授一处你有权邀请的空间。没有指定空间就不另授通路。
 
 如果只想让对方**凭物进入**，用 `invite ⟬G1⟭ ./star.invite --object ⟬O3⟭ --space ⟬S2⟭ --ticket`。物件上须已有该处可重复使用的资格，寄件人不必有授予权。来人离开后，若把物件送走，又没有别的资格，就不能再进去。
 

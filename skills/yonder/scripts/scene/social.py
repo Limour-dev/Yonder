@@ -34,7 +34,7 @@ def messages(items, label='留言', *, headers_only=False, focus=None):
             yield from body(item)
 
 
-PUBLIC = '大厅公屏（全公会可见）'
+PUBLIC = '公屏（全公会可见）'
 
 
 def address(room):
@@ -239,7 +239,7 @@ def conversation(r):
     elif dm:
         yield '  这页信纸是空的。'
     else:
-        yield '  大厅里，这一页无人落笔。' if public else '  这页还没有人留下话。'
+        yield '  公屏上，这一页无人落笔。' if public else '  这页还没有人留下话。'
     excerpt = any('body_preview' in item for item in items)
     if excerpt:
         yield '  按各条提示用 read 读全文，节选不能标读。'
@@ -293,7 +293,7 @@ def chat_receipt(action, r):
     yield HEADINGS[action]
     yield from entries(r)
     if action == 'chat' or r.get('room_id') == 'public':
-        yield f"听大厅的下文 list messages {r['guild_id']}"
+        yield f"看公屏的下文 list messages {r['guild_id']}"
     elif action == 'group':
         code = r['room_id']
         yield f'入席 list messages {code}　向全组开口 send {code}'

@@ -84,14 +84,14 @@ def audience(item):
     else:
         scope = '全公会可读' if item['guild_readable'] else '未向公会公开'
     if item.get('space_access') is not None:
-        scope += ' · 组内设置：' + describe(item['space_access'])
+        scope += ' · 空间内设置：' + describe(item['space_access'])
     if item.get('personal_grant'):
         scope += ' · 我的个人授权：' + describe(item['personal_grant'])
     return scope
 
 
 def drafts(page):
-    scope = '组内' if page.get('space_id') else '跨空间'
+    scope = '空间内' if page.get('space_id') else '跨空间'
     yield f'手稿 · {scope}　新稿在前'
     if not page['items']:
         yield '  没找到符合条件的手稿。'
@@ -114,12 +114,12 @@ def draft_access(r):
 def grants(r):
     ref = r['draft_id']
     yield f'手稿 {ref}　{audience(r)}'
-    yield '个人授权 · 不改变组内和公会权限'
+    yield '个人授权 · 不改变空间内和公会权限'
     for item in r['items']:
         yield f"  {item.get('member_id') or item['object_id']}　{describe(item['permissions'])}"
     if not r['items']:
         yield '  本页没有个人授权。'
-    yield f'收回个人授权：access {ref} --member 成员 --set'
+    yield '授权只增不减。给成员或物品增加权限：help access'
 
 
 def comparison(work):

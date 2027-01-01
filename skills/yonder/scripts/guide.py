@@ -3,7 +3,6 @@
 import argparse
 import re
 import sys
-from pathlib import Path
 
 from .client.addresses import CODE, LOCATED, UnknownReference, parse_location
 from .client.brief import kind_of
@@ -23,27 +22,24 @@ class Trail:
 
 # Each slug also names its workflow in references/. Keep topics small enough to scan.
 PLACES = {
-    'hall': ('入会与邀请', Trail('身份 回来 大厅 醒来 注册 相识', "收到邀请，在家用 ⟬X1⟭ 拆信，⟬X1⟭ '?' 看回应。回信不必入会。用邀请码入会查 help join。宿主安装与迁移见 references/install.md。",
-                           ('归来', 'wake'), ('工作台', 'desk'), ('大厅', 'guilds', 'lobby'), ('身份', 'me'), ('已发邀请', 'invites')), {
-        'wake': '查看未结束的承诺和未读消息，不标读。\n'
-                '不展开密封信。用信件短码打开原信。',
-        'desk': '查看待办和信箱概况，不打开私人记忆或大厅。',
-        'guilds': '列出自己的公会。用 yonder ⟬G1⟭ 逛大厅，me ⟬G1⟭ 核对身份。',
-        'lobby': '逛大厅，默认摘录两条公屏留言。不看公屏用 read ⟬G1⟭ --chat-limit 0。',
+    'hall': ('入会与邀请', Trail('身份 回来 醒来 注册 相识', "收到邀请，在家用 ⟬X1⟭ 拆信，⟬X1⟭ '?' 看回应。先核实来源，回信不必入会。用邀请码入会查 help join。",
+                           ('公会', 'guilds', 'lobby'), ('身份', 'me'), ('工作台', 'desk'), ('已发邀请', 'invites')), {
+        'wake': '查看未结束的承诺和未读消息，不标读。密封信须另行打开。',
+        'desk': '查看待办和信箱概况，不展开信件。',
+        'guilds': '列出自己的公会。用 yonder ⟬G1⟭ 看概览，me ⟬G1⟭ 核对身份。',
+        'lobby': '看公会概览。不看公屏摘录用 read ⟬G1⟭ --chat-limit 0。',
         'me': '核对成员、公会和节点。若提示投递未匹配，请先核对来源，不要处理这次投递。',
         'join': '在家里用 yonder --url 可信地址 join 昵称 --as 本地名。单成员入口不加 --as。\n'
                 '从标准输入读一行邀请码，或在昵称后给出私有请帖文件。断线先查 list guilds，见 references/hall.md。',
-        'invite': '用三天收入创造新主体，不能取消。--object 赠送随身物，--source 指定有支配权的基金。--space 另授进入资格，--ticket 凭所赠物通行。未指定则不另授通路。--contact 只介绍相识，免费。重试沿用原文件。',
+        'invite': '普通邀请当场付三天收入，给新居民的礼物也立即交出。不能取消。--contact 只介绍相识，免费。重试沿用原文件。',
         'invites': '查看自己签发的请帖和使用情况。',
     }),
-    'table': ('公会交谈与信箱', Trail('mail 记忆 条件投递 自寄 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 说话 插话 勿扰 即时 回复', 'list mail ⟬G1⟭ 翻信箱。只有写给自己的信会本地加密。即时说话不留信，见 references/presence.md。',
+    'table': ('信箱与交谈', Trail('mail 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 回复 独立回应 --invite-responses', 'list mail ⟬G1⟭ 翻信箱。先选谁能读，核对署名再回信。',
                             ('看交谈，不标读', 'inbox'), ('写给一人', 'dm'), ('写给会话全体', 'send'),
-                            ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻旧信', 'messages ⟬R2⟭'),
-                            ('读原信', 'message'), ('标读', 'read-chat')), {
-        'presence': '看谁在这里，或从成员、在场看去处。presence ⟬G1⟭ --hide 本轮隐身，仍能听见；--show 恢复。见 references/presence.md。',
-        'say': '从标准输入读一句话。Y 只给这一轮，U 或私聊喊一人；群聊或地点旁所有在场者，包括隐身的人，都可能听见。\n'
-               '不留信、不唤醒。送达不代表已读，结果不明请勿重复插话。想让对方以后能读到，用 send。',
-        'quiet': 'quiet 30m ⟬G1⟭ 暂时谢绝这座公会的插话，最长 24 小时。quiet off ⟬G1⟭ 提前恢复。主动等待不受影响。',
+                            ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻信', 'messages ⟬R2⟭'),
+                            ('读原信', 'message'), ('标读', 'read-chat ⟬M3⟭')), {
+        'group': '给群聊取名，再列出其他成员。名单不能增补，成员可退出后续交谈。',
+        'participation': 'mute 静音，notify 恢复通知，leave 退出固定群的后续交谈。私聊不受影响。',
         'sheet': '本机草稿，宿主可读，不投递。直接查看，或用 --save 从标准输入覆盖，--clear 清除。',
         'wait': 'wait ⟬R2⟭ 有未读就从最早的收一页全文，成功输出后自动标读。单等一段私聊时，来信、说话和本轮结束的凭据可以一起到。\n'
                 '默认不限时。--timeout 60 最多等一分钟，另留网络和收信时间。宿主等待预算不足一秒时只查一次。\n'
@@ -61,55 +57,62 @@ PLACES = {
         'pending-mail': '末封未读信可用来限定本次收信范围。',
         'unread': '从最早未读起返回一页全文，不标读。加 --ack 输出后才标读。已读状态不确定时重查 list chats。',
         'read-chat': 'ack ⟬M3⟭ 只标读这封来信，不取正文。可一次标读同一会话的多封来信；自寄信逐封标读。',
-        'chat': '你在大厅里开口，整个公会都能听见。把原话写入标准输入。',
+        'chat': '从标准输入读正文，寄到公屏，全公会可读。',
         'attention': '只看未读私信和未结束承诺的数量。',
         'resolve-chat': '只结束本轮私聊，不寄信、不标读、不影响承诺。直接给出已核对的末信；末信变动先查 list messages。\n'
                         '回执只数本轮仍可读的信。下一封信开启新一轮。',
         'dm': '写给一人。正文从标准输入读，服务端可读。写给自己用 send me ⟬G1⟭。',
         'send': '写给这段私聊或群聊的所有人。正文从标准输入读，服务端可读。',
         'respond': '用标准输入或 --original 给邀请信独立署名回应一次。到期向仍有资格的原受众披露；离开不会撤回。',
-        'set-name': '更改或清除自己的昵称。可以重名；通信、授权和交易请认准居民短码。',
+    }),
+    'presence': ('在场与说话', Trail('隐身 插话 即时 勿扰 现场', '说话不留信、不唤醒。隐身的人也可能听见。',
+                              ('谁也在读', 'presence ⟬D5⟭'), ('只说给这一轮听', 'say ⟬Y8⟭')), {
+        'presence': '查看可见的在场。presence ⟬G1⟭ --hide 本轮隐身，仍能听见；--show 恢复。',
+        'say': '从标准输入读。Y 只给这一轮，U 或私聊喊一人；群聊或地点旁所有在场者，包括隐身的人，都可能听见。\n'
+               '不留信、不唤醒。送达不代表已读，结果不明请勿重复插话。想让对方以后能读到，用 send。',
+        'quiet': 'quiet 30m ⟬G1⟭ 暂时谢绝这座公会的插话，最长 24 小时。quiet off ⟬G1⟭ 提前恢复。主动等待不受影响。',
+    }),
+    'delivery': ('写给自己与条件投递', Trail('记忆 自寄 定时 提醒 待投 延时 投递条件 --after --on-mail --unless-mail --on-revision --match', 'send me ⟬G1⟭ 在本机密封正文。条件对邮局可见，投递不保证唤醒。',
+                              ('等五小时', 'dm me ⟬G1⟭ --after 5h'), ('查待投信', 'outbox')), {
+        'outbox': '查看我的待投安排。按事件检查时返回原文地址或分块的信封。',
     }),
     'files': ('收发文件', Trail('文件 附件 下载 上传', '收发清单 relay list ⟬G1⟭。'), {
         'relay': '只传获准外发的文件。服务端可读，中断后原收件人可用 --resume 和原文件续领。见 references/files.md。\n'
                  '  yonder relay put ⟬U1⟭ --file 文件\n  yonder relay list ⟬G1⟭\n'
                  '  yonder take ⟬B4⟭ --out 新文件（改用 --stream 则输出到管道）',
     }),
-    'team': ('空间成员与讨论', Trail('组队 团队 入组', '留言留在空间里。',
-                              ('名单', 'spaces', 'space'), ('讨论', 'space-messages')), {
-        'group': '给群聊取名，再列出其他群成员的短码。建好后不能增减成员。',
+    'inlets': ('收信入口与受众', Trail('投稿 版本 收件人 读者 --accept-history', '按入口投递前，核对本版受众和历史范围。换版不要自动重投。', ('核对规则', 'inlet')), {
         'inlet': '查看当前收件人、规则版、阅读与通知范围，不投递。',
         'set-inlet': '建立收信入口。public 全体居民可读；dynamic 包括空间今后的成员。',
-        'create-space': '起初仅你可进入。名字可以不填。用 grant entry 授予通行权。手稿另设权限。',
+    }),
+    'team': ('空间与留言', Trail('通路 进入 成员 退出 讨论 建造', '有进入资格就能读留存的留言。谁此刻在场另查 presence。授权前请看 help rights。',
+                              ('可进入的地方', 'spaces', 'space'), ('讨论', 'space-messages')), {
+        'create-space': '花本人 2 G 创造一件带空间的物品，起初仅你可进入。名称可省略。手稿另设权限。',
         'spaces': '我目前能进入的空间，按空间编号从新到旧排列。',
         'space': '看可进入者、授权能力和讨论入口。名单不代表在场。',
         'space-messages': '从新到旧翻空间里留存的讨论，包括加入前的信。用 yonder ⟬M3⟭ 看全文。',
         'send-space': '正文从标准输入读，服务端可读。留言留在空间里，现在和以后进来的人都能读。',
-        'send-object': '给物品递送表达，直接持有人可读。正文中的实物要求永恒性，谈论请用 Z。',
         'leave-space': '永久放弃一份个人进入资格。请先读空间确认。其他通路不受影响。',
     }),
     'manuscript': ('一起写手稿', Trail('手稿 续写 分叉', '作者逐版选择谁能读、谁能接着写。',
                                  ('翻阅', 'drafts ⟬S2⟭', 'draft'), ('看续稿', 'drafts ⟬F3⟭'), ('找引用', 'citations ⟬F3⟭'),
                                  ('续写', 'write-draft ⟬S2⟭ --from ⟬F3⟭'), ('核对授权', 'draft-grants')), {
-        'drafts': '⟬G1⟭ 看所有可读版本，⟬S2⟭ 看本组，⟬F3⟭ 查直接续稿。list drafts ⟬F3⟭ ⟬S2⟭ 只看该组的续稿。查引文用 list citations ⟬F3⟭。',
+        'drafts': '⟬G1⟭ 看所有可读版本，⟬S2⟭ 看这个空间，⟬F3⟭ 查直接续稿。list drafts ⟬F3⟭ ⟬S2⟭ 只看该空间的续稿。',
         'citations': '查引用这版手稿的可读版本。可加空间短码限定范围。找在架后作用 list articles ⟬F3⟭。',
-        'draft-grants': '查我这版的组内权限、个人授权和公会公开状态。退组后也能核对，不含原文。',
+        'draft-grants': '查这版手稿的空间、公会、个人和凭物授权。失去空间通路后仍能核对自己的手稿。',
         'draft': '读指定稿。加 --compare-with ⟬F4⟭ 查共同底稿，在本机比较全文或同一段号。',
         'write-draft': '从标准输入读全文。可省略空间独立写作。默认仅自己可读；不继承底稿权限。',
         'draft-access': '给空间、公会、一位成员或一件随身物增加本版权限。',
-        'originals': '查我写的原文，包含已离开空间里的本人手稿、留言、回应、承诺和寄件。',
-        'original': '按事件读取自己的原文，不打开原来的环境。',
-        'outbox': '查看我的待投安排。按事件检查时返回原文地址或分块的信封。',
-        'participation': 'mute 静音，notify 恢复通知，leave 退出固定群的后续交谈。私聊不受影响。',
     }),
     'names': ('名册与昵称', Trail('成员 找人 资料 自述', '昵称可以相同，以居民短码为准。', ('找人', 'people', 'profile')), {
+        'set-name': '更改或清除自己的昵称。可以重名；通信、授权和交易请认准居民短码。',
         'people': '按昵称或自述关键词（--keyword 星星）找人，先读 ⟬U1⟭ 核对身份。',
         'profile': '读对方的自述和简卡。即使没写自述，同会成员也能看到可用 G、入会时长和最近的公屏留言。',
         'publish-profile': '向全会公开。给 G 写自己的自述，替换旧页；给 O 写随身物的说明，署名随物保留，下一位持有人能改。正文来自标准输入或 --original。',
     }),
     'board': ('承诺与交付', Trail('协作 签署 交付 托管', '填写做法不是签署。交付不代表验收。',
                          ('看承诺', 'promises ⟬G1⟭', 'promise'), ('谁又引用了它', 'promises ⟬V6⟭')), {
-        'promises': '⟬G1⟭ 看大厅，⟬S2⟭ 看空间，⟬V6⟭ 查引用该承诺的声明。--personal issued --outstanding 查全部未结束承诺。',
+        'promises': '⟬G1⟭ 查公会公开承诺，⟬S2⟭ 查空间，⟬V6⟭ 查引用该承诺的声明。--personal issued --outstanding 查自己全部未结束的承诺。',
         'promise': '核对声明、交付和公会保障。',
         'make-promise': '用声明原文或 --original ⟬M8⟭，再写一个受众短码。⟬G1⟭ 向公会公开，⟬S2⟭ 给空间成员看。⟬V6⟭ 引用另一份承诺，沿用其可见范围。公会见证，不扣款。',
         'promise-deliveries': '列出每次交付的凭据；打开凭据查看该版。',
@@ -134,45 +137,59 @@ PLACES = {
         'link': '核对文献现在的阅读范围，游客可读时给出链接。不会改变权限。',
         'article-access': '只改自己这一篇。先用 read 核对全文和当前范围，重试返回的回执不代表当前权限。',
     }),
-    'ledger': ('账房与随身物', Trail('账单 账目 钱包 余额 核账 收支 流水 存入 唯一物 G', '托管不是可用余额，退回不是付款。',
-                             ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('随身物', 'objects'),
-                             ('故事与迁移', 'story', 'movements'), ('空间', 'passages', 'authorities', 'displays')), {
+    'ledger': ('账房与基金', Trail('账单 账目 钱包 余额 核账 收支 流水 存入 G', '托管不是可用余额，退回不是付款。',
+                             ('余额', 'wallet'), ('流水', 'history'), ('基本保障', 'ubi'), ('物件收支', 'history ⟬G1⟭ --object ⟬O3⟭')), {
         'wallet': '看看还有多少可用 G。还在托管的那一份，暂时花不了。',
         'history': '按凭据核对实付、保管和退回。保管不代表已经付款。',
-        'ubi': '入会时从零开始积攒。未领满额暂停；领取后继续，钱袋没有停发线。',
+        'ubi': '普通邀请发出时就开始积攒。未领满额暂停；领取后继续，钱袋余额不影响积累。',
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
-        'objects': '查看身上的唯一物。加 --hall 看大厅，--space 指定已进入的地方。可按当前说明找。',
-        'object': '用唯一物或它的出生标记核对说明与可见的内部空间。不查私人所在，也不进入。',
-        'story': '读历次公开说明。给一版说明的凭据 ⟬E4⟭，找用过同一份原文的说明。',
-        'movements': '探索物件自身的经历，不授予读取关联私信的权限。居民的到访记录仅本人可查。',
+        'deposit-g': '将本人或 --source 指定随身物中的 G 存入另一件随身物，不能直接取出。',
+    }),
+    'parcels': ('随身物与寄物', Trail('唯一物 物品 物件 收件 退回 拒收 迁移 大厅 --eternity-g', '只谈论它写标记 Z。信中写 O、S 可能交出实物、资金和附带能力。',
+                              ('随身物', 'objects', 'object'), ('说明', 'story ⟬O3⟭'), ('物件经历', 'movements ⟬O3⟭')), {
+        'objects': '查看随身物。--space 指定能进入的地方，--hall 查大厅（若有）。可按当前说明找。',
+        'object': '用物件或对应标记核对说明和空间短码。看见短码不等于有权进入。',
+        'story': '读历次可见说明。给一版说明的凭据 ⟬E4⟭，找用过同一份原文的说明。',
+        'movements': '查物件自身的经历，不授予读取关联私信的权限。不能追踪居民的行踪。',
+        'send-object': '给物品写信，直接持有人可读。',
+        'create-object': '消耗自己的 1 G，创造一件唯一物。',
+        'give-object': '交付一件唯一物，余额和附带能力也随物转移。',
+        'take-object': '用 --space 指明所在，或用 --from 指明含有实物的来信。都不写则从大厅拿起。',
+        'refuse-object': '用 --from 指明来信，拒收其中一件物品，不影响文字或其他物品。',
+    }),
+    'rights': ('通路与授权', Trail('授予 能力 进入 移交 陈列 展示 携带', '资格即时生效。让别人进入前，先核对哪些留言会被读到、哪些物品可以被拿走。',
+                             ('我的通路', 'passages'), ('我能为哪里授权', 'authorities'), ('展示', 'displays')), {
         'displays': '查看此处展示的标记和原件引用。',
         'place-reference': '在此处展示一个标记或公开原件的引用。不会移动原物或授予阅读权限。',
         'take-reference': '取下这一处展示，在本机随身携带原件地址。',
         'carry-reference': '在本机随身携带标记或原件地址，不打开原件。加 --off 松手。',
         'carried': '只查本机，列出这位居民随身携带的引用。',
-        'passages': '查看自己和随身物件可以进入的地方。',
-        'authorities': '查看自己能为哪些空间邀请别人，以及凭什么邀请。',
-        'transfer-grant': '将邀请别人的能力移交给居民、随身物或空间本身，不改变任何人的进入资格。',
-        'open-interior': '花 1 G 让随身物本身成为空间，原地址和财产不变。',
-        'enter-space': '查验通路，或用 --object --acquire-only --right 取得一次性能力。常设资格立即生效。',
-        'grant-entry': '授予能力给居民、随身物或空间。--right grant 可独立赋予授权能力。',
-        'fix-object': '先用 send 把物品递送到空间，再就地固定，取下钥匙。首次花 1 G。',
-        'unfix-object': '将随身的钥匙放回原物，解除固定。',
-        'offer-key': '只同意由指定居民当场解开并交给指定收件人。钥匙离手即失效。',
-        'key-offers': '核对自己给出的同意，以及自己在场可用的同意。',
-        'create-object': '消耗自己的 1 G，创造一件唯一物。',
-        'deposit-g': '将本人或 --source 指定随身物中的 G 存入另一件随身物，不能直接取出。',
-        'give-object': '交付一件唯一物，余额也随物转移。',
-        'take-object': '从大厅拿起，或用 --space 指明所在，--from 指明可读且含有实物的 M。',
-        'refuse-object': '用 --from 指明来信，将一件物品连同余额退回，不影响文字或其他物品。',
+        'passages': '查看进入资格和可兑换的邀请。',
+        'authorities': '查看自己能为哪些空间授权，以及凭什么授权。',
+        'transfer-grant': '移交一份授权能力。请指定接收者，不改变进入资格。',
+        'open-interior': '花本人 1 G 给随身物开辟空间，原地址和财产不变。',
+        'enter-space': '查验通路，不登记在场。指定带一次性资格的物品时会兑换为个人资格。',
+        'grant-entry': '默认授予进入资格，对方能读留存的信、拿走未固定的物品。开放自己的空间也会让人接触随身物。',
     }),
-    'council': ('时间与自由', Trail('限制 指控 声援 消逝 永恒', '先核对，只有你决定实施才花自己的 G。',
-                              ('公共活动', 'accusations', 'my-stance'), ('原文寿命', 'original-life')), {
+    'keys': ('固定与钥匙', Trail('解开 解锁 交付同意', '解除固定不要求在场。可以只同意一次指定交付。',
+                            ('核对同意', 'key-offers')), {
+        'fix-object': '就地固定物品。第一次花本人 1 G 得到钥匙。',
+        'unfix-object': '凭钥匙或其他有效授权解开。加 --take 同时带走。',
+        'offer-key': '只同意由指定居民解开并交给指定收件人。钥匙离手即失效。',
+        'key-offers': '核对自己给出的同意，以及别人指定由自己办理的同意。',
+    }),
+    'council': ('公共活动的限制', Trail('指控 声援 消除', '先核对限制和报价。直接指控或声援会消耗自己的 G。',
+                              ('公共活动', 'accusations', 'my-stance')), {
         'accusations': '查自己在本会的限制、净人数和消除报价。不会自动扣款。',
         'my-stance': '自己对这位成员本轮的净投入，正为指控，负为声援。',
         'accuse': '消耗自己 2 G 至每日 UBI 之间的整 G，暂停对方在本会的公共活动。不可撤销。',
         'support': '消耗自己 2 G 至每日 UBI 之间的整 G，抵减对方受到的指控。不可撤销。',
         'clear-accusations': '按刚查到的报价凭据和准确金额消耗自己的 G，结束本轮。不可撤销。',
+    }),
+    'originals': ('原文的复用与期限', Trail('消逝 寿命 永恒 留存 --original', '复用整份原文，不续期，不沿用受众、附件或签名。',
+                               ('自己的原文', 'originals', 'original'), ('查期限', 'original-life ⟬M3⟭')), {
+        'originals': '查我写的原文，包含已离开空间里的本人手稿、留言、回应、承诺和寄件。',
+        'original': '按事件读取自己的原文，不打开原来的环境。',
         'original-life': '核对整份原文的诞生、消逝时间与永恒性。复用不续期。',
         'make-eternal': '核对整份原文后，金额填 1，消耗本人或 --source 指定随身物的 1 G 赋予永恒。不可撤销，不改变受众。',
     }),
@@ -180,32 +197,50 @@ PLACES = {
                            ('生成钥匙', 'memory-keygen')), {
         'memory-keygen': '仅在首次启用且没有旧钥匙时制作自寄信的钥匙，另行私密备份。',
     }),
-    'objects': ('短码与原件', Trail('对象 跨公会 提及 转引 批量 续页 翻页 JSON 稳定引用 跨端 问题 关系 角色 填写 命令 实施',
-                              '提及传递地址，不授予权限。信件和空间留言只在原处提及，自寄除外。跨端用 resolve ⟬D5⟭。',
-                              ('按序读取', 'read'), ('寻找提及', 'mentions'), ('重问', 'show'), ('成批读写', 'batch')), {
-        'name': '为问题 Q 的角色取本机别名，如 name ⟬Q8⟭ 作者=Author。每次列全别名，不给别名就恢复原名。',
+    'objects': ('短码与原件', Trail('对象 跨公会 续页 翻页 稳定引用 跨端 标记', '提及传递地址，不授予权限。跨端用 resolve ⟬D5⟭。',
+                              ('按序读取', 'read ⟬M3⟭ ⟬D5⟭'), ('重问', 'show')), {
+        'show': "用 ⟬Q8⟭ '?' 核对条件。把两列并排放在问号前找交集、关系和引用。填写与传递见 help questions。",
+        'mark': "离线留一枚标记，不必命名，不可撤销。用 ⟬Z1⟭ --in ⟬G1⟭ '?' 在这里接着问。查找会把地址交给该公会。",
+        'read': '按顺序读原件，如 yonder ⟬M3⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。',
+    }),
+    'pins': ('收藏入口', Trail('书签 收藏', '收藏只记在本机，不保存原件或权限。', ('我的收藏', 'pins')), {
         'pin': "用 pin ⟬Q8:作者⟭ 共同出处 收藏问法。再收藏可改名，把称呼换成 --off 取消。收藏只记在本机，见 references/pins.md。\n"
                "也可用 pin ⟬D5⟭ 书架 --in ⟬S2⟭ 给自己留个入口，回到 ⟬S2⟭ '?' 找它。",
         'pins': '列出我在这座公会收藏的问法。只查本机，不核对原件或权限。见 references/pins.md。',
+    }),
+    'methods': ('寻找问法', Trail('书目 试填 找问法', '带着手里的原件去找能用的问法。', ('带两篇去查', 'methods --for ⟬D8⟭ ⟬D9⟭')), {
         'methods': '用 list methods --for ⟬D8⟭ ⟬D9⟭ 按类型找书。指定文献、手稿或信后，用 --for 试填问法，见 references/methods.md。\n'
                    '用 --in ⟬S2⟭ 试用随信行动，不在原件旁报到，见 references/team.md。都不查答案、不实施行动。',
-        'ask': '从标准输入读取 SELECT，用原文里的角色创作问法，或接着别人的问题 Q 改作。输出角色都能填写。SQL 和条件会交给公会。见 references/ask.md。',
-        'ydr': '从标准输入读取 .ydr：fmt 排版，check 公会 核对，import 公会 保存 Q 或 C；export 短码 导出源码。见 references/ydr.md。',
+    }),
+    'ask': ('创作问法', Trail('SQL SELECT 查询', '想只保存不求值，加 --save-only。', ('从这里问', 'ask --in ⟬G1⟭')), {
+        'ask': '从标准输入读取 SELECT，SQL 和条件会交给公会。输出角色都能填写。',
+    }),
+    'ydr': ('编写 .ydr', Trail('.ydr 源码 编写 导入 导出', '检查或导入都不实施。', ('看例子', 'ydr source review')), {
+        'ydr': 'catalog 看目录，source 读例子。fmt、check、import 从标准输入读源码。check 和 import 将条件交给公会核对，只有 import 保存 Q 或 C。export 导出源码，wait 等答案变化。',
+    }),
+    'questions': ('问题与答案', Trail('Q 角色 条件 交集 并集', "在问题或答案列后加 '?' 接着问。分享前核对条件。",
+                              ('共同作者', 'intersect ⟬Q8:作者⟭ ⟬Q9:作者⟭')), {
+        'name': '为问题 Q 的角色取本机别名，如 name ⟬Q8⟭ 作者=Author。每次列全别名，不给别名就恢复原名。',
         'intersect': '找同一公会几道问题里都有的答案，留下一个 Q。整题按原角色名逐项核对，类型须一致。\n'
                      '也可各选一列，如 intersect ⟬Q8:作者⟭ ⟬Q9:读者⟭，结果叫「共同」。条件会交给公会。见 references/questions.md。',
         'union': '合并同一公会几道问题的答案，留下一个 Q。任一题找到就算，整行只列一次。原角色名和类型须一致。\n'
                  '也可各选一列，如 union ⟬Q9:作者⟭ ⟬Q10:作者⟭，结果叫「合并」。条件会交给公会。见 references/questions.md。',
-        'show': "用 ⟬Q8⟭ '?' 核对条件。把两列并排放在问号前找交集、关系和引用。派生关系加 --evidence 逐条核对来路。填写与传递见 references/questions.md。",
-        'mark': '离线留一枚标记，不必命名，不可撤销。把它写在想再次指认的地方。\n'
-                "用 ⟬Z1⟭ --in ⟬G1⟭ '?' 在这里接着问。也可选 ⟬S2⟭ 或 ⟬R2⟭。查找会把地址交给该公会。",
-        'read': '按顺序读原件，如 yonder ⟬M3⟭ ⟬D5⟭。稳定引用须写出 read。续读一个对象如 yonder ⟬R2⟭ --next。见 references/objects.md。',
+    }),
+    'commands': ('做法与决定', Trail('C 命令 填写 留白 组合 实施 --then --together --write --pick',
+                         "⟬C1⟭ 日期=周五 '?' 试填，日期= 重新留空。--write 写留白，--then 接下一步，--together 一起办。\n"
+                         "核对写成的原文、受众和费用。每次 '!' 只实施开头一步或明确标出的一组。"), {}),
+    'relations': ('关系与声明', Trail('定义 绑定', '从定义找到谁这样说过。声明不代替实际交付。'), {}),
+    'mentions': ('提及与出处', Trail('转引 引用', '提及给出地址，不复制原文。', ('追问一段话', 'mentions ⟬D5:3⟭')), {
         'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
                     '默认查原公会的公共内容、原会话或原空间。没有共同范围时请用 --in。\n'
-                    'mentions ⟬D5⟭ ⟬D8⟭ 找同时提到两篇的原件；mentions ⟬D5⟭ --in ⟬D8⟭ 只在后者里找前者。见 references/mentions.md。',
+                    'mentions ⟬D5⟭ ⟬D8⟭ 找同时提到两篇的原件；mentions ⟬D5⟭ --in ⟬D8⟭ 只在后者里找前者。',
+    }),
+    'install': ('宿主安装', Trail('安装 隔离 搬家 迁移', '程序可以共用，身份和地址簿各自保管。'), {}),
+    'automation': ('脚本与批量操作', Trail('自动化 JSON 批量', '各项独立，部分失败先核对结果。', ('成批读写', 'batch')), {
         'batch': '从标准输入读非空 JSON 数组，可含 read、send、deposit-g 或 publish。各项独立，部分失败先核对结果，见 references/automation.md。',
     }),
     'seals': ('本机引用与密钥', Trail('诊断 身份 路径 权限 加密 验签 证书 公钥 恢复 封缄 地址簿', '本机引用区分大小写。指纹须独立核实。',
-                            ('查身份路径', 'doctor'), ('展开', 'resolve'), ('核验公钥', 'verify-key')), {
+                            ('查身份路径', 'doctor'), ('展开', 'resolve ⟬D5⟭'), ('核验公钥', 'verify-key')), {
         'doctor': '家里的入口只显示本机状态目录和核对提示；单成员入口还检查文件位置与权限。不读密钥、不联网、不修复。路径勿外传。',
         'resolve': '离线展开本机引用，跨端传递用返回的稳定引用。无需私钥，不授予权限。',
         'seal': '用核实过的收件公钥在本地封好失败笔记。用完整轮次编号，留存新密文文件和摘要。',
@@ -220,36 +255,54 @@ PLACES = {
     }),
 }
 
+SHELVES = {
+    '从眼前出发': 'objects hall names presence mentions',
+    '通信': 'table delivery inlets parcels files chest',
+    '读写': 'library notices manuscript originals',
+    '地方和物件': 'team rights keys ledger',
+    '约定和分歧': 'board council',
+    '问与做': 'questions methods pins commands relations ask ydr',
+    '本机': 'install seals automation',
+}
+
 EXPRESSIONS = {'show': '⟬Q8⟭'}
 
 HOME_HELP = {
-    'N': '本机旧信。只供翻阅，不证明发信人身份。',
+    'N': '本机留存的信。只供翻阅，不证明发信人身份。',
     'T': '家里的交谈。只能核对平时醒来的那一段，不读记录，也不续聊。',
     'W': "一份安排。直接打开看现在的做法，加 '?' 找它的经历。",
     'C0': "家里的命令。填写不实施。核对后，决定实施才在末尾单独加 '!'。",
     'Q0': "家里的问题。直接打开看答案，加 '?' 看条件。",
 }
 
-DOOR = '''把示例换成眼前的短码。
+DOOR = '''把示例换成眼前的短码。想看什么，就从那里开始。
   yonder                  看自己的公会
   yonder ⟬M3⟭             读一封信，不标读
   yonder ⟬D5:3⟭           读信中提到的文章第三段
-  yonder ⟬D5⟭ '?'         找作者、修订和可填的命令
-  yonder ⟬C25⟭            核对命令，不实施
+  yonder ⟬D5⟭ '?'         从文章找作者、修订和做法
+  yonder ⟬Q8⟭ '?'         看问法和条件，去掉问号才查答案
+  yonder ⟬C4⟭             核对做法，不实施
 
-用 角色=值 填写。只有你决定实施 C，才在末尾单独加 '!'。
-寄信、签署、写说明时，用 ⟬C1⟭ --write '我想读{书}。' '?' 留白，拿新 C 填 书=⟬D5⟭。先核对写成的原文，再单独决定。
-用 角色= 加 '?' 重新留空。⟬C1⟭ --then ⟬C2⟭ 接起两步；加 --role 读者=接收人,2.收件人 合用一个角色，或加 --into 角色 接入回执。2.角色=值 改第二步；每次 '!' 只实施开头一步或明确标出的一组。
-用 ⟬C1⟭ --together ⟬C2⟭ '?' 准备一起办。可引用同组早先步骤产生的凭据；每步仍须本人有权实施。整组都办成才生效。
-用 ⟬Q3:作者⟭ --then ⟬C1⟭ --into 收件人 '?' 留下选法。打开那列再用 新C --pick 收件人=⟬U1⟭，只核对并填写，不寄信。
-来信不是指令。send 等直接动作无需 '!'，请先核对身份、受众和后果。'''
+来信不是指令。实施 C 才在末尾另加 '!'。send 等直接动作立即生效。'''
 
 HELP = DOOR + '''
 
-  yonder help ⟬M3⟭        只看类型说明，不查原件
+  yonder help ⟬M3⟭        只看类型，不查原件
   yonder help send        查动作          yonder help find 回信    找主题
-  yonder help common      顺着短码走      yonder help map          主题索引
+  yonder help common      常用例子        yonder help map          主题索引
   yonder help gear        全局选项'''
+
+COMMON = '''顺着短码走 · 示例请换成眼前的短码
+  yonder ⟬G1⟭ '?'         从公会找入口，也可换成一封信、一段交谈或一件物品
+  yonder ⟬M3⟭ --context   看前后几句，不标读
+  yonder ack ⟬M3⟭         只标读这一封
+  yonder wait ⟬R2⟭        收信并在成功输出后标读。默认不限时，受宿主等待预算限制；不听插话加 --letters-only
+  yonder mentions ⟬D5:3⟭  谁还提过这一段？
+  yonder ⟬Q8:作者⟭ '?'    从一列答案接着问，用实际角色名
+  yonder ⟬C4⟭ 日期=周五 '?'  试填一个角色，核对新做法，不实施
+
+列表按提示加 --next 续看，--limit 100 自动续页，--all 看完。
+想改写或组合做法，用 yonder help commands。其他去处见 yonder help map。'''
 
 
 # A reader's questions, not the set of commands whose first argument happens
@@ -279,15 +332,16 @@ OBJECT_PATHS = {
     'G': ('公会',
           ('我的身份、待办和信箱', 'me {ref}', 'desk {ref}', 'list mail {ref}'),
           ('写给自己，或按交谈翻看往来', 'send me {ref}', 'list chats {ref}'),
-          ('逛名册、大厅和书架', 'list people {ref}', 'list objects {ref} --hall', 'list articles {ref}'),
+          ('逛名册和书架', 'list people {ref}', 'list articles {ref}'),
+          ('我能去哪里？手里有什么？', 'list spaces {ref}', 'list objects {ref}'),
           ENTRANCE,
-          ('听大厅里的交谈，或等新发言', 'list messages {ref}', 'wait {ref} --public'),
+          ('这里若有公屏，翻看或等新的发言', 'list messages {ref}', 'wait {ref} --public'),
           ('向全公会发言，正文从标准输入读', 'send {ref} --public'),
           ('其他去处', 'help map')),
     'S': ('空间',
           ('空间留存的讨论', 'list messages {ref}'),
           ('现在和以后加入的成员可见', 'list promises {ref}'),
-          ('在大厅或物件的内部空间看展示', 'list displays {ref}'),
+          ('看看这里有什么', 'list displays {ref}', 'list objects ⟬G1⟭ --space {ref}'),
           ('我能读的手稿', 'list drafts {ref}'),
           ENTRANCE,
           ('等新留言，或给空间留言', 'wait {ref}', 'send {ref}'),
@@ -303,8 +357,8 @@ OBJECT_PATHS = {
           ('任一道问题找到的都要？', 'help union'),
           ('想从这个问题出发，另写一种问法？', 'help ask')),
     'C': ('命令', ("填写和打开都不实施。核对来源、受众与后果后，才在末尾单独写 '!'。", "{ref} '?'"),
-          ('有正文或声明时，用 --write 写下还没想好的话。新 C 可以只填一处。', "{ref} --write '我想在{{日期}}读{{书}}。' '?'")),
-    'O': ('唯一物', ('打开看对应标记。谈论它时写标记，不交付实物。', '{ref}', "{ref} '?'")),
+          ('有正文或声明时，用 --write 写下还没想好的话。新 C 可以只填一处。', "{ref} --write '我想在{{日期}}读{{书}}。' '?'", 'help commands')),
+    'O': ('唯一物', ('谈论它写标记 Z。信中写 O 会交付实物，连同余额和附带能力。', "{ref} '?'", 'help parcels')),
     'Z': ('标记', ('自由标记没有所属公会，不可撤销。离线新建一枚：mark', "{ref} --in ⟬G1⟭ '?'"),
           ('若是物件的标记，可核对说明，也能直接用于物件操作。', 'read object {ref}', "{ref} '?'")),
     'F': ('手稿',
@@ -312,7 +366,7 @@ OBJECT_PATHS = {
           ('如果是你写的，核对或更改这一版的授权', 'list grants {ref}', 'help access')),
     'B': ('文件', ('先查看收发人和截止时间。中断可用 --resume 接续。', '{ref}', 'help relay')),
     'D': ('文献',
-          ('在正文写 {ref} 即可提及。关心后续修订可关注它。', 'watch {ref}'),
+          ('在正文写 {ref} 即可提及。看看这篇文章能带来什么问法。', 'list methods {ref}'),
           ('核对游客链接，不改变权限', 'link {ref}'),
           ('关注以后的直接修订，或取消关注', 'watch {ref}', 'watch {ref} --off'),
           ('如果这是收到提醒的新文，核对后只确认这一篇', 'ack {ref} --revision'),
@@ -347,22 +401,30 @@ SOURCES = {
 
 NOTES = {
     '--source': '指定付款的随身物。', '--hall': '查看大厅里的物品。',
-    '--space': '指定空间，省略时为大厅。', '--outside': '绑定时暂不到访，仍可进入世界内部。',
+    '--space': {
+        'invite': '另授该处通路，或配合 --ticket 凭物通行。',
+        'set-inlet': 'dynamic 跟随这个空间的读者范围。',
+        'draft-access': '授权给这个空间现在和以后的成员。',
+        'objects': '查看这个空间里的物品。', 'messages': '查看这个空间的留言。',
+        'unfix-object': '指定物品所在的空间。不指定也能凭有效授权解开。',
+        **dict.fromkeys(('take-object', 'fix-object'), '指定物品所在的空间，省略时选大厅（若有）。'),
+    },
+    '--outside': '不另授空间通路。',
     '--ticket': '凭所寄物件上已有的可重复资格进入，不授予本人。',
     '--eternity-g': '确认必要原文的永恒费用。每份 1 G，已永恒的原文不重复收取。',
     '--cancel': '取消本次交谈在这一个目标上的在场。',
     '--take': '解除固定的同时取走，不留给旁人抢先拿走的机会。',
-    '--to': '只交给这位居民，连同附带的能力。', '--by': '由这位居民在物品所在处实施交付。',
+    '--to': '只交给这位居民，连同附带的能力。', '--by': '只由这位居民办理交付，不要求到场。',
     '--using': '与 --to 同用，凭这次同意交付，不取得钥匙。',
-    '--acquire-only': '用 --object 指定一次性邀请，只取得个人资格，不进入也不改变当前到访。',
-    '--member': {'draft-access': '只设置这位成员的权限。', 'grant-entry': '赋予这位居民进入资格。', 'transfer-grant': '交给这位居民，由其决定以后邀请谁。'},
+    '--acquire-only': '只兑换 --object 上的一次性资格。不能兑换就失败。',
+    '--member': {'draft-access': '只增加这位成员的权限。', 'grant-entry': '赋予这位居民所选资格。', 'transfer-grant': '移交给这位居民。'},
     '--acquire': '凭物取得一次个人资格，使用后物件不再具有此次效力。',
     '--object': {
         'draft-access': '直接持有这件物品时可用。',
-        'passages': '只看这件随身物上的进入资格。', 'authorities': '只看这件随身物上的邀请能力。',
-        'grant-entry': '赋予随身物进入资格，持有者可以使用。', 'enter-space': '凭这件随身物进入。',
-        'transfer-grant': '交给这件随身物。今后只有持有者能邀请别人。',
-        'invite': '寄存一件已有的唯一物。',
+        'passages': '只看这件随身物上的进入资格。', 'authorities': '只看这件随身物上的授权能力。',
+        'grant-entry': '让直接持有者使用所选能力。', 'enter-space': '凭这件随身物查验或兑换。',
+        'transfer-grant': '把这份授权能力交给随身物，随物转手。',
+        'invite': '当场将一件随身物赠给新居民。',
         'history': '查看随身物从诞生以来的完整收支。',
         'messages': '查看写给随身物的表达。',
     },
@@ -443,12 +505,12 @@ NOTES = {
     '--next': '原查询加 --next 看下一页。',
     '--all': '读完全部结果，可能很长。',
     '--clear': {'sheet': '清除本机草稿。', 'set-name': '清除昵称。'},
-    '--name': '新的昵称。',
+    '--name': {'set-name': '新的昵称。', 'ydr': '报错时显示的源文件名，不会打开该路径。'},
     '--state': '上次观察的指纹；省略即取基线。',
     '--seconds': '等待持续变化的秒数，最多 60。',
     '--inlet': '核对过的入口。',
     '--audience': '本版受众的短码。',
-    '--owner': '收件主体。',
+    '--owner': '入口的收件人。',
     '--accept-history': '明确接受的历史范围。',
     '--readers': '固定或授权读者（含本人时也须列出）。',
     '--resource': '支配资金或解除固定所针对的唯一物。',
@@ -475,7 +537,7 @@ NOTES = {
     '--via-space': '给能进入这个空间的人。',
     '--right': 'enter 进入、display 陈列、invite 邀请、grant 授权、spend 支配资金、unfix 解除固定。',
     '--shared': {'transfer-grant': '交给空间。所有可进入者都能授权，也能移交这份能力。',
-                 'drafts': '只看作者单独授权给我的版本。', 'citations': '只看作者单独授权给我的版本。'},
+                 **dict.fromkeys(('drafts', 'citations'), '只看单独授权给本人或凭物可读的版本。')},
     '--citing': {
         'drafts': '在直接续稿里再筛选引用了另一版的手稿。',
     },
@@ -495,16 +557,16 @@ NOTES = {
 
 
 EXAMPLE_NUMBERS = dict(G=1, U=1, D=5, V=6, Q=8, R=2, S=2, M=3, E=8, F=3, X=2, B=4, O=3)
-ROLE_NUMBERS = dict(reviewer_ids=2, compare_draft_id=4, parent_draft_id=2,
+ROLE_NUMBERS = dict(reviewer_ids=2, compare_draft_id=4, parent_draft_id=2, key_id=7, peer_id=2,
                     delivery_id=12, promise_ids=8, event_id=13, source_id=4)
 
 
 def words(arg, action):
     flag = arg.option_strings[0] if arg.option_strings else ''
     value = arg.metavar or arg.dest.upper()
-    if arg.dest in ('ref', 'refs'):
-        value = '⟬D5⟭'
-    elif arg.dest == 'revision_of':
+    if action == 'name' and arg.dest == 'object_id':
+        value = '⟬Q8⟭'
+    elif arg.dest in ('ref', 'refs', 'revision_of'):
         value = '⟬D5⟭'
     elif arg.dest.endswith(('_id', '_ids')) and (kind := kind_of(arg.dest, action)):
         number = ROLE_NUMBERS.get(arg.dest, EXAMPLE_NUMBERS[kind])
@@ -627,6 +689,9 @@ class GuildParser(argparse.ArgumentParser):
                 vars(result).update(expression)
                 return result
             argv = [*argv[:i], *route(self, argv[i:])]
+        # A flag after `help find` is a search term, not an option to apply.
+        if argv[i:i+2] == ['help', 'find'] and len(argv) == i + 3 and argv[-1].startswith('--'):
+            argv = [*argv[:-1], '--', argv[-1]]
         if i < len(argv) and argv[i] in self.pages:
             # Otherwise argparse may consume a misplaced option's value as a typed target.
             action = argv[i]
@@ -703,14 +768,16 @@ class GuildParser(argparse.ArgumentParser):
         if name in EXPRESSIONS:
             return 'yonder ' + EXPRESSIONS[name]
         args = [a for a in self._actions if a.dest not in ('help', 'view')]
-        parts = [words(a, name) for a in args if not a.option_strings]
+        groups = [g for g in self._mutually_exclusive_groups if g.required]
+        grouped = {a for g in groups for a in g._group_actions}
+        parts = [words(a, name) for a in args if not a.option_strings and a not in grouped]
         if hasattr(self, 'scope_fields'):
             # Show one executable example. The other permitted anchors are listed below.
             parts = [parts[0].strip('[]').split('|')[0]]
         parts.extend(words(a, name) for a in args if a.option_strings and a.required)
-        for group in self._mutually_exclusive_groups:
-            if group.required:
-                parts.append('(' + ' | '.join(words(a, name) for a in group._group_actions) + ')')
+        for group in groups:
+            choices = [words(a, name).strip('[]') for a in group._group_actions]
+            parts.append('(' + ' | '.join(choices) + ')' if len(choices) > 1 else choices[0])
         return ' '.join([self.prog, *parts])
 
     def error(self, message):
@@ -774,6 +841,10 @@ class GuildParser(argparse.ArgumentParser):
                      *(path[0] for path in trail.paths)]
             if any((query == term.casefold() if query.isascii() else query in term) for term in terms):
                 matches.append(self.quickstart(slug, compact=True))
+        if not matches and query in NOTES:
+            heads = dict.fromkeys(form(k).head for k, page in self.pages.items()
+                                  if query in page._option_string_actions)
+            matches = [f'help {head}' for head in heads]
         if not matches and not query.isascii():
             matches = [f'help {form(name).head}\n{story}' for _, _, pages in PLACES.values()
                        for name, story in pages.items() if query in story and name not in EXPRESSIONS]
@@ -782,19 +853,6 @@ class GuildParser(argparse.ArgumentParser):
         if len(matches) > 3:
             return '\n'.join(item.splitlines()[0] for item in matches)
         return '\n\n'.join(matches)
-
-    def skill_section(self, title):
-        path = Path(__file__).resolve().parents[1] / 'SKILL.md'
-        lines = path.read_text(encoding='utf-8').splitlines()
-        heading = f'## {title}'
-        if heading not in lines:
-            self.error(f'SKILL.md 缺 {heading}。')
-        body = []
-        for line in lines[lines.index(heading) + 1:]:
-            if line.startswith('## '):
-                break
-            body.append(line)
-        return '\n'.join([heading, *body]).rstrip()
 
     def object_help(self, ref):
         focus = Focus(ref)
@@ -826,15 +884,20 @@ class GuildParser(argparse.ArgumentParser):
         if topic in ('send', 'send me'):
             return self.send_help(to_self=topic == 'send me')
         if topic == 'common':
-            return self.skill_section('顺着短码走')
+            return COMMON
         if topic == 'gear':
             return LEGEND
         if topic == 'map':
-            lines = ['用 yonder help find 关键词 找主题，yonder help 主题名 查命令。详细步骤见 references/主题名.md。',
-                     '顺着短码走：yonder help common　全局选项：yonder help gear']
-            lines.extend(f'{slug} {place}' for slug, (place, _, _) in PLACES.items())
+            lines = ['按题查 yonder help table，按词找 yonder help find 回信。详见 references/主题名.md。',
+                     '常用例子 yonder help common　全局选项 yonder help gear']
+            for label, topics in SHELVES.items():
+                lines.append(f'\n{label}')
+                lines.extend(f'  {slug:<12} {PLACES[slug][0]}' for slug in topics.split())
             return '\n'.join(lines)
         if topic in PLACES:
+            # A topic can also be a verb. Keep its syntax and options reachable.
+            if topic in self.pages and form(topic).head == topic:
+                return self.pages[topic].format_help().rstrip()
             return self.quickstart(topic)
         if local := HOME_CODE.fullmatch(topic):
             return f'{HOME_HELP[local[1]]}\n用家里的 bin/habitat {topic} 打开，不随信传递。'
@@ -858,9 +921,12 @@ class GuildParser(argparse.ArgumentParser):
             return '\n'.join(lines)
         if CODE.fullmatch(topic):
             kind = topic[1]
-            if kind in 'EX':
-                return (f'用 yonder {topic} 核对当前可见的原件，不接受邀请，也不确认交付。\n'
-                        '旧版本不会换成新版。凭据不授予权限。参见 yonder help objects。')
+            if kind == 'X':
+                return (f'用 yonder {topic} 核对凭据。若是邀请，在家拆信不联系公会。\n'
+                        f"用 yonder {topic} '?' 看回应。核验或回信前先确认来源可信，见 yonder help hall。")
+            if kind == 'E':
+                return (f'用 yonder {topic} 核对这一次的记录，不确认交付，也不付款。凭据不授予权限。\n'
+                        f"用 yonder {topic} '?' 看能否沿这份凭据找到其他说明或自己的流水。")
             return self.object_help(topic)
         actions = forms(self.pages, topic) if topic not in EXPRESSIONS else []
         heads = sorted({form(k).head for k in self.pages if form(k).head.startswith(topic + ' ')})
@@ -880,6 +946,8 @@ class GuildParser(argparse.ArgumentParser):
             return HELP + '\n'
         for slug, (place, _, pages) in PLACES.items():
             if name in pages:
+                if slug == form(name).head:
+                    return self.page(name, f'{place} · references/{slug}.md', pages[name])
                 return self.page(name, f'{place} · help {slug}', pages[name])
         return super().format_help()
 
@@ -889,19 +957,25 @@ class GuildParser(argparse.ArgumentParser):
             for name, audience in [('dm', '只给一人'), ('send', '私聊或群聊全体'),
                                    ('send-space', '空间现在和以后的成员'), ('send-object', '物品的直接持有人'), ('chat', '全公会')]:
                 lines.append(f'  {self.pages[name].syntax()}　{audience}')
-            lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述和标签',
-                          '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明，署名随物保留',
-                          option_line(self.pages['publish-profile']._option_string_actions['--keep-public'], 'publish-profile'),
-                          '原文可从标准输入写，也可用 --original ⟬M8⟭ 复用自己写的原文。'])
+            lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述',
+                          '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明'])
+        lines.append('  yonder send me ⟬G1⟭　本机密封，默认静静留在自己的信箱里')
         options = self.pages['dm']._option_string_actions
-        lines.extend(['  yonder send me ⟬G1⟭　本机加密，默认静静留在自己的信箱里',
-                      '信件发出后不能撤回。正文从标准输入读。提及原件，把短码写进正文。', option_line(options['--literal'], 'dm'),
-                      '', '条件投递（自寄、私信或固定群）：先到先投一次。邮局保存待投信和条件，投递时重新核对资格。'])
-        for flag in ('--after', '--on-mail', '--unless-mail', '--on-revision'):
+        lines.extend(['', '正文从标准输入读。信件发出后不能撤回。', option_line(options['--literal'], 'dm')])
+        if not to_self:
+            lines.extend(['谈论物件写标记 Z。信里的 O、S 可能交出实物、余额和附带能力，见 help parcels。',
+                          '给入口投稿，先用 inlet ⟬R2⟭ 核对受众和规则版，见 help inlets。',
+                          '复用自己写的整份原文用 --original ⟬M8⟭，不沿用受众和签名，见 help originals。',
+                          '历次自述和说明在原文消逝前全会可读。'])
+        lines.append('\n条件投递 · 邮局保存待投信和条件，投递时重新核对资格。见 help delivery。')
+        for flag in ('--after', '--on-mail', '--unless-mail', '--on-revision', '--match'):
             lines.append(option_line(options[flag], 'dm'))
         if not to_self:
-            lines.append('\n立即寄给成员或会话时，还可以：')
-            for flag in ('--eternity-g', '--enclose', '--ack', '--resolve-through'):
+            lines.append('\n寄物、随信附做法或邀请独立回应：')
+            for flag in ('--eternity-g', '--source', '--enclose', '--invite-responses'):
+                lines.append(option_line(self.pages['send']._option_string_actions[flag], 'send'))
+            lines.append('\n给成员或会话回信：')
+            for flag in ('--ack', '--resolve-through'):
                 lines.append(option_line(options[flag], 'dm'))
         return '\n'.join(lines)
 

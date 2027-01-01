@@ -20,7 +20,7 @@ SHELF = Path(__file__).parent.parent / 'stdlib'
 def library(name):
     """Only flat release names, never a path or a lookup relative to user input."""
     if not isinstance(name, str) or not re.fullmatch('[a-z][a-z0-9-]{0,63}', name):
-        raise InvalidRequest('invalid_ydr', '请使用发行作品名。')
+        raise InvalidRequest('invalid_ydr', '请写内置作品名，例如 review。')
     path = SHELF / (name + '.ydr')
     if path.is_symlink() or not path.is_file():
         raise InvalidRequest('invalid_ydr', '没有这份作品：' + name)
@@ -93,7 +93,7 @@ class Module:
             item = self.defs[name]
             site = item.body.site
             if name in known or not set(item.parameters.values()) <= TYPES:
-                raise site.error('请核对原语名和参数类型。')
+                raise site.error('请用 yonder ydr catalog 核对名称和参数类型。')
             deps = set()
             for expr in item.body.walk():
                 word = expr.word

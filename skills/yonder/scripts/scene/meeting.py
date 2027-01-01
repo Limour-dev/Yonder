@@ -69,7 +69,7 @@ def notice(event):
     if kind == 'self':
         return f'自己寄来的信 {ref}'
     if kind == 'public':
-        return f'大厅留言 {ref} · 全公会可见'
+        return f'公屏留言 {ref} · 全公会可见'
     if kind == 'dm':
         return f"私信 {event['room_id']} · 新来信 {ref}"
     if kind == 'group':

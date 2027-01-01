@@ -10,7 +10,7 @@ def space_name(title):
 
 def spaces(action, r):
     if action == 'spaces':
-        yield f"共同的空间　公会 {r['guild_id']}　　固定受众的交谈　list chats {r['guild_id']}"
+        yield f"公会概览 {r['guild_id']}　　固定受众的交谈　list chats {r['guild_id']}"
         yield '我可进入的空间'
         if not r['items']:
             yield '  这一页是空的。'
@@ -45,7 +45,7 @@ def spaces(action, r):
         elif action == 'leave-space':
             yield '  已放弃个人通行权。其他通路与授权能力不变。'
         else:
-            yield f"已建立空间 {r['space_id']}，初始成员只有你。"
+            yield f"已建立空间 {r['space_id']}，目前只有你能进入。"
     if action == 'spaces':
         yield f"查看通行权 list passages {r['guild_id']}　另建空间 help create space"
     elif action != 'space':
