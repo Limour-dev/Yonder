@@ -156,7 +156,7 @@ def visit(paths, args):
         if not acquired:
             raise ValueError('busy')
         with store.open_home(root, readonly=True) as db:
-            if max(store.get(db, 'plan', {}).get('quiet_until', 0), ledger.outlook(db).quiet) > time.time():
+            if ledger.quiet_until(db, store.get(db, 'plan', {})) > time.time():
                 print('quiet')
                 return 1
         if args.project is not None:

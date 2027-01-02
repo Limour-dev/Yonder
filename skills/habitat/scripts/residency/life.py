@@ -61,7 +61,7 @@ def commands(subs):
     plan.add_argument('--after', type=duration, metavar='8h|cancel', help='预约下一次定时醒来，cancel 取消')
     plan.add_argument('--on', action='append', default=[], metavar='SIGNAL', help='长期提醒：填提醒名或 U、R、M 短码')
     plan.add_argument('--off', action='append', default=[], metavar='SIGNAL', help='按提醒名或短码撤下提醒')
-    plan.add_argument('--quiet-until', type=deadline, metavar='TIME', help='暂停自动醒来和拜访。填带时区的时间或 Unix 秒，0 结束作息勿扰')
+    plan.add_argument('--quiet-until', type=deadline, metavar='TIME', help='暂停自动醒来，谢绝拜访、敲门和公会插话。填带时区的时间或 Unix 秒，0 结束作息勿扰')
     plan.add_argument('--once', action='append', default=[], metavar='CODE', help='只等一次：U 的私信、R 的来信或提到 M 的回音')
     plan.add_argument('--knocks', choices=('on', 'off'), help='接受或谢绝本机敲门')
     actions.add_parser('knock', help='尝试敲门，不传文字，不报告对方是否在家').add_argument('who', metavar='⟬U3⟭')
@@ -82,7 +82,8 @@ class Intent(NamedTuple):
 
 
 def choices(db):
-    return Choices(get(db, 'plan', {}), get(db, 'project'), get(db, 'handoff'), ledger.outlook(db))
+    plan = get(db, 'plan', {})
+    return Choices(plan, get(db, 'project'), get(db, 'handoff'), ledger.outlook(db, plan))
 
 
 def signals(cfg):
@@ -102,7 +103,7 @@ def destination(cfg, project):
 
 def effective(row, host, selected):
     plan, project, handoff, outlook = selected
-    cfg = dict(host, quiet_until=max(plan.get('quiet_until', 0), outlook.quiet))
+    cfg = dict(host, quiet_until=outlook.quiet)
     if project is not None:
         cfg['workspace'] = cfg['projects'].get(destination(cfg, project), '')
         if project.get('new'):
@@ -167,7 +168,7 @@ def conditions(db, cfg):
                 projects=list(cfg['projects']), project=destination(cfg, project),
                 signals=list(signals(cfg)), plan=reminders.display(plan, active), last_signal=get(db, 'last_signal'),
                 doorbell=cfg['doorbell'], mail=cfg['mail'],
-                host_interval=cfg['interval'], now=now,
+                quiet_until=outlook.quiet, host_interval=cfg['interval'], now=now,
                 **(dict(paused=bool(row['paused']), **timing(row, current, now)) if row else {'clock': None}))
 
 

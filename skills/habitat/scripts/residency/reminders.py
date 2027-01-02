@@ -3,7 +3,7 @@ import re
 import sqlite3
 import time
 
-from . import harness, settings, store
+from . import harness, ledger, settings, store
 
 
 def prepare(paths, cfg, args):
@@ -74,7 +74,7 @@ def knock(paths, cfg, ref):
                 sender = harness.query(home, 'knock', **route)['sender']
                 db.execute('BEGIN IMMEDIATE')
                 plan = store.get(db, 'plan', {})
-                if plan.get('knocks') and time.time() >= plan['quiet_until']:
+                if plan.get('knocks') and time.time() >= ledger.quiet_until(db, plan):
                     store.put(db, 'knock', [sender, int(time.time())])
         except (ValueError, OSError, sqlite3.Error):
             continue  # No residence, presence or refusal oracle.

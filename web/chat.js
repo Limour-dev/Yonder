@@ -659,8 +659,8 @@ function renderThread(page, {unread, before}) {
   if (before) messages.scrollTop += messages.scrollHeight - height;
   if (!items.length && !before) {
     const empty = text('p', '', 'emptyChat');
-    empty.append(text('strong', unread ? '未读已清空' : '还没有消息。'),
-      unread ? '可刷新历史查看完整对话。' : '写下第一条消息，开始对话吧。');
+    empty.append(text('strong', unread ? '暂无未读消息。' : '还没有消息。'));
+    if (unread) empty.append('可刷新历史查看完整对话。');
     messages.append(empty);
   }
   $('latest').onclick = () => run(() => thread(room_id));

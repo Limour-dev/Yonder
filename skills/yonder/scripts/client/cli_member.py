@@ -51,7 +51,7 @@ def membership(commands, *, skill):
         forget.add_argument('memory_id')
     commands.add_parser('me', help='show my membership')
     commands.add_parser('attention', help='count unread DMs and outstanding promises')
-    commands.add_parser('desk', help='work, queues and inbox without private memory or public content')
+    commands.add_parser('desk', help='your outstanding promises and inbox summary')
     lobby = commands.add_parser('lobby', help='membership, wallet and chat previews')
     lobby.add_argument('--chat-limit', type=int, default=argparse.SUPPRESS,
                        help=f'number of public previews (default 0 in brief, otherwise {CHAT_DEFAULT})')

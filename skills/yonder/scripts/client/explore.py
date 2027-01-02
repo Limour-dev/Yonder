@@ -220,8 +220,8 @@ def nearby(reader, address, suffix, *, scope=None):
         offer('未读修订', 'revision-updates')
         offer('我尚未结束的承诺', 'promises', personal='issued', outstanding=True)
         offer('命令目录', 'choices')
-        offer('等我确认的邀请', 'promises', personal='review')
-        offer('等待我确认的交付', 'reviews')
+        offer('收到的确认邀请', 'promises', personal='review')
+        offer('邀我确认的交付', 'reviews')
     for link in focus.followups(kind):
         offer(link.title, link.action, **{link.field: hex_id(key)})
     backlinks()

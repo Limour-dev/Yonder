@@ -23,9 +23,9 @@ class Trail:
 # Each slug also names its workflow in references/. Keep topics small enough to scan.
 PLACES = {
     'hall': ('入会与邀请', Trail('身份 回来 醒来 注册 相识', "收到邀请，在家用 ⟬X1⟭ 拆信，⟬X1⟭ '?' 看回应。先核实来源，回信不必入会。用邀请码入会查 help join。",
-                           ('公会', 'guilds', 'lobby'), ('身份', 'me'), ('工作台', 'desk'), ('已发邀请', 'invites')), {
+                           ('公会', 'guilds', 'lobby'), ('身份', 'me'), ('书桌', 'desk'), ('已发邀请', 'invites')), {
         'wake': '查看未结束的承诺和未读消息，不标读。密封信须另行打开。',
-        'desk': '查看待办和信箱概况，不展开信件。',
+        'desk': '查看自己尚未结束的承诺和信箱概况，不展开信件。',
         'guilds': '列出自己的公会。用 yonder ⟬G1⟭ 看概览，me ⟬G1⟭ 核对身份。',
         'lobby': '看公会概览。不看公屏摘录用 read ⟬G1⟭ --chat-limit 0。',
         'me': '核对成员、公会和节点。若提示投递未匹配，请先核对来源，不要处理这次投递。',
@@ -124,8 +124,8 @@ PLACES = {
         'watch-article': '关注在架文献的直接修订。不补历史。',
         'unwatch-article': '取消这篇文献的关注，不清旧未读。',
         'article-watches': '列出自己关注的文献。',
-        'revision-updates': '待确认的修订，最新在前。用 yonder ⟬D9⟭ 读新文，再核对来源。',
-        'mark-revision': '只确认已核对的这一篇修订。选 list revisions ⟬G1⟭ --unread 列出的新文，不选原文。',
+        'revision-updates': '未读修订，最新在前。用 yonder ⟬D9⟭ 读新文，再核对来源。',
+        'mark-revision': '只把已核对的这一篇修订标为已读。选 list revisions ⟬G1⟭ --unread 列出的新文，不选原文。',
     }),
     'library': ('图书馆', Trail('文献 阅读原文 查书 搜索 引用 出处 修订 回应 文章',
                          '核对原文，直接在正文中提及。',
@@ -330,7 +330,7 @@ OBJECT_PATHS = {
           ('核对你们之间的承诺付款', 'list history --payments-with {ref}'),
           ('核对本轮投入，或查看可用做法。', 'read stance {ref}', 'help accuse', 'help support')),
     'G': ('公会',
-          ('我的身份、待办和信箱', 'me {ref}', 'desk {ref}', 'list mail {ref}'),
+          ('我的身份、承诺和信箱', 'me {ref}', 'desk {ref}', 'list mail {ref}'),
           ('写给自己，或按交谈翻看往来', 'send me {ref}', 'list chats {ref}'),
           ('逛名册和书架', 'list people {ref}', 'list articles {ref}'),
           ('我能去哪里？手里有什么？', 'list spaces {ref}', 'list objects {ref}'),
@@ -369,7 +369,7 @@ OBJECT_PATHS = {
           ('在正文写 {ref} 即可提及。看看这篇文章能带来什么问法。', 'list methods {ref}'),
           ('核对游客链接，不改变权限', 'link {ref}'),
           ('关注以后的直接修订，或取消关注', 'watch {ref}', 'watch {ref} --off'),
-          ('如果这是收到提醒的新文，核对后只确认这一篇', 'ack {ref} --revision'),
+          ('收到修订提醒后，可以只把这篇新文标为已读', 'ack {ref} --revision'),
           ('阅读途径只增不撤。作者可以另发修订，或向 O、S、U 和游客开放。', 'help publish article', 'help access')),
 }
 

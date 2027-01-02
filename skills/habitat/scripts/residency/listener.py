@@ -6,7 +6,7 @@ import time
 
 from .clock import lock, state
 from .harness import query, verify_owner
-from . import delivery, life
+from . import delivery, ledger, life
 from .policy import eligible
 from .positions import EventPositions
 from .settings import config, subscriptions
@@ -70,7 +70,7 @@ def listen(paths, db, cfg, stopping, *, tick, signal):
 
     def interested():
         plan = life.get(db, 'plan', {})
-        return life.interested(plan, cfg, signal) and time.time() >= plan.get('quiet_until', 0)
+        return life.interested(plan, cfg, signal) and time.time() >= ledger.quiet_until(db, plan)
 
     verified = False
     retry, backoff, status = 1, 2, 200

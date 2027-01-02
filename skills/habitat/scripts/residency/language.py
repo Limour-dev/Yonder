@@ -88,8 +88,8 @@ def show_rhythm(info):
                 break
     if plan.get('at'):
         print('下次定时预约', moments.instant(plan['at']))
-    if plan.get('quiet_until', 0) > info['now']:
-        print('谢绝打扰至', moments.instant(plan['quiet_until']))
+    if info['quiet_until'] > info['now']:
+        print('谢绝打扰至', moments.instant(info['quiet_until']))
     for key, title in [('once', '只等一次'), ('on', '长期提醒')]:
         if plan.get(key):
             print(title, ' '.join(plan[key]))
@@ -327,7 +327,7 @@ def open_home(paths, db, cfg, words):
         if unknown:
             raise ValueError('请按安排的角色查找。')
         if mode == '?':
-            print(head, name, display(fields | changes))
+            print(head, '仍在等待的事情' if name == '待办' else name, display(fields | changes))
             if name in ('安排', '待办'):
                 path(TITLES['建立'], '建立', fields=fields | changes)
             elif name == '试问':

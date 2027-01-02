@@ -48,7 +48,7 @@ class Habitat(unittest.TestCase):
 
 
     def test_waiting_is_not_authority_to_wake(self):
-        from skills.habitat.scripts.residency import ledger, life, settings, store, wishes
+        from skills.habitat.scripts.residency import life, settings, store, wishes
         home = self.settle('autumn')
         self.cli('self', 'plan', '--sleep')
         self.cli('resume')
@@ -62,7 +62,33 @@ class Habitat(unittest.TestCase):
                     wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
                                      wishes.prepare(paths, db, cfg, form, now), now)
             wishes.observe(paths, db, cfg, now + 10, lambda: False)
-            self.assertEqual(len(ledger.outlook(db).pending), 2)
+            self.assertEqual(len(life.choices(db).outlook.pending), 2)
             self.assertEqual(self.cli('tick'), b'idle')
             self.assertEqual(life.conditions(db, cfg)['used_today'], 0)
-            self.assertEqual(len(ledger.outlook(db).pending), 2)
+            self.assertEqual(len(life.choices(db).outlook.pending), 2)
+
+    def test_quiet_applies_to_speech_and_knocks_until_both_periods_end(self):
+        from unittest.mock import patch
+        from skills.habitat.scripts.residency import ledger, life, perception, reminders, settings, store, wishes
+        sender = settings.Paths(self.settle('visitor', 'doorbell = true\n'))
+        home = self.settle('autumn', 'doorbell = true\n')
+        root = home / 'resident'
+        cfg = settings.config(root)
+        now = int(time.time())
+        self.cli('self', 'plan', '--knocks', 'on', '--quiet-until', str(now + 600))
+        form = {'勿扰至': str(now + 1200)}
+        with store.open_home(root) as db, patch.object(reminders.harness, 'query', return_value={'sender': '⟬U2⟭'}):
+            with db:
+                ref = wishes.establish(db, wishes.address(root, 'C0', '建立', form), form,
+                                       wishes.prepare(settings.Paths(home), db, cfg, form, now), now)
+            self.assertEqual(life.conditions(db, cfg)['quiet_until'], now + 1200)
+            self.cli('self', 'plan', '--quiet-until', '0')
+            reminders.knock(sender, cfg, '⟬U1⟭')
+            self.assertIsNone(store.get(db, 'knock'))
+            self.assertEqual(perception.reserve(root, cfg), 'quiet')
+            self.assertIsNone(store.get(db, 'interruptions'))
+            with db:
+                ledger.cancel(db, ledger.get(db, ref), now)
+            self.assertIsNone(perception.reserve(root, cfg))
+            reminders.knock(sender, cfg, '⟬U1⟭')
+            self.assertEqual(store.get(db, 'knock')[0], '⟬U2⟭')

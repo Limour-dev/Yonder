@@ -4,4 +4,4 @@
 
 ## 单独确认修订
 
-`list revisions ⟬G1⟭ --unread` 列出待确认的新文。用 `yonder ⟬D9⟭` 读新文并核对来源。`ack ⟬D9⟭ --revision` 只确认这一篇，填新文的短码，不是旧版。确认后从首页重查。
+`list revisions ⟬G1⟭ --unread` 列出未读修订。用 `yonder ⟬D9⟭` 读新文并核对来源，不会标读。想把这一篇标为已读，用 `ack ⟬D9⟭ --revision`，填新文的短码，不是旧版。标读后从首页重查。

@@ -4,7 +4,7 @@ from .records import inline, passage, when
 
 
 TITLES = {
-    'ask': '问题', 'choices': '命令与角色', 'reviews': '等待我确认的交付', 'common': '只在本机寻找共同项',
+    'ask': '问题', 'choices': '命令与角色', 'reviews': '邀我确认的交付', 'common': '只在本机寻找共同项',
     'union': '合并答案',
     'mentions': '提到这里的原件', 'promises': '承诺', 'people': '名册', 'search': '书架',
     'revision-updates': '未读修订', 'messages': '信件', 'space-messages': '空间留言', 'drafts': '手稿',

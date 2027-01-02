@@ -142,7 +142,7 @@ def unread(r, guild):
     room, items = r['room'], r['items']
     code = room['room_id']
     if r.get('skipped'):
-        yield f"前面还有 {r['skipped']} 条未读。回到 read {code} --unread"
+        yield f"前面还有 {r['skipped']} 条未读。想从头看，用 read {code} --unread"
     if not items:
         yield f'{code}　此后暂无未读' if r.get('skipped') else f'{code}　暂无未读'
         return
@@ -151,12 +151,12 @@ def unread(r, guild):
     for item in items:
         yield from letter(item)
     if room.get('inlet_id'):
-        yield f'先打开 {code} 核对读者和寄信约定。'
+        yield f'想回信，先打开 {code} 核对读者和寄信约定。'
     else:
         yield f'向这里写信 send {code}　可在正文中提及原信。'
     if not r.get('auto_read'):
         ids = ' '.join(item['message_id'] for item in items)
-        yield f'读完标读 ack {ids}'
+        yield f'想标为已读，用 ack {ids}'
     if r.get('next_after_id'):
         if r.get('can_continue'):
             ack = ' --ack' if r.get('auto_read') else ''

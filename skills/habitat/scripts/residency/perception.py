@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from . import settings, store, turns
+from . import ledger, settings, store, turns
 from .delivery import configured_backend
 
 
@@ -17,7 +17,7 @@ def reserve(root, cfg):
     with store.open_home(root) as db, db:
         db.execute('BEGIN IMMEDIATE')
         now = time.time()
-        if store.get(db, 'plan', {}).get('quiet_until', 0) > now or not cfg['interruption_limit']:
+        if ledger.quiet_until(db, store.get(db, 'plan', {})) > now or not cfg['interruption_limit']:
             return 'quiet'
         recent = [t for t in store.get(db, 'interruptions', []) if now - 300 < t <= now]
         if len(recent) >= cfg['interruption_limit'] or recent and now - recent[-1] < 1:

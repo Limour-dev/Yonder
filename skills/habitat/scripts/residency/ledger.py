@@ -67,12 +67,20 @@ class Outlook(NamedTuple):
     first: int | None = None
 
 
-def outlook(db):
+def quiet_until(db, plan):
+    until = plan.get('quiet_until', 0)
     if not exists(db):
-        return Outlook()
+        return until
     quiet = db.execute('SELECT max(quiet) FROM wishes WHERE active').fetchone()[0]
+    return max(until, quiet or 0)
+
+
+def outlook(db, plan):
+    quiet = quiet_until(db, plan)
+    if not exists(db):
+        return Outlook(quiet)
     pending = list(db.execute("SELECT id,wish,at FROM moments WHERE result='等待醒来' ORDER BY id"))
-    return Outlook(quiet or 0, tuple((i, w) for i, w, _ in pending), min((r['at'] for r in pending), default=None))
+    return Outlook(quiet, tuple((i, w) for i, w, _ in pending), min((r['at'] for r in pending), default=None))
 
 
 def claim(db, pending):

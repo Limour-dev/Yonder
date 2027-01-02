@@ -124,7 +124,7 @@ def lines(action, r):
         if r.get('context'):
             yield from context(r['context'], r['guild_id'])
     elif action == 'desk':
-        yield '工作台　·　' + person(r) + '　' + wallet(r['wallet'])
+        yield '书桌　·　' + person(r) + '　' + wallet(r['wallet'])
         yield queue(r)
         yield from mailbox(r['chat'], r['guild_id'])
     elif action == 'attention':
