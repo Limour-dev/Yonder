@@ -89,14 +89,16 @@ VISITS = {
     'dm': 'room_id', 'send': 'room_id', 'send-space': 'space_id', 'space-messages': 'space_id',
     'space-message': 'space_id', 'publish-article': 'article_id',
     'write-draft': 'draft_id', 'make-promise': 'promise_id',
-    'unread': 'room_id', 'group': 'room_id', 'create-space': 'space_id',
+    'unread': 'room_id', 'create-space': 'space_id',
 }
 
 
 def visit(route, member, send, action, data, result):
     """Only a successful, user-facing activity marks a place. Never replay the original action."""
     field = VISITS.get(action)
-    if action == 'message-context' and result.get('space_id'):
+    if action == 'messages' and 'room_id' in data:
+        return  # Opening correspondence alone is not a declaration of presence.
+    if result.get('space_id') and field == 'room_id':
         field = 'space_id'
     if not route or not field or not valid_id(ref := result.get(field) or data.get(field)):
         return

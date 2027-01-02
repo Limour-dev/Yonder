@@ -103,13 +103,6 @@ def enclosure(code):
 
 
 def dispatch(session, action, data, key, original=None, *, pending=None):
-    if action == 'group':
-        status, me = session.membership
-        if status != 200:
-            return status, me
-        action = 'set-inlet'
-        data = dict(data, member_ids=[me['member_id'], *data['member_ids']], history_policy='fixed',
-                    sender_policy='reader', notification_policy='readers')
     action, data = delivery_fields(action, data)
     refs = set(frames(data, 'QC'))
     data.pop('enclose', None)  # The signed packet contains definitions, not the local selection.

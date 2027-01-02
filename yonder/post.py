@@ -34,7 +34,7 @@ def page(call):
             WHERE u.member_id=?1 AND u.message_id=m.message_id),m.body_bytes,m.room_id,
             CASE WHEN r.kind=1 THEN iif(r.dm_low_id=?1,r.dm_high_id,r.dm_low_id) END
         FROM reader_progress p JOIN streams r ON p.room_id=r.id JOIN letters m ON m.room_id=r.id
-        WHERE p.member_id=?1 AND (r.kind=1 OR EXISTS (SELECT 1 FROM inlets i WHERE i.audience_id=m.room_id
+        WHERE p.member_id=?1 AND (r.kind=1 OR m.room_id IN (SELECT audience_id FROM circles) OR EXISTS (SELECT 1 FROM inlets i WHERE i.audience_id=m.room_id
             AND (i.owner_u=?1 OR i.notification_policy='readers')))) mail WHERE 1'''
     where, args = mailbox.filters(call, 'mail')
     sql += where

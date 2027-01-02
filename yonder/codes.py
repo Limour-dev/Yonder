@@ -24,7 +24,7 @@ ACTIONS = {
     136: 'place-reference', 137: 'take-reference', 138: 'offer-key',
     140: 'together', 141: 'accuse', 142: 'support', 143: 'clear-accusations', 144: 'make-eternal',
     146: 'set-name', 147: 'respond',
-    148: 'create-subject', 150: 'open-stream', 151: 'deposit-g',
+    148: 'create-subject', 151: 'deposit-g',
     152: 'set-inlet',
     154: 'participation',
 }

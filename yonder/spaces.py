@@ -17,11 +17,13 @@ def history(call, ref, data):
     db = call.db
     from .mailbox import filters
     if 'object_id' in data:
-        target, view = 'object_id', 'object_letters'
+        target, view, room = 'object_id', 'object_letters', None
     else:
-        if ref != call.actor:
-            current(db, call.actor, ref)
+        place = current(db, call.actor, ref)
         target, view = 'space_id', 'readable_space_letters'
+        room = dict(place, room_id=ref, kind='public' if ref == interiors.destination(db, {}) else 'space')
+        if data.get('unread_only'):
+            return dict(space_id=ref, room=room, items=[], next_before=None)
     where, args = filters(call, view)
     gate, scope = f'{target}=?', (ref,)
     if target == 'space_id':
@@ -49,7 +51,7 @@ def history(call, ref, data):
             del item['body_bytes']
     else:
         originals.fill(db, result['items'], preview=data.get('preview'), space=True)
-    return {target: ref} | result
+    return {target: ref, 'room': room} | result
 
 
 def personal_grant(db, actor, ref):
@@ -94,6 +96,8 @@ type Participation = GuildMember | Correspondent | Access
 def enter(call, kind, ref) -> Participation:
     db, actor = call.db, call.actor
     if kind == 'R':
+        if db.execute('SELECT 1 FROM spaces WHERE space_id=?', (ref,)).fetchone():
+            return enter(call, 'S', ref)
         room = rooms.membership(db, actor, ref)
         return Correspondent(actor, ref, room['kind'])
     if kind == 'S':
@@ -199,7 +203,7 @@ def message_context(db, actor, mid, direction):
         seek = ' AND message_id<? ORDER BY message_id DESC' if earlier else ' AND message_id>? ORDER BY message_id'
         return [dict(r) for r in db.execute(HISTORY + seek + ' LIMIT ?', (space_id, mid, limit))]
 
-    return dict(space_id=space_id) | originals.message_window(db, anchor, direction, adjacent)
+    return dict(space_id=space_id, room_id=space_id) | originals.message_window(db, anchor, direction, adjacent)
 
 
 def message(db, actor, data):
@@ -208,6 +212,7 @@ def message(db, actor, data):
         return None
     from .store import public_stream
     item = originals.message_detail(db, dict(row), data, space='space_id' in data)
+    item['room_id'] = row['space_id']
     if row['space_id'] == public_stream(db):
         item['public'] = True
     return item
@@ -220,7 +225,7 @@ def query(call):
         rights.identify_residents(db, actor, [space])
         if ref != actor and (grant := personal_grant(db, actor, ref)):
             space['grant_id'] = grant
-        return space | dict(member_ids=roster(db, ref), **interiors.describe(call, ref))
+        return space | dict(room_id=ref, member_ids=roster(db, ref), **interiors.describe(call, ref))
 
     result = page(db, '''SELECT space_id,title FROM accessible JOIN spaces USING(space_id)
         WHERE member_id=?1 AND (?2=0 OR space_id<?2) ORDER BY space_id DESC LIMIT ?''',
@@ -228,6 +233,7 @@ def query(call):
     rights.identify_residents(db, actor, result['items'])
     world = interiors.destination(db, {})
     for item in result['items']:
+        item['room_id'] = item['space_id']
         if item['space_id'] == world:
             item['world'] = True
     return result

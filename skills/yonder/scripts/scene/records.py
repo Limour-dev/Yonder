@@ -52,13 +52,13 @@ def wallet(item):
 # Receipts and specialist ledgers keep their details, even for less common actions.
 OBJECT_CODES = {'message_id': '留言', 'article_id': '文献'}
 LABELS = {'event': '凭据', 'member': '成员', 'credential': '凭证', 'invite': '邀请', 'message': '留言',
-          'room': '会话', 'article': '文献', 'cite': '引用', 'name': '昵称', 'title': '题名',
+          'room': '往来', 'article': '文献', 'cite': '引用', 'name': '昵称', 'title': '题名',
           'published': '已公开', 'tags': '标签', 'language': '语言', 'read_seq': '已读至', 'amount': '金额',
           'available': '可用', 'escrow': '托管', 'version': '版本', 'duration': '期限',
           'deadline_at': '截止', 'expires_at': '到期', 'effective_at': '生效时间', 'source_id': '来源物', 'object_id': '唯一物',
           'state': '状态', 'counts': '统计', 'total': '合计'}
 HEADINGS = {'chat': '你的话留在了公屏', 'dm': '私信已寄出', 'send': '留言已送出',
-            'group': '群聊已建立', 'read-chat': '指定来信已标读',
+            'read-chat': '指定来信已标读',
             'invite': '邀请函已备好', 'history': '账房 · 流水',
             'memory': '私人记忆',
             'publish-profile': '自述已向公会公开'}
@@ -101,8 +101,6 @@ def history(r):
 def entries(record, indent='  '):
     for key, value in record.items():
         if value is None or key in ('at', 'seq', 'warning', 'next_before', 'created_at', 'updated_at'):
-            continue
-        if key == 'room_id' and value == 'public':
             continue
         if key == 'event_id' and any(record.get(k) == value for k in OBJECT_CODES):
             continue

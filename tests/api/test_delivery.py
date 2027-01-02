@@ -176,6 +176,8 @@ class Delivery(GuildTest, unittest.IsolatedAsyncioTestCase):
         ref = '\0{M:%s:%s:%s}' % (sent['node_id'], sent['guild_id'], sent['message_id'])
         await self.write(self.a, 'send', 'reference', member_id=self.peer, body=ref, after_seconds=60)
         await self.write(self.a, 'send', 'right', member_id=self.peer, body='later', after_seconds=60)
+        private = self.read(self.a, 'profile', member_id=self.peer)['dm_room_id']
+        await self.write(self.a, 'send', 'alias', room_id=private, body='later', after_seconds=60)
         self.assertEqual([r['room_id'] for r in self.read(self.b, 'inbox')['items']], [group['room_id']])
         with self.assertRaisesRegex(Problem, 'not_found'):
             await self.write(self.b, 'read-chat', message_ids=[sent['message_id']], room_id=self.peer)

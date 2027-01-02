@@ -112,7 +112,12 @@ class Cooperation(GuildTest):
         card = self.read(self.c, 'profile', **who)
         self.assertEqual(card.pop('dm_room_id'), sent['room_id'])
         self.assertEqual(card['public'], [])
-        self.assertEqual(card, self.read(self.a, 'profile', **who))
+        other = self.read(self.a, 'profile', **who)
+        ref = other.pop('dm_room_id')
+        self.assertEqual(card, other)
+        self.assertNotEqual(ref, sent['room_id'])
+        self.assertEqual(self.read(self.a, 'messages', room_id=ref)['items'], [])
+        self.reject('not_found', self.c, 'messages', dict(room_id=ref))
         self.assertEqual(card, self.read(self.b, 'profile', **who))
 
     def test_reusing_current_self_description_is_idempotent(self):

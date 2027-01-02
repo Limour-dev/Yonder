@@ -50,7 +50,7 @@ def defer(call, event, digest):
     if not scheduled(call):
         return None
     db = call.db
-    triggers = conditions(call)
+    triggers = conditions(social.addressed(call))
     # Keep the wire bytes unexpressed until dispatch, separate from envelope JSON.
     # Reuse queues only the address, never a copy or an irrevocable read grant.
     payload = {k: v for k, v in call.data.items() if k != 'body'}

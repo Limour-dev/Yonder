@@ -4,7 +4,7 @@ CREATE TABLE world (
     node_id INTEGER NOT NULL,
     guild_id INTEGER NOT NULL CHECK (guild_id <> node_id),
     host_u INTEGER NOT NULL REFERENCES identities(id) DEFERRABLE INITIALLY DEFERRED,
-    high_water INTEGER NOT NULL CHECK(high_water>=0),
+    high_water INTEGER NOT NULL CHECK(high_water>=0 AND high_water<4611686018427387904),
     currency INTEGER NOT NULL CHECK (currency=0), -- G
     policy INTEGER NOT NULL CHECK (policy=2),
     contract_rules INTEGER NOT NULL CHECK (contract_rules=2),
@@ -26,7 +26,7 @@ CREATE TABLE outages (
 -- are canonical definitions, never allocated by this registry.
 CREATE TABLE entities (
     id INTEGER PRIMARY KEY CHECK(id>0),
-    kind TEXT NOT NULL CHECK(kind IN ('U','O','M','D','V','F','R','I','K','E')),
+    kind TEXT NOT NULL CHECK(kind IN ('U','O','M','D','V','F','A','I','K','E')),
     birth_event INTEGER NOT NULL REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED
 ) STRICT;
 CREATE INDEX born ON entities(birth_event);
@@ -35,6 +35,15 @@ CREATE TABLE identities (
     admitted INTEGER UNIQUE REFERENCES events(id) DEFERRABLE INITIALLY DEFERRED,
     name TEXT
 ) STRICT;
+-- Dense, permanent subject ordinals allow a symmetric pair to fit in one
+-- wire identifier without allocating anything on a card or history read.
+CREATE TABLE subjects (
+    ordinal INTEGER PRIMARY KEY CHECK(ordinal BETWEEN 1 AND 2147483647),
+    u INTEGER UNIQUE NOT NULL REFERENCES identities
+) STRICT;
+CREATE TRIGGER subject_number AFTER INSERT ON identities BEGIN
+    INSERT INTO subjects(u) VALUES (NEW.id);
+END;
 CREATE TRIGGER single_admission BEFORE UPDATE OF admitted ON identities WHEN OLD.admitted IS NOT NULL
 BEGIN SELECT RAISE(ABORT,'immutable admission'); END;
 CREATE VIEW members AS SELECT i.*,e.created_at joined_at FROM identities i JOIN events e ON e.id=i.admitted;
@@ -117,14 +126,14 @@ CREATE TABLE events (
         action IN (19,31,41,42,47,49,54,62,64,65,70,71,72,83,88,89,
                    91,92,93,94,95,100,109,111,114,115,116,
                    120,121,122,123,124,128,129,130,131,132,133,134,135,136,137,138,
-                   141,142,143,144,146,147,148,151,150,152,154)
+                   141,142,143,144,146,147,148,151,152,154)
     ),
     receipt_id INTEGER,
     step INTEGER CHECK(step>=0),
     object_id INTEGER NOT NULL,
     created_at INTEGER NOT NULL,
     result TEXT NOT NULL CHECK(json_type(result)='object'),
-    CHECK ((action IN (100,148,150)) = (actor IS NULL)),
+    CHECK ((action IN (100,148)) = (actor IS NULL)),
     CHECK ((actor IS NULL) = (credential_id IS NULL)),
     CHECK ((actor IS NULL) = (receipt_id IS NULL)),
     CHECK ((actor IS NULL) = (step IS NULL)),
@@ -136,7 +145,7 @@ CREATE TABLE events (
 CREATE TRIGGER primary_birth AFTER INSERT ON events WHEN NEW.action<>148 BEGIN
     INSERT INTO entities SELECT NEW.id,CASE
         WHEN NEW.action=19 THEN 'U'
-        WHEN NEW.action IN (150,152) THEN 'R'
+        WHEN NEW.action=152 THEN 'A'
         WHEN NEW.action=62 THEN 'D'
         WHEN NEW.action=93 THEN 'F'
         WHEN NEW.action IN (109,114) THEN 'V'
@@ -297,6 +306,11 @@ CREATE TABLE audience_members (
     PRIMARY KEY(audience_id,u)
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX seats ON audience_members(u,audience_id);
+-- One native fixed destination per original set. Never intern an inlet by roster.
+CREATE TABLE circles (
+    participants TEXT PRIMARY KEY,
+    audience_id INTEGER UNIQUE NOT NULL REFERENCES audiences
+) STRICT;
 CREATE TRIGGER named_seats BEFORE INSERT ON audience_members WHEN NOT EXISTS (
     SELECT 1 FROM audiences WHERE id=NEW.audience_id AND first_u IS NULL AND history_policy IN ('fixed','granted'))
 BEGIN SELECT RAISE(ABORT,'closed audience'); END;

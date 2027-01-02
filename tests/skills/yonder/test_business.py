@@ -30,6 +30,38 @@ class Business(SkillCase):
         self.assertNotRegex(output, r'--(?:full|detail)\b|node_id|unread_ids|recent_ids|sent_ids')
         return output
 
+    def test_correspondence_from_blank_card_to_old_letter(self):
+        guild = self.guild_code
+        public = re.search(r'⟬R\d+⟭', self.view(guild))[0]
+        self.assertIn('还没有留言', self.view(public))
+        self.assertIn(public, self.view('send', public, body=b'public'))
+        self.assertIn('public', self.view('list', 'messages', guild))
+        self.view('wait', public, '--timeout', '0')
+        for i in range(5):
+            self.cli('B', 'chat', body=f'new{i}'.encode())
+        self.assertIn(public, self.view('wait', public, '--timeout', '0'))
+        self.assertIn('--next', self.view(public))
+        self.assertIn('public', self.view(public, '--next'))
+        bob = self.cli('B', '--brief', 'me')['member_id']
+        private = re.search(r'⟬R\d+⟭', self.view(bob))[0]
+        self.assertIn('还没有通信', self.view(private))
+        first = self.view('send', private, body=b'first')
+        mid = re.search(r'⟬M\d+⟭', first)[0]
+        self.assertIn(private, first)
+        self.cli('B', 'dm', self.a, body=b'answer')
+        self.assertIn('answer', self.view(private))
+        self.assertIn(private, self.view(mid))
+        self.assertIn(private, self.view(mid, '--context'))
+        self.assertIn('answer', self.view('wait', private, '--timeout', '0'))
+        self.assertIn(private, self.view('send', bob, body=b'next'))
+        self.cli('A', 'invite', self.root / 'new')
+        self.cli('C', 'join', 'Kim', self.root / 'new')
+        kim = self.cli('C', '--brief', 'me')['member_id']
+        fixed = re.search(r'⟬R\d+⟭', self.view('send', bob, kim, body=b'fixed'))[0]
+        self.assertIn(kim, self.view(fixed))
+        self.assertIn(fixed, self.view('send', kim, bob, body=b'again'))
+        self.assertNotIn('fixed', self.view(private))
+
     def test_different_doorways_for_one_work(self):
         guild = self.guild_code
         book = self.view('create', 'object', guild)

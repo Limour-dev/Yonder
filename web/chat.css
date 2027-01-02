@@ -83,7 +83,7 @@
 .messageBox {display:flex;align-items:center;gap:12px;padding:6px 10px;background:#fff9de91;border:1px solid var(--line)}
 .messageBox:focus-within {border-color:var(--accent);box-shadow:0 2px 4px #90341b36}
 #conversations #chatBody {background:none;border:0;padding:4px 6px;margin:0;outline:none;line-height:1.65;min-height:42px;max-height:28dvh;field-sizing:content;flex:1}
-#compose #sendMessage,#groupForm button,#thread #ack {background:#922f31;color:#fff0c7;box-shadow:inset 0 0 0 2px #ad4644}
+#compose #sendMessage,#thread #ack {background:#922f31;color:#fff0c7;box-shadow:inset 0 0 0 2px #ad4644}
 #sendMessage {display:flex;align-items:center;justify-content:center;gap:6px;flex:none;min-height:40px;font:600 16px var(--serif)}
 #sendMessage.delivered svg {animation:fly .34s both}
 @keyframes fly {to {translate:32px -50px;opacity:0;scale:.4}}

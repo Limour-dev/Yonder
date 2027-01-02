@@ -10,7 +10,7 @@ from .cooperation import outside, space_name, spaces
 from .home import lobby, mailbox, profiles, queue
 from .letters import item_ref, message_ref
 from .records import HEADINGS, entries, history, inline, located, passage, person, wallet, when
-from .social import chat_receipt, context, conversation, inbox, neighborhood, original, resolved, unread
+from .social import audience, chat_receipt, context, conversation, inbox, neighborhood, original, resolved, unread
 
 
 
@@ -43,6 +43,11 @@ def capabilities(guild, obj, facts):
 
 
 def lines(action, r):
+    if action == 'parcel' and 'object_ids' in r:
+        yield f"交付凭据 {r['event_id']} · " + '、'.join(r['object_ids'])
+        if r.get('message_id'):
+            yield f"随信 {r['message_id']} → 往来 {r['room_id']}"
+        return
     if action in ('relay', 'parcel'):
         for item in r.get('items', [r]):
             if item.get('complete'):
@@ -379,9 +384,9 @@ def lines(action, r):
         yield '未改变已读位置。'
     elif action == 'pending-mail':
         if not r['items']:
-            yield '没有未读的私信或群聊。'
+            yield '没有未读的私信或多人往来。'
         for item in r['items']:
-            kind = '私信' if item['kind'] == 'dm' else '群聊'
+            kind = '私信' if item['kind'] == 'dm' else '多人往来'
             yield f"{kind}　{item['unread']} 条未读　read {item['room_id']} --unread --through {item['last_unread_id']}"
     elif action == 'inbox':
         yield from inbox(r)
@@ -405,7 +410,7 @@ def lines(action, r):
                else f"已解除你对 {r['member_id']} 的屏蔽。双方都未屏蔽时可再发私信。")
     elif action in ('dm', 'send-space', 'send-object', 'send') and r.get('object_ids'):
         if 'message_id' in r:
-            yield f"已发送 {r['message_id']}，读者可取：" + '、'.join(r['object_ids'])
+            yield f"已发送 {r['message_id']} → {r['room_id']}，读者可取：" + '、'.join(r['object_ids'])
         else:
             yield f"已直接交付给 {r.get('space_id') or r['member_id']}：" + '、'.join(r['object_ids'])
         yield '凭据 ' + r['event_id']
@@ -416,17 +421,11 @@ def lines(action, r):
         yield from spaces(action, r)
     elif action == 'inlet':
         yield f"{r['title']} · 收件人 {r['owner_id']} · 入口 {r['inlet_id']} 第 {r['version']} 版"
-        yield f"受众 {r['room_id']} · {r['history_policy']} · 寄件资格 {r['sender_policy']} · 提醒 {r['notification_policy']}（限读者）"
-        if 'member_ids' in r:
-            yield '读者：' + '、'.join(r['member_ids'])
-        elif r.get('space_id'):
-            yield str(r['space_id']) + ' 动态，后来加入也能读旧信'
-        else:
-            yield '全体居民可读，包括未来居民。'
+        yield f"往来 {r['room_id']} · {audience(r)}"
         yield '仅核对，尚未寄出。' + ('可寄件。' if r['can_send'] else '不可寄件。')
     elif action == 'set-inlet':
         yield f"已实施 · 入口 {r['inlet_id']} 第 {r['version']} 版 · 受众 {r['room_id']}"
-    elif action in ('chat', 'dm', 'group', 'send', 'read-chat'):
+    elif action in ('chat', 'dm', 'send', 'read-chat'):
         yield from chat_receipt(action, r)
     elif action in ('people', 'profile'):
         yield from profiles(action, r)

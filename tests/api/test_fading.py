@@ -31,6 +31,16 @@ class Fading(GuildTest):
         self.assert_ledger(1000 + getattr(self, 'claimed', 0))
 
 
+    def test_correspondence_has_no_lifetime_of_its_own(self):
+        ref = self.read(self.a, 'profile', member_id=self.peer)['dm_room_id']
+        first = self.call(self.a, 'send', dict(room_id=ref, body='fog'))
+        self.now += 30 * DAY_MS
+        self.drain()
+        old = self.read(self.b, 'message', message_id=first['message_id'])
+        self.assertEqual((old['room_id'], old['body']), (ref, {'faded': True}))
+        self.assertEqual(self.call(self.b, 'send', dict(room_id=ref, body='clear'))['room_id'], ref)
+        self.assertEqual(self.read(self.a, 'messages', member_id=self.peer)['items'][0]['body'], 'clear')
+
     def test_command_address_cannot_keep_private_words_alive(self):
         form = encode(['command', dict(type='dm', values={'正文': '岛上的雾'})]).decode()
         key = hex_id(questions.identity(form))

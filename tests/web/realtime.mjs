@@ -126,12 +126,13 @@ test('Following a live thread crosses a burst and keeps receiving after a hundre
 test('Names may coincide; independent responses remain signed by member ID', async t => {
   const {cli, root, guild, login, click, evaluate, check} = await trial(t);
   const a = cli(['join', 'River', `${guild}/root.invite`], '', 'A');
-  cli(['claim-ubi', '--amount', '31'], '', 'A');
+  cli(['claim-ubi', '--amount', '61'], '', 'A');
   cli(['invite', `${root}/B.invite`], '', 'A');
   const b = cli(['join', 'River', `${root}/B.invite`]);
   assert.notEqual(a.member_id, b.member_id);
-  const group = cli(['group', 'Study', b.member_id], '', 'A');
-  const msg = cli(['send', group.room_id, '--invite-responses', '3600'], 'Where next?', 'A');
+  cli(['invite', `${root}/C.invite`], '', 'A');
+  const c = cli(['join', 'Hill', `${root}/C.invite`], '', 'C');
+  const msg = cli(['send', '--to', b.member_id, c.member_id, '--invite-responses', '3600'], 'Where next?', 'A');
   await login('B');
   await click('#editBio');
   await evaluate(`q('displayName').value = 'Brook'`);

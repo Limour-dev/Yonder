@@ -17,6 +17,8 @@ def lobby(r):
     yield f"  {person(r)}　{wallet(r['wallet'])}"
     yield queue(r)
     yield from mailbox(r['chat'], r['guild_id'])
+    if ref := r['chat'].get('room_id'):
+        yield f'公屏往来 {ref} · 现在和将来的居民都能读。留话 send {ref}'
     if r['chat'].get('public'):
         yield '\n公屏摘录'
         yield from messages(r['chat']['public'])
@@ -35,7 +37,7 @@ def mailbox(chat, guild):
         yield f'  {count} 封自己寄来的信未读'
         for item in chat['pending_self']:
             yield f"    {item['message_id']}　{when(item['sent_at'])}"
-    for kind, queue, label in [('dm', 'pending_dms', '私信'), ('group', 'pending_groups', '群聊')]:
+    for kind, queue, label in [('dm', 'pending_dms', '私信'), ('group', 'pending_groups', '多人往来')]:
         if count := chat['unread'][kind]:
             yield f'  {count} 条{label}未读　list chats {guild}'
             for room in chat.get(queue, ()):
@@ -87,4 +89,4 @@ def profiles(action, r):
             text = item['preview'] + ('…' if item['truncated'] else '')
             yield f"  {item['message_id']} · {quote(text)}"
     if 'dm_room_id' in r:
-        yield f"交谈 {r['dm_room_id']} · 翻旧信 list messages {code}"
+        yield f"你们的往来 {r['dm_room_id']} · 仅你们两人可读　写信 send {r['dm_room_id']}"

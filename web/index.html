@@ -306,7 +306,7 @@
           <div id="letterBox">
             <div class="row"><h2 id="trayTitle">往来书信</h2>
               <button id="inboxRefresh">刷新</button><button id="closeRooms">返回信纸</button></div>
-            <button id="newGroup">新建群聊</button><button id="outbox">待投安排</button>
+            <button id="newGroup">写给几位朋友</button><button id="outbox">待投安排</button>
             <button id="newInlet">开放来信</button><button id="visitInlet">按入口寄信</button>
             <div id="inbox"></div><button id="moreRooms" hidden>更多会话</button>
           </div>
@@ -324,11 +324,7 @@
             <div id="audience"></div>
           </aside>
           <div class="chatMain">
-            <form id="groupForm" hidden autocomplete="off">
-              <label>群名<input id="groupTitle" required placeholder="给群聊起个名字"></label>
-              <label>其他成员 ID · 用空格或换行分隔<textarea id="groupMembers" rows="4" required placeholder="粘贴完整成员 ID"></textarea></label>
-              <button>确认建群</button>
-            </form>
+            <label id="groupForm" hidden>其他收信人 ID · 用空格或换行分隔<textarea id="groupMembers" form="compose" rows="3" autocomplete="off" placeholder="至少两位朋友的完整 ID"></textarea></label>
             <div id="thread">
               <div class="threadInfo">
                 <small id="liveChat" role="status" hidden></small>

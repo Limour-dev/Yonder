@@ -28,6 +28,8 @@ def interests(data, member, stream=None):
             keys.add(personal(Source.BLOCKS))
         elif kind in ('room', 'unread', 'resolution'):
             keys.add((Source.ROOM, int(source['room_id'], 16)))
+            if kind == 'room':
+                keys.add((Source.SPACE, int(source['room_id'], 16)))
             keys.add(personal(Source.BLOCKS))
         elif kind == 'space':
             keys.add((Source.SPACE, int(source['space_id'], 16)))
@@ -82,6 +84,8 @@ def baseline(db, actor, source):
         source = dict(space_id=public_stream(db))
     if 'room_id' in source:
         room = source['room_id']
+        if social.spatial(db, room):
+            return baseline(db, actor, dict(space_id=room))
         rooms.membership(db, actor, room)
         row = db.execute('SELECT message_id FROM letters WHERE room_id=? ORDER BY seq DESC LIMIT 1',
                          (room,)).fetchone()
@@ -173,13 +177,13 @@ def notice(call, source):
         items, cursor = inbox.deliveries(db, actor, 0 if after == 'start' else after, explicit, QUERY_PAGE_SIZE)
         if items:
             return dict(kind=kind, items=items, position=dict(after=cursor))
-    elif kind == 'space':
-        if message := next_space_message(db, actor, source):
-            return dict(kind=kind, space_id=source['space_id'], message_id=message,
-                        position=dict(after=message))
-    elif kind == 'public':
-        if message := next_space_message(db, actor, source | dict(space_id=public_stream(db))):
-            return dict(kind=kind, message_id=message, position=dict(after=message))
+    elif kind in ('space', 'public') or (kind == 'room' and social.spatial(db, source['room_id'])):
+        ref = public_stream(db) if kind == 'public' else source.get('space_id') or source['room_id']
+        if message := next_space_message(db, actor, source | dict(space_id=ref)):
+            event = dict(kind=kind, room_id=ref, message_id=message, position=dict(after=message))
+            if kind != 'public':
+                event.update(kind='space', space_id=ref)
+            return event
     else:
         room = source['room_id']
         member = rooms.membership(db, actor, room)
@@ -207,8 +211,14 @@ def changes(call):
 
 def query(call):
     if call.action == 'positions':
-        return dict(member_id=call.actor, positions=[baseline(call.db, call.actor, source)
-                                                     for source in call.data['baseline']])
+        sources = call.data['baseline']
+        positions = [baseline(call.db, call.actor, source) for source in sources]
+        result = dict(member_id=call.actor, positions=positions)
+        # Clients can follow the native timeline instead of inventing an unread queue.
+        spaces = [s['room_id'] for s in sources if 'room_id' in s and social.spatial(call.db, s['room_id'])]
+        if spaces:
+            result['space_ids'] = spaces
+        return result
     result = changes(call)
     if result['status'] == 'changed':
         result.update(inbox.snapshot(call.db, call.actor, call.now, call.data))

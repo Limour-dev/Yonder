@@ -85,6 +85,18 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
         self.assertFalse(poll.done())
         return poll
 
+    async def test_wait_at_an_empty_address_without_creating_mail(self):
+        ref = self.read(self.b, 'profile', member_id=self.alice)['dm_room_id']
+        self.assertFalse(self.read(self.b, 'messages', room_id=ref)['items'])
+        poll = await self.park(self.b, sources=[dict(kind='unread', room_id=ref, after='start')])
+        self.assertNotIn(ref, [r['room_id'] for r in self.read(self.b, 'inbox')['items']])
+        sent = await self.writer.run(service.invoke, self.a, 'send', dict(room_id=ref, body='hello'), 'first')
+        notice, = (await asyncio.wait_for(poll, 3))['events']
+        self.assertEqual(sent['room_id'], ref)
+        self.assertEqual(notice['message_id'], int(sent['message_id'], 16))
+        self.assertEqual(self.read(self.b, 'messages', room_id=ref)['room']['unread'], 1)
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 1)
+
     async def test_wait_for_new_dm_without_knowing_the_room(self):
         peer = self.read(self.b, 'me')['member_id']
         poll = await self.park(self.b, sources=[dict(kind='dms', after='start')])
@@ -660,7 +672,7 @@ class Notifications(GuildTest, unittest.IsolatedAsyncioTestCase):
             intent = service.Intent(action='send', handle=self.b, key='reply', data=dict(public=True, body='reply'))
             receipt = await self.writer.run(service.execute, intent)
         result = await asyncio.wait_for(poll, 3)
-        self.assertEqual(result['events'], [dict(kind='public', message_id=receipt['reply'], position=dict(after=receipt['reply']))])
+        self.assertEqual(result['events'], [dict(kind='public', room_id=int(first['room_id'], 16), message_id=receipt['reply'], position=dict(after=receipt['reply']))])
         self.assertEqual(self.batches, [{(Source.SPACE, int(first['space_id'], 16))}])
 
     async def test_rejection_and_replay_leave_no_changes_on_reused_connection(self):

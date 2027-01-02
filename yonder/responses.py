@@ -92,7 +92,7 @@ Publication = TypeAliasType('Publication', SelfPublication | ObjectPublication)
 Block = shape('Block', MemberReceipt, blocked=bool)
 
 # Correspondence
-RoomKind = Literal['dm', 'group', 'public']
+RoomKind = Literal['dm', 'group', 'public', 'space']
 MessageIdentity = shape('MessageIdentity', message_id=ID, sender=ID, sent_at=Time)
 Message = shape('Message', MessageIdentity, optional=True, respond_until=Time, roles=contract.Roles,
                 memory_id=ID, unread=bool, peer_id=ID, paragraph=int, match_offset=int,
@@ -104,7 +104,7 @@ MessageContext = shape('MessageContext', Read, message_id=ID, direction=contract
                        has_earlier=bool, has_later=bool,
                        doc='Chronological excerpts. Continue earlier from the first item or later from the last.')
 RoomMember = shape('RoomMember', member_id=ID, name=DisplayName)
-Room = shape('Room', optional=True, muted=bool, left=bool, inlet_id=ID | None, owner_id=ID | None, version=int | None,
+Room = shape('Room', optional=True, space_id=ID | None, current=bool, can_send=bool, requires_review=bool, muted=bool, left=bool, inlet_id=ID | None, owner_id=ID | None, version=int | None,
              history_policy=contract.HistoryPolicy, sender_policy=contract.SenderPolicy | None,
              notification_policy=contract.NotificationPolicy | None, room_id=ID, kind=RoomKind, title=str | None,
              seq=int, unread=int, read_seq=int, members=list[RoomMember])
@@ -140,16 +140,16 @@ Arrangement = shape('Arrangement', optional=True, arrangement_id=ID, due=Time | 
 RoomReceipt = shape('RoomReceipt', RoundView, optional=True, room_id=ID, message_id=ID, read_seq=int)
 PendingRoom = shape('PendingRoom', kind=Literal['dm', 'group'], room_id=ID, unread=int, first_message_id=ID, last_unread_id=ID)
 Pending = shape('Pending', room_id=ID, unread=int, last_unread_id=ID, message_id=ID, sender=ID, sent_at=NotRequired[Time])
-ChatOverview = shape('ChatOverview', public=list[Message], unread=dict[Literal['dm', 'group', 'self'], int], dm_state=Digest,
+ChatOverview = shape('ChatOverview', public=list[Message], room_id=NotRequired[ID], unread=dict[Literal['dm', 'group', 'self'], int], dm_state=Digest,
                      pending_self=NotRequired[list[MessageIdentity]], pending_dms=NotRequired[list[Pending]],
                      pending_groups=NotRequired[list[Pending]], revision_unread=int, first_revision_id=NotRequired[ID])
 
 # Observation, presence and memory
 MessagePosition = shape('MessagePosition', after=Literal['start'] | ID)
-PublicEvent = shape('PublicEvent', position=MessagePosition, kind=Literal['public', 'self'], message_id=ID)
+PublicEvent = shape('PublicEvent', position=MessagePosition, kind=Literal['public', 'self'], message_id=ID, room_id=NotRequired[ID])
 RoomEvent = shape('RoomEvent', position=MessagePosition, kind=Literal['dm', 'group'], room_id=ID, message_id=ID,
                   seq=NotRequired[int], sent_at=NotRequired[Time], incoming_count=NotRequired[int])
-SpaceEvent = shape('SpaceEvent', position=MessagePosition, kind=Literal['space'], space_id=ID, message_id=ID)
+SpaceEvent = shape('SpaceEvent', position=MessagePosition, kind=Literal['space'], space_id=ID, message_id=ID, room_id=NotRequired[ID])
 DMDelivery = shape('DMDelivery', kind=Literal['dm'], room_id=ID, message_id=ID)
 DMBatch = shape('DMBatch', kind=Literal['dms'], position=MessagePosition, items=Annotated[list[DMDelivery], Field(min_length=1)])
 DMStatePosition = shape('DMStatePosition', state=Digest)
@@ -163,7 +163,7 @@ Signal = shape('Signal', Origin, member_id=ID,
                outcome=Literal['wait', 'view', 'steer', 'quiet', 'letters', 'busy', 'faded', 'unknown', 'ready', 'offer', 'timeout', 'spoken'],
                present=NotRequired[list[Present]], hidden=NotRequired[bool], room_id=NotRequired[ID], seconds=NotRequired[int],
                ticket=NotRequired[Digest], speech=NotRequired[Speech])
-Positions = shape('Positions', Read, member_id=ID, positions=list[MessagePosition])
+Positions = shape('Positions', Read, member_id=ID, positions=list[MessagePosition], space_ids=NotRequired[list[ID]])
 ResolutionEvent = shape('ResolutionEvent', kind=Literal['resolution'], room_id=ID, position=MessagePosition, resolution_id=ID)
 Changes = shape('Changes', Read, member_id=ID, status=Literal['timeout', 'changed'])
 Wait = shape('Wait', Changes, events=list[Annotated[Event | ResolutionEvent, Field(discriminator='kind')]], speech=NotRequired[list[Speech]])
@@ -186,7 +186,7 @@ ArticleReceipt = shape('ArticleReceipt', Receipt, optional=True, object_id=ID, m
                        relations=list[contract.ArticleRelation], article_id=ID, published=bool, guest_readable=bool, revision_id=ID)
 RevisionWatch = shape('RevisionWatch', article_id=ID)
 InteriorResident = shape('InteriorResident', RoomMember, is_self=bool)
-Space = shape('Space', space_id=ID, title=str, world=NotRequired[bool], resident=NotRequired[InteriorResident])
+Space = shape('Space', space_id=ID, room_id=NotRequired[ID], title=str, world=NotRequired[bool], resident=NotRequired[InteriorResident])
 SpaceResult = shape('SpaceResult', Read, Space, Outside, object_id=NotRequired[ID], mark=NotRequired[ObjectMark], can_grant=bool,
                     grant_id=NotRequired[ID], member_ids=list[ID])
 SpaceReceipt = shape('SpaceReceipt', Receipt, space_id=ID)

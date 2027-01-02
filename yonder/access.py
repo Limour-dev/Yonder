@@ -81,7 +81,7 @@ PUBLIC = {'register-question'}
 def public_place(call, place):
     # A focus within a public place does not make it a private room. For a
     # meeting at an original, follow its actual audience, never just its ID.
-    if place.keys() & {'guild_id', 'mark'} or public_audience(call, place.get('room_id')):
+    if place.keys() & {'guild_id', 'mark'} or public_space(call, place.get('room_id')) or public_audience(call, place.get('room_id')):
         return True
     if 'promise_id' in place:
         return call.db.execute('SELECT 1 FROM promises WHERE promise_id=? AND (space_id IS NULL OR space_id IN public_spaces)',
@@ -108,10 +108,13 @@ def paused(call):
         return True
     if action == 'send':
         stream = data.get('room_id')
+        if 'member_ids' in data and 'inlet_id' not in data:
+            key = ','.join(map(str, sorted({call.actor, *data['member_ids']})))
+            return not call.db.execute('SELECT 1 FROM circles WHERE participants=?', (key,)).fetchone()
         if 'inlet_id' in data:
             stream = preview(call.db, call.actor, data['inlet_id'])['room_id']
         return ('describe' in data or ('object_id' in data and 'member_id' not in data) or data.get('public', False) or public_audience(call, stream)
-                or public_space(call, data.get('space_id')))
+                or public_space(call, data.get('space_id', stream)))
     if action == 'say':
         return public_place(call, data.get('place', data))
     if action in ('publish-article', 'article-access'):
@@ -157,6 +160,11 @@ def visitor(call):
                       'block', 'unblock', 'positions', 'snapshot', 'wait', 'hear', 'heard', 'quiet', 'say',
                       'rotate', 'resolve-chat'} or data.get('with_account'):
         raise Problem(*FORBIDDEN)
+    # A visitor has only private contact addresses, never access via a spatial alias.
+    for target in (data, data.get('place', {}), *data.get('baseline', ()), *data.get('sources', ())):
+        if isinstance(target, dict) and ('space_id' in target or ('room_id' in target and call.db.execute(
+                'SELECT 1 FROM spaces WHERE space_id=?', (target['room_id'],)).fetchone())):
+            raise Problem(*FORBIDDEN)
     if data.get('public') or 'inlet_id' in data or data.get('room_id') == public_stream(call.db) or 'public' in data.get('baseline', ()) or any(
             s['kind'] not in ('room', 'unread', 'resolution', 'dm_state', 'dms', 'self') for s in data.get('sources', ())):
         raise Problem(*FORBIDDEN)

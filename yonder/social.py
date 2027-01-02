@@ -1,10 +1,11 @@
 """Message history and atomic delivery to an authorized conversation."""
 
+from dataclasses import replace
 
 from . import correspondence, inlets, mailbox, originals, post, profiles, references, spaces, statements
 from .common import deadline_after
 from .parameters import page_size
-from .rooms import (MESSAGES, bilateral, dm_peer, find_dm, find_message, membership,
+from .rooms import (MESSAGES, PAIR, bilateral, circle, pair_address, dm_peer, find_dm, find_message, membership,
                     message, message_room, reachable, roster)
 from .store import public_stream, Problem
 from .transaction import Source
@@ -21,6 +22,11 @@ def round_state(db, room, after):
 
 
 def query(call):
+    data = call.data
+    if (ref := data.get('room_id')) and spatial(call.db, ref):
+        if data.keys() & {'member_id', 'object_id', 'space_id', 'mailbox'}:
+            raise Problem('invalid_fields', 'choose one correspondence')
+        call = destination(call, 'space_id', ref)
     if call.action == 'message':
         return read_message(call)
     if call.action == 'message-context':
@@ -73,11 +79,16 @@ def read_message(call):
         if not db.execute('''SELECT 1 FROM letters JOIN readers USING(room_id)
                            WHERE message_id=? AND member_id=?''', (mid, actor)).fetchone():
             # The writer's copy and a departed reader's archive are not room passes.
-            row = db.execute('''SELECT message_id,sender,sent_at,body_bytes FROM deliveries WHERE message_id=?1
+            row = db.execute('''SELECT message_id,sender,sent_at,body_bytes,stream FROM deliveries WHERE message_id=?1
                 AND (sender=?2 AND stream IN (SELECT id FROM audiences) OR EXISTS(SELECT 1 FROM readable_letters WHERE message_id=?1 AND reader=?2))''',
                              (mid, actor)).fetchone()
             if row:
-                return originals.message_detail(db, dict(row), data)
+                item = dict(row)
+                ref = item.pop('stream')
+                if db.execute("SELECT 1 FROM reading WHERE reader_u=? AND stream=? AND state='left' AND position>?",
+                              (actor, ref, mid)).fetchone():
+                    item['room_id'] = ref
+                return originals.message_detail(db, item, data)
         room_id = message_room(db, actor, mid)
     place = conversation(db, actor, room_id)
     item = find_message(db, room_id, mid, where=where, args=args)
@@ -117,10 +128,13 @@ def history(call):
     if obj := data.get('object_id'):
         if data.keys() & {'member_id','space_id','room_id','mailbox','unread_only'}:
             raise Problem('invalid_fields', 'choose one mailbox')
-        return scope | dict(room=None) | spaces.history(call, obj, data)
+        return scope | spaces.history(call, obj, data)
     if 'member_id' in data:
-        _, dm = find_dm(db, actor, data['member_id'])
-        if not dm or room_id and room_id != dm:
+        peer = data['member_id']
+        if not reachable(db, actor, peer):
+            return empty
+        dm = pair_address(db, actor, peer)
+        if room_id and room_id != dm:
             return empty
         room_id = dm
     if not space and not room_id:
@@ -132,9 +146,9 @@ def history(call):
         else:
             space = public_stream(db)
     if space:
-        if room_id or data.get('unread_only'):
-            return empty
-        return scope | dict(room=None) | spaces.history(call, space, data)
+        if room_id:
+            raise Problem('invalid_fields', 'choose one correspondence')
+        return scope | spaces.history(call, space, data)
     left = db.execute("SELECT position FROM reading WHERE reader_u=? AND stream=? AND state='left'",
                       (actor, room_id)).fetchone()
     where, args = mailbox.filters(call, 'm')
@@ -148,7 +162,7 @@ def history(call):
         where += ' AND m.sender<>?'
         args.append(actor)
 
-    room = dict(room_id=room_id, kind='group', left=True) if left else history_room(db, actor, room_id)
+    room = dict(room_id=room_id, kind='group', left=True, can_send=False) if left else history_room(call, room_id)
     headers = scope.get('headers_only')
     preview = data.get('preview') and not headers
     sql, params = (HEADERS if headers else MESSAGES), [room_id]
@@ -172,9 +186,16 @@ def history(call):
     return scope | {'room': room} | result
 
 
-def history_room(db, actor, room_id):
+def history_room(call, room_id):
+    db, actor = call.db, call.actor
     room = membership(db, actor, room_id, count_unread=True)
     room['members'] = roster(db, room_id)
+    if room['kind'] == 'dm':
+        room['can_send'] = not correspondence.blocked(db, actor, dm_peer(db, room_id, actor))
+    elif room.get('inlet_id'):
+        room['requires_review'] = not direct_inlet(room)
+        room['can_send'] = (room['current'] and not inlets.paused(call, room_id) and
+                            (room['sender_policy'] != 'owner' or room['owner_id'] == actor))
     return room
 
 
@@ -197,22 +218,56 @@ def search(db, rows, keyword, limit, headers, preview):
 
 
 def receipt_view(call, result):
+    if 'message_id' in result and 'space_id' in result:
+        result['room_id'] = result['space_id']
     if 'resolution_id' in result:
         room = result['room_id']
         membership(call.db, call.actor, room)
         correspondence.round_view(call.db, room, result)
 
 
-def audience(db, actor, data, now):
-    """Resolve the conversation once, before marking, storing or notifying."""
+def spatial(db, ref):
+    return db.execute('SELECT 1 FROM spaces WHERE space_id=?', (ref,)).fetchone() is not None
+
+
+def destination(call, field, value):
+    data = call.data.copy()
+    del data['room_id']
+    data[field] = value
+    return replace(call, data=data)
+
+
+def addressed(call):
+    """Resolve aliases before any delivery decisions, including bare custody moves."""
+    ref = call.data.get('room_id')
+    if ref is None:
+        return call
+    if ref >= PAIR:
+        return destination(call, 'member_id', dm_peer(call.db, ref, call.actor))
+    if spatial(call.db, ref):
+        if call.data.keys() & {'resolve_through_id', 'message_ids'}:
+            raise Problem('invalid_fields', 'space history has no mail acknowledgements')
+        return destination(call, 'space_id', ref)
+    return call
+
+
+def direct_inlet(room):
+    return (room['current'] and room['history_policy'] == 'fixed' and
+            room['sender_policy'] == 'reader' and room['notification_policy'] == 'readers')
+
+
+def audience(db, actor, data, event):
     if 'member_id' in data:
         peer = data['member_id']
-        return membership(db, actor, bilateral(db, actor, peer, now)), peer
-    room_id = data['room_id']
-    room = membership(db, actor, room_id)
-    if room['kind'] != 'dm':
-        return room, None
-    return room, dm_peer(db, room_id, actor)
+        return membership(db, actor, bilateral(db, actor, peer, event)), peer
+    if 'member_ids' in data:
+        ref = circle(db, actor, data['member_ids'], event)
+    else:
+        ref = data['room_id']
+    room = membership(db, actor, ref)
+    if room.get('inlet_id') and not direct_inlet(room):
+        raise Problem(*inlets.CHANGED)
+    return room, None
 
 
 def check_pending(call):
@@ -233,8 +288,10 @@ def check_pending(call):
         return references.check(call, data['body'], room['room_id'] if room['can_read'] else None)
     if peer is not None:
         _, room_id = find_dm(db, actor, peer)
+    elif 'member_ids' in data:
+        room_id = circle(db, actor, data['member_ids'])
     else:
-        room, peer = audience(db, actor, data, call.now)
+        room, peer = audience(db, actor, data, None)
         room_id = room['room_id']
     check_letter(call, room_id, peer)
 
@@ -254,14 +311,7 @@ def dispatch(call, event):
         if 'invite_responses_seconds' in data and room['history_policy'] != 'fixed':
             raise Problem('invalid_fields', 'invite a fixed audience')
     else:
-        room, peer = audience(db, actor, data, call.now)
-        # An immutable fixed address is itself the accepted list. Never interpret
-        # a bare stream as consent to a grant, dynamic scope or later edition.
-        if peer is None and not data.get('public') and not (
-                room['history_policy'] == 'fixed' and room['sender_policy'] == 'reader' and
-                room['notification_policy'] == 'readers' and not db.execute(
-                    'SELECT 1 FROM inlets WHERE id=? AND version>?', (room['inlet_id'], room['version'])).fetchone()):
-            raise Problem(*inlets.CHANGED)
+        room, peer = audience(db, actor, data, event)
     room_id = room['room_id']
     if peer is None and not inlets.visible(db, actor, room_id):
         # A submitter cannot use reference validation to probe the private archive.
@@ -272,7 +322,7 @@ def dispatch(call, event):
     # A reply can mark selected letters read and close the round in the same transaction.
     read_seq = acknowledge(call, room) if 'message_ids' in data else None
     boundary = reviewed_through(db, room_id, peer, data.get('resolve_through_id'))
-    recipient = peer or db.execute('SELECT owner_u FROM inlets WHERE audience_id=?', (room_id,)).fetchone()[0]
+    recipient = peer or room.get('owner_id') or actor
     seq = append_letter(call, room_id, event, recipient)
     if peer is not None:
         mailbox.arrived(db, peer, actor, call.now)
@@ -327,7 +377,7 @@ def read_chat(call):
         if len(ids) == 1 and (marked := post.mark(call, ids[0])):
             return marked
         data = dict(data, room_id=message_room(db, actor, ids[0]))
-    room, _ = audience(db, actor, data, call.now)
+    room = membership(db, actor, data['room_id'])
     room_id = room['room_id']
     return room_id, dict(room_id=room_id, read_seq=acknowledge(call, room))
 
@@ -372,6 +422,7 @@ def transfer_object(call, event, obj):
     return target, dict(result, object_ids=[obj])
 
 def send(call, event, *, scheduled=False):
+    call = addressed(call)
     data = call.data
     if data.keys() == {'member_id', 'object_id'}:
         if data['member_id'] == call.actor:

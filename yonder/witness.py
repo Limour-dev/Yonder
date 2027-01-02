@@ -76,7 +76,7 @@ def evidence(label, view, actions, receipt, *bases, **fixed):
 Passage = evidence('Passage', 'passage', PASSAGES, r.EntryReceipt, space_id=NotRequired[r.ID])
 Movement = evidence('Movement', 'movement', MOVES, r.ObjectReceipt, r.Marked,
                     cost_g=NotRequired[int], source_id=NotRequired[r.ID])
-Parcel = shape('Parcel', Effect, view=Literal['parcel'], action=Literal['send'], message_id=NotRequired[r.ID], space_id=NotRequired[r.ID], member_id=NotRequired[r.ID], object_ids=list[r.ID],
+Parcel = shape('Parcel', Effect, view=Literal['parcel'], action=Literal['send'], message_id=NotRequired[r.ID], room_id=NotRequired[r.ID], space_id=NotRequired[r.ID], member_id=NotRequired[r.ID], object_ids=list[r.ID],
                doc='Objects enclosed at dispatch, not a claim that the recipient collected them.')
 Approval = shape('Approval', Effect, view=Literal['confirmation'], action=Literal['confirm-delivery'],
                  delivery_id=r.ID, promise_ids=list[r.ID], paid_ids=list[r.ID],
@@ -149,7 +149,7 @@ def participant_act(call, ref, action):
     if action == 'send':
         if not data.get('object_ids'):
             raise Problem(*MISSING)
-        return dict(act, view='parcel', **{k: data[k] for k in ('message_id', 'space_id', 'member_id', 'object_ids') if k in data})
+        return dict(act, view='parcel', **{k: data[k] for k in ('message_id', 'room_id', 'space_id', 'member_id', 'object_ids') if k in data})
     if action in PASSAGES:
         return dict(act, view='passage', **{k: data[k] for k in ('space_id', *PASSAGES[action]) if k in data})
     return movement(call, act, data)

@@ -164,6 +164,9 @@ def request(data, output):
                 action = 'read'
                 data.update(action=action, refs=listing['guilds'])
             # Only a direct reply can establish contact. Decide before interpreting a C.
+            if action == 'dm' and (others := data.pop('others', [])):
+                action = data['action'] = 'send'
+                data['member_ids'] = [data.pop('member_id'), *others]
             first_reply = None
             if root and '_future_owner' not in data:
                 from . import doorstep

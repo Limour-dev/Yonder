@@ -52,7 +52,8 @@ def original(item):
 
 
 def room(record):
-    out = fields(record, 'room_id kind title unread')
+    out = fields(record, 'room_id kind title unread space_id left muted can_send current requires_review '
+                 'inlet_id owner_id version history_policy sender_policy notification_policy')
     if 'members' in record:
         out['members'] = [fields(m, 'member_id name') for m in record['members']]
     return out

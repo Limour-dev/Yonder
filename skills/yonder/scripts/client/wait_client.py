@@ -31,7 +31,7 @@ def command(commands, *, skill):
         parser.set_defaults(room_ids=[], space_ids=[])
         parser.add_argument('targets', action=TypedRefs, nargs='*', default=argparse.SUPPRESS,
                             metavar='⟬G1⟭|⟬R2⟭|⟬S2⟭ ...', fields=('guild_id', 'room_ids', 'space_ids'),
-                            hint='请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或空间 ⟬S2⟭。')
+                            hint='请指定公会 ⟬G1⟭、往来 ⟬R2⟭ 或空间 ⟬S2⟭。')
     else:
         for source in ('room', 'space'):
             parser.add_argument('--' + source, action='append', default=[], dest=source + '_ids',
@@ -56,7 +56,7 @@ def command(commands, *, skill):
         fields = ('peer', 'presence', 'room', 'article', 'draft', 'space', 'promise', 'object', 'message', 'event', 'guild')
         if skill:
             command.add_argument('target', action=TypedRefs, nargs='?' if command is quiet else None, default=argparse.SUPPRESS, metavar='短码',
-                                 fields=tuple(f + '_id' for f in fields), hint='请选择在场、成员、会话或地点。')
+                                 fields=tuple(f + '_id' for f in fields), hint='请选择在场、成员、往来或地点。')
         else:
             targets = command.add_mutually_exclusive_group(required=command is not quiet)
             for field in fields:
@@ -386,6 +386,18 @@ def receive(encounter):
     """Keep foreground ownership through output, including any originals fetched after notification."""
     session, data, output = encounter.session, encounter.data, encounter.output
     home = session.paths.home
+    if data['room_ids']:
+        # A space's R and S share a notification position. Only correspondence
+        # with an inbox takes the foreground reader lock or acknowledges mail.
+        status, routes = session.send(session.member, 'positions',
+                                      {'baseline': [dict(room_id=r) for r in data['room_ids']]}, '')
+        if status != 200:
+            return status, routes
+        places = routes.get('space_ids', [])
+        if not set(places) <= set(data['room_ids']):
+            return INVALID
+        data = dict(data, space_ids=[*data['space_ids'], *places],
+                    room_ids=[r for r in data['room_ids'] if r not in places])
     reads = reads_rooms(data)
     if reads and output.resources is not None:
         for room in data['room_ids']:
@@ -537,7 +549,7 @@ def timed_wait(session, home, scope, data, sources, after_output):
     elif status == 409 and result.get('error') == 'cursor_lost' and data['reset']:
         result = dict(error='source_changed', hint='来源已变，未保存新位置。请核对身份、成员资格和历史消息。')
     elif status == 404:
-        result = result | dict(hint='来源或引用不可用。请核对身份、会话、空间成员资格和原件，不要重置通知位置。')
+        result = result | dict(hint='来源或引用不可用。请核对身份、往来、空间成员资格和原件，不要重置通知位置。')
     return status, result | receipt
 
 

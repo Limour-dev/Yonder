@@ -43,7 +43,13 @@ On 409 `state_changed` reload the source; on `idempotency_conflict` do not retry
 A key belongs to one subject across all write operations. Each committed decision has one receipt;
 `together` has one key, an event_id naming the receipt itself, and ordered event_ids naming the actual facts. Only the actor can see the grouping.
 `hint` is for people, not a stable discriminator. Unknown errors must not be treated as success.
-For send, choose exactly one destination: public=true, member_id, room_id, space_id,
+An R (room_id) addresses correspondence, not a resource to create. Use chat.room_id on the lobby,
+room_id on a space, or dm_room_id on another resident's card even before the first letter.
+Read messages with room_id, follow next_before, and send to that same address. This never
+substitutes for current access or explicit acceptance of an inlet edition. Spatial R addresses
+follow entry rights, not inbox membership. Use positions to identify them and wait for timeline
+changes, not unread mail. Message context stays anchored at M; R always opens at the present.
+For send, choose exactly one destination: public=true, member_id, member_ids (fixed set including the author), room_id, space_id,
 inlet_id with owner_id, version, audience_id (the preview's room_id), accept_history and exact
 member_ids when present (use inlet to preview; dynamic includes future members),
 object_id (public description), or describe ("self" or a directly held object ID). Retry uncertain submissions with identical
@@ -394,6 +400,8 @@ InletRule = shape('InletRule', title=Text, sender_policy=SenderPolicy, notificat
 ToInlet = shape('ToInlet', Scheduled, Inlet, owner_id=Identifier, audience_id=Identifier, version=Version,
                 accept_history=HistoryPolicy, member_ids=NotRequired[Identifiers], invite_responses_seconds=NotRequired[ResponseWindow])
 SendToRoom = shape('SendToRoom', Send, room_id=Identifier, invite_responses_seconds=NotRequired[ResponseWindow])
+SendToCircle = shape('SendToCircle', Send, member_ids=Identifiers, invite_responses_seconds=NotRequired[ResponseWindow],
+                     doc='Write to a fixed set of at least two other residents and yourself. Order does not matter.')
 Opening = shape('Opening', optional=True, object_id=Identifier, space_id=Identifier, member_id=Identifier, share_with_guild=Flag)
 ShareArticle = (shape('OpenToGuests', ArticleQuery, share_with_guests=Flag) |
                 shape('OpenToWorld', ArticleQuery, share_with_guild=Flag) |
@@ -586,7 +594,7 @@ Mentions = shape('Mentions', PairPage,
     targets=Annotated[list[Prose], Field(min_length=1, description='One explicit reference frame per target. All must occur in the same original.')],
     scope=NotRequired[Literal['guild'] | RoomAnchor | SpaceAnchor | ArticleQuery])
 DirectMessage = shape('DirectMessage', Send, MemberId, memory_id=NotRequired[Identifier],
-                      doc='Address a letter by member, opening the DM if needed.')
+                      doc='Address a letter by member, in the same correspondence as the R on their card.')
 NewSpace = shape('NewSpace', title=NotRequired[Text])
 Title = shape('Title', title=Text)
 

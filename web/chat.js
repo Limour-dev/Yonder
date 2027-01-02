@@ -189,8 +189,11 @@ function profileCard(item) {
     if (!bio_preview) offerOriginal(card, 'profile', item);
   } else card.append(text('pre', '未发布公开档案'));
   if (member_id !== member) {
-    const dm = text('button', '私聊');
-    dm.onclick = () => run(() => newConversation('dm', member_id));
+    const dm = text('button', '你们的往来');
+    dm.onclick = () => run(async () => {
+      const {dm_room_id} = item.dm_room_id ? item : await api('profile', {member_id});
+      await thread(dm_room_id);
+    });
     const actions = text('div', '', 'row');
     actions.append(dm);
     card.append(actions);
@@ -296,7 +299,7 @@ function publishProfile(event, profile) {
 
 function roomTitle(room) {
   if (room.kind === 'public') return '公屏';
-  if (room.kind === 'group') return `来信 · ${room.title ?? '历史交谈'}`;
+  if (room.kind === 'group') return room.title ?? (room.left ? '退出前的往来' : '固定名单');
   const {member_id, name} = room.members.find(m => m.member_id !== member);
   return `私聊 · ${member_id}${name && name !== member_id ? ` · ${name}` : ''}`;
 }
@@ -381,7 +384,7 @@ function showMembers(open) {
 $('showMembers').onclick = () => showMembers($('roomDetails').hidden);
 
 function roomHeading(kind, title, room) {
-  const id = room?.room_id;
+  const id = kind === 'public' ? null : room?.room_id;
   const list = $('roomList');
   list.classList.remove('open');
   list.dataset.current = id || ({public: 'publicRoom', dm: 'newDm', group: 'newGroup'})[kind];
@@ -400,7 +403,7 @@ function roomHeading(kind, title, room) {
   $('latest').hidden = !room;
   $('showMembers').hidden = !id;
   $('roomDetails').classList.toggle('members', Boolean(id));
-  showMembers(!id || !!room?.left || !!room?.inlet_id);
+  showMembers(!id || !!room?.left || kind === 'group');
   const audience = $('audience');
   audience.replaceChildren();
   if (!id) return;
@@ -420,7 +423,17 @@ function roomHeading(kind, title, room) {
     audience.append(socialButton(room.muted ? '恢复通知' : '静音', () => choose(room.muted ? 'notify' : 'mute')));
     if (room.history_policy === 'fixed') audience.append(socialButton('退出群聊', () => choose('leave')));
   }
-  audience.append(text('h3', `会话成员 · ${room.members.length}`));
+  if (room.inlet_id) {
+    audience.append(text('p', `第 ${room.version} 版 · 收件人 ${room.owner_id}`));
+    if (room.requires_review || room.current === false) {
+      $('compose').hidden = true;
+      audience.append(text('p', room.current ? '寄信前请核对收信入口。' : '这是旧版，只能回看。'));
+    }
+  }
+  if (room.can_send === false) $('compose').hidden = true;
+  const readers = room.history_policy === 'public' ? '全体居民，包括未来居民' :
+    room.history_policy === 'dynamic' ? `现在能进入 ${room.space_id} 的人，后来也能读旧信` : `读者 · ${room.members.length}`;
+  audience.append(text('h3', readers));
   for (const {member_id, name} of room.members) {
     const row = text('div', '', 'participant');
     const label = text('strong', name);
@@ -446,11 +459,11 @@ function roomButton(button, room) {
   if (room.room_id === $('roomList').dataset.current) button.setAttribute('aria-current', 'true');
   const group = room.kind === 'group';
   const peer = !group && room.members.find(m => m.member_id !== member);
-  const name = group ? room.title : peer.name;
+  const name = group ? room.title ?? room.members.map(m => m.name).join('、') : peer.name;
   const info = text('span', '', 'roomInfo');
   const label = text('strong', name);
   label.dir = 'auto';
-  info.append(label, text('small', group ? `来信 · ${room.history_policy}` : peer.member_id));
+  info.append(label, text('small', group ? roomTitle(room) : peer.member_id));
   button.title = roomTitle(room);
   button.replaceChildren(avatar(group ? room.room_id : peer.member_id, name), info);
   button.dataset.kind = group ? 'group' : 'dm';
@@ -504,14 +517,13 @@ function composer(action, {room_id, recipient = ''} = {}) {
   form.reset();
   form.dataset.room = room_id ?? '';
   view('conversations');
-  $('groupForm').reset();
   messages.replaceChildren(older);
   $('groupForm').hidden = action !== 'group';
-  $('compose').hidden = action === 'group';
+  form.hidden = false;
   $('thread').hidden = action === 'dm' || action === 'group';
   $('recipientLabel').hidden = action !== 'dm';
   $('encloseLabel').hidden = action !== 'dm' && !(action === 'send' && recipient);
-  $('inviteReplies').hidden = action !== 'send' || !!recipient;
+  $('inviteReplies').hidden = !['send', 'group'].includes(action) || !!recipient;
   $('recipient').required = action === 'dm';
   $('recipient').value = recipient;
   $('sendLabel').textContent = action === 'chat' ? '发送到公屏' : action === 'dm' ? '寄出私信' : recipient ? '回信' : '传阅';
@@ -546,6 +558,12 @@ function composer(action, {room_id, recipient = ''} = {}) {
     if (Object.keys(data).length > 1) data.match = $('matchConditions').value;
     if (action === 'dm') data.member_id = $('recipient').value;
     if (action === 'send') data.room_id = room_id;
+    if (action === 'group') {
+      data.member_ids = $('groupMembers').value.trim().split(/\s+/);
+      const pattern = new RegExp(`^${ID_PATTERN}$`);
+      if (new Set([...data.member_ids, member]).size < 3 || !data.member_ids.every(id => pattern.test(id)))
+        return notice('请填写至少两位其他居民的完整 ID。');
+    }
     if (!$('inviteReplies').hidden && $('replySeconds').value)
       data.invite_responses_seconds = $('replySeconds').valueAsNumber;
     if (!data.body.isWellFormed()) return notice('消息含不完整的字符，请检查原文。');
@@ -554,7 +572,7 @@ function composer(action, {room_id, recipient = ''} = {}) {
       data.body = proseInput(data.body);
       const cargo = [...data.body.matchAll(/\0\{[OS]:[0-9a-f]{16}:[0-9a-f]{16}:([0-9a-f]{16})\}/g)].map(m => m[1]);
       if (cargo.length) {
-        const direct = data.member_id && cargo.length === 1 && data.body.length === 55;
+        const direct = (data.member_id || recipient) && cargo.length === 1 && data.body.length === 55;
         if (!confirm(`${direct ? '直接交付' : '支付 1 G 永久保存这封信，并递送'} ${cargo.join('、')} 及其资金？`)) return;
         if (!direct) data.eternity_g = 1;
       }
@@ -574,21 +592,11 @@ function composer(action, {room_id, recipient = ''} = {}) {
 
 async function newConversation(kind, recipient = '') {
   composer(kind, {recipient});
-  roomHeading(kind, kind === 'group' ? '新建群聊' : '写一封私信');
-  $('audience').textContent = kind === 'group' ? '加入同伴。名单对全群可见，成员可退出后续交谈。'
+  roomHeading(kind, kind === 'group' ? '写给几位朋友' : '写一封私信');
+  $('audience').textContent = kind === 'group' ? '只有你和名单上的人能读。名单固定，读者可退出后续往来。'
     : '请核对成员 ID，不要使用昵称。';
   await inbox();
 }
-$('groupForm').onsubmit = event => {
-  event.preventDefault();
-  const data = {title: $('groupTitle').value, member_ids: $('groupMembers').value.trim().split(/\s+/)};
-  const pattern = new RegExp(`^${ID_PATTERN}$`);
-  if (!data.member_ids.every(id => pattern.test(id))) return notice('请填写完整的成员 ID。');
-  data.member_ids.unshift(member);
-  run(() => write('set-inlet', {...data, history_policy: 'fixed', sender_policy: 'reader', notification_policy: 'readers'}, async receipt => {
-    await Promise.all([thread(receipt.room_id), inbox()]);
-  }));
-};
 
 const messages = $('messages'), older = $('older');
 let lastScroll = 0;
@@ -619,7 +627,7 @@ async function thread(room_id, {unread = false, before} = {}) {
 function renderThread(page, {unread, before}) {
   const {items} = page;
   const room = page.room ?? {kind:'public', space_id:page.space_id};
-  const {room_id} = room;
+  const room_id = room.kind === 'public' ? null : room.room_id;
   if (!before) {
     if (!room_id) remember('public', {items});
     const peer = room.kind === 'dm' ? room.members.find(m => m.member_id !== member).member_id : '';

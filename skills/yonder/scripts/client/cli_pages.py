@@ -206,7 +206,7 @@ def pages(commands, *, skill=False):
             if skill:
                 target.add_argument('targets', action=TypedRefs, nargs='?', default=argparse.SUPPRESS,
                                     metavar='⟬G1⟭|⟬R2⟭|⟬U1⟭', fields=('guild_id', 'room_id', 'member_id'),
-                                    hint='请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。')
+                                    hint='请指定公会 ⟬G1⟭、往来 ⟬R2⟭ 或成员 ⟬U1⟭。')
             else:
                 target.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
                 target.add_argument('--with', dest='member_id', default=argparse.SUPPRESS,
@@ -214,7 +214,7 @@ def pages(commands, *, skill=False):
             page.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)
             if skill:
                 page.scope_fields = ('guild_id', 'room_id', 'space_id', 'member_id', 'after_message_id', 'replies_to')
-                page.scope_hint = '请指定公会 ⟬G1⟭、会话 ⟬R2⟭ 或成员 ⟬U1⟭。'
+                page.scope_hint = '请指定公会 ⟬G1⟭、往来 ⟬R2⟭ 或成员 ⟬U1⟭。'
         if action == 'search':
             opening = page.add_mutually_exclusive_group()
             for kind in ('object', 'space', 'member'):

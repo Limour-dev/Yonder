@@ -75,7 +75,7 @@ def preview(db, actor, limit, before=None):
         originals.preview(db, item, 100)
         public.append(item)
     counts = {'dm': 0, 'group': 0}
-    result = {'public': public, 'unread': counts, **library_unread(db, actor)}
+    result = {'public': public, 'room_id': public_stream(db), 'unread': counts, **library_unread(db, actor)}
     if result['revision_unread']:
         result['first_revision_id'], = db.execute('SELECT max(revision_id) FROM unread_links WHERE member_id=?',
                                                   (actor,)).fetchone()

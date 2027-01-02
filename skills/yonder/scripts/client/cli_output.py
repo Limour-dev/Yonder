@@ -33,7 +33,7 @@ def identity(action, result):
         out.update(fields(result, 'wallet outstanding_promises '
                           'remaining_seconds sheet_room_ids sheet_error'))
         chat = result['chat']
-        out['chat'] = fields(chat, 'unread revision_unread first_revision_id pending_self')
+        out['chat'] = fields(chat, 'room_id unread revision_unread first_revision_id pending_self')
         for queue in ('pending_dms', 'pending_groups'):
             if chat.get(queue):
                 out['chat'][queue] = [fields(item, 'room_id unread sender sent_at message_id') for item in chat[queue]]
@@ -43,7 +43,7 @@ def identity(action, result):
 
 
 def profile(item):
-    out = fields(item, 'member_id object_id mark name bio bio_preview bio_updated_at available_g membership_days public')
+    out = fields(item, 'member_id object_id mark name bio bio_preview bio_updated_at available_g membership_days public dm_room_id')
     return out
 
 
@@ -125,6 +125,8 @@ def structured(action, status, result):
         out['id'] = out.pop('message_id')
         place, value = mail.place(result)
         out[place] = value
+        if result.get('room_id'):
+            out['room'] = result['room_id']
         if 'outline' in result:
             out['sections'] = result['outline']
     elif action == 'mentions':

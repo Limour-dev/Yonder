@@ -313,7 +313,7 @@ class Transport(unittest.IsolatedAsyncioTestCase):
             _, receipt = await self.post('send', {'public': True, 'body': 'notice'}, 'notice')
             status, result = await waiting
             self.assertEqual(status, 200)
-            self.assertEqual(result['events'], [{'kind': 'public', 'position': {'after': receipt['message_id']}, 'message_id': receipt['message_id']}])
+            self.assertEqual(result['events'], [{'kind': 'public', 'room_id': receipt['room_id'], 'position': {'after': receipt['message_id']}, 'message_id': receipt['message_id']}])
             source['after'] = receipt['message_id']
             owner, _ = endpoints.sessions.entries[digest(token)]
             endpoints.sessions.entries[digest(token)] = owner, monotonic() + 0.15

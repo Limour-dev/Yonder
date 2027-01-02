@@ -65,15 +65,15 @@ def notice(event):
     """The same address-only notice at home and at the table."""
     kind, ref = event['kind'], event['message_id']
     if kind == 'space':
-        return f"空间 {event['space_id']} · 新留言 {ref}"
+        return f"空间 {event['space_id']} · 往来 {event['room_id']} · 新留言 {ref}"
     if kind == 'self':
         return f'自己寄来的信 {ref}'
     if kind == 'public':
-        return f'公屏留言 {ref} · 全公会可见'
+        return f"公屏 {event['room_id']} · 留言 {ref} · 全公会可见"
     if kind == 'dm':
         return f"私信 {event['room_id']} · 新来信 {ref}"
     if kind == 'group':
-        return f"群聊 {event['room_id']} · 新留言 {ref}"
+        return f"往来 {event['room_id']} · 新留言 {ref}"
     raise ValueError('unknown notice')
 
 
@@ -120,7 +120,7 @@ def waiting(r):
         labels = ['公屏' if s == 'public' else next(iter(s.values())) for s in r['initialized']]
         yield '从现在开始接收通知：' + '、'.join(labels) + '。'
         if r.get('hint'):
-            yield '之前的变化请查原件。查看旧信时，在会话短码后加 --unread 可只看未读。'
+            yield '之前的变化请查原件。查看旧信时，在有来信的往来短码后加 --unread 可只看未读。'
     yield timing(r)
     if r.get('remaining_seconds') == 0:
         yield '宿主的等待预算已不足一秒。'

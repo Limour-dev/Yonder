@@ -30,7 +30,7 @@ def spaces(action, r):
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:
-            yield space_name(item) + f"  查看 read {item['space_id']}"
+            yield space_name(item) + f"  查看 read {item['space_id']}　往来 {item['room_id']}"
     elif action == 'space':
         yield f"公会 {r['guild_id']} · {space_name(r)} {r['space_id']}"
         if resident := r.get('resident'):
@@ -46,13 +46,13 @@ def spaces(action, r):
             yield f"  给予永久通行权：grant entry {r['space_id']} --member 成员短码"
         yield '  可进入者 ' + '、'.join(r['member_ids'])
         ref = r['space_id']
-        yield f"  当前访问　留存的讨论 list messages {ref}"
-        yield f'  现在和以后加入的成员可见　承诺 list promises {ref}'
+        yield f"  这里的往来 {r['room_id']}　留言 send {r['room_id']}"
+        yield f'  现在能进入的人可读留存的历史，后来取得资格的人也一样。承诺 list promises {ref}'
         yield f'  可读手稿 list drafts {ref}'
         yield f"  这里提到过什么、可以做什么　yonder {ref} '?'"
     elif action == 'space-messages':
         ref = r['space_id']
-        yield f"公会 {r['guild_id']} · 空间 {ref} · 留存的讨论"
+        yield f"公会 {r['guild_id']} · 空间 {ref} · 这里的往来 {r['room']['room_id']}"
         items = r['items']
         if not items:
             yield '  这一页是空的。'
@@ -62,7 +62,7 @@ def spaces(action, r):
     else:
         yield f"收据 {r['event_id']}　空间 {r['space_id']}"
         if action == 'send-space':
-            yield f"  已发言，查看 yonder {r['message_id']}"
+            yield f"  已留言 {r['message_id']} · 往来 {r['room_id']}"
         elif action == 'leave-space':
             yield '  已放弃个人通行权。其他通路与授权能力不变。'
         else:

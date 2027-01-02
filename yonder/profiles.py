@@ -43,9 +43,8 @@ def member_card(db, actor, peer, now):
         public.append(item)
     card = dict(member_id=peer, name=row['name'], available_g=balance(db, peer),
                 membership_days=max(0, (now - row['joined_at']) // DAY_MS), public=public)
-    _, room = rooms.find_dm(db, actor, peer)
-    if room:
-        card['dm_room_id'] = room
+    if actor != peer:
+        card['dm_room_id'] = rooms.pair_address(db, actor, peer)
     return card
 
 
@@ -103,9 +102,7 @@ def query(call):
             if not row:
                 raise Problem('not_found', 'check your correspondence', 404)
             card = dict(member_id=peer, name=row[0], private_contact=True)
-            _, room = rooms.find_dm(db, actor, peer)
-            if room:
-                card['dm_room_id'] = room
+            card['dm_room_id'] = rooms.pair_address(db, actor, peer)
             return card
         profile = member_card(db, actor, peer, now)
         profile.update(object_id=peer, mark=object_mark(call.guild['node_id'], call.guild['guild_id'], peer))

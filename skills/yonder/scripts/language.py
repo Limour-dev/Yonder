@@ -50,7 +50,7 @@ FORMS = {
     'read-chat': Form('ack', 'RM'), 'mark-revision': Form('ack', 'D', ('--revision',)),
     'watch-article': Form('watch', 'D'), 'unwatch-article': Form('watch', 'D', ('--off',)),
     'unblock': Form('block', 'U', ('--off',)), 'block': Form('block', 'U'),
-    'group': Form('create group'), 'create-space': Form('create space'),
+    'create-space': Form('create space'),
     'inlet': Form('inlet'), 'set-inlet': Form('create inlet'),
     'write-draft': Form('create draft'), 'deposit-g': Form('deposit'), 'create-object': Form('create object'),
     'take-object': Form('take object'), 'give-object': Form('give object'),

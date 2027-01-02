@@ -18,7 +18,7 @@ FILTER_NAMES = {
     'reuse': '复用自己的整份原文',
     'inputs': '同时出现于', 'other': '另一列', 'other_kind': '另一列类型',
     'members': '任一题找到',
-    'space_id': '空间', 'room_id': '会话', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
+    'space_id': '空间', 'room_id': '往来', 'article_id': '文献', 'member_id': '居民', 'mailbox': '信箱', 'unread_only': '未读',
 }
 
 

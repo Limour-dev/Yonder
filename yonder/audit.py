@@ -424,7 +424,7 @@ def check_credentials(db):
             ORDER BY e.sequence'''):
         require(code in codes.ACTIONS, 'unknown event action')
         action = codes.ACTIONS[code]
-        system = action in ('expire-promise', 'create-subject', 'open-stream')
+        system = action in ('expire-promise', 'create-subject')
         require((actor is None) == system and (signer is None) == system, 'event authority')
         if action == 'create-subject':
             row = db.execute("SELECT id FROM entities WHERE birth_event=? AND kind='K'", (obj,)).fetchone()
@@ -478,14 +478,7 @@ def check_history(db):
                 (data['event_id'], data['at']) == (ref, at), 'joint events')
         steps = []
         for i, (seq, step, event, who, signer, when, code, fact) in enumerate(rows):
-            # A first letter can open its stream between two signed steps. No
-            # unrelated event, even at the same clock tick, may intervene.
             expected = rows[i - 1][0] + 1 if i else seq
-            if seq == expected + 1 and code == codes.ACTION['send']:
-                require(db.execute('''SELECT 1 FROM events e JOIN letters d ON d.room_id=e.id
-                    WHERE e.sequence=? AND e.action=? AND e.created_at=? AND d.message_id=?''',
-                    (expected, codes.ACTION['open-stream'], at, event)).fetchone(), 'joint stream')
-                expected += 1
             require((seq, step, who, signer, when) == (expected, i, actor, rows[0][4], at), 'joint order')
             fields, links, proof = db.execute('SELECT fingerprint,bindings,proof FROM joint_inputs WHERE event_id=?',
                                               (event,)).fetchone()
@@ -546,7 +539,16 @@ def check_births(db):
            OR CASE WHEN c.id IS NULL THEN d.seq<>d.message_id OR d.recipient<>d.sender OR NOT EXISTS (
                 SELECT 1 FROM spaces WHERE space_id=d.stream)
               WHEN c.first_u IS NOT NULL THEN d.sender NOT IN (c.first_u,c.second_u) OR d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)
+              WHEN d.stream IN (SELECT audience_id FROM circles) THEN d.recipient<>d.sender OR NOT EXISTS (
+                  SELECT 1 FROM audience_members WHERE audience_id=d.stream AND u=d.sender) OR EXISTS (
+                  SELECT 1 FROM reading WHERE stream=d.stream AND reader_u=d.sender AND state='left' AND position<d.message_id)
               ELSE i.owner_u IS NOT d.recipient END LIMIT 1''').fetchone(), 'delivery evidence')
+    require(not db.execute('''SELECT 1 FROM circles c JOIN audiences a ON a.id=c.audience_id
+        WHERE a.history_policy<>'fixed' OR a.first_u IS NOT NULL OR EXISTS (
+            SELECT 1 FROM inlets WHERE audience_id=c.audience_id)
+        OR c.participants IS NOT (SELECT group_concat(u) FROM (
+            SELECT u FROM audience_members WHERE audience_id=c.audience_id ORDER BY u) HAVING count(*)>=3)
+        LIMIT 1''').fetchone(), 'fixed readers')
     require(not db.execute('''SELECT 1 FROM inlets i JOIN events e ON e.id=i.created_event
         WHERE i.created_event<>i.audience_id OR i.owner_u IS NOT e.actor OR e.action<>152
         OR (i.version=1 AND i.id<>i.audience_id) OR (i.version>1 AND NOT EXISTS (
@@ -567,14 +569,14 @@ def check_births(db):
             AND g.permission='read' AND i.created_event=g.granted_event) AND (g.issuer_u IS NOT x.author OR
             NOT (x.audience='work' AND g.permission IN ('guest','read') OR x.audience='grant' AND g.permission<>'guest')) LIMIT 1''').fetchone(), 'expression grant')
     require(not db.execute('''SELECT 1 FROM world WHERE high_water < max(
-        (SELECT max(id) FROM entities), coalesce((SELECT max(id) FROM receipts),0),
+        (SELECT max(id) FROM entities WHERE id NOT IN (SELECT id FROM audiences WHERE first_u IS NOT NULL)), coalesce((SELECT max(id) FROM receipts),0),
         coalesce((SELECT max(id) FROM outbox),0))''').fetchone(), 'allocation fence')
     require(not db.execute('''SELECT 1 FROM credentials c JOIN entities x USING(id) JOIN events e ON e.id=x.birth_event
         WHERE c.created_at<>e.created_at OR (e.action=148 AND c.member_id<>e.id) OR
         (e.action IN (31,122,123) AND (c.member_id<>e.actor OR c.id<>e.credential_id)) OR
         (e.action NOT IN (148,31,122,123) AND (e.action NOT IN (47,65,70) OR e.object_id<>c.id)) LIMIT 1''').fetchone(), 'credential birth')
     for kind, table, key in [('U','identities','id'), ('K','credentials','id'), ('O','custody','id'),
-                             ('R','audiences','id'), ('I','invitations','id'),
+                             ('A','audiences','id'), ('I','invitations','id'),
                              ('V','promises','promise_id'), ('D','published','article_id'), ('F','restricted','draft_id'),
                              ('M','deliveries','message_id')]:
         require(not db.execute(f'''SELECT 1 FROM {table} t LEFT JOIN entities x ON x.id=t.{key}
@@ -585,7 +587,11 @@ def check_births(db):
         WHERE e.id IS NOT x.birth_event LIMIT 1''').fetchone(), 'primary birth')
     require(not db.execute('''SELECT 1 FROM entities x JOIN events e ON e.id=x.birth_event
         WHERE (x.kind='I' AND e.id IS NOT (SELECT issued_event FROM invitations WHERE id=x.id)) OR
-        (x.id<>e.id AND x.kind NOT IN ('K','I')) LIMIT 1''').fetchone(), 'secondary birth')
+        (x.id<>e.id AND x.kind NOT IN ('K','I') AND NOT (x.kind='A' AND EXISTS (
+            SELECT 1 FROM deliveries WHERE message_id=e.id AND stream=x.id AND seq=1))) LIMIT 1''').fetchone(), 'secondary birth')
+    require(not db.execute('''SELECT 1 FROM audiences a JOIN subjects l ON l.u=a.first_u
+        JOIN subjects h ON h.u=a.second_u WHERE a.id<>(4611686018427387904 | (l.ordinal << 31) | h.ordinal)
+        LIMIT 1''').fetchone(), 'bilateral address')
 
 
 def rebuild_projections(db):

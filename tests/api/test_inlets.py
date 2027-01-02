@@ -99,6 +99,21 @@ class Inlets(GuildTest):
         self.assertEqual(self.read(self.b, 'message', message_id=mid)['body'], 'first')
         self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 2)
 
+    def test_opening_an_old_inlet_does_not_accept_a_new_edition(self):
+        rule = dict(self.public, history_policy='fixed', member_ids=[self.alice, self.bob],
+                    sender_policy='reader', notification_policy='readers')
+        ref = self.call(self.a, 'set-inlet', rule)['inlet_id']
+        first = self.call(self.b, 'send', dict(room_id=ref, body='old'))
+        new = self.call(self.a, 'set-inlet', dict(self.public, inlet_id=ref, version=1), 'revise')['room_id']
+        self.assertNotEqual(ref, new)
+        self.assertEqual(self.read(self.a, 'message', message_id=first['message_id'])['room_id'], ref)
+        old = self.read(self.b, 'messages', room_id=ref)['room']
+        self.assertEqual((old['version'], old['can_send'], old['current']), (1, False, False))
+        self.assertEqual(self.read(self.b, 'messages', room_id=new)['items'], [])
+        for key in (ref, new):
+            self.reject('audience_changed', self.b, 'send', dict(room_id=key, body='no'), key)
+        self.reject('not_found', self.host, 'messages', dict(room_id=ref))
+
     def test_restriction_follows_audience(self):
         stream = self.circle(self.a, 'circle', self.bob)['room_id']
         public = self.call(self.a, 'set-inlet', self.public, 'open')['inlet_id']

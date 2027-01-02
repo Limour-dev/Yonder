@@ -406,9 +406,9 @@ OPERATIONS = {
     'set-inlet': write(inlets, q.InletRule, r.EditionReceipt, 'Create an inlet or replace its current version. Old letters retain their edition.'),
     'inlet': read(inlets, q.Inlet, r.InletPreview, 'Review the current edition before sending. Dynamic readers include future arrivals.'),
     'send': Operation(Access.WRITE, questions.with_enclosures(social.send),
-                      q.Parcel | q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendSpace | q.SendObject | q.Describe,
+                      q.Parcel | q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendToCircle | q.SendSpace | q.SendObject | q.Describe,
                       r.Dispatch,
-                      'Use member_id + object_id alone to hand over custody, including spending rights. Deliver letters to a reviewed inlet_id, public=true, an object_id, a space_id, a member_id or a room_id. '
+                      'Use member_id + object_id alone to hand over custody, including spending rights. Deliver letters to a reviewed inlet_id, public=true, an object_id, a space_id, a member_id, a fixed list of member_ids, or the corresponding room_id (R). '
                       'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
                       'object_id is a public description written by the holder or by the subject itself. public=true addresses the world interior. '
                       'Former descriptions remain public while their original survives.',
@@ -418,7 +418,7 @@ OPERATIONS = {
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
-    'messages': read(social, q.Messages, r.Messages, 'A space includes its inlets, always filtered by their original audiences. Intersect visible message, reply, sender and time filters. after_message_id selects subsequent incoming mail. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
+    'messages': read(social, q.Messages, r.Messages, 'Newest readable correspondence first. A space and an inlet following entry to it have separate histories. Intersect message, reply, sender and time filters. after_message_id selects subsequent incoming mail. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
     'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space history while inside. An optional conversation scope restricts the read.', download=True),
     'message-context': read(social, q.MessageContext, r.MessageContext, 'Read excerpts in the same conversation or space. Default around includes the visible original and up to three each side. Earlier/later exclude it and return up to six. Never acknowledges.'),
     'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
@@ -521,9 +521,9 @@ OPERATIONS = {
                             'Repeat with that state to detect sustained changes. Not an event log.'),
     'wait': Operation(Access.WAIT, wait_sources.transient, q.WaitPoll, r.Wait,
                       'Wait without acknowledging mail. Each changed source emits one event in subscription order. '
-                      'Use positions or start. Room and unread sources use a message watermark in DMs (survives expiry) '
-                      'and an existing room message in groups. Merge each event.position into its source. '
-                      'Set hearing for explicit rooms. Speech does not move any position. Space positions survive re-entry. Reload on cursor_lost.'),
+                      'Use positions or start. Subscribe with kind=room for timeline changes or unread for mail notifications. '
+                      'Spatial correspondence emits space events and has no unread queue. Merge each event.position into its source. '
+                      'Hearing is independent; speech does not move any position. Space positions survive re-entry. Reload on cursor_lost.'),
     'relay': Operation(Access.RELAY, relay.transient, q.RelayInput, r.Relay,
                        'Volatile arbitrary bytes, no durable receipt. Copy boot and issued from prepare into create within 30 seconds. '
                        'Generate separate random 32-byte lowercase hex secrets for sender and recipient. Never share them. '

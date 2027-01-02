@@ -56,6 +56,14 @@ class ToRoom(Correspondence):
 
 
 @dataclass(frozen=True)
+class ToCircle(Correspondence):
+    member_ids: list[str]
+    invite_responses_seconds: int | None = None
+    action = 'send'
+    recipient = 'member_ids'
+
+
+@dataclass(frozen=True)
 class ToInlet(Schedule):
     inlet_id: str
     owner_id: str
@@ -104,7 +112,7 @@ AUDIENCES = {kind.action: kind for kind in (ToMember, ToRoom, ToSpace, ToObject,
 
 @dataclass(frozen=True)
 class Letter:
-    to: ToMember | ToRoom | ToSpace | ToGuild | ToInlet | ToObject
+    to: ToMember | ToRoom | ToCircle | ToSpace | ToGuild | ToInlet | ToObject
     source: BinaryIO | cli_writes.Original = field(repr=False)
     literal: bool = False
     origin: tuple[int, int] | None = None
@@ -137,7 +145,7 @@ class Letter:
     def original(self):
         if isinstance(self.source, cli_writes.Original):
             return nullcontext(self.source)  # Validated before making first contact.
-        parcels = isinstance(self.to, (ToMember, ToSpace)) or bool(getattr(self.to, 'eternity_g', None))
+        parcels = isinstance(self.to, (ToMember, ToSpace, ToRoom)) or bool(getattr(self.to, 'eternity_g', None))
         return cli_writes.prepare(self.to.action, self.source, literal=self.literal, parcels=parcels)
 
 
@@ -147,6 +155,8 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
     if action == 'send' and 'accept_history' in fields and 'room_id' in fields and 'inlet_id' not in fields:
         fields['inlet_id'] = fields.pop('room_id')
     model = ToInlet if action == 'send' and 'inlet_id' in fields else AUDIENCES[action]
+    if model is ToRoom and 'member_ids' in fields and 'room_id' not in fields:
+        model = ToCircle
     recipient = {}
     if action == 'chat' or (action == 'dm' and fields['member_id'] == 'me'):
         guilds.destination(target, fields)
@@ -156,7 +166,7 @@ def compose(action, stdin, *, literal=False, body=None, resident=False, **fields
         if 'guild_id' in fields:
             raise WrongOrigin
         if model is ToRoom and 'room_id' not in fields:
-            raise InvalidRequest('invalid_fields', '请指定会话。')
+            raise InvalidRequest('invalid_fields', '请指定一段往来。')
         field = model.recipient
         recipient = {field: fields.pop(field)}
         target.expand(recipient)

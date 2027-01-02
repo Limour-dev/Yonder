@@ -40,10 +40,14 @@ def public_audience(call, stream):
                            (stream,)).fetchone() is not None
 
 
-def query(call):
+def paused(call, stream):
     from .economy import restricted_by_accusations
+    return public_audience(call, stream) and restricted_by_accusations(call.db, call.actor)
+
+
+def query(call):
     result = preview(call.db, call.actor, call.data['inlet_id'])
-    if public_audience(call, result['room_id']) and restricted_by_accusations(call.db, call.actor):
+    if paused(call, result['room_id']):
         result['can_send'] = False
     return result
 

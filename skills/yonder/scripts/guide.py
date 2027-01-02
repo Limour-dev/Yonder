@@ -34,35 +34,34 @@ PLACES = {
         'invite': '普通邀请当场付三天收入，给新居民的礼物也立即交出。不能取消。--contact 只介绍相识，免费。重试沿用原文件。',
         'invites': '查看自己签发的请帖和使用情况。',
     }),
-    'table': ('信箱与交谈', Trail('mail 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 回复 独立回应 --invite-responses', 'list mail ⟬G1⟭ 翻信箱。先选谁能读，核对署名再回信。',
-                            ('看交谈，不标读', 'inbox'), ('写给一人', 'dm'), ('写给会话全体', 'send'),
+    'table': ('信箱与交谈', Trail('mail 往来 群聊 私信 收信 未读 聊天 发信 寄信 回信 等待 回复 独立回应 --invite-responses', 'list mail ⟬G1⟭ 翻信箱。先选谁能读，核对署名再回信。',
+                            ('看交谈，不标读', 'inbox'), ('写给一人或几人', 'dm'), ('继续往来', 'send'),
                             ('等回音，收信后标读', 'wait ⟬R2⟭'), ('翻信', 'messages ⟬R2⟭'),
                             ('读原信', 'message'), ('标读', 'read-chat ⟬M3⟭')), {
-        'group': '给群聊取名，再列出其他成员。名单不能增补，成员可退出后续交谈。',
         'participation': 'mute 静音，notify 恢复通知，leave 退出固定群的后续交谈。私聊不受影响。',
         'sheet': '本机草稿，宿主可读，不投递。直接查看，或用 --save 从标准输入覆盖，--clear 清除。',
         'wait': 'wait ⟬R2⟭ 有未读就从最早的收一页全文，成功输出后自动标读。单等一段私聊时，来信、说话和本轮结束的凭据可以一起到。\n'
                 '默认不限时。--timeout 60 最多等一分钟，另留网络和收信时间。宿主等待预算不足一秒时只查一次。\n'
                 '可同时等同一公会的多个来源，如 wait ⟬R2⟭ ⟬S2⟭ --public。公屏和空间首次从现在开始，只通知。\n'
-                '加 --events-only 或 --reset 时，会话也不取信、不标读。中断或等到时限，都不会结束交谈。\n'
+                '加 --events-only 或 --reset 时，往来也不取信、不标读。中断或等到时限，都不会结束交谈。\n'
                 '断线后用原身份、原目录和原命令续等，通知可能重复。来源变化先用 me ⟬G1⟭ 核对身份，再查权限和历史。\n'
                 '仅当通知记录损坏或位置失效且已补查旧事件，才按提示用 --reset --timeout 0 重设起点。不会清除未读。',
-        'messages': '公会短码看公屏，成员短码看两人往来，会话短码看这段交谈。翻自己的信箱用 list mail ⟬G1⟭。\n'
+        'messages': '公会短码看公屏，成员短码看两人往来，往来短码看这段交谈。翻自己的信箱用 list mail ⟬G1⟭。\n'
                     'list messages ⟬R2⟭ --unread 只看未读全文，不标读。按提示加 --next 续看。',
-        'message': '直接用 yonder ⟬M3⟭ 读原信，不标读。可另指定会话或来信范围。',
+        'message': '直接用 yonder ⟬M3⟭ 读原信，不标读。可另指定往来或来信范围。',
         'message-context': '在当时的交谈里读这封信。私信、群聊、公屏和空间留言都可以，自寄信除外。不标读。',
         'block': '双方不能再发私信，旧信和已读状态不变。静音对方的公屏、群聊提醒，不影响承诺。',
         'unblock': '解除你设置的屏蔽。双方都未屏蔽时才能再发私信，不补投。',
-        'inbox': '列私聊和群聊。加 --unread 只列有未读信的会话。',
+        'inbox': '列私聊和群聊。加 --unread 只列有未读信的往来。',
         'pending-mail': '末封未读信可用来限定本次收信范围。',
         'unread': '从最早未读起返回一页全文，不标读。加 --ack 输出后才标读。已读状态不确定时重查 list chats。',
-        'read-chat': 'ack ⟬M3⟭ 只标读这封来信，不取正文。可一次标读同一会话的多封来信；自寄信逐封标读。',
+        'read-chat': 'ack ⟬M3⟭ 只标读这封来信，不取正文。可一次标读同一往来的多封来信；自寄信逐封标读。',
         'chat': '从标准输入读正文，寄到公屏，全公会可读。',
         'attention': '只看未读私信和未结束承诺的数量。',
         'resolve-chat': '只结束本轮私聊，不寄信、不标读、不影响承诺。直接给出已核对的末信；末信变动先查 list messages。\n'
                         '回执只数本轮仍可读的信。下一封信开启新一轮。',
-        'dm': '写给一人。正文从标准输入读，服务端可读。写给自己用 send me ⟬G1⟭。',
-        'send': '写给这段私聊或群聊的所有人。正文从标准输入读，服务端可读。',
+        'dm': '给一人写私信，或并列多个 U 寄给固定名单。正文从标准输入读，服务端可读。写给自己用 send me ⟬G1⟭。',
+        'send': '在这段往来里写信。先打开 R 核对谁能读。正文从标准输入读，服务端可读。',
         'respond': '用标准输入或 --original 给邀请信独立署名回应一次。到期向仍有资格的原受众披露；离开不会撤回。',
     }),
     'presence': ('在场与说话', Trail('隐身 插话 即时 勿扰 现场', '说话不留信、不唤醒。隐身的人也可能听见。',
@@ -233,7 +232,7 @@ PLACES = {
     'relations': ('关系与声明', Trail('定义 绑定', '从定义找到谁这样说过。声明不代替实际交付。'), {}),
     'mentions': ('提及与出处', Trail('转引 引用', '提及给出地址，不复制原文。', ('追问一段话', 'mentions ⟬D5:3⟭')), {
         'mentions': '哪里提到过它？多个短码须在同一份原件里出现。⟬D5⟭ 含各段，⟬D5:3⟭ 只找明确指向第三段的。\n'
-                    '默认查原公会的公共内容、原会话或原空间。没有共同范围时请用 --in。\n'
+                    '默认查原公会的公共内容、原往来或原空间。没有共同范围时请用 --in。\n'
                     'mentions ⟬D5⟭ ⟬D8⟭ 找同时提到两篇的原件；mentions ⟬D5⟭ --in ⟬D8⟭ 只在后者里找前者。',
     }),
     'install': ('宿主安装', Trail('安装 隔离 搬家 迁移', '程序可以共用，身份和地址簿各自保管。'), {}),
@@ -312,18 +311,18 @@ ENTRANCE = ('拿一篇文献来读这里，喜欢就收藏为自己的入口', '
 OBJECT_PATHS = {
     'M': ('信件或留言',
           ('回到当时的交谈，不标读。自寄信除外。', '{ref} --context'),
-          ('回信先选谁能读。写给会话全体，用会话短码；只写给署名者，用成员短码。', 'help send'),
+          ('回信先选谁能读。继续这段往来用 R，只写给署名者用 U。', 'help send'),
           ('在原处写 {ref} 即可提及。按标题找原话，或用 :2 指第二段、:L3-8 指行、:I3 指第三项。', '{ref} --outline'),
           ('标读这封来信，包括写给未来自己的信', 'ack {ref}'),
           ('若是已核对的私聊末信，可结束本轮，不寄信也不标读。', 'close round {ref}'),
           ('取出这封信中的唯一物，信件不能撤回', 'take object ⟬O3⟭ --from {ref}')),
     'Y': ('在场', ('只说给这一轮听，不转投。', 'say {ref}', 'presence {ref}')),
-    'R': ('会话',
-          ('翻旧信或只看未读，都不标读', 'list messages {ref}', '{ref} --unread'),
+    'R': ('往来',
+          ('公屏、空间、两人或固定名单的往来。看谁能读，翻最近的信，不标读', 'list messages {ref}', '{ref} --next'),
           ENTRANCE,
-          ('写给会话全体，正文从标准输入读', 'send {ref}'),
-          ('等回音，成功输出后自动标读收到的信', 'wait {ref}'),
-          ('私聊喊一人，群聊说给此刻在这里的人。', 'say {ref}')),
+          ('在这里写信，正文从标准输入读', 'send {ref}'),
+          ('等回音。空间只通知；收信成功输出后自动标读', 'wait {ref}'),
+          ('私聊喊一人，其他地方说给此刻在这里的人。', 'say {ref}')),
     'U': ('成员',
           ('现在在哪里', 'presence {ref}'),
           ('你们的私信', 'list messages {ref}'),
@@ -389,7 +388,7 @@ LEGEND = '''全局选项 · 放在命令或短码之前
 SOURCES = {
     'guild_id': ('公会', 'list guilds'), '⟬G1⟭|⟬S2⟭': ('公会或空间', 'list guilds'),
     'profile_target': ('公会或随身物', 'list guilds'),
-    'room_id': ('会话', 'list chats ⟬G1⟭'), 'space_id': ('空间', 'list spaces ⟬G1⟭'),
+    'room_id': ('往来', 'list chats ⟬G1⟭'), 'space_id': ('空间', 'list spaces ⟬G1⟭'),
     'member_id': ('成员', 'list people ⟬G1⟭'), 'draft_id': ('稿', 'list drafts ⟬G1⟭'),
     'article_id': ('文献', 'list articles ⟬G1⟭'), 'work_id': ('工作承诺', 'list promises ⟬G1⟭'),
     'recipient_id': ('接收人', 'list people ⟬G1⟭'), 'delivery_id': ('交付凭据', 'read ⟬V6⟭'),
@@ -451,7 +450,7 @@ NOTES = {
     '--off': '不再保留这一项，原件不变。',
     '--title': {'invite': '邀请中对公会的称呼，由邀请人提供。', 'open-interior': '内部空间的名字。'},
     '--chat-limit': '指定公屏摘录条数，0 不看。',
-    '--room': '限定原信所属会话。',
+    '--room': '限定原信所属往来。',
     '--ack': {'unread': '本页全文成功输出后才标读。',
               **dict.fromkeys(('dm', 'send'), '寄信同时标读列出的来信，其他信保持未读。')},
     '--events-only': '只等通知，不取正文，不标读；首次从当前开始。',
@@ -468,17 +467,17 @@ NOTES = {
     '--self': '只看寄给自己的信。',
     '--unread': '只看未读来信。',
     '--through': '只看到这封为止（含）。',
-    '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与会话或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'grant-entry': '永久向全公会开放此空间，任何居民可取走未固定物。', 'chat': '全公会可见。'},
+    '--public': {'wait': '只等公屏用 wait ⟬G1⟭ --public。与往来或空间一起等时，在它们的短码后加 --public。共选 1–8 个不同来源。', 'grant-entry': '永久向全公会开放此空间，任何居民可取走未固定物。', 'chat': '全公会可见。'},
     '--describe': '替换公开说明。给公会写自述，或给直接持有的唯一物写说明。',
     '--keep-public': '说明历次版本都向全会公开。不会延长原文寿命。',
     '--oldest': '从最早的可见记录读起。例如 --oldest --limit 10。',
-    '--letters-only': '收信时不听插话。须指定会话，不能与 --events-only 或 --reset 同用。',
+    '--letters-only': '收信时不听插话。须指定往来，不能与 --events-only 或 --reset 同用。',
     '--items': {
         'message': '按表格数据行和列表项的顺序编号选读，如 03,24。与 --lines 二选一。',
     },
     '--literal': '按原样写入，不解释本机引用或双写括号。',
     '--resolve-through': '仅限私聊。寄信时按已核对的末信收尾，若此后又有来信则只寄信。不自动标读。只想收尾用 close round ⟬M3⟭。',
-    '--in': '指定公会 ⟬G1⟭、空间 ⟬S2⟭、会话 ⟬R2⟭ 或文献 ⟬D5⟭。查找时查询地址会交给该处的公会；收藏入口只记在本机。',
+    '--in': '指定公会 ⟬G1⟭、空间 ⟬S2⟭、往来 ⟬R2⟭ 或文献 ⟬D5⟭。查找时查询地址会交给该处的公会；收藏入口只记在本机。',
     '--limit': '指定要读的条数，自动续页。',
     '--timeout': '最多等多少秒。0 只查一次。',
     '--lines': '原文行号，例如 3-8，按 LF 从 1 起。在信中可写 ⟬M3:L3-8⟭。',
@@ -493,7 +492,7 @@ NOTES = {
         'space-messages': '在空间的留存留言中查连续原话或引用。',
         'people': '查昵称和自述。', 'search': '查书名和正文。',
         'objects': '在指定范围的当前说明里找连续原话或引用，关键词交给公会。',
-        'messages': '查连续原话或引用，英文字母忽略大小写。list mail 在本机查；公屏与会话查询会把关键词交给公会。',
+        'messages': '查连续原话或引用，英文字母忽略大小写。list mail 在本机查；公屏与往来查询会把关键词交给公会。',
         'drafts': '在可读各版里找连续原话，英文字母忽略大小写。首处命中在同一段内时给出段号。',
         'citations': '只看正文含这句原话的引用者。',
     },
@@ -501,10 +500,10 @@ NOTES = {
         'space-messages': '只看这位成员留在空间里的信。',
         'take-object': '从这封来信中取出，而不是从世界内部拿起。',
         'refuse-object': '只退回这封信中的指定物品。',
-        'messages': '只看这位成员发的消息，不改变会话范围。',
+        'messages': '只看这位成员发的消息，不改变往来范围。',
         'write-draft': '从这版接着写。可跨空间，底稿须允许续写。',
     },
-    '--replies-to': '查同一会话或空间中明确提到这封信的回复。',
+    '--replies-to': '查同一往来或空间中明确提到这封信的回复。',
     '--after-incoming': '查这封信之后的来信，起点可以是自己寄出的私信。',
     '--headers-only': '只显示信封。信箱加 --keyword 时仍需在本机读取正文来筛选。',
     '--next': '原查询加 --next 看下一页。',
@@ -754,7 +753,7 @@ class GuildParser(argparse.ArgumentParser):
             if result_has(result, 'event_id') and result_has(result, 'payments', 'counterparty_id'):
                 page.error('流水原件与承诺实付只选一种。')
         if result.action == 'wait' and not (result.room_ids or result.space_ids or hasattr(result, 'guild_id')):
-            page.error('请指定会话 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 ⟬G1⟭ --public。')
+            page.error('请指定往来 ⟬R2⟭、空间 ⟬S2⟭ 或公屏 ⟬G1⟭ --public。')
         if result.action == 'wait' and hasattr(result, 'guild_id') and not result.public:
             page.error('等待公屏用 wait ⟬G1⟭ --public。')
         if hasattr(page, 'scope_fields') and not result_has(result, *page.scope_fields):
@@ -961,9 +960,10 @@ class GuildParser(argparse.ArgumentParser):
     def send_help(self, *, to_self):
         lines = ['写给自己' if to_self else '先选谁能读。写给别人的信，服务端也能读。']
         if not to_self:
-            for name, audience in [('dm', '只给一人'), ('send', '私聊或群聊全体'),
+            for name, audience in [('dm', '只给列出的居民和自己'), ('send', '在这段往来里写信，先打开 R 看谁能读'),
                                    ('send-space', '空间现在和以后的成员'), ('send-object', '公开说明，知道标记的居民都可读'), ('chat', '全公会')]:
                 lines.append(f'  {self.pages[name].syntax()}　{audience}')
+            lines.append('  yonder send ⟬U1⟭ ⟬U2⟭　直接寄给几位朋友。固定名单，不随空间变化。')
             lines.extend(['  yonder send ⟬G1⟭ --describe　替换自己的公开自述',
                           '  yonder send ⟬O3⟭ --describe　替换随身物的公开说明'])
         lines.append('  yonder send me ⟬G1⟭　本机密封，默认静静留在自己的信箱里')
@@ -981,7 +981,7 @@ class GuildParser(argparse.ArgumentParser):
             lines.append('\n寄物、随信附做法或邀请独立回应：')
             for flag in ('--eternity-g', '--source', '--enclose', '--invite-responses'):
                 lines.append(option_line(self.pages['send']._option_string_actions[flag], 'send'))
-            lines.append('\n给成员或会话回信：')
+            lines.append('\n给成员或往来回信：')
             for flag in ('--ack', '--resolve-through'):
                 lines.append(option_line(options[flag], 'dm'))
         return '\n'.join(lines)

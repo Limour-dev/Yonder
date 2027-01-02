@@ -37,7 +37,7 @@ export function watchChat(page, unread, update) {
   status(live);
 
   async function poll() {
-    const source = room_id ? {kind: 'room', room_id, after} : {kind: 'public', after};
+    const source = kind !== 'public' ? {kind: 'room', room_id, after} : {kind: 'public', after};
     const query = {sources: [source], timeout_seconds: Math.min(15, WAIT_SECONDS)};
     if (kind === 'dm') query.hearing = 'view';
     let change, next;

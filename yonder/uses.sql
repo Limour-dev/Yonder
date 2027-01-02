@@ -148,7 +148,8 @@ CREATE VIEW unread_mail AS SELECT p.member_id,m.* FROM reader_progress p JOIN le
     JOIN audiences c ON c.id=m.room_id
     WHERE m.seq>p.read_seq AND m.sender<>p.member_id AND NOT EXISTS (
         SELECT 1 FROM reading a WHERE a.expression=m.message_id AND a.reader_u=p.member_id AND a.state='seen'
-    ) AND (i.id IS NULL OR ((i.notification_policy='readers' OR (i.notification_policy='owner' AND i.owner_u=p.member_id))
+    ) AND (c.first_u IS NOT NULL OR ((i.id IS NULL OR i.notification_policy='readers' OR
+        (i.notification_policy='owner' AND i.owner_u=p.member_id))
         AND NOT EXISTS (SELECT 1 FROM blocked b WHERE b.member_id=p.member_id AND b.sender=m.sender)));
 CREATE VIEW notifications AS SELECT m.* FROM unread_mail m WHERE NOT EXISTS (
     SELECT 1 FROM reading WHERE state='muted' AND reader_u=m.member_id AND stream=m.room_id);

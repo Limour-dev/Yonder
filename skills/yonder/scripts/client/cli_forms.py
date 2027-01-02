@@ -50,7 +50,7 @@ COMMANDS = {
     'deliver': Command('按入口版本投递', {'入口': ('R', 'inlet_id'), '收件人': ('U', 'owner_id'), '受众': ('R', 'audience_id'), '规则版': ('number', 'version'), '接受历史': ('text', 'accept_history'), '正文': ('text', 'body')}, '核对入口后寄出。dynamic 含未来成员，public 全体居民可读。', '寄出', results=dict(信件='message_id')),
     'solicit': Command('具名征答', {'会话': ('R', 'room_id'), '期限秒': ('number', 'invite_responses_seconds'), '正文': ('text', 'body')}, '截止后向固定读者展示具名回应。', '征答', results=dict(信件='message_id')),
     'dm': Command('寄信', {'收件人': ('U', 'member_id'), '正文': ('text', 'body')}, '私信；邮局可读。', advance=Advance.LETTER, results=dict(信件='message_id')),
-    'send': Command('在会话中发言', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '会话成员可见。', results=dict(信件='message_id')),
+    'send': Command('在往来里写信', {'会话': ('R', 'room_id'), '正文': ('text', 'body')}, '先打开往来核对读者。空间留言后来取得资格的人也能读。', results=dict(信件='message_id')),
     'send-space': Command('在空间留言', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '现在和以后能进入这里的人都能读到仍留存的信。', results=dict(信件='message_id')),
     'chat': Command('在公屏发言', {'公会': ('G', 'guild_id'), '正文': ('text', 'body')}, '全公会可见。', '公开'),
     'watch-article': Command('关注修订', {'文献': ('D', 'article_id')}, '把后续修订列入自己的关注。', advance=Advance.WATCH),

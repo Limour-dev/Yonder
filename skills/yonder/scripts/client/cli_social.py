@@ -45,9 +45,8 @@ def conversations(commands, *, skill=False):
     dm.add_argument('member_id')
     if skill:
         dm.add_argument('--guild', dest='guild_id', default=argparse.SUPPRESS, help='寄给自己时选择公会')
-    group = commands.add_parser('group', help='create a fixed group with the listed other members')
-    group.add_argument('title')
-    group.add_argument('member_ids', nargs='+')
+        dm.add_argument('others', nargs='*', metavar='⟬U2⟭')
+        dm.add_argument('--invite-responses', dest='invite_responses_seconds', type=int, default=argparse.SUPPRESS)
     create = commands.add_parser('create-space', help='start a private space; only you join')
     create.add_argument('title', nargs='?', default=argparse.SUPPRESS, help='optional plaintext title visible to invitees')
     commands.add_parser('space', help='current access, personal grant and authorized links').add_argument('space_id')
@@ -69,6 +68,7 @@ def conversations(commands, *, skill=False):
     else:
         destination = send.add_mutually_exclusive_group(required=True)
         destination.add_argument('room_id', nargs='?', default=argparse.SUPPRESS)
+        destination.add_argument('--to', dest='member_ids', nargs='+', default=argparse.SUPPRESS)
         destination.add_argument('--space', dest='space_id', default=argparse.SUPPRESS)
         destination.add_argument('--to-object', dest='object_id', help='PUBLIC description, not private correspondence', default=argparse.SUPPRESS)
         destination.add_argument('--describe', metavar='self|OBJECT_ID', default=argparse.SUPPRESS,
@@ -186,7 +186,7 @@ def conversations(commands, *, skill=False):
     mark = commands.add_parser('read-chat', help='acknowledge selected incoming message IDs in any order')
     if skill:
         mark.add_argument('targets', action=TypedRefs, nargs='+', default=argparse.SUPPRESS, fields=('room_id', 'message_ids'),
-                          metavar='[⟬R2⟭] ⟬M3⟭ ...', hint='请列出同一会话中已看过的来信。')
+                          metavar='[⟬R2⟭] ⟬M3⟭ ...', hint='请列出同一往来中已看过的来信。')
     else:
         mark.add_argument('room_id')
         mark.add_argument('message_ids', nargs='+')

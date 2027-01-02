@@ -24,7 +24,7 @@ yonder-server serve guild
 
 Open http://127.0.0.1:8787/docs for the API reference. Keep `guild/root.invite` private. The furnished layout writes a separate portable `guild/host.key`. Hand this file to the first subject over a private channel and remove it from the server directory before serving or backing up. It is a normal member credential, not writer authority. The server never reads it.
 
-For a bare world use `yonder-server init guild --host-key-hash HEX` instead. Supply the SHA-256 fingerprint of the first member's raw ML-DSA-65 public key generated off the server. No invitation, public room, hall or private key is created. Use that member key to act; income starts at the world epoch. Invite into your own interior, another authorized place, or without a personal passage.
+For a bare world use `yonder-server init guild --host-key-hash HEX` instead. Supply the SHA-256 fingerprint of the first member's raw ML-DSA-65 public key generated off the server. No invitation or private key is created. The public timeline is the first subject's interior; a private letter to that subject goes elsewhere. Use that member key to act; income starts at the world epoch. Invite into your own interior, another authorized place, or without a personal passage.
 
 The first U is the world itself. Its interior already exists at the bare epoch. Creating a U costs three days of income. The invitation creates the new subject, starts income and delivers any gift. `join` binds a key to the same U. `outside` defers visiting, not income.
 
