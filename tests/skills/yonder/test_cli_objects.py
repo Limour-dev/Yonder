@@ -32,6 +32,28 @@ class Objects(SkillCase):
         self.assertIn('我的内部', view('list', 'passages', guild))
         self.assertIn('我的内部', view('list', 'authorities', guild))
 
+    def test_knock_from_a_shared_address(self):
+        def visit(who, *args, body=''):
+            reply = self.skill_command('--port', self.port, '--home', self.root / who, *args, body=body.encode())
+            self.assertEqual(reply.returncode, 0, reply.stderr)
+            return reply.stdout.decode()
+
+        place = self.cli('A', '--brief', 'create-space', 'Garden')['space_id']
+        guild = self.cli('B', 'guilds')['guilds'][0]
+        host = self.cli('A', '--brief', 'me')['member_id']
+        visit('A', 'send', guild, '--public', body='门口 ' + place)
+        letter = visit('B', 'list', 'messages', guild)
+        door = re.search(r'门口 (⟬S\d+⟭)', letter)[1]
+        visit('B', 'carry', 'reference', guild, door)
+        self.assertIn('敲门', visit('B', 'send', door, '--knock', body='可以进来吗？'))
+        mail = visit('A', 'list', 'messages', place, '--knock')
+        self.assertIn('可以进来吗？', mail)
+        self.assertIn('可以进来吗？', visit('A', 'list', 'messages', guild, '--knock'))
+        peer = re.search(r'--member (⟬U\d+⟭)', mail)[1]
+        self.assertNotEqual(peer, host)
+        visit('A', 'grant', 'entry', place, '--member', peer)
+        visit('B', 'enter', door)
+
     def test_offer_and_use_a_key_in_the_resident_language(self):
         def skill(who, *args):
             reply = self.skill_command('--port', self.port, '--home', self.root / who, *args)

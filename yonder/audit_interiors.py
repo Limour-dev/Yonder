@@ -55,7 +55,7 @@ class Interiors:
     def send(self, delivery, items):
         event, sender = self.ledger.event, delivery['sender']
         self.remember()
-        self.db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?)', delivery)
+        self.db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?)', delivery)
         for item in items:
             Move(item, At(holder=sender), At(letter=event)).apply(self.db, event)
 

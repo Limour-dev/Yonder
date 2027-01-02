@@ -5,7 +5,7 @@ from pydantic import Field
 from . import contract as q, responses as r
 
 
-Column = q.shape('Column', name=q.Text, kind=q.RoleKind | Literal['value', 'O', 'S'])
+Column = q.shape('Column', name=q.Text, kind=q.RoleKind | Literal['value', 'O'])
 DraftScope = q.shape('DraftScope', q.DraftAccess)
 Scoped = q.shape('Scoped', q.ReadOptions, scope=NotRequired[Literal['guild'] | q.RoomAnchor | q.SpaceAnchor | q.ArticleQuery | DraftScope])
 Binding = q.shape('Binding', name=q.Text, value=Annotated[q.Prose, Field(description=(

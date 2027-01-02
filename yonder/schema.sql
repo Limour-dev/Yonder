@@ -335,8 +335,10 @@ CREATE TABLE deliveries (
     sender INTEGER NOT NULL REFERENCES identities,
     body_bytes INTEGER NOT NULL CHECK(body_bytes>0),
     sent_at INTEGER NOT NULL,
+    to_right TEXT CHECK(to_right='grant'),
     UNIQUE(stream,seq)
 ) STRICT;
+CREATE INDEX addressed_by_sender ON deliveries(sender,sent_at) WHERE to_right IS NOT NULL;
 CREATE TABLE spaces (
     space_id INTEGER PRIMARY KEY REFERENCES entities(id) DEFERRABLE INITIALLY DEFERRED,
     title TEXT NOT NULL,

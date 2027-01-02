@@ -23,6 +23,10 @@ def round_state(db, room, after):
 
 def query(call):
     data = call.data
+    if call.action == 'messages' and 'to_right' in data:
+        if data.keys() & {'room_id', 'object_id', 'member_id', 'mailbox', 'unread_only'}:
+            raise Problem('invalid_fields', 'choose one audience')
+        return spaces.history(call, data.get('space_id'), data)
     if (ref := data.get('room_id')) and spatial(call.db, ref):
         if data.keys() & {'member_id', 'object_id', 'space_id', 'mailbox'}:
             raise Problem('invalid_fields', 'choose one correspondence')
@@ -70,6 +74,9 @@ def read_message(call):
         room_id = data['room_id']
     else:
         # Only an unscoped lookup may follow a letter outside a conversation.
+        if row := db.execute('''SELECT space_id,to_right,message_id,sender,sent_at,body_bytes
+                FROM readable_right_letters WHERE reader=? AND message_id=?''', (actor, mid)).fetchone():
+            return originals.message_detail(db, dict(row), data)
         if item := post.lookup(db, actor, mid):
             return item
         if row := db.execute('SELECT message_id,sender,sent_at,body_bytes FROM object_letters WHERE message_id=?', (mid,)).fetchone():
@@ -218,7 +225,7 @@ def search(db, rows, keyword, limit, headers, preview):
 
 
 def receipt_view(call, result):
-    if 'message_id' in result and 'space_id' in result:
+    if 'message_id' in result and 'space_id' in result and 'to_right' not in result:
         result['room_id'] = result['space_id']
     if 'resolution_id' in result:
         room = result['room_id']
@@ -281,6 +288,8 @@ def check_pending(call):
     if data.get('public'):
         return references.check(call, data['body'], space=spaces.enter(call, 'S', public_stream(db)))
     if 'space_id' in data:
+        if 'to_right' in data:
+            return check_right_letter(call)
         place = spaces.enter(call, 'S', data['space_id'])
         return references.check(call, data['body'], space=place)
     if 'inlet_id' in data:
@@ -382,6 +391,20 @@ def read_chat(call):
     return room_id, dict(room_id=room_id, read_seq=acknowledge(call, room))
 
 
+def check_right_letter(call):
+    # No lookup of bearers, blocks or reader counts on the writer's path.
+    from .parameters import RIGHT_LETTERS_PER_HOUR
+    db, data = call.db, call.data
+    if data.keys() & {'roles', 'invite_responses_seconds', 'eternity_g', 'source_id'}:
+        raise Problem('invalid_fields', 'address a letter without property or a response audience')
+    if not spatial(db, data['space_id']):
+        raise Problem('not_found', 'check the space address', 404)
+    if db.execute('''SELECT 1 FROM deliveries WHERE sender=? AND to_right IS NOT NULL AND sent_at>?
+                     LIMIT 1 OFFSET ?''', (call.actor, call.now - 3600000, RIGHT_LETTERS_PER_HOUR - 1)).fetchone():
+        raise Problem('rate_limited', 'try addressing a right later', 429)
+    references.check(call, data['body'])
+
+
 def direct(call, event):
     """A single bare frame sent into an interior is a move, not an original."""
     data = call.data
@@ -397,7 +420,7 @@ def direct(call, event):
         raw = body.read(references.WIDTH + 1)
         body.seek(0)
     match = references.FRAME.fullmatch(raw)
-    if not match or match[1] not in (b'O', b'S'):
+    if not match or match[1] != b'O':
         return
     references.check(call, body)
     return transfer_object(call, event, references.from_frame(match).address[3])
@@ -433,6 +456,12 @@ def send(call, event, *, scheduled=False):
         return profiles.mutate(call, event)
     if data.get('member_id') == call.actor:
         return post.deliver(call, event, notify=scheduled)
+    if 'to_right' in data:
+        check_right_letter(call)
+        ref = data['space_id']
+        size = originals.save(call.db, event, data['body'])
+        mailbox.store(call.db, ref, event, event, call.actor, size, call.now, call.actor, to_right=data['to_right'])
+        return ref, dict(space_id=ref, to_right=data['to_right'], message_id=event)
     if move := direct(call, event):
         return move
     if 'space_id' in data or data.get('public'):

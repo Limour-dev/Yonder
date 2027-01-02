@@ -87,7 +87,7 @@ PLACES = {
     'team': ('空间与留言', Trail('通路 进入 成员 退出 讨论 建造', '有进入资格就能读留存的留言。谁此刻在场另查 presence。授权前请看 help rights。',
                               ('可进入的地方', 'spaces', 'space'), ('讨论', 'space-messages')), {
         'create-space': '花本人 2 G 创造一件带空间的物品，起初仅你可进入。名称可省略。手稿另设权限。',
-        'spaces': '我目前能进入的空间，按空间编号从新到旧排列。',
+        'spaces': '从个人、随身物、空间通路和世界内部出发。加 --explore 也找向全公会开放的去处。',
         'space': '看可进入者、授权能力和讨论入口。名单不代表在场。',
         'space-messages': '从新到旧翻空间里留存的讨论，包括加入前的信。用 yonder ⟬M3⟭ 看全文。',
         'send-space': '正文从标准输入读，服务端可读。留言留在空间里，现在和以后进来的人都能读。',
@@ -144,7 +144,7 @@ PLACES = {
         'claim-ubi': '把 read ubi 里已攒下的基本保障领进钱袋。',
         'deposit-g': '将本人或 --source 指定随身物中的 G 存入另一件随身物，不能直接取出。',
     }),
-    'parcels': ('随身物与寄物', Trail('唯一物 物品 物件 收件 退回 拒收 迁移 世界内部 --eternity-g', '只谈论它写标记 Z。信中写 O、S 可能交出实物、资金和附带能力。',
+    'parcels': ('随身物与寄物', Trail('唯一物 物品 物件 收件 退回 拒收 迁移 世界内部 --eternity-g', '只谈论它写标记 Z。写 S 指路，信中写 O 可能交出实物、资金和附带能力。',
                               ('随身物', 'objects', 'object'), ('说明', 'story ⟬O3⟭'), ('物件经历', 'movements ⟬O3⟭')), {
         'objects': '查看随身物。--space 指定能进入的地方，--hall 查世界内部。可按当前说明找。',
         'object': '用物件或对应标记核对说明和空间短码。看见短码不等于有权进入。',
@@ -339,6 +339,7 @@ OBJECT_PATHS = {
           ('向全公会发言，正文从标准输入读', 'send {ref} --public'),
           ('其他去处', 'help map')),
     'S': ('空间',
+          ('门外也能给有授权能力的人写信；查自己能回应的信', 'send {ref} --knock', 'list messages {ref} --knock'),
           ('空间留存的讨论', 'list messages {ref}'),
           ('现在和以后加入的成员可见', 'list promises {ref}'),
           ('看看这里有什么', 'list displays {ref}', 'list objects ⟬G1⟭ --space {ref}'),
@@ -412,6 +413,8 @@ NOTES = {
     },
     '--outside': '不另授空间通路。',
     '--ticket': '凭所寄物件上已有的可重复资格进入，不授予本人。',
+    '--explore': '也寻找仅凭全公会开放就能去的地方。',
+    '--knock': '敲门：只写给现在和以后能授权的人。列信时只看凭授权能力收到的信。',
     '--eternity-g': '确认必要原文的永恒费用。每份 1 G，已永恒的原文不重复收取。',
     '--cancel': '取消本次交谈在这一个目标上的在场。',
     '--take': '解除固定的同时取走，不留给旁人抢先拿走的机会。',
@@ -970,7 +973,7 @@ class GuildParser(argparse.ArgumentParser):
         options = self.pages['dm']._option_string_actions
         lines.extend(['', '正文从标准输入读。信件发出后不能撤回。', option_line(options['--literal'], 'dm')])
         if not to_self:
-            lines.extend(['谈论物件写标记 Z。信里的 O、S 可能交出实物、余额和附带能力，见 help parcels。',
+            lines.extend(['谈论物件写标记 Z。写 S 只指路。信里的 O 可能交出实物、余额和附带能力，见 help parcels。',
                           '给入口投稿，先用 inlet ⟬R2⟭ 核对受众和规则版，见 help inlets。',
                           '复用自己写的整份原文用 --original ⟬M8⟭，不沿用受众和签名，见 help originals。',
                           '历次自述和说明在原文消逝前全会可读。'])
@@ -979,8 +982,8 @@ class GuildParser(argparse.ArgumentParser):
             lines.append(option_line(options[flag], 'dm'))
         if not to_self:
             lines.append('\n寄物、随信附做法或邀请独立回应：')
-            for flag in ('--eternity-g', '--source', '--enclose', '--invite-responses'):
-                lines.append(option_line(self.pages['send']._option_string_actions[flag], 'send'))
+            for flag in ('--eternity-g', '--source', '--enclose', '--knock', '--invite-responses'):
+                lines.append(option_line(self.pages['send-space' if flag == '--knock' else 'send']._option_string_actions[flag], 'send'))
             lines.append('\n给成员或往来回信：')
             for flag in ('--ack', '--resolve-through'):
                 lines.append(option_line(options[flag], 'dm'))

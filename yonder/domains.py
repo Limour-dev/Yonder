@@ -99,6 +99,7 @@ READABLE = manuscripts.FOR_READER + f''',
     prose(kind,record_id,size,writer) AS (
         SELECT 'message',message_id,body_bytes,sender FROM readable_letters WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'message',message_id,body_bytes,sender FROM readable_space_letters WHERE message_id=?2 AND reader=?1
+        UNION ALL SELECT 'message',message_id,body_bytes,sender FROM readable_right_letters WHERE message_id=?2 AND reader=?1
         UNION ALL SELECT 'article',article_id,body_bytes,author FROM published JOIN readable_works USING(article_id)
             WHERE article_id=?2 AND reader=?1
         UNION ALL SELECT 'article',event_id,size_bytes,author FROM expressions JOIN original_lives USING(root_id)
@@ -409,6 +410,7 @@ OPERATIONS = {
                       q.Parcel | q.PublicLetter | q.ToInlet | q.DirectMessage | q.SendToRoom | q.SendToCircle | q.SendSpace | q.SendObject | q.Describe,
                       r.Dispatch,
                       'Use member_id + object_id alone to hand over custody, including spending rights. Deliver letters to a reviewed inlet_id, public=true, an object_id, a space_id, a member_id, a fixed list of member_ids, or the corresponding room_id (R). '
+                      'Use space_id with to_right=grant to address grant bearers from outside (12 per rolling hour; no property, roles or response invitations). '
                       'Use invite_responses_seconds in a fixed group or space to invite independent signed originals. '
                       'object_id is a public description written by the holder or by the subject itself. public=true addresses the world interior. '
                       'Former descriptions remain public while their original survives.',
@@ -418,7 +420,7 @@ OPERATIONS = {
     'resolve-chat': write(social, q.CloseRound, r.RoomReceipt, 'Close the current DM round silently. No contractual effect.'),
     'pending-mail': read(inbox, q.PendingMail, r.Page[r.PendingRoom], 'Read pending conversations. Copy last_unread_id to through_id to bound a scan.'),
     'inbox': read(inbox, q.Page, r.Inbox, 'List conversations and unread totals.'),
-    'messages': read(social, q.Messages, r.Messages, 'Newest readable correspondence first. A space and an inlet following entry to it have separate histories. Intersect message, reply, sender and time filters. after_message_id selects subsequent incoming mail. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
+    'messages': read(social, q.Messages, r.Messages, 'Newest readable correspondence first. Use to_right=grant for incoming live letters to your authority, optionally limited to one space_id. A space and an inlet following entry to it have separate histories. Intersect message, reply, sender and time filters. after_message_id selects subsequent incoming mail. Use headers_only to omit bodies.', download=True, check=references.check_keyword),
     'message': read(social, q.Message, r.MessageResult, 'Read a visible message by ID, including space history while inside. An optional conversation scope restricts the read.', download=True),
     'message-context': read(social, q.MessageContext, r.MessageContext, 'Read excerpts in the same conversation or space. Default around includes the visible original and up to three each side. Earlier/later exclude it and return up to six. Never acknowledges.'),
     'unread': read(inbox, q.Unread, r.Unread, 'Read without acknowledging. To continue past deferred messages use next_after_id as after_id.', download=True),
@@ -436,7 +438,7 @@ OPERATIONS = {
     'create-space': write(objects, q.NewSpace, r.CreatedSpace, 'Spend 2 personal G to create a unique object with an accessible interior.'),
     'leave-space': write(spaces, q.LeaveSpace, r.Relinquished, 'Surrender this personal enter grant permanently. Other routes are unaffected.'),
     'space': read(spaces, q.SpaceQuery, r.SpaceResult, 'Read the current roster and whether you can grant entry.'),
-    'spaces': read(spaces, q.Page, r.Page[r.Space], 'List accessible spaces, independent of session presence.'),
+    'spaces': read(spaces, q.SpaceDirectory, r.Page[r.Space], 'List world, personal, carried and via-space entry routes. Set explore=true to also find all other open spaces. No presence required.'),
     'write-draft': prose(manuscripts, q.WriteDraft, r.DraftReceipt, 'Create an immutable draft or continuation.'),
     'drafts': read(manuscripts, q.Drafts, r.DraftPage, 'Find drafts visible to you.', check=references.check_keyword),
     'draft': read(manuscripts, q.DraftDetail, r.DraftResult, 'Read a draft. Compare visible ancestry with compare_draft_id.', download=True),
@@ -489,7 +491,7 @@ OPERATIONS = {
     'transfer-grant': write(interiors, q.Transfer, r.EntryReceipt,
                             'Transfer one effective grant mandate to U, held O or reachable S. Name from_object_id or from_space_id to disambiguate.'),
     'authorities': read(interiors, q.BearerPage, r.Page[r.Authority], 'List spaces you can grant entry to. Optionally filter by a held object.'),
-    'passages': read(interiors, q.BearerPage, r.Page[r.Passage], 'List personal, carried and current space passages. Optionally filter by a held object.'),
+    'passages': read(interiors, q.Routes, r.Page[r.Passage], 'List personal, carried and current space passages. Optionally filter by a held object.'),
     'enter-space': write(interiors, q.Enter | q.AcquireOnly | q.AcquireAsset, r.EntryReceipt,
                          'Check a route or redeem a one-use right on a held object. Standing rights work immediately without a visit.'),
     'fix-object': write(objects, q.Fix, r.ObjectReceipt, 'Fix an object in place and hold the key. First use costs 1 G. Use send before fastening.'),

@@ -52,6 +52,8 @@ def letter(item):
         for row in item['items']:
             yield f"  {item_ref(mid, row)} · {quote(row['text'])}"
     else:
+        if not any(key in item for key in ('body', 'body_preview')):
+            return
         if 'first' in item:
             yield f"节选 {line_span(item)} / {item['total_lines']} 行　原件 yonder {mid}"
         elif item.get('paragraph'):

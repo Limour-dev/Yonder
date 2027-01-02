@@ -58,6 +58,8 @@ class Encounter:
         status, result = reply
         action, data, view = self.action, self.data, self.output.view
         if status != 200:
+            if action in ('space', 'enter-space') and 'space_id' in data and result.get('error') in ('not_found', 'forbidden'):
+                return status, result | {'hint': '请核对空间和当前资格。想向能授权的人写信，可用 send 空间短码 --knock，正文从标准输入读。'}
             if action == 'message-context' and result.get('error') == 'not_found':
                 return status, result | {'hint': '找不到这封信所在的交谈。请核对原信是否仍可读；自寄信没有交谈。'}
             if action == 'mentions':

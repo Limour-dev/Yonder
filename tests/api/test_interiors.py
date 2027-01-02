@@ -83,12 +83,114 @@ class Interiors(GuildTest):
         mark = self.read(self.a, 'space', space_id=space)['mark']
         frame = '\0{S:' + mark.split(':', 1)[1].rsplit(':', 1)[0] + ':' + space + '}'
         self.call(self.a, 'place-reference', dict(space_id=hall, reference=frame))
-        self.assertFalse(any(x['reference'] == frame for x in self.read(self.b, 'displays', space_id=hall)['items']))
+        self.assertTrue(any(x['reference'] == frame for x in self.read(self.b, 'displays', space_id=hall)['items']))
+        self.reject('not_found', self.b, 'space', dict(space_id=space), '')
         target = dict(space_id=space, member_id=self.bob)
         self.call(self.a, 'grant-entry', target)
         self.assertTrue(any(x['reference'] == frame for x in self.read(self.b, 'displays', space_id=hall)['items']))
         self.assert_ledger(900)
 
+
+    def test_directions_and_a_letter_outside_the_door(self):
+        from .test_mentions import address
+        from .test_questions import search
+        from .test_counts import query, rows
+        library = self.call(self.a, 'create-space', dict(title='library'), 'library')
+        garden = self.call(self.a, 'create-space', dict(title='garden'), 'garden')
+        here = dict(space_id=library['space_id'])
+        there = dict(space_id=garden['space_id'])
+        door = address('S', garden, 'space_id')
+        place = address('S', library, 'space_id')
+        self.call(self.a, 'grant-entry', dict(here, public=True))
+        for action in ('spaces', 'passages'):
+            self.assertNotIn(here['space_id'], str(self.read(self.b, action)))
+            self.assertIn(here['space_id'], str(self.read(self.b, action, explore=True)))
+        self.call(self.a, 'send', dict(here, body=door), 'in-library')
+        reader = self.join()['member_id']
+        note = self.call(self.b, 'send', dict(member_id=reader, body=place))
+        self.assertEqual(self.read(self.c, 'message', message_id=note['message_id'])['body'], place)
+        ship = self.call(self.a, 'create-space', {}, 'ship')['space_id']
+        self.put(self.a, dict(space_id=ship, object_id=here['space_id']))
+        self.reject('not_found', self.c, 'space', dict(space_id=ship), '')
+        self.call(self.c, 'enter-space', here)
+        self.assertEqual(self.read(self.c, 'messages', **here)['items'][0]['body'], door)
+        self.reject('forbidden', self.c, 'enter-space', there, 'locked')
+        self.call(self.c, 'send', dict(public=True, body=door + door), 'sign')
+        self.call(self.c, 'place-reference', dict(here, reference=door))
+        self.assertEqual(door, str(self.read(self.c, 'displays', **here)['items'][0]['reference']))
+        self.call(self.c, 'take-reference', dict(here, reference=door))
+        self.assertEqual(self.read(self.c, 'messages', **here)['items'][0]['body'], door)
+        self.call(self.a, 'send', dict(there, body='private'), 'secret')
+        self.call(self.a, 'grant-entry', dict(there, member_id=self.bob), 'visitor')
+        envelope = dict(there, to_right='grant', body='May I? ' + door)
+        sent = self.call(self.c, 'send', envelope, 'ask')
+        self.assertEqual(sent, self.call(self.c, 'send', envelope, 'ask'))
+        key = dict(message_id=sent['message_id'])
+        self.assertNotIn('room_id', sent)
+        self.assertNotIn(self.alice, str(sent))
+        self.assertEqual(self.read(self.c, 'message', **key)['body'], envelope['body'])
+        self.assertEqual([m['body'] for m in self.read(self.b, 'messages', **there)['items']], ['private'])
+        self.reject('not_found', self.b, 'message', key, '')
+        self.reject('not_found', self.c, 'messages', there, '')
+        self.reject('not_found', self.c, 'space', there, '')
+        self.reject('not_found', self.c, 'message', dict(there, **key), '')
+        self.assertFalse(self.read(self.c, 'messages', to_right='grant')['items'])
+        def mail(actor):
+            return self.read(actor, 'messages', to_right='grant', keyword=door)['items']
+        def facts(actor):
+            return rows(self.read(actor, 'answers', **query(search('ask', sql='SELECT 信件 FROM 权利来信'))))
+        self.assertEqual(mail(self.a)[0]['sender'], reader)
+        self.assertTrue(facts(self.a))
+        self.assertFalse(facts(self.b))
+        self.assertFalse(mail(self.b))
+        self.call(self.a, 'transfer-grant', dict(there, member_id=self.bob))
+        self.call(self.b, 'leave-space', self.departure(self.b, garden['space_id']))
+        self.assertFalse(mail(self.a))
+        self.reject('not_found', self.a, 'message', key, '')
+        self.reject('forbidden', self.a, 'grant-entry', dict(there, member_id=reader), 'former')
+        self.reject('not_found', self.b, 'space', there, '')
+        self.assertEqual(mail(self.b)[0]['body'], envelope['body'])
+        self.call(self.b, 'grant-entry', dict(there, member_id=reader))
+        self.now = '2030-02-02T03:04:05.000+00:00'
+        for actor, msg in ((self.c, note), (self.b, sent)):
+            self.assertTrue(self.read(actor, 'message', message_id=msg['message_id'])['body']['faded'])
+        self.assertFalse(mail(self.b))
+        self.call(self.c, 'enter-space', there, 'winter')
+        self.assert_ledger(900)
+
+    def test_knocking_never_enumerates_or_broadcasts(self):
+        from yonder.parameters import RIGHT_LETTERS_PER_HOUR
+        from .test_mentions import address
+        myself = self.read(self.a, 'me')
+        door = address('S', myself, 'member_id')
+        self.call(self.b, 'send', dict(public=True, body=door))
+        self.reject('forbidden', self.a, 'send', dict(member_id=self.bob, body=address('O', myself, 'member_id')))
+        self.call(self.a, 'block', dict(member_id=self.bob))
+        letter = dict(space_id=self.alice, to_right='grant', body='敲门')
+        for i in range(RIGHT_LETTERS_PER_HOUR):
+            sent = self.call(self.b, 'send', letter, f'knock:{i}')
+            self.assertNotIn('member_ids', sent)
+        self.reject('rate_limited', self.b, 'send', dict(letter, space_id=self.bob), 'more')
+        self.assertFalse(self.read(self.a, 'messages', to_right='grant')['items'])
+        self.assertFalse(self.read(self.a, 'messages', space_id=self.alice)['items'])
+        self.assertFalse(self.read(self.a, 'messages', keyword='敲门')['items'])
+
+    def test_an_entrance_is_not_an_enclosure_even_alongside_the_object(self):
+        from .test_mentions import address
+        shop = self.call(self.a, 'create-space', {})
+        door = address('S', shop, 'space_id')
+        obj = address('O', shop, 'object_id')
+        public = self.call(self.a, 'send', dict(public=True, body='Visit ' + door), 'sign')
+        reused = self.call(self.a, 'send', dict(member_id=self.bob, original_id=public['message_id']), 'reuse')
+        self.assertEqual(self.read(self.b, 'message', message_id=reused['message_id'])['body'], 'Visit ' + door)
+        gift = dict(member_id=self.bob, body=door + obj + door)
+        self.reject('eternity_required', self.a, 'send', gift, 'fee')
+        parcel = self.call(self.a, 'send', dict(gift, eternity_g=1), 'gift')
+        self.assertEqual(parcel['object_ids'], [shop['object_id']])
+        key = dict(message_id=parcel['message_id'])
+        self.call(self.b, 'take-object', dict(key, object_id=shop['object_id']))
+        self.assertEqual(self.read(self.b, 'message', **key)['body'], door + obj.replace('{O:', '{z:') + door)
+        self.assert_ledger(900)
 
     def test_founding_charges_the_ordinary_host(self):
         self.path = self.path.with_name('unfunded')

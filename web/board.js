@@ -21,7 +21,7 @@ async function pin({space_id, item, paper}) {
   const {reference, member_id} = item;
   const [kind,node,guild,id,part] = reference.slice(2,-1).split(':');
   const local = `${node}:${guild}` === localOrigin;
-  const type = ['O','S'].includes(kind) ? 'z' : kind;
+  const type = kind === 'O' ? 'z' : kind;
   const readable = local && Object.hasOwn(originals,type);
   const title = (objects[kind] ?? kind) + position(kind,part);
   const summary = text('span', readable ? '正在查阅…' : editable(reference));
@@ -31,6 +31,7 @@ async function pin({space_id, item, paper}) {
     note.classList.add('parchment','unpin');
     note.append(text('p', summary.textContent),text('small',editable(reference)));
     if (readable) note.append(doorway('阅读原件与引用', type, id, part));
+    else if (local && kind === 'S') note.append(doorway('前往或敲门', kind, id));
     else if (!local) note.append(text('small','外部地址，未联网。'));
     note.append(doorway(`张贴人 · ${member_id}`, 'U',member_id),correspond(member_id));
     const take = socialButton('撤下展示', () => {

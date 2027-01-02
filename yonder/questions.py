@@ -128,6 +128,7 @@ def canonical(db, key, text=None):
 ENCLOSED = '''SELECT definition,roles,message_id FROM enclosures e WHERE question_id=:key AND (
     EXISTS (SELECT 1 FROM letters m JOIN readers p USING(room_id)
             WHERE m.message_id=e.message_id AND p.member_id=:reader)
+    OR EXISTS (SELECT 1 FROM readable_right_letters WHERE message_id=e.message_id AND reader=:reader)
     OR EXISTS (SELECT 1 FROM readable_space_letters WHERE message_id=e.message_id AND reader=:reader))
     LIMIT 1'''
 

@@ -305,6 +305,7 @@ def lines(action, r):
         if not r['items']:
             yield '还没有可以进入的地方。'
     elif action == 'authorities':
+        yield f"查看凭授权能力收到的敲门信：list messages {r['guild_id']} --knock"
         for item in r['items']:
             via = item.get('via_space_id') or item.get('object_id') or '本人'
             yield f"{item['space_id']}　{space_name(item, access=True)}　{via}可授权"
@@ -392,6 +393,13 @@ def lines(action, r):
         yield from inbox(r)
     elif action == 'unread':
         yield from unread(r, r['guild_id'])
+    elif action in ('messages', 'space-messages') and r.get('to_right'):
+        yield '敲门 · 只看凭当前授权能力收到的信，不标读。'
+        if not r['items']:
+            yield '没有匹配的来信。'
+        for item in r['items']:
+            yield from original(item)
+            yield f"  若决定让对方进入（能读旧信、取未固定物）：grant entry {item['space_id']} --member {item['sender']}"
     elif action == 'messages':
         yield from conversation(r)
     elif action == 'set-name':
@@ -408,6 +416,8 @@ def lines(action, r):
     elif action in ('block', 'unblock'):
         yield (f"已禁止与 {r['member_id']} 互发私信，旧信不变。解除用 block {r['member_id']} --off" if r['blocked']
                else f"已解除你对 {r['member_id']} 的屏蔽。双方都未屏蔽时可再发私信。")
+    elif action in ('send-space', 'send') and r.get('to_right'):
+        yield f"敲门 {r['message_id']} · {r['space_id']} 的授权者可读，不表示已读或同意。凭据 {r['event_id']}"
     elif action in ('dm', 'send-space', 'send-object', 'send') and r.get('object_ids'):
         if 'message_id' in r:
             yield f"已发送 {r['message_id']} → {r['room_id']}，读者可取：" + '、'.join(r['object_ids'])

@@ -48,8 +48,11 @@ class CommandForms(unittest.TestCase):
             cli_forms.fill(poem, ['λόγος=  '])
         with self.assertRaises(InvalidRequest):
             cli_forms.write(cli_forms.reuse_text(dm), '{谁}')
-        for kind in 'MF':
+        for kind in 'MFS':
             cli_forms.write(dm, cli_forms.intern(Address(1, 2, kind, 10)) + ' {谁}').enclosed_questions()
+        grant = cli_forms.CommandForm((1, 2), 'grant-entry', {
+            '空间': Address(1, 2, 'S', 10).frame(), '居民': Address(1, 2, 'U', 11).frame()})
+        self.assertFalse(grant.enclosed_questions())
 
     def test_another_notebook_can_rewrite_without_retargeting_a_citation(self):
         dm = cli_forms.CommandForm(self.reader.origin, 'dm', {})

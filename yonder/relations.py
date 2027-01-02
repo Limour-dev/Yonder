@@ -43,6 +43,8 @@ IDENTITY = {
 }
 # Restrict rows before Q joins, counts and provenance are evaluated.
 PLACES = {
+    '权利来信': View({'空间': 'S', '权利': 'text', '寄件人': 'U', '信件': 'M'}, '''SELECT message_id,space_id,to_right,sender,message_id
+        FROM readable_right_letters WHERE reader=:actor AND sender<>:actor AND text_available(message_id)'''),
     '空间来信': View({'空间': 'S', '寄件人': 'U', '信件': 'M'}, '''SELECT message_id,space_id,sender,message_id
         FROM readable_space_letters WHERE reader=:actor'''),
     '可读来信': View({'收件人': 'U', '寄件人': 'U', '信件': 'M'}, '''SELECT d.message_id,d.recipient,d.sender,d.message_id
@@ -119,6 +121,7 @@ EXPERIENCES = {
                 OR x.event_id IN (SELECT article_id FROM readable_works WHERE reader=:actor)
                 OR x.event_id IN (SELECT message_id FROM readable_letters WHERE reader=:actor)
                 OR x.event_id IN (SELECT message_id FROM readable_space_letters WHERE reader=:actor)
+                OR x.event_id IN (SELECT message_id FROM readable_right_letters WHERE reader=:actor)
                 OR (x.audience='grant' AND x.event_id IN (SELECT resource FROM effective_rights WHERE permission='read' AND member_id=:actor))
                 OR (x.audience='terms' AND x.destination IN (SELECT promise_id FROM promises WHERE space_id IN
                     (SELECT space_id FROM accessible WHERE member_id=:actor) OR promise_id IN (SELECT promise_id FROM parties WHERE member_id=:actor))))
@@ -131,6 +134,7 @@ VIEWS = {
     **PLACES,
     '可见历史': View({'主体': 'U', '事件': 'E'}, '''SELECT id,actor,id FROM events WHERE actor=:actor OR id IN
         (SELECT message_id FROM readable_letters WHERE reader=:actor) OR id IN (SELECT message_id FROM readable_space_letters WHERE reader=:actor)
+        OR id IN (SELECT message_id FROM readable_right_letters WHERE reader=:actor)
         OR id IN (SELECT article_id FROM readable_works WHERE reader=:actor) OR id IN (SELECT event_id FROM selections) ORDER BY sequence'''),
     '当前描述': View({'署名': 'U', '版本': 'E'}, '''SELECT bio_id,author,bio_id FROM current_selection
         JOIN expressions ON event_id=bio_id WHERE text_available(bio_id)'''),

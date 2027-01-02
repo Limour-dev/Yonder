@@ -6,7 +6,7 @@ from .addresses import Address, AddressBook, CODE, LOCATED, SUFFIX, UnknownRefer
 from .cli_request import InvalidRequest
 
 
-CROSS_GUILD = 'UDVQCZFM'
+CROSS_GUILD = 'UDVQCZFMS'
 SPECIAL = re.compile('[⟬⟭]')
 FRAME = re.compile(r'\x00\{([^{}]{52})(:' + SUFFIX + r')?\}')
 
@@ -53,14 +53,14 @@ def expand_chunks(chunks, *, verbatim=False, private=False, parcels=(), referenc
             except UnknownReference:
                 raise InvalidRequest('invalid_reference', '请核对原件的位置或问题角色。尚未发送。') from None
             for code, (address, suffix) in zip(codes, AddressBook().resolve_many(refs), strict=True):
-                if address.kind in 'OS' and not placement:
+                if address.kind == 'O' and not placement:
                     if references_only:
                         address = address.citation
                     elif not parcels:
                         raise InvalidRequest('invalid_reference', f'谈论 {code} 请写标记；递送实物请确认 --eternity-g 1。')
                 if address.kind == 'C' and address.node == address.guild:
                     raise InvalidRequest('invalid_reference', '家里的安排和邀请命令不能随信传递。')
-                if not private and address.kind not in CROSS_GUILD + ('MOS' if placement or parcels else 'M'):
+                if not private and address.kind not in CROSS_GUILD + ('MO' if placement or parcels else 'M'):
                     raise InvalidRequest('invalid_reference', f'{code} 不能作为公开提及。尚未发送。')
                 codes[code] = address.frame(suffix)
         yield ''.join(codes.get(p, p) for p in parts).encode()

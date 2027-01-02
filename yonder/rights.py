@@ -13,6 +13,12 @@ ROUTES = f'''SELECT g.seq,g.resource space_id,s.title,g.acquire,g.subject bearer
 KNOWN = f'''SELECT space_id FROM ({MANAGED}) UNION SELECT space_id FROM ({ROUTES})'''
 
 
+# A public permission names nobody. An actual passage via another space is
+# itself a discoverable route, as are personal invitations and carried keys.
+def directory(data):
+    return '' if data.get('explore') else 'AND (bearer IS NOT NULL OR space_id IN world_interior)'
+
+
 def require_payment(db, actor, source):
     if not db.execute('SELECT 1 FROM payers WHERE resource=? AND member_id=?', (source, actor)).fetchone():
         raise Problem(*FORBIDDEN)
@@ -43,12 +49,13 @@ def personal(db, actor):
 def visible(db, actor, ref, origin):
     kind, node, guild, key = ref.address
     if (node, guild) != origin:
-        return kind in 'ZzUDVQMF'
+        return kind in 'ZzUDVQMFS'
     if kind == 'S':
-        return db.execute(f'SELECT 1 FROM ({KNOWN}) WHERE space_id=?2', (actor, key)).fetchone()
+        return db.execute('SELECT 1 FROM spaces WHERE space_id=?', (key,)).fetchone()
     if kind == 'M':
         return db.execute('''SELECT 1 FROM deliveries JOIN audiences ON id=stream WHERE message_id=?2 AND sender=?1
             UNION ALL SELECT 1 FROM readable_space_letters WHERE reader=?1 AND message_id=?2
+            UNION ALL SELECT 1 FROM readable_right_letters WHERE reader=?1 AND message_id=?2
             UNION ALL SELECT 1 FROM object_letters WHERE message_id=?2
             UNION ALL SELECT 1 FROM readable_letters WHERE reader=?1 AND message_id=?2''', (actor, key)).fetchone()
     if kind == 'F':

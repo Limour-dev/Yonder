@@ -5,6 +5,8 @@ ATTEMPT_LIMIT = 7 * 86400
 REVIEW_LIMIT = 3 * 86400
 MAX_LONG_POLL_SECONDS = 2**31 - 1
 
+# One writer's budget across all audiences that have not solicited personal mail.
+RIGHT_LETTERS_PER_HOUR = 12
 QUERY_PAGE_SIZE = 20
 CHAT_PREVIEW = 10
 MAX_CHAT_PREVIEW = 20

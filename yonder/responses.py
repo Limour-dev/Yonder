@@ -95,7 +95,7 @@ Block = shape('Block', MemberReceipt, blocked=bool)
 RoomKind = Literal['dm', 'group', 'public', 'space']
 MessageIdentity = shape('MessageIdentity', message_id=ID, sender=ID, sent_at=Time)
 Message = shape('Message', MessageIdentity, optional=True, respond_until=Time, roles=contract.Roles,
-                memory_id=ID, unread=bool, peer_id=ID, paragraph=int, match_offset=int,
+                to_right=contract.RightAudience, space_id=ID, memory_id=ID, unread=bool, peer_id=ID, paragraph=int, match_offset=int,
                 room_id=ID, name=DisplayName, seq=int, body=Text, body_preview=str, preview=Preview, truncated=bool)
 MessageResult = shape('MessageResult', Read, Message, public=NotRequired[bool], room_kind=NotRequired[RoomKind],
                       body=Text, after_message_id=NotRequired[ID], space_id=NotRequired[ID])
@@ -110,7 +110,7 @@ Room = shape('Room', optional=True, space_id=ID | None, current=bool, can_send=b
              seq=int, unread=int, read_seq=int, members=list[RoomMember])
 Conversation = shape('Conversation', optional=True, room=Room, items=list[Message], remaining=int, peer_id=ID,
                      member_id=ID, as_of=Time, resolution_id=ID, skipped=int, next_after_id=ID | None, through_id=ID)
-Messages = shape('Messages', Overview, mailbox=NotRequired[bool], object_id=NotRequired[ID], space_id=NotRequired[ID], member_id=NotRequired[ID],
+Messages = shape('Messages', Overview, to_right=NotRequired[contract.RightAudience], mailbox=NotRequired[bool], object_id=NotRequired[ID], space_id=NotRequired[ID], member_id=NotRequired[ID],
                  after_message_id=NotRequired[ID], filtered=NotRequired[bool], headers_only=NotRequired[bool],
                  items=list[Message], next_before=contract.Continuation | None, room=Room | None)
 Incoming = with_config(strict=True, extra='forbid', json_schema_extra={
@@ -128,12 +128,12 @@ InletPreview = shape('InletPreview', Origin, inlet_id=ID, room_id=ID, version=in
                      can_read=bool, can_send=bool)
 Sent = shape('Sent', RoundView, optional=True, inlet_id=ID, owner_id=ID, roles=contract.Roles, respond_until=Time,
              queued=bool, undelivered=str, sealed=bool, newer_mail=bool, read_seq=int, message_id=ID, room_id=ID,
-             member_id=ID, space_id=ID, object_id=ID, eternity_g=int, source_id=ID, seq=int, version=int, object_ids=list[ID])
+             to_right=contract.RightAudience, member_id=ID, space_id=ID, object_id=ID, eternity_g=int, source_id=ID, seq=int, version=int, object_ids=list[ID])
 Dispatch = TypeAliasType('Dispatch', Sent | SelfPublication | ObjectPublication)
 Participation = shape('Participation', Receipt, room_id=ID, choice=Literal['mute', 'notify', 'leave'])
 Arrangement = shape('Arrangement', optional=True, arrangement_id=ID, due=Time | None, match=Literal['any', 'all'],
                     after_seconds=int, on_sender_id=ID, unless_sender_id=ID, on_article_id=ID, member_id=ID,
-                    memory_id=ID, room_id=ID, space_id=ID, public=bool, inlet_id=ID, version=int, owner_id=ID,
+                    to_right=contract.RightAudience, memory_id=ID, room_id=ID, space_id=ID, public=bool, inlet_id=ID, version=int, owner_id=ID,
                     audience_id=ID, accept_history=str, member_ids=list[ID], object_id=ID, eternity_g=int, source_id=ID, message_ids=list[ID],
                     resolve_through_id=ID, original_id=ID, enclosures=list[str], roles=contract.Roles,
                     invite_responses_seconds=int, size=int, block=str, next_offset=int | None)

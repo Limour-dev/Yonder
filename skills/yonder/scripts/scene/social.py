@@ -111,6 +111,10 @@ def neighborhood(page):
 
 
 def original(item):
+    if item.get('to_right'):
+        yield f"敲门 · {item['space_id']} · 写给当前能授权的人，不是空间留言。"
+        yield from letter(item)
+        return
     place, back = surroundings(item)
     yield f"公会 {item['guild_id']} · {place} · 仅查看，不标读"
     after = item.get('after_message_id')

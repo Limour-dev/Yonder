@@ -211,6 +211,9 @@ def nearby(reader, address, suffix, *, scope=None):
         paths.extend(pins.guides(reader.notes, address))
     if kind in question.PLACES:
         path('这里的交谈', f'yonder list messages {focus.whole}')
+        if kind == 'S':
+            path('向能授予资格的人敲门（正文从标准输入读）', f'yonder send {focus.whole} --knock')
+            path('凭现有授权能力查阅来信', f'yonder list messages {focus.whole} --knock')
         if kind in 'GS':
             place = dict(space_id=hex_id(key)) if kind == 'S' else {}
             offer('这里的承诺', 'promises', **place)

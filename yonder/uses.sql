@@ -155,7 +155,17 @@ CREATE VIEW notifications AS SELECT m.* FROM unread_mail m WHERE NOT EXISTS (
     SELECT 1 FROM reading WHERE state='muted' AND reader_u=m.member_id AND stream=m.room_id);
 -- The address is the place. Only the reader's current access matters.
 CREATE VIEW space_letters AS SELECT space_id,message_id,sender,sent_at,body_bytes
-    FROM deliveries JOIN spaces ON space_id=stream;
+    FROM deliveries JOIN spaces ON space_id=stream WHERE to_right IS NULL;
+-- A capability is an audience, not a broadcast to a snapshot of its bearers.
+-- The writer keeps a copy. No stream membership, roster, presence or unread state.
+CREATE VIEW right_letters AS SELECT stream space_id,to_right,message_id,sender,sent_at,body_bytes
+    FROM deliveries WHERE to_right IS NOT NULL;
+CREATE VIEW readable_right_letters AS
+    SELECT sender reader,m.* FROM right_letters m
+    UNION ALL SELECT DISTINCT r.member_id,m.* FROM right_letters m JOIN effective_rights r
+        ON r.resource=m.space_id AND r.permission=m.to_right
+    WHERE r.member_id<>m.sender AND NOT EXISTS (SELECT 1 FROM blocked b WHERE
+        (b.member_id=r.member_id AND b.sender=m.sender) OR (b.member_id=m.sender AND b.sender=r.member_id));
 CREATE VIEW floor AS SELECT id,space_id FROM custody WHERE space_id IS NOT NULL
     UNION ALL SELECT id,holder FROM custody WHERE holder IS NOT NULL
     UNION ALL SELECT o.id,m.space_id FROM custody o JOIN space_letters m USING(message_id) WHERE o.changed_event=o.message_id;

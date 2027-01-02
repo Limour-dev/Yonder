@@ -1,7 +1,7 @@
 // Reading a reference never changes the underlying page, its audience or its draft.
 import {$, editable, objects, position, text} from './ui.js';
 import {epithet, miniature} from './miniature.js';
-import {api, full, proseInput, run, socialButton} from './runtime.js';
+import {api, full, proseInput, run, socialButton, write} from './runtime.js';
 import {carry, passagePicker, related} from './related.js';
 import {ask, showQuestion} from './questions.js';
 import {draftLink, openDraft} from './drafts.js';
@@ -131,7 +131,36 @@ function timelines(dialog, object_id) {
   }, '没有自己经手的迁移。'));
 }
 
+function entrance(space_id) {
+  const dialog = sheet(`空间入口 · ${space_id}`);
+  const scope = {space_id};
+  carry(dialog, 'S', space_id);
+  dialog.append(text('small', '地址可以转告他人。来访、留言和陈列仍需相应资格。'),
+    socialButton('走进去', async () => {
+      const place = await api('space', scope);
+      const detail = {id: space_id, name: place.title || place.resident?.name || '空间'};
+      $('benefits').dispatchEvent(new CustomEvent('journey', {detail}));
+    }),
+    related('读里面的留言', 'messages', {...scope, preview:true}, item => {
+      const line = text('div', '', 'panel');
+      line.append(doorway('原信', 'M', item.message_id), text('p', item.body ?? item.body_preview));
+      return line;
+    }, '这里还没有留言。'),
+    related('看陈列', 'displays', scope, item => text('p', item.reference), '这里还没有陈列。'));
+  const note = text('textarea', '');
+  note.placeholder = '我可以进来看看吗？';
+  dialog.append(text('small', '敲门信只给现在和以后能授权的人及你自己看。不会自动授予资格。'), note,
+    socialButton('署名敲门', () => {
+      if (!note.value.trim()) return '请写下来意。';
+      return write('send', {...scope, to_right:'grant', body:proseInput(note.value)}, receipt => {
+        dialog.close();
+        return `敲门信已留下 · ${receipt.message_id}，不代表已读或同意。`;
+      });
+    }));
+}
+
 export async function inspect(kind, id, badge, part) {
+  if (kind === 'S') return entrance(id);
   if (kind === 'F') return openDraft({draft_id: id, paragraph: part ? Number(part) : undefined}, badge);
   const [action, field] = reads[kind];
   const query = {[field + '_id']: id};
@@ -153,6 +182,7 @@ export async function inspect(kind, id, badge, part) {
         text('small', `${new Date(written_at).toLocaleString()} · 全会可读，署名不表示当前持有`), text('pre', body));
     } else dialog.append(text('p', '当前没有公开说明。'));
     dialog.append(text('small', '转引印记不会转交实物。'));
+    if (result.space_id) dialog.append(doorway('内部入口', 'S', result.space_id));
     take(dialog, kind, result.mark.slice(1), null, result);
     timelines(dialog, id);
     return;
@@ -175,8 +205,8 @@ export async function inspect(kind, id, badge, part) {
   }
   const date = item.published_at || item.sent_at;
   if (date) line.append(text('small', new Date(date).toLocaleString()));
-  if (kind === 'M') line.append(text('span', item.public ? '公屏' : item.space_id ? '空间留言' : '仅原会话', 'tag'));
-  if (item.space_id) line.append(text('small', `空间 ${item.space_id}`));
+  if (kind === 'M') line.append(text('span', item.to_right ? '敲门信' : item.public ? '公屏' : item.space_id ? '空间留言' : '仅原会话', 'tag'));
+  if (item.space_id) line.append(doorway(`空间 ${item.space_id}`, 'S', item.space_id));
   if (kind === 'U') {
     dialog.classList.add('parchment','passport');
     details.append(text('small', `成员 ID · ${id}`));

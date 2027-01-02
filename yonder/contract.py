@@ -70,7 +70,7 @@ if the source has faded or access was lost, it will not be sent. New prose is bo
 An independent response remains readable in that capacity until 30 days after disclosure, without
 extending ordinary access to any other edition.
 The envelope still identifies the act. Signed terms and delivery evidence remain with their own audience.
-Use local O/S frames inside the body to deliver real objects to a member, object or space. A single bare frame into U or S moves directly without M or charge. For an M confirm eternity_g=1 for new content; use z for mention. No reservation: you keep custody until actual dispatch.
+S is an address, not access or property. Use local O frames inside the body to deliver real objects to a member or space. A single bare frame into U or S moves directly without M or charge. For an M confirm eternity_g=1 for new content; use z for mention. No reservation: you keep custody until actual dispatch.
 Missing custody fails the entire send. On dispatch the objects stay in the letter
 until the recipient calls take-object or refuse-object with both message_id and object_id. Marks in prose never transfer
 custody. For read-chat supply message_ids from one conversation, or one
@@ -260,7 +260,7 @@ Text = Annotated[str, Field(pattern=r'^[^\x00]*[^\s\x00][^\x00]*$')]
 Prose = Annotated[str, Field(pattern=r'^[\s\S]*\S[\s\S]*$', description=(
     'UTF-8 prose. NUL is reserved exclusively for one embedded object frame: NUL followed by '
     '{kind:node:guild:object}, each ID a nonzero 16-digit lowercase hex signed-positive SQLite integer. '
-    'kind is U,D,E,V,Q (question),Z (mark), C (command), M or F. Local M and F must be visible to the writer. '
+    'kind is U,D,E,V,Q (question),Z (mark), C (command), S (address), O (physical delivery), M or F. Local M and F must be visible to the writer. '
     'E cites an event_id without verifying its existence. Use receipt at its origin to check it with your own access. '
     'Z has no target, suffix or issuing authority. Generate its three IDs independently at random offline. '
     'Together they are one permanent opaque name, not a node, guild, credential or proof of authorship. '
@@ -307,7 +307,7 @@ class MakeEternal(Empty):
 OriginalId = Annotated[Identifier, Field(description=(
     'Instead of new text, give the event_id of your own still-readable message, draft, article, '
     'description, signature, delivery, or response. Only the complete text travels; '
-    'no audience, links, consent or permissions. Sending a reused O/S frame requires current custody. References must fit the new audience. '
+    'no audience, links, consent or permissions. Sending a reused O frame requires current custody. References must fit the new audience. '
     'Private Q/C definitions stay readable in the same conversation or space.'))]
 
 
@@ -340,7 +340,7 @@ class Body(Empty, total=False):
 
 
 
-RoleKind = Literal['U', 'D', 'E', 'V', 'M', 'F', 'Q', 'Z', '*', 'text', 'number', 'time']
+RoleKind = Literal['U', 'D', 'E', 'V', 'M', 'F', 'Q', 'S', 'Z', '*', 'text', 'number', 'time']
 
 
 class Role(Empty):
@@ -605,8 +605,11 @@ def exclusive(fields, *, conflicts=()):
     return {'not': {'anyOf': [{'required': list(pair)} for pair in pairs]}}
 
 
+RightAudience = Annotated[Literal['grant'], Field(description=(
+    'Address current and future bearers of grant authority, not the interior. No grant, roster or push. '
+    'Either party blocking hides the letter from that reader. Read with messages or observe 权利来信.'))]
 MessageScope = shape('MessageScope', ReadOptions, optional=True, room_id=Identifier, after_message_id=Identifier)
-Messages = shape('Messages', MessageScope, Page, optional=True, object_id=Identifier, space_id=Identifier, since_ms=Positive, until_ms=Positive,
+Messages = shape('Messages', MessageScope, Page, optional=True, to_right=RightAudience, object_id=Identifier, space_id=Identifier, since_ms=Positive, until_ms=Positive,
                  member_id=Identifier, mailbox=Flag, unread_only=Flag, headers_only=Flag, preview=Preview, keyword=Prose,
                  sender_id=Identifier, replies_to=Identifier)
 MessageId = shape('MessageId', message_id=Identifier)
@@ -631,7 +634,7 @@ SpaceQuery = shape('SpaceQuery', SpaceAnchor, ReadOptions)
 SpacePage = shape('SpacePage', SpaceAnchor, Page)
 LeaveSpace = shape('LeaveSpace', SpaceAnchor, grant_id=Identifier)
 SendObject = shape('SendObject', Work, object_id=Identifier)
-SendSpace = shape('SendSpace', SpaceAnchor, Scheduled, optional=True, invite_responses_seconds=ResponseWindow,
+SendSpace = shape('SendSpace', SpaceAnchor, Scheduled, optional=True, to_right=RightAudience, invite_responses_seconds=ResponseWindow,
     eternity_g=Positive, source_id=Identifier,
     enclosures=Annotated[list[Text], Field(min_length=1, description='Question definitions and inert command forms visible only while this space message is readable.')])
 WriteDraft = shape('WriteDraft', Body, optional=True, space_id=Identifier, parent_draft_id=Identifier, guild_access=DraftRights,
@@ -717,6 +720,9 @@ OfferKey = shape('OfferKey', ObjectId, key_id=Identifier, peer_id=Identifier, re
 KeyOffer = shape('KeyOffer', release_id=Identifier)
 Deliver = shape('Deliver', ObjectAtSpace, recipient_id=Identifier, release_id=NotRequired[Identifier])
 BearerPage = shape('BearerPage', Page, optional=True, object_id=Identifier)
+Explore = Annotated[Flag, Field(description='Explicitly explore all reachable spaces, including unadvertised public entry.')]
+SpaceDirectory = shape('SpaceDirectory', Page, optional=True, explore=Explore)
+Routes = shape('Routes', BearerPage, optional=True, explore=Explore)
 TakeLetter = shape('TakeLetter', ObjectId, message_id=Identifier)
 Interior = shape('Interior', ObjectId, title=NotRequired[Text])
 Enter = shape('Enter', space_id=Identifier, object_id=NotRequired[Identifier])

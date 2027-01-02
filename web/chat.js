@@ -49,7 +49,7 @@ function chatLine(item, room) {
   let shown = body ?? item.body_preview ?? (preview + (truncated ? '…' : ''));
   prose(content, shown);
   line.append(content);
-  for (const [raw, origin, object_id] of String(shown).matchAll(/\0\{[OS]:([0-9a-f]{16}:[0-9a-f]{16}):([0-9a-f]{16})\}/g)) {
+  for (const [raw, origin, object_id] of String(shown).matchAll(/\0\{O:([0-9a-f]{16}:[0-9a-f]{16}):([0-9a-f]{16})\}/g)) {
     const mark = `z:${origin}:${object_id}`;
     const label = `唯一物 ${object_id}`;
     const note = text('small', label);
@@ -570,7 +570,7 @@ function composer(action, {room_id, recipient = ''} = {}) {
     if (action === 'chat') data.public = true;
     run(async () => {
       data.body = proseInput(data.body);
-      const cargo = [...data.body.matchAll(/\0\{[OS]:[0-9a-f]{16}:[0-9a-f]{16}:([0-9a-f]{16})\}/g)].map(m => m[1]);
+      const cargo = [...data.body.matchAll(/\0\{O:[0-9a-f]{16}:[0-9a-f]{16}:([0-9a-f]{16})\}/g)].map(m => m[1]);
       if (cargo.length) {
         const direct = (data.member_id || recipient) && cargo.length === 1 && data.body.length === 55;
         if (!confirm(`${direct ? '直接交付' : '支付 1 G 永久保存这封信，并递送'} ${cargo.join('、')} 及其资金？`)) return;

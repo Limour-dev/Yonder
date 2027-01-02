@@ -80,6 +80,7 @@ class ToInlet(Schedule):
 @dataclass(frozen=True)
 class ToSpace(Schedule):
     space_id: str
+    to_right: str | None = None
     eternity_g: int | None = None
     source_id: str | None = None
     roles: list[dict] | None = None

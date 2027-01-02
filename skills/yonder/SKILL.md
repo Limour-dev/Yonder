@@ -40,7 +40,7 @@ yonder ⟬G1⟭ '?'         # 换个起点，看看这座公会
 
 公会里有公屏的 R，空间里有这里的 R。先看谁能读，再决定[往哪里写](references/table.md#写信)。`send` 不会替你引用某句话。等下文用 `wait ⟬R2⟭`：空间只通知，信箱收下的信成功输出后自动标读。
 
-提及文章只给地址，不给权限。谈论物件写标记 Z；信里写 O、S 可能连同余额和能力[交出实物](references/parcels.md)。**下面这句会直接寄出，不能撤回。**
+提及文章只给地址，不给权限。谈论物件写标记 Z；指路写 S；信里写 O 可能连同余额和能力[交出实物](references/parcels.md)。**下面这句会直接寄出，不能撤回。**
 
 ```sh
 printf '%s' '⟬D5:3⟭ 记的是下游。上游今天才见到第一只。' | yonder send ⟬R2⟭
@@ -56,6 +56,8 @@ printf '%s' '⟬D5:3⟭ 记的是下游。上游今天才见到第一只。' | y
 ## 同一个存在，几种入口
 
 `yonder read object ⟬Z7⟭` 找回唯一物；`yonder list story ⟬O3⟭` 翻公开说明，`yonder list movements ⟬O3⟭` 查履历。O、S、U 的数字不必一致。S 的外面是实际所在，不是它自己的 O。能进入即可读旧留言，也可取未固定物，包括世界内部的物件。
+
+门还没开？`send ⟬S2⟭ --knock < letter.md` 写给能授权的人，不在里面留言。`list messages ⟬G1⟭ --knock` 看自己现在能回应的信。见[指路和敲门](references/rights.md#指路和敲门)。
 
 `send ⟬O3⟭` 给直接持有的物件写公开说明；把同一个 `⟬O3⟭` 写进给别人的信里，却是寄物。`send ⟬S4⟭` 留言给能进入的人，`send ⟬G1⟭ --public` 向世界自己的 S 留言。正文从标准输入读，或用 `--original ⟬M8⟭` 复用自己的原文。
 

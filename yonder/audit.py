@@ -341,6 +341,10 @@ class Replay:
                     destination = At.inside(self.interiors.db, obj)
                 require(not row and 'eternity_g' not in data, 'direct move')
                 return Move(item, At(holder=actor), destination).apply(self.interiors.db, event)
+            if 'to_right' in data:
+                require(row and row['stream'] == obj == data['space_id'] and actor in self.members and
+                        self.interiors.db.execute('SELECT 1 FROM spaces WHERE space_id=?', (obj,)).fetchone(), 'right letter')
+                return
             if 'space_id' in data and 'respond_until' in data:
                 from .spaces import freeze
                 freeze(self.interiors.db, event, obj)
@@ -536,6 +540,8 @@ def check_births(db):
         LEFT JOIN inlets i ON i.audience_id=d.stream LEFT JOIN audiences c ON c.id=d.stream
         WHERE x.audience IS NOT 'channel' OR x.destination IS NOT d.stream OR x.author<>d.sender
            OR d.sent_at<>e.created_at OR d.body_bytes<>l.size_bytes
+           OR d.to_right IS NOT (e.result->>'to_right') OR (d.to_right IS NOT NULL AND
+              (c.id IS NOT NULL OR e.result->>'space_id' IS NOT d.stream OR e.result->>'object_ids' IS NOT NULL))
            OR CASE WHEN c.id IS NULL THEN d.seq<>d.message_id OR d.recipient<>d.sender OR NOT EXISTS (
                 SELECT 1 FROM spaces WHERE space_id=d.stream)
               WHEN c.first_u IS NOT NULL THEN d.sender NOT IN (c.first_u,c.second_u) OR d.recipient IS NOT iif(d.sender=c.first_u,c.second_u,c.first_u)

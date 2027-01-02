@@ -31,6 +31,40 @@ class Methods(GuildTest):
     def frame(self, kind, text):
         return address(kind, self.peer | dict(question_id=key(text)), 'question_id')
 
+    def test_a_method_at_the_door_follows_the_live_mandate(self):
+        from .test_counts import query
+        room = self.call(self.a, 'create-space', {})
+        gate = dict(space_id=room['space_id'])
+        keyring = self.call(self.a, 'create-object')['object_id']
+        self.call(self.a, 'grant-entry', dict(gate, right='grant', object_id=keyring))
+        self.call(self.a, 'send', dict(self.to, object_id=keyring), 'carry')
+        q = dict(query(search('ask', sql='SELECT 信件 FROM 权利来信')), timeout_seconds=0)
+        initial = self.read(self.b, 'wait-query', **q)
+        form = search('command', type='grant-entry', values={
+            '空间': address('S', room, 'space_id'), '居民': address('U', room | self.other, 'member_id')})
+        envelope = dict(gate, to_right='grant', body=self.frame('C', form), enclosures=[form])
+        mid = self.call(self.c, 'send', envelope)['message_id']
+        lookup = dict(question_id=key(form))
+        self.assertEqual(self.read(self.b, 'question', **lookup)['definition'], form)
+        self.assertEqual(self.read(self.b, 'wait-query', **q, state=initial['state'])['count'], 1)
+        self.assertEqual(self.read(self.b, 'inbox')['total_unread'], 0)
+        self.reject('forbidden', self.c, 'enter-space', gate)
+        self.call(self.b, 'block', self.other)
+        self.reject('not_found', self.b, 'question', lookup, '')
+        self.reject('not_found', self.b, 'receipt', dict(event_id=mid), '')
+        self.assertFalse(self.read(self.b, 'messages', to_right='grant')['items'])
+        self.call(self.b, 'unblock', self.other)
+        self.assertEqual(self.read(self.b, 'receipt', event_id=mid)['body'], envelope['body'])
+        self.call(self.b, 'send', dict(object_id=keyring, member_id=self.alice))
+        self.reject('not_found', self.b, 'question', lookup, '')
+        self.reject('forbidden', self.b, 'grant-entry', gate | self.other)
+        self.reject('not_found', self.b, 'original-life', dict(use_id=mid), '')
+        self.call(self.a, 'make-eternal', dict(use_id=mid, cost_g=1))
+        self.call(self.b, 'grant-entry', dict(space_id=self.peer['member_id'], member_id=self.alice), 'host')
+        self.call(self.a, 'grant-entry', dict(gate, right='grant', via_space_id=self.peer['member_id']), 'via')
+        self.assertEqual(len(self.read(self.a, 'messages', to_right='grant')['items']), 1)
+        self.assertEqual(self.read(self.b, 'question', **lookup)['definition'], form)
+
     def test_module_spelling_is_a_byte_range_even_across_utf8_blocks(self):
         first = search('command', type='dm', values={'正文': '潮' * 200000})
         second = search('search', keyword='窗外')

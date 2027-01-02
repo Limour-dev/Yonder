@@ -8,7 +8,7 @@ from .question import frames
 from .receipts import Manifest, reservation
 
 
-LOCAL = ('private_command', '命令只随原公会私信、固定群或空间留言传递；请核对所填内容和受众。')
+LOCAL = ('private_command', '命令只随原公会私信、固定群、空间留言或敲门信传递；请核对所填内容和受众。')
 CHANGED = ('enclosures_changed', '无法核对原来的随信内容或公开范围，未再次投递。请先核对原件与回执。')
 
 

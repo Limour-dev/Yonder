@@ -148,6 +148,7 @@ def addresses(body, block):
 PUBLIC = {
     'z': 'SELECT 1 FROM custody WHERE id=target.value UNION ALL SELECT 1 FROM members WHERE id=target.value',
     'U': 'SELECT 1 FROM members WHERE id=target.value',
+    'S': 'SELECT 1 FROM spaces WHERE space_id=target.value',
     'D': f"SELECT 1 FROM events WHERE id=target.value AND action={ACTION['publish-article']}",
     'V': 'SELECT 1 FROM promises WHERE promise_id=target.value AND space_id IS NULL',
     'Q': '''SELECT 1 FROM questions WHERE question_id=target.value AND json_extract(definition,'$[0]')!='command'
@@ -170,7 +171,7 @@ class Stored(NamedTuple):
     def same_readers(self, db, room, space):
         # A packet stays within its stream, including future readers of that stream.
         if room is not None or space is not None:
-            return db.execute('SELECT 1 FROM deliveries WHERE message_id=? AND stream=?',
+            return db.execute('SELECT 1 FROM deliveries WHERE message_id=? AND stream=? AND to_right IS NULL',
                               (self.root, room if room is not None else space.space_id)).fetchone()
 
 
@@ -210,13 +211,11 @@ def check(call, body, room=None, *, space=None):
         groups = {}
         for ref in batch:
             kind, node, guild, target = ref.address
-            if kind in 'OS':
-                if (node, guild) != origin or visitor or (not isinstance(body, Stored) and
+            if kind == 'O':
+                if (node, guild) != origin or visitor or 'to_right' in call.data or (not isinstance(body, Stored) and
                         (call.action != 'send' or call.data.keys() & {'describe', 'object_id'} or not db.execute(
                             'SELECT 1 FROM custody WHERE id=? AND holder=?', (target, call.actor)).fetchone())):
                     raise Problem('forbidden', 'send only objects you hold; mention using z', 403)
-                if kind == 'S' and not db.execute('SELECT 1 FROM spaces WHERE space_id=?', (target,)).fetchone():
-                    raise Problem(*INVALID)
                 continue
             # An E is a citation, not evidence. Never turn validation (including
             # reusing someone's words) into an oracle for private events.
@@ -316,7 +315,7 @@ def positions(db, event, start, raw):
         at = pos - start
         if not raw.startswith(MARK, at):
             raise Problem('storage_error', 'invalid object position', 503)
-        if kind in 'OS' and not db.execute('SELECT 1 FROM custody WHERE id=? AND message_id=?', (target, event)).fetchone():
+        if kind == 'O' and not db.execute('SELECT 1 FROM custody WHERE id=? AND message_id=?', (target, event)).fetchone():
             kind = 'z'
         yield at, Reference((kind, node, guild, target), paragraph)
 

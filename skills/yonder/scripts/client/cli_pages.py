@@ -128,6 +128,8 @@ def pages(commands, *, skill=False):
                 target = page.add_mutually_exclusive_group(required=True)
                 for field in (*fields, 'mark'):
                     target.add_argument('--' + field.replace('_', '-'), default=argparse.SUPPRESS)
+        if action in ('spaces', 'passages'):
+            page.add_argument('--explore', action='store_true', default=argparse.SUPPRESS)
         if action in ('passages', 'authorities'):
             page.add_argument('--object', dest='object_id', default=argparse.SUPPRESS, help='only on this held object')
         if action == 'ask':
@@ -184,6 +186,7 @@ def pages(commands, *, skill=False):
             page.add_argument('--inspect', dest='arrangement_id', default=argparse.SUPPRESS)
             page.add_argument('--offset', type=int, default=argparse.SUPPRESS)
         if action in ('messages', 'space-messages'):
+            page.add_argument('--knock', dest='to_right', action='store_const', const='grant', default=argparse.SUPPRESS)
             page.add_argument('--since-ms', type=int, default=argparse.SUPPRESS)
             page.add_argument('--until-ms', type=int, default=argparse.SUPPRESS)
             page.add_argument('--replies-to', default=argparse.SUPPRESS)

@@ -6,6 +6,26 @@ import './journey/original.mjs';
 
 test('Signing a public original freezes the exact words, not a payment', async t => collaborate(await trial(t)));
 
+test('A shared S stays an address; knocking does not post inside', async t => {
+  const {cli, guild, root, login, click, evaluate, check} = await trial(t);
+  cli(['join', 'A', `${guild}/root.invite`], '', 'A');
+  cli(['claim-ubi', '--amount', '62'], '', 'A');
+  cli(['invite', `${root}/B.invite`], '', 'A');
+  cli(['join', 'B', `${root}/B.invite`]);
+  const {space_id} = cli(['create-space', 'Garden'], '', 'A');
+  await login('B');
+  await click('#talk');
+  await evaluate(`q('chatBody').value = '⟬S${space_id}⟭'`);
+  await click('#sendMessage');
+  await click('#messages .objectRef[title^="⟬S"]');
+  await check(`document.querySelector('dialog[open]').textContent.includes('署名敲门')`);
+  await evaluate(`document.querySelector('dialog[open] textarea').value = 'May I?'`);
+  await click('dialog[open] button:last-child');
+  await check(`q('message').textContent.includes('敲门信已留下')`);
+  assert.equal(cli(['messages', '--space', space_id, '--knock'], '', 'A').items[0].body, 'May I?');
+  assert.equal(cli(['messages', '--space', space_id], '', 'A').items.length, 0);
+});
+
 test('A search goes by letter, changes with its reader, and can be published separately', async t => {
   const {cli, guild, root, clients} = await trial(t, [], ['firefox', 'firefox']);
   cli(['join', 'A', `${guild}/root.invite`], '', 'A');

@@ -16,7 +16,11 @@ def history(call, ref, data):
     from .parameters import page_size
     db = call.db
     from .mailbox import filters
-    if 'object_id' in data:
+    fields = LETTER
+    if 'to_right' in data:
+        target, view, room = 'to_right', 'readable_right_letters', None
+        fields += ',space_id,to_right'
+    elif 'object_id' in data:
         target, view, room = 'object_id', 'object_letters', None
     else:
         place = current(db, call.actor, ref)
@@ -25,11 +29,16 @@ def history(call, ref, data):
         if data.get('unread_only'):
             return dict(space_id=ref, room=room, items=[], next_before=None)
     where, args = filters(call, view)
-    gate, scope = f'{target}=?', (ref,)
-    if target == 'space_id':
+    gate, scope = f'{target}=?', (data.get('to_right', ref),)
+    if target != 'object_id':
         gate += ' AND reader=?'
         scope += (call.actor,)
-    sql, params = f'SELECT {LETTER} FROM {view} WHERE {gate}' + where, (*scope, *args)
+    if target == 'to_right':
+        gate += ' AND sender<>reader AND text_available(message_id)'
+        if ref:
+            gate += ' AND space_id=?'
+            scope += (ref,)
+    sql, params = f'SELECT {fields} FROM {view} WHERE {gate}' + where, (*scope, *args)
     if before := data.get('before'):
         if not db.execute(f'SELECT 1 FROM {view} WHERE {gate} AND message_id=?', (*scope, before)).fetchone():
             raise Problem(*MISSING_MESSAGE)
@@ -50,8 +59,8 @@ def history(call, ref, data):
         for item in result['items']:
             del item['body_bytes']
     else:
-        originals.fill(db, result['items'], preview=data.get('preview'), space=True)
-    return {target: ref, 'room': room} | result
+        originals.fill(db, result['items'], preview=data.get('preview'), space=target == 'space_id')
+    return {target: scope[0], 'room': room} | result
 
 
 def personal_grant(db, actor, ref):
@@ -227,8 +236,8 @@ def query(call):
             space['grant_id'] = grant
         return space | dict(room_id=ref, member_ids=roster(db, ref), **interiors.describe(call, ref))
 
-    result = page(db, '''SELECT space_id,title FROM accessible JOIN spaces USING(space_id)
-        WHERE member_id=?1 AND (?2=0 OR space_id<?2) ORDER BY space_id DESC LIMIT ?''',
+    result = page(db, f'''SELECT DISTINCT space_id,title FROM ({rights.ROUTES})
+        WHERE NOT acquire {rights.directory(data)} AND (?2=0 OR space_id<?2) ORDER BY space_id DESC LIMIT ?''',
         (actor, data['before']), cursor='space_id')
     rights.identify_residents(db, actor, result['items'])
     world = interiors.destination(db, {})

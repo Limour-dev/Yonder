@@ -12,6 +12,7 @@ import {view, renderAccount, refreshAccount} from './account.js';
 import {ID_PATTERN} from './api-generated.js';
 import {newPromise} from './reuse.js';
 import {doorway} from './explore.js';
+import {related} from './related.js';
 import {list} from './listings.js';
 
 $('freedom').onclick = () => run(freedom);
@@ -143,12 +144,24 @@ async function loadObjects(preferred) {
     return line;
   });
   if (!passages.childElementCount) passages.append(text('p', '还没有进入资格。可以给随身物开辟空间。'));
+  passages.append(related('探索所有可进入的地方', 'spaces', {explore:true}, place =>
+    doorway(`${spaceName(place)} · ${place.space_id}`, 'S', place.space_id), '暂无可去的地方。'));
   const authorities = $('authorities');
   authorities.replaceChildren();
   await appendPage(authorities, 'authorities', {}, place => {
     const {space_id, object_id, via_space_id} = place;
     const via = via_space_id ? `可进入者共享 · ${via_space_id}` : object_id ? `凭物 ${object_id}` : '本人';
     const line = text('p', `${spaceName(place, '我的内部')} · ${space_id} · ${via}`);
+    line.append(doorway('入口', 'S', space_id),
+      related('查看敲门信', 'messages', {space_id, to_right:'grant', preview:true}, item => {
+        const note = text('div', '', 'panel');
+        note.append(doorway('原信', 'M', item.message_id), doorway(item.sender, 'U', item.sender),
+          text('p', item.body ?? item.body_preview), socialButton('授予进入资格', () => {
+            if (!confirm(`让 ${item.sender} 进入 ${space_id}？对方可读旧留言、拿走未固定的物件。`)) return;
+            return write('grant-entry', {space_id, member_id:item.sender}, () => '进入资格已授予。');
+          }));
+        return note;
+      }, '当前没有敲门信。'));
     grantControls(line, place);
     transferControls(line, space_id, object_id, via_space_id);
     return line;

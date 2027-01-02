@@ -74,6 +74,8 @@ def conversations(commands, *, skill=False):
         destination.add_argument('--describe', metavar='self|OBJECT_ID', default=argparse.SUPPRESS,
                                  help='replace a guild-visible description of yourself or a directly held object')
         destination.add_argument('--inlet', dest='inlet_id', default=argparse.SUPPRESS)
+    (space if skill else send).add_argument('--knock', dest='to_right', action='store_const', const='grant',
+                                           default=argparse.SUPPRESS, help='only current grant bearers, not the interior')
     send.add_argument('--owner', dest='owner_id', default=argparse.SUPPRESS)
     send.add_argument('--audience', dest='audience_id', default=argparse.SUPPRESS)
     send.add_argument('--accept-history', default=argparse.SUPPRESS)

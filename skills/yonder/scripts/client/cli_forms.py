@@ -61,7 +61,7 @@ COMMANDS = {
     'inscribe': Command('留下原文', {'空间': ('S', 'space_id'), '正文': ('text', 'body'), '在场权限': ('text', 'space_access')}, '仅本人及指定范围可读。none 不向空间成员授权，read 可读，continue 可续写。', '留下', results=dict(手稿='draft_id')),
     'grant-read': Command('授予阅读', {'手稿': ('F', 'draft_id'), '读者': ('U', 'subject')}, '增加这一版的阅读权限，不收回已有权限。', '授权'),
     'grant-continuation': Command('授予续写', {'手稿': ('F', 'draft_id'), '读者': ('U', 'subject')}, '允许阅读、署明出处和续写这一版。', '授权'),
-    'place-reference': Command('陈列引用', {'空间': ('S', 'space_id'), '目标': ('DQC', 'display_ref')}, '空间成员可见，不授予额外权限。', '陈列'),
+    'place-reference': Command('陈列引用', {'空间': ('S', 'space_id'), '目标': ('DQCS', 'display_ref')}, '空间成员可见，不授予额外权限。', '陈列'),
     'publish-with-source': Command('署明出处发表', {'公会': ('G', 'guild_id'), '标题': ('text', 'title'), '正文': ('text', 'body'), '底稿': ('F', 'draft_sources')}, '公开正文。只有底稿读者能看到出处。', '公开', results=dict(文献='article_id')),
     'write-draft': Command('写手稿', {'空间': ('S', 'space_id'), '正文': ('text', 'body')}, '提交不可改写的一版，默认仅自己可读。', '空间分享', results=dict(手稿='draft_id')),
     'continue-draft': Command('续写手稿', {'空间': ('S', 'space_id'), '原稿': ('F', 'parent_draft_id'), '正文': ('text', 'body')}, '在指定空间另写一版，不复制原文与授权。', '空间分享', results=dict(手稿='draft_id')),
@@ -264,7 +264,7 @@ class CommandForm(Original):
         if self.relation:
             if (self.operation not in {'deliver', 'dm', 'send', 'send-space', 'chat', 'publish-article', 'revise'}
                     or len({k for k, _ in self.relation if isinstance(k, str)}) != len(self.relation)
-                    or any(not isinstance(name, str) or not name.isidentifier() or kind not in (*'UDEVMQZ*', 'text', 'time', 'number')
+                    or any(not isinstance(name, str) or not name.isidentifier() or kind not in (*'UDEVMQZS*', 'text', 'time', 'number')
                            for name, kind in self.relation)):
                 raise InvalidRequest(*INVALID)
             cmd = replace(cmd, advance=None)
@@ -314,7 +314,7 @@ class CommandForm(Original):
     def enclosed_questions(self):
         # A column is an explicit dependency. A Q buried in prose is not.
         content = (v for k, v in self.wire.items() if not k.startswith('取_'))
-        if any(m[1][0] not in 'UDVZzMF' for v in content for m in text_refs.FRAME.finditer(v)):
+        if any(m[1][0] not in 'UDVZzMFS' for v in content for m in text_refs.FRAME.finditer(v)):
             raise InvalidRequest(*LOCAL)
         return set(question.frames(dict(self.sources)))
 
@@ -395,7 +395,7 @@ class Recipe(Original):
             if not isinstance(value, str) or not value.strip() or text_refs.SPECIAL.search(value):
                 raise InvalidRequest(*INVALID)
             text_refs.collect(value, frames)
-        if any(a.origin not in (None, self.origin) or a.kind not in 'UDVQZMF' for a in frames.values()):
+        if any(a.origin not in (None, self.origin) or a.kind not in 'UDVQZMFS' for a in frames.values()):
             raise InvalidRequest(*LOCAL)
         object.__setattr__(self, 'fields', MappingProxyType(self.fields.copy()))
 

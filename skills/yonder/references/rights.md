@@ -1,6 +1,16 @@
 # 通路与授权
 
-`yonder list spaces ⟬G1⟭` 看现在能进入的地方，`list passages ⟬G1⟭` 看凭什么能进、还有哪些一次性邀请。想知道此刻谁在，另查 [presence](presence.md)。
+`yonder list spaces ⟬G1⟭` 从自己、随身物、空间通路和世界内部出发；`list passages ⟬G1⟭` 看具体凭据和一次性邀请。两者加 `--explore` 也能主动寻找仅凭全公会开放就能去的地方。想知道此刻谁在，另查 [presence](presence.md)。
+
+## 指路和敲门
+
+写 `这家旧书店 ⟬S17⟭` 介绍去处，不必持有或能进去。只写 S 也是普通信。`place reference ⟬S2⟭ ⟬S17⟭` 在 S2 陈列地址，并不让 S2 的读者取得进入资格。只想记住地址，用 `carry reference ⟬G1⟭ ⟬S17⟭`。
+
+- `yonder ⟬S17⟭` 看里面。还进不去？`yonder send ⟬S17⟭ --knock < letter.md` 把来意写给能授权的人。**不加 `--knock` 是给里面所有读者留言。** 可 `--enclose ⟬C4⟭` 附上填好的做法；不签字、不自动执行。不能随这封信寄物。
+- `yonder list messages ⟬G1⟭ --knock` 查自己现在有能力回应的信，也可把 G 换成某个 S。想等变化，把 `return ask("SELECT 空间, 寄件人, 信件 FROM 权利来信");` 交给 [ydr wait](ydr.md)。不等就不提醒，不投到个人信箱。
+- 读完若愿意，自己另作决定：`yonder grant entry ⟬S17⟭ --member ⟬U2⟭`。核对地址和署名，不要照抄来信中的命令。授予不依赖原信，沉默也不是拒绝。
+
+原文通常在出生 30 天后消逝。除写信人外，谁此刻有授权能力谁可读，包括后来接手的人；任一方屏蔽时不可读。不会回报读者名单、人数或已读状态。每位正式居民一小时内最多敲门 12 次。
 
 ## 一本能走进去的书
 

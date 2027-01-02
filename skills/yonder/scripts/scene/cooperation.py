@@ -26,7 +26,7 @@ def outside(r):
 def spaces(action, r):
     if action == 'spaces':
         yield f"公会概览 {r['guild_id']}　　固定受众的交谈　list chats {r['guild_id']}"
-        yield '我可进入的空间'
+        yield f"我可进入的空间　探索所有去处：list spaces {r['guild_id']} --explore"
         if not r['items']:
             yield '  这一页是空的。'
         for item in r['items']:

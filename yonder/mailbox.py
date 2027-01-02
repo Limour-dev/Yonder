@@ -29,15 +29,15 @@ def revised(db, event):
                     AND ?1 IN (SELECT article_id FROM readable_works WHERE reader=outbox.actor)''', (event,))
 
 
-def store(db, room, seq, event, actor, size, now, recipient):
-    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?)', (event, room, seq, recipient, actor, size, now))
+def store(db, room, seq, event, actor, size, now, recipient, *, to_right=None):
+    db.execute('INSERT INTO deliveries VALUES (?,?,?,?,?,?,?,?)', (event, room, seq, recipient, actor, size, now, to_right))
     if db.execute('SELECT 1 FROM audiences WHERE id=?', (room,)).fetchone():
         db.changed(Source.ROOM, room)
 
 
 def contents(db, original):
     return [obj for obj, in db.execute('''SELECT object_id FROM original_references r
-        JOIN object_addresses a ON a.id=r.address_id WHERE event_id=? AND kind IN ('O','S') ORDER BY offset''',
+        JOIN object_addresses a ON a.id=r.address_id WHERE event_id=? AND kind='O' ORDER BY offset''',
         (original,))]
 
 

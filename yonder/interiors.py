@@ -235,7 +235,7 @@ def query(call):
         return result
     result = call.page(call.db, f'''SELECT seq,space_id,title,acquire,
         CASE WHEN via_space_id IS NULL THEN nullif(bearer,?1) END object_id,via_space_id FROM ({rights.ROUTES})
-        WHERE (?2=0 OR seq<?2) AND (?3 IS NULL OR bearer=?3) ORDER BY seq DESC LIMIT ?''', args)
+        WHERE (?2=0 OR seq<?2) AND (?3 IS NULL OR bearer=?3) {rights.directory(call.data)} ORDER BY seq DESC LIMIT ?''', args)
     rights.identify_residents(call.db, call.actor, result['items'])
     for row in result['items']:
         row['acquire'] = bool(row['acquire'])

@@ -90,7 +90,7 @@ def public_place(call, place):
         return call.db.execute('''SELECT 1 FROM live_grants WHERE resource=? AND permission='read'
             AND (subject IS NULL OR (via AND subject IN public_spaces))''', (place['draft_id'],)).fetchone() is not None
     if ref := place.get('message_id') or place.get('event_id') or place.get('article_id'):
-        return call.db.execute('''SELECT 1 FROM deliveries d LEFT JOIN audiences a ON a.id=d.stream WHERE message_id=?1
+        return call.db.execute('''SELECT 1 FROM deliveries d LEFT JOIN audiences a ON a.id=d.stream WHERE message_id=?1 AND d.to_right IS NULL
             AND (a.history_policy='public' OR a.scope IN public_spaces OR d.stream IN public_spaces)
             UNION ALL SELECT 1 FROM object_letters WHERE message_id=?1
             UNION ALL SELECT 1 FROM live_grants WHERE resource=?1 AND
@@ -107,6 +107,8 @@ def paused(call):
     if action in NEW or action in PUBLIC:
         return True
     if action == 'send':
+        if 'to_right' in data:
+            return True
         stream = data.get('room_id')
         if 'member_ids' in data and 'inlet_id' not in data:
             key = ','.join(map(str, sorted({call.actor, *data['member_ids']})))
@@ -162,7 +164,7 @@ def visitor(call):
         raise Problem(*FORBIDDEN)
     # A visitor has only private contact addresses, never access via a spatial alias.
     for target in (data, data.get('place', {}), *data.get('baseline', ()), *data.get('sources', ())):
-        if isinstance(target, dict) and ('space_id' in target or ('room_id' in target and call.db.execute(
+        if isinstance(target, dict) and ('to_right' in target or 'space_id' in target or ('room_id' in target and call.db.execute(
                 'SELECT 1 FROM spaces WHERE space_id=?', (target['room_id'],)).fetchone())):
             raise Problem(*FORBIDDEN)
     if data.get('public') or 'inlet_id' in data or data.get('room_id') == public_stream(call.db) or 'public' in data.get('baseline', ()) or any(
