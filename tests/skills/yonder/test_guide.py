@@ -65,7 +65,7 @@ class Guide(unittest.TestCase):
                            ('list messages --next --before 2', '冲突'), ('list messages --headers-only --quotes', '未知选项'),
                            ('list messages --port 1234', '改用：yonder --port'), ('--limit 2 list messages', '改用：yonder list messages --limit'),
                            ('send --resolve-through', '缺少参数值'), ('send ⟬U2⟭ --items 3', '不支持'),
-                           ('send ⟬G1⟭ --public --lines 2', '不支持'), ('send ⟬M3⟭', '目标短码')]:
+                           ('send ⟬G1⟭ --public --lines 2', '不支持'), ('send ⟬M3⟭', '只回给署名人用 U，写给整段交谈用 R')]:
             with self.subTest(argv=argv), redirect_stderr(StringIO()) as stderr:
                 with self.assertRaises(SystemExit):
                     self.guide.parse_args(argv.split())

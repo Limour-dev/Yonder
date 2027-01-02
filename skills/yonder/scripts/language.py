@@ -260,6 +260,8 @@ def route(parser, argv):
         head = 'read'
         if kind != 'R':
             parser.error('请用 list messages ⟬R2⟭ --unread。')
+    if head == 'send' and kind == 'M':
+        parser.error('M 是信，不是收件人。回信请看原信：只回给署名人用 U，写给整段交谈用 R。用 yonder help send 查看用法。')
     if head == 'send' and kind == 'G' and not flags & {'--public', '--describe'}:
         parser.error('全公会可见。公屏发言用 send ⟬G1⟭ --public，替换自述用 send ⟬G1⟭ --describe。')
     actions = forms(parser.pages, head)

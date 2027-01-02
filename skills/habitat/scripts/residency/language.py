@@ -221,6 +221,8 @@ def preview(paths, op, form, target, mode):
         yield '时间 / 延时 / 每隔 / 年末 / 月末 / 勿扰至 / 当　_____'
     if '准备' in form:
         yield '只准备命令，留在书桌上，不实施。'
+    elif form.get('便') == '留给我':
+        yield '届时只放上书桌，不唤醒。'
     elif form.get('便', '').startswith('⟬C'):
         yield '届时直接实施，不再询问。请先打开命令核对内容、受众和后果。'
     if mode == '?':
